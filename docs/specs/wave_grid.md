@@ -50,6 +50,32 @@ G = (1 − a) exp(−j a kᵢ Δ) + a exp(j (1 − a) kᵢ Δ)
 
 Multiply the three axis factors for a source. Use the complex conjugate at a receiver for the same propagation direction. Reversing the path exchanges endpoints and negates **k**, preserving the product. None of these gains includes spherical spreading, boundary reflections or a microphone calibration. Do not use them as a channel equalizer.
 
+## Check rigid cavity modes
+
+A common error in the wall position can shift every resonance while preserving reciprocity. The [cavity check](../../scripts/check_room_modes.py) measures the frequencies of three axial and three tangential modes in a rectangular box. Set up the [pinned CPU environment](pffdtd_scene.md#run-the-cpu-reference) and run from the repository root.
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 NUMBA_NUM_THREADS=1 PYTHONPATH="$trial/pffdtd/python:$PWD/src" \
+    "$trial/env/bin/python" -B scripts/check_room_modes.py
+```
+
+Use lengths *L* = (2.145, 1.4586, 1.1154) m and *c*₀ = 343.2 m/s. For 8 and 16 PPW at **500 Hz**, the respective cell counts *N* are (25, 17, 13) and (50, 34, 26). Place all six faces halfway between Cartesian nodes. Require exactly the directed links crossing those faces to be blocked, including both directions. On FCC, half-cell reflection changes lattice parity and removing diagonal neighbors changes tangential coupling. The [rigid floor analysis](#two-discrete-references) explains why this Cartesian reference would not transfer directly.
+
+1. Measure fractional coordinates (0.213, 0.253, 0.277) and (0.691, 0.717, 0.722) from the lower corner in units of *L*. Drive the first point with two opposite impulses one tick apart to avoid a ramp in the spatial mean. Record 30 ms, then swap the two omnidirectional points.
+2. Before each update, project the interior pressure onto the unit-normalized product of cos(π *m*ᵢ (*j*ᵢ + ½) / *N*ᵢ) along each axis, starting at cell *j*ᵢ = 0. For each mode *m*, fit `a[n−1] + a[n+1] = b a[n]` by least squares from *n* = 2 through the penultimate sample. Infer *f* = acos(*b*/2) / (2π Δ*t*) without specifying a target frequency.
+3. Compare with the discrete value `asin(λ ‖sin(π m / (2N))‖₂) / (π Δt)` and the continuum value *c*₀ ‖*m* / *L*‖₂ / 2. The [offline tests](../../tests/test_room_modes.py) independently apply the six-neighbor operator with mirrored end cells.
+
+| Mode | Continuum (Hz) | Measured at 8 PPW (Hz) | Measured at 16 PPW (Hz) |
+| --- | ---: | ---: | ---: |
+| 100 | 80.000000 | 79.964859 | 79.991217 |
+| 010 | 117.647059 | 117.535248 | 117.619124 |
+| 001 | 153.846154 | 153.595968 | 153.783676 |
+| 110 | 142.270273 | 142.200637 | 142.252881 |
+| 101 | 173.403111 | 173.224701 | 173.358567 |
+| 011 | 193.673616 | 193.522613 | 193.635939 |
+
+Both directions agree at the precision shown. Every mode moves toward the continuum, with the worst relative error falling from 0.162621% to 0.040611%. The largest discrepancy from the discrete solution was 1.66 × 10⁻¹¹ Hz (limit 10⁻⁸ Hz). The relative recurrence residual and energy drift after the drive stayed below 2.2 × 10⁻¹⁴ (limit 10⁻¹⁰). Rigid walls dissipated no energy. The worst relative microphone error on reversal was −279.61 dB (limit −40 dB). These checks use the simulated full field. They do not identify modes from short microphone recordings in a vehicle.
+
 ## Verify the CPU updates
 
 To check the analytical result against the external engine, export a fresh empty sedan in the CabinRIR `geometry` environment. These are the [burst test](../../tests/test_pffdtd_external.py) points in meters.
