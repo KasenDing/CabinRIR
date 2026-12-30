@@ -43,6 +43,27 @@ def _text(value: str, field: str) -> None:
         raise ValueError(f"{field} must be a nonempty string")
 
 
+def _frequency_grid(frequencies_hz: ArrayLike) -> NDArray[np.float64]:
+    """Keep booleans in mixed lists from being promoted to 1 Hz."""
+    if np.ma.isMaskedArray(frequencies_hz):
+        raise ValueError("frequencies_hz must not be masked")
+    if isinstance(frequencies_hz, np.ndarray) and frequencies_hz.dtype.kind in "iuf":
+        grid = np.asarray(frequencies_hz, dtype=np.float64)
+    else:
+        values = np.asarray(frequencies_hz, dtype=object)
+        if values.ndim != 1:
+            raise ValueError("frequencies_hz must be a vector")
+        grid = np.array([_positive("frequencies_hz", value) for value in values])
+    if grid.ndim != 1 or not grid.size or not np.all(np.isfinite(grid) & (grid > 0)):
+        raise ValueError("frequencies_hz must be a nonempty vector of finite positive numbers")
+    return grid
+
+
+def _hz(value: float) -> str:
+    """Preserve differences smaller than one hertz at a band edge."""
+    return str(float(value)).removesuffix(".0")
+
+
 @dataclass(frozen=True, kw_only=True)
 class MaterialSource:
     """Origin of the parameters or scattering coefficient, independent of the equations."""
@@ -50,12 +71,21 @@ class MaterialSource:
     kind: Literal["illustrative", "literature", "measurement"]
     reference: str
     conditions: str
+    frequency_range_hz: tuple[float, float] | None = None
 
     def __post_init__(self) -> None:
         if self.kind not in ("illustrative", "literature", "measurement"):
             raise ValueError("kind must be illustrative, literature or measurement")
         _text(self.reference, "reference")
         _text(self.conditions, "conditions")
+        if self.frequency_range_hz is not None:
+            bounds = np.asarray(self.frequency_range_hz, dtype=object)
+            if bounds.shape != (2,) or np.ma.isMaskedArray(self.frequency_range_hz):
+                raise ValueError("frequency_range_hz must contain two endpoints")
+            low, high = (_positive("frequency_range_hz", x) for x in bounds)
+            if low >= high:
+                raise ValueError("frequency_range_hz endpoints must be increasing")
+            object.__setattr__(self, "frequency_range_hz", (low, high))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -80,10 +110,14 @@ class MaterialSpec:
             if not isinstance(self.model, Facing):
                 raise ValueError("backing_source requires a limp_membrane or permeable_facing")
 
-    def source_ids(self) -> tuple[str, ...]:
+    def source_ids(self, *, include_scattering: bool = True) -> tuple[str, ...]:
         """The model source covers the entire assembly unless a backing source is given."""
-        ids = (self.model_source, self.scattering_source)
-        return ids if self.backing_source is None else (*ids, self.backing_source)
+        ids = [self.model_source]
+        if include_scattering:
+            ids.append(self.scattering_source)
+        if self.backing_source is not None:
+            ids.append(self.backing_source)
+        return tuple(ids)
 
     def specular_gain(
         self, f_hz: ArrayLike, *, incidence_cosine: float, air: Air = Air()
@@ -146,10 +180,40 @@ class MaterialProfile:
             raise ValueError("expected one or more known surface tags")
         return sorted(used)
 
+    def check_source_bands(
+        self, tag: str, frequencies_hz: ArrayLike, *, include_scattering: bool = True
+    ) -> None:
+        """Check an evaluation grid against the inclusive ranges declared for one surface."""
+        if not isinstance(tag, str) or tag not in self.surfaces:
+            raise ValueError(f"unknown surface tag {tag!r}")
+        if type(include_scattering) is not bool:
+            raise ValueError("include_scattering must be a boolean")
+        grid = _frequency_grid(frequencies_hz)
+        ids = self.surfaces[tag].source_ids(include_scattering=include_scattering)
+        for key in dict.fromkeys(ids):
+            bounds = self.sources[key].frequency_range_hz
+            if bounds is None:
+                continue
+            low, high = bounds
+            outside = grid[(grid < low) | (grid > high)]
+            if outside.size:
+                raise ValueError(
+                    f"{tag} source {key!r}: {_hz(outside[0])} Hz outside "
+                    f"[{_hz(low)}, {_hz(high)}] Hz"
+                )
+
     def to_dict(self) -> dict[str, Any]:
         """Return a fresh JSON-compatible profile, including the backing model type."""
+        sources = {}
+        for key, source in self.sources.items():
+            fields = asdict(source)
+            if source.frequency_range_hz is None:
+                del fields["frequency_range_hz"]
+            else:
+                fields["frequency_range_hz"] = list(source.frequency_range_hz)
+            sources[key] = fields
         return {
-            "sources": {name: asdict(source) for name, source in self.sources.items()},
+            "sources": sources,
             "surfaces": {
                 tag: {
                     "model": _model_dict(spec.model),
@@ -205,7 +269,10 @@ def load_material_profile(path: str | Path) -> MaterialProfile:
     sources = {}
     for key, data in _object(raw["sources"], "sources").items():
         try:
-            sources[key] = MaterialSource(**_object(data, "source"))
+            fields = _object(data, "source")
+            if "frequency_range_hz" in fields and fields["frequency_range_hz"] is None:
+                raise ValueError("omit frequency_range_hz or specify two endpoints")
+            sources[key] = MaterialSource(**fields)
         except (TypeError, ValueError) as exc:
             raise ValueError(f"sources.{key}: {exc}") from exc
 

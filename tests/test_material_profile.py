@@ -111,6 +111,89 @@ def test_profile_snapshots_and_validates_constructor_inputs() -> None:
         replace(profile, surfaces={})
 
 
+def test_source_band_snapshots_and_json_round_trip(tmp_path: Path) -> None:
+    base = load_material_profile(EXAMPLE)
+    endpoints = [50, 6400]
+    source = replace(base.sources["floor_foam"], frequency_range_hz=endpoints)
+    profile = replace(base, sources={**base.sources, "floor_foam": source})
+    endpoints.clear()
+    assert source.frequency_range_hz == (50, 6400)
+    data = profile.to_dict()
+    assert data["sources"]["floor_foam"]["frequency_range_hz"] == [50, 6400]
+    assert "frequency_range_hz" not in data["sources"]["trim"]
+    path = tmp_path / "profile.json"
+    path.write_text(json.dumps(data, allow_nan=False), encoding="utf-8")
+    data["sources"]["floor_foam"]["frequency_range_hz"].clear()
+    assert load_material_profile(path) == profile
+    profile.check_source_bands("carpet", np.array([6400, 50, 500]))
+    for f in (np.nextafter(50.0, 0.0), np.nextafter(6400.0, np.inf)):
+        with pytest.raises(ValueError) as exc:
+            profile.check_source_bands("carpet", [f])
+        assert str(float(f)) in str(exc.value)
+    with pytest.raises(ValueError, match=r"carpet.*floor_foam.*8000 Hz.*50.*6400"):
+        profile.check_source_bands("carpet", [1000, 8000])
+    profile.check_source_bands("occupant", [8000])
+
+
+@pytest.mark.parametrize("shared", [None, "model_source", "backing_source"])
+def test_ignoring_scattering_keeps_model_and_backing_ranges(shared: str | None) -> None:
+    base = load_material_profile(EXAMPLE)
+    tag = "seat_leather"
+    seat = base.surfaces[tag]
+    key = getattr(seat, shared) if shared else seat.scattering_source
+    sources = dict(base.sources)
+    sources[key] = replace(sources[key], frequency_range_hz=(500, 4000))
+    seat = replace(seat, scattering_source=key)
+    profile = replace(base, sources=sources, surfaces={**base.surfaces, tag: seat})
+    with pytest.raises(ValueError, match=rf"{tag}.*{key}.*250 Hz"):
+        profile.check_source_bands(tag, [500, 250])
+    if shared:
+        with pytest.raises(ValueError, match=key):
+            profile.check_source_bands(tag, [250], include_scattering=False)
+    else:
+        profile.check_source_bands(tag, [250], include_scattering=False)
+
+
+@pytest.mark.parametrize(
+    "band",
+    [
+        None,
+        500,
+        [],
+        [500],
+        [1, 2, 3],
+        [[1, 2]],
+        [True, 2],
+        [1, "2"],
+        [0, 1],
+        [-1, 1],
+        [2, 1],
+        [1, 1],
+        [np.nan, 1],
+        [1, np.inf],
+        [1, 10**400],
+    ],
+)
+def test_invalid_source_band(tmp_path: Path, band: object) -> None:
+    data = load_material_profile(EXAMPLE).to_dict()
+    data["sources"]["trim"]["frequency_range_hz"] = band
+    path = tmp_path / "bad-band.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match=r"sources\.trim.*frequency_range_hz"):
+        load_material_profile(path)
+
+
+def test_source_band_check_rejects_unknown_tag_and_invalid_inputs() -> None:
+    profile = load_material_profile(EXAMPLE)
+    with pytest.raises(ValueError, match="unknown surface"):
+        profile.check_source_bands("missing", [250])
+    with pytest.raises(ValueError, match="include_scattering"):
+        profile.check_source_bands("carpet", [250], include_scattering=0)
+    for grid in ([], [500, True], [np.nan], [-1], np.array([[500]])):
+        with pytest.raises(ValueError, match="frequencies_hz"):
+            profile.check_source_bands("carpet", grid)
+
+
 @pytest.mark.parametrize("tag", sorted(SURFACE_TAGS))
 def test_every_tag_is_required(tmp_path: Path, tag: str) -> None:
     data = json.loads(EXAMPLE.read_text(encoding="utf-8"))

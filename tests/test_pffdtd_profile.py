@@ -1,5 +1,6 @@
 """Offline checks of exposed surface tags and grid-specific boundary fits."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -76,3 +77,13 @@ def test_invalid_tags(profile: MaterialProfile, tags: object) -> None:
 def test_raw_dictionary_is_not_a_validated_profile(profile: MaterialProfile) -> None:
     with pytest.raises(ValueError):
         fit_profile(profile.to_dict(), ["door_panel"], **SETTINGS)
+
+
+def test_wave_fit_requires_backing_band_but_ignores_scattering(profile: MaterialProfile) -> None:
+    sources = dict(profile.sources)
+    for key in ("trim", "car_simulation"):
+        sources[key] = replace(sources[key], frequency_range_hz=(250, 2000))
+    limited = replace(profile, sources=sources)
+    assert fit_profile(limited, ["headliner"], **SETTINGS)
+    with pytest.raises(ValueError, match="seat_leather.*trim.*200 Hz"):
+        fit_profile(limited, ["seat_leather"], **SETTINGS)

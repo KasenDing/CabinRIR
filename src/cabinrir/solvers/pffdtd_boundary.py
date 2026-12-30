@@ -238,6 +238,13 @@ def fit_profile(
     fits = {}
     problems = []
     for tag in profile.exposed_tags(tags):
+        # A continuous interval covers the entire fit when it contains both endpoints.
+        # This solver uses impedance alone, without the ray scattering fraction.
+        try:
+            profile.check_source_bands(tag, frequency_range_hz, include_scattering=False)
+        except ValueError as exc:
+            problems.append(str(exc))
+            continue
         try:
             fits[tag] = fit_boundary(
                 profile.surfaces[tag].model,

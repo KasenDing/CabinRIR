@@ -91,3 +91,17 @@ def test_open_miki_endpoints(
 def test_invalid_inputs(profile: MaterialProfile, tags: list[str], rate: int) -> None:
     with pytest.raises(ValueError):
         resolve_profile_bands(profile, tags, rate)
+
+
+@pytest.mark.parametrize("key", ["floor_foam", "scattering"])
+def test_source_band_limited_to_exposed_tags(profile: MaterialProfile, key: str) -> None:
+    sources = dict(profile.sources)
+    sources[key] = replace(sources[key], frequency_range_hz=(50, 6400))
+    limited = replace(profile, sources=sources)
+    assert resolve_profile_bands(limited, ["glass_side_rear"], 48000)
+    with pytest.raises(ValueError) as caught:
+        resolve_profile_bands(limited, ["carpet", "carpet", "glass_side_rear"], 48000)
+    lines = str(caught.value).splitlines()[1:]
+    assert len(lines) == 2
+    for line, hz in zip(lines, (8000, 16000), strict=True):
+        assert key in line and "carpet" in line and f"{hz} Hz" in line

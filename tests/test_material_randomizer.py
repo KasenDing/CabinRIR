@@ -2,6 +2,7 @@
 
 import json
 import random
+from dataclasses import replace
 from itertools import combinations
 from pathlib import Path
 
@@ -44,6 +45,7 @@ def _candidate(i: int) -> MaterialProfile:
         key: MaterialSource(kind="illustrative", reference=f"{key} {i}", conditions="synthetic")
         for key in ("layer", "foam", "scatter")
     }
+    sources["foam"] = replace(sources["foam"], frequency_range_hz=(50 + i, 16_000))
     foam = JCALModel(0.96, 14000 + i * 1000, 1.1, 100e-6, 200e-6, 0.08, 2e-9)
     models = {
         tag: ResistiveMaterial(1000 + 100 * i + j) for j, tag in enumerate(sorted(SURFACE_TAGS))
@@ -159,6 +161,21 @@ def test_snapshots_and_global_random_state() -> None:
 def test_reject_miki_endpoint_in_second_leather_backing(frequencies: tuple) -> None:
     with pytest.raises(ValueError, match="seat_leather"):
         MaterialBounds(profiles=CANDIDATES, frequencies_hz=frequencies)
+
+
+@pytest.mark.parametrize("field", ["model_source", "backing_source", "scattering_source"])
+def test_check_each_source_before_sampling(field: str) -> None:
+    first, second = CANDIDATES
+    limited = replace(second.sources["layer"], frequency_range_hz=(250, 6400))
+    seat = replace(second.surfaces["seat_leather"], **{field: "limited"})
+    second = replace(
+        second,
+        sources={**second.sources, "limited": limited},
+        surfaces={**second.surfaces, "seat_leather": seat},
+    )
+    MaterialBounds(profiles=(first, second), frequencies_hz=(250, 6400))
+    with pytest.raises(ValueError, match=r"profiles\[1\]\.seat_leather.*limited.*8000 Hz"):
+        MaterialBounds(profiles=(first, second), frequencies_hz=FREQUENCIES)
 
 
 @pytest.mark.parametrize(
