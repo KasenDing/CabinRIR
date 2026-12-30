@@ -143,3 +143,37 @@ def test_invalid_device(tmp_path: Path, field: str, value: object) -> None:
     path.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ValueError, match=field):
         load_cabin_spec(path)
+
+
+@pytest.mark.parametrize("layout", ["speaker_layout", "mic_array_layout", "arbitrary_devices"])
+@pytest.mark.parametrize(
+    "bad, suffix, reason",
+    [
+        (None, "", "must be a JSON object or YAML mapping"),
+        ({"position_m": [0, 0, 0]}, "", "missing fields: orientation_deg"),
+        ({"position_m": [0, 0, 0], "orientation_deg": [0, 0, 0], "x": 1}, "", "unknown fields: x"),
+        ({"position_m": [0, 0], "orientation_deg": [0, 0, 0]}, ".position_m", "three components"),
+        (
+            {"position_m": [0.52, 1.6, 0.85], "orientation_deg": [0, 0, 0]},
+            ".position_m",
+            "outside the cabin bounding box in m",
+        ),
+        (
+            {"position_m": [0.52, 0, 0.85], "orientation_deg": [0, 91, 0]},
+            ".orientation_deg",
+            "between -90 and 90 deg",
+        ),
+    ],
+)
+def test_device_error_path(
+    tmp_path: Path, layout: str, bad: object, suffix: str, reason: str
+) -> None:
+    data = load_cabin_spec(VEHICLES / "hatchback.json").to_dict()
+    valid = data["transducers"]["arbitrary_devices"][0]
+    data["transducers"][layout] = [valid, bad]
+    path = tmp_path / "devices.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError) as error:
+        load_cabin_spec(path)
+    assert f"transducers.{layout}[1]{suffix}" in str(error.value)
+    assert reason in str(error.value)

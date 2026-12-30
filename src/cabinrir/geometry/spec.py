@@ -1,6 +1,8 @@
 """Validate cabin inputs before handing them to a geometry backend."""
 
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import MISSING, asdict, dataclass, fields
 from pathlib import Path
 from sys import float_info
@@ -195,6 +197,21 @@ class DeviceSpec:
             raise ValueError("device.position_m is outside the cabin bounding box in m")
 
 
+@contextmanager
+def _device_context(layout: str, index: int) -> Iterator[None]:
+    """Keep the same list path during construction and later cabin clearance checks."""
+    try:
+        yield
+    except ValueError as exc:
+        path = f"transducers.{layout}[{index}]"
+        message = str(exc)
+        if message.startswith("device."):
+            message = f"{path}.{message.removeprefix('device.')}"
+        else:
+            message = f"{path}: {message}"
+        raise ValueError(message) from exc
+
+
 @dataclass(frozen=True, kw_only=True)
 class TransducerSpec:
     """Preset channel counts or explicit poses for each group of devices."""
@@ -219,10 +236,12 @@ class TransducerSpec:
                 raise ValueError(f"invalid transducers.{name} preset or device list")
 
     def check_positions(self, envelope: CabinEnvelope) -> None:
-        for layout in (self.speaker_layout, self.mic_array_layout, self.arbitrary_devices):
+        for name in ("speaker_layout", "mic_array_layout", "arbitrary_devices"):
+            layout = getattr(self, name)
             if isinstance(layout, tuple):
-                for device in layout:
-                    device.check_position(envelope)
+                for index, device in enumerate(layout):
+                    with _device_context(name, index):
+                        device.check_position(envelope)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -337,8 +356,10 @@ def load_cabin_spec(path: str | Path) -> CabinSpec:
         if model is TransducerSpec:
             for key, layout in section.items():
                 if isinstance(layout, tuple):
-                    section[key] = tuple(
-                        DeviceSpec(**_checked_fields(d, DeviceSpec)) for d in layout
-                    )
+                    devices = []
+                    for index, entry in enumerate(layout):
+                        with _device_context(key, index):
+                            devices.append(DeviceSpec(**_checked_fields(entry, DeviceSpec)))
+                    section[key] = tuple(devices)
         data[name] = model(**section)
     return CabinSpec(**data)

@@ -138,7 +138,7 @@ The loader validates input ranges. A pose can still fail a clearance or triangle
 
 #### Device poses
 
-Each `DeviceSpec` contains two three-component arrays.
+Each `DeviceSpec` contains two three-component arrays. For explicit layouts, validation errors identify the zero-based entry. For example, `transducers.mic_array_layout[1].position_m` refers to the position of the second microphone.
 
 ```json
 {"position_m": [0.52, -0.22, 0.85], "orientation_deg": [0, 0, 90]}
