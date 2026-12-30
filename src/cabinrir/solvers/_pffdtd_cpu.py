@@ -144,7 +144,7 @@ def check_stencil(
         raise ValueError("interpolation weights do not reconstruct the point")
 
 
-def check_energy(energy: np.ndarray, losses: np.ndarray, work: np.ndarray, first: int) -> float:
+def check_balance(energy: np.ndarray, losses: np.ndarray, work: np.ndarray, first: int) -> None:
     """H[n] is measured before update n, work and loss are cumulative through n-1."""
     if (
         energy.ndim != 1
@@ -156,11 +156,17 @@ def check_energy(energy: np.ndarray, losses: np.ndarray, work: np.ndarray, first
         or work[-1] <= 0
         or np.any(work[first:] != work[-1])
         or np.any(np.diff(losses) < 0)
-        or energy[-1] >= energy[first]
         or np.max(np.diff(energy[first:])) > 1e-9 * energy[first]
         or np.max(np.abs(energy + losses[:-1] - work[:-1])) > 1e-8 * work[-1]
     ):
         raise ValueError("invalid energy, post-drive growth or energy imbalance")
+
+
+def check_energy(energy: np.ndarray, losses: np.ndarray, work: np.ndarray, first: int) -> float:
+    """A cabin run also requires net decay over the observation window."""
+    check_balance(energy, losses, work, first)
+    if energy[-1] >= energy[first]:
+        raise ValueError("no net energy decay after the drive")
     return float(energy[-1] / energy[first])
 
 
