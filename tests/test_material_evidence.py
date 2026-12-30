@@ -21,6 +21,14 @@ def test_panel_predictions() -> None:
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
 
 
+def test_automotive_trim_predictions() -> None:
+    table = SCRIPT["trim_comparison"]()
+    assert "A1 normal | 0.1210 | 0.3093 | 0.6113" in table
+    assert "B1 normal | 0.0992 | 0.2711 | 0.6058" in table
+    assert "A1 diffuse | 0.1886 | 0.4108 | 0.6823" in table
+    assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
+
+
 def test_stack_predictions() -> None:
     table = SCRIPT["stack_comparison"]()
     assert "PU18 (10.14 mm) | 0.0498 | 0.0751 | 0.1302 | 0.2136 | 0.2877" in table
