@@ -202,6 +202,26 @@ class MaterialProfile:
                     f"[{_hz(low)}, {_hz(high)}] Hz"
                 )
 
+    def absorption_areas(
+        self, area_by_tag_m2: Mapping[str, float], frequencies_hz: ArrayLike, *, air: Air = Air()
+    ) -> dict[str, NDArray[np.float64]]:
+        """Equivalent absorption area in m² per exposed tag under diffuse incidence."""
+        if not isinstance(area_by_tag_m2, Mapping):
+            raise ValueError("area_by_tag_m2 must map exposed tags to positive areas")
+        grid = _frequency_grid(frequencies_hz)
+        contributions = {}
+        for tag in self.exposed_tags(area_by_tag_m2):
+            area = _positive(f"{tag} area in m²", area_by_tag_m2[tag])
+            self.check_source_bands(tag, grid, include_scattering=False)
+            try:
+                alpha = self.surfaces[tag].model.diffuse_absorption(grid, air=air)
+            except ValueError as exc:
+                raise ValueError(f"{tag}: {exc}") from exc
+            if not np.all((0 <= alpha) & (alpha <= 1)):
+                raise ValueError(f"{tag}: diffuse absorption must be finite and in [0, 1]")
+            contributions[tag] = area * alpha
+        return contributions
+
     def to_dict(self) -> dict[str, Any]:
         """Return a fresh JSON-compatible profile, including the backing model type."""
         sources = {}

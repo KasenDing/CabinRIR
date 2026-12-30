@@ -81,3 +81,12 @@ def test_scarf_airflow_resistance_and_occupant_layer() -> None:
     assert "Scarf at 0.09 m/s | 0.00514 | 56.9 | 11,071 (apparent)" in table
     assert "Synthetic occupant | 0.025 | 300 | 12,000 (input)" in table
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
+
+
+def test_hatchback_absorption_areas() -> None:
+    pytest.importorskip("cadquery")
+    pytest.importorskip("trimesh")
+    table = SCRIPT["cabin_comparison"]()
+    assert "fabric | yes | 18.533 | 4.460 | 0.261 | 7.133" in table
+    assert "leather | no | 18.107 | 0.382 | 0.000 | 2.794" in table
+    assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")

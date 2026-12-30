@@ -276,6 +276,19 @@ model sources in the output. A valid profile can still lack coverage at
 one or more solver frequencies. [Tests](../../tests/test_energy_bands.py)
 exercise both seat coverings, the strict Miki endpoints and both sample rates.
 
+### Diffuse absorption area
+
+To identify influential surfaces, pass the exposed areas from a verified cabin and a frequency vector in Hz. The [hatchback comparison](../context/MATERIAL_CHECKS.md#how-seat-trim-changes-the-hatchback-estimate) rebuilds each seat and driver state.
+
+```python
+areas = profile.absorption_areas(cabin.report.area_by_tag_m2, [500, 1000, 2000])
+total_m2 = sum(areas.values())
+```
+
+For each locally reacting surface, let *z* = *Z*ₙ / (ρ₀ *c*₀) and *u* = cos θ. The model's `diffuse_absorption` integrates 2*u* (1 − |(*uz* − 1) / (*uz* + 1)|²) from grazing to normal incidence. The factor 2*u* accounts for projected flux and solid angle. Substitute *u* = *t*² for finer resolution near grazing and use 64-point Gauss–Legendre quadrature on [0, 1]. Multiplication by exposed area gives equivalent absorption area in m² at each input frequency, in order.
+
+Only model and backing source bands constrain this estimate. Scattering redistributes reflected energy and must stay out of the absorption sum. The estimate assumes isotropic incidence and ignores shadowing and modal structure. The [CPU energy inputs](#37-cpu-solver-band-coverage) still use normal incidence.
+
 ## 4. Sampling material profiles
 
 Use [`MaterialBounds`](../../src/cabinrir/materials/randomizer.py) to define a finite set of allowed constructions for each zone. Supply an ordered sequence of complete profiles, the frequencies required by the experiment in Hz and optionally `air=Air(...)`. There is no default population. The design ranges in Section 2 still need verification.

@@ -50,17 +50,40 @@ def trim_comparison() -> str:
         "| Predicted absorption | 500 Hz | 1 kHz | 2 kHz | 3150 Hz | 4 kHz | 5 kHz |",
         "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
-    # For u = cos(incidence), integrate 2u (1 - |R(u)|²) from 0 to 1.
-    nodes, weights = np.polynomial.legendre.leggauss(64)
-    u = (1 + nodes) / 2
-    z = a1.surface_impedance(frequencies, air=air)[:, None] * u / air.z0
-    diffuse = (1 - np.abs((z - 1) / (z + 1)) ** 2) @ (u * weights)
+    diffuse = a1.diffuse_absorption(frequencies, air=air)
     for label, values in (
         ("A1 normal", a1.absorption(frequencies, air=air)),
         ("B1 normal", b1.absorption(frequencies, air=air)),
         ("A1 diffuse", diffuse),
     ):
         rows.append(f"| {label} | " + " | ".join(f"{x:.4f}" for x in values) + " |")
+    return "\n".join(rows)
+
+
+def cabin_comparison() -> str:
+    """Compare the exposed seat surfaces before and after adding the hatchback driver."""
+    from cabinrir.geometry import load_cabin_spec
+    from cabinrir.geometry.interior import build_cabin
+
+    profile = load_material_profile(EXAMPLE)
+    base = load_cabin_spec(EXAMPLE.parents[1] / "vehicles/hatchback.json")
+    rows = [
+        "| Trim | Seated | Surface (m²) | Seat A (m²) | Driver A (m²) | Total A (m²) | Mean α |",
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for trim, seated in product(("fabric", "leather"), (False, True)):
+        spec = replace(base, interior=replace(base.interior, seat_trim_type=trim))
+        cabin = build_cabin(spec, seats=True, occupants=seated, seed=37)
+        areas = cabin.report.area_by_tag_m2
+        contributions = profile.absorption_areas(areas, [1000])
+        surface = sum(areas.values())
+        total = sum(contributions.values())[0]
+        seat = contributions[f"seat_{trim}"][0]
+        driver = contributions["occupant"][0] if seated else 0.0
+        rows.append(
+            f"| {trim} | {'yes' if seated else 'no'} | {surface:.3f} | {seat:.3f} | "
+            f"{driver:.3f} | {total:.3f} | {total / surface:.4f} |"
+        )
     return "\n".join(rows)
 
 
@@ -188,6 +211,9 @@ def jute_comparison(path: Path) -> str:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jute-csv", type=Path, help="numeric S1 Data cells A3:D2878, no headers")
+    parser.add_argument(
+        "--cabin", action="store_true", help="include hatchback areas (geometry extra)"
+    )
     args = parser.parse_args()
     print(panel_comparison())
     print("\n" + trim_comparison())
@@ -195,6 +221,11 @@ if __name__ == "__main__":
     print("\n" + facing_comparison())
     print("\n" + textile_comparison())
     print("\n" + scarf_comparison())
+    if args.cabin:
+        try:
+            print("\n" + cabin_comparison())
+        except ImportError as exc:
+            parser.error(f'{exc}. Install with python -m pip install -e ".[geometry]"')
     if args.jute_csv:
         try:
             print("\n" + jute_comparison(args.jute_csv))
