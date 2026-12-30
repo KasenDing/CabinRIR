@@ -20,7 +20,10 @@ def _build_shell(spec: CabinSpec, args: argparse.Namespace) -> None:
     if args.output:
         shell.export_obj(args.output)
     report = shell.report
-    print(f"Empty sedan | {report.triangle_count} triangles | air volume {report.volume_m3:.6f} m³")
+    print(
+        f"Empty {spec.body_class} | {report.triangle_count} triangles | "
+        f"air volume {report.volume_m3:.6f} m³"
+    )
     print(
         f"Minimum edge {report.minimum_edge_m:.6f} m | altitude {report.minimum_altitude_m:.6f} m"
     )
@@ -33,7 +36,7 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     validate = commands.add_parser("validate", help="Check a JSON or YAML cabin specification")
     validate.add_argument("path", type=Path)
-    build = commands.add_parser("build-shell", help="Build and verify an empty sedan on CPU")
+    build = commands.add_parser("build-shell", help="Build and verify an empty cabin on CPU")
     build.add_argument("path", type=Path)
     build.add_argument("--seed", type=int, default=0, help="Reproducibility seed (default 0)")
     build.add_argument("--c0", type=float, default=343.0, help="Sound speed in m/s (default 343)")

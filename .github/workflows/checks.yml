@@ -41,5 +41,9 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install ".[dev,geometry]"
-      - run: python -m cabinrir build-shell configs/vehicles/sedan.json
+      - name: Build and verify all empty cabins
+        run: |
+          for file in configs/vehicles/*.json; do
+            python -m cabinrir build-shell "$file"
+          done
       - run: python -m pytest tests/test_shell.py

@@ -16,7 +16,8 @@ import numpy as np
 from cabinrir.geometry.shell import CabinShell, build_shell
 from cabinrir.geometry.verify import SHELL_TAGS, verify_shell
 
-SEDAN = Path(__file__).resolve().parents[1] / "configs/vehicles/sedan.json"
+VEHICLES = Path(__file__).resolve().parents[1] / "configs/vehicles"
+SEDAN = VEHICLES / "sedan.json"
 
 
 @pytest.fixture(scope="module")
@@ -29,7 +30,10 @@ def shell(spec: CabinSpec) -> CabinShell:
     return build_shell(spec, seed=42)
 
 
-def test_verified_cavity(spec: CabinSpec, shell: CabinShell) -> None:
+@pytest.mark.parametrize("preset", ["sedan", "hatchback", "suv", "mpv_3row", "pickup", "coupe"])
+def test_verified_cavity(preset: str) -> None:
+    spec = load_cabin_spec(VEHICLES / f"{preset}.json")
+    shell = build_shell(spec)
     env = spec.envelope
     mesh, report = shell.mesh, shell.report
     assert mesh.is_watertight and mesh.is_winding_consistent
@@ -42,17 +46,30 @@ def test_verified_cavity(spec: CabinSpec, shell: CabinShell) -> None:
     assert len(shell.tags) == report.triangle_count == len(mesh.faces)
     assert set(report.area_by_tag_m2) == SHELL_TAGS
     assert sum(report.area_by_tag_m2.values()) == pytest.approx(mesh.area)
+    deck = 0.2 * env.cabin_height if env.cargo_coupled else 0.0
     assert report.area_by_tag_m2["carpet"] == pytest.approx(
-        env.cabin_length * env.cabin_width_shoulder
+        (env.cabin_length + deck) * env.cabin_width_shoulder
     )
     assert report.minimum_edge_m >= spec.minimum_feature_size_m()
     assert report.minimum_altitude_m >= spec.minimum_feature_size_m()
+    _check_semantics_and_rake(spec, shell)
 
 
-def test_semantics_and_rake(spec: CabinSpec, shell: CabinShell) -> None:
+def _check_semantics_and_rake(spec: CabinSpec, shell: CabinShell) -> None:
     mesh = shell.mesh
     tags = np.array(shell.tags)
-    assert np.allclose(mesh.triangles[tags == "carpet", :, 2], 0)
+    env = spec.envelope
+    carpet = mesh.triangles[tags == "carpet"]
+    if env.cargo_coupled:
+        deck = 0.2 * env.cabin_height
+        start = env.cabin_length - env.cargo_length
+        # The vertical riser ends at the deck. No wall separates the air above it.
+        riser = mesh.triangles[np.all(np.isclose(mesh.triangles[:, :, 0], start), axis=1)]
+        assert len(riser) and riser[:, :, 2].max() == pytest.approx(deck)
+        load_floor = carpet[np.all(np.isclose(carpet[:, :, 2], deck), axis=1)]
+        assert np.ptp(load_floor[:, :, 0]) == pytest.approx(env.cargo_length)
+    else:
+        assert np.allclose(carpet[:, :, 2], 0)
     assert np.allclose(mesh.triangles[tags == "dashboard_trim", :, 0], 0)
     front = mesh.face_normals[tags == "glass_windshield"]
     rear = mesh.face_normals[(tags == "glass_side_rear") & (mesh.face_normals[:, 0] < -0.1)]
@@ -66,6 +83,28 @@ def test_semantics_and_rake(spec: CabinSpec, shell: CabinShell) -> None:
     roof = mesh.triangles[tags == "headliner", :, 2]
     assert roof.max() == pytest.approx(spec.envelope.cabin_height)
     assert np.ptp(roof) == pytest.approx(spec.envelope.roof_arch_height)
+
+
+@pytest.mark.parametrize("preset", ["hatchback", "suv", "mpv_3row"])
+def test_cargo_depth_and_volume(preset: str) -> None:
+    spec = load_cabin_spec(VEHICLES / f"{preset}.json")
+    env = spec.envelope
+    passenger_length = env.cabin_length - env.cargo_length
+    sealed = replace(env, cabin_length=passenger_length, cargo_coupled=False, cargo_length=0)
+    passenger = build_shell(replace(spec, envelope=sealed))
+    coupled = build_shell(spec)
+    assert coupled.mesh.extents[0] - passenger.mesh.extents[0] == pytest.approx(env.cargo_length)
+    assert coupled.report.volume_m3 > passenger.report.volume_m3
+
+    # At fixed overall length the raised load floor displaces a rectangular
+    # block of air. A longer bay moves the step forward by the same distance.
+    shorter = replace(env, cargo_length=env.cargo_length - 0.1)
+    changed = build_shell(replace(spec, envelope=shorter))
+    assert changed.mesh.extents[0] == pytest.approx(env.cabin_length)
+    floor = changed.mesh.vertices[np.isclose(changed.mesh.vertices[:, 2], 0)]
+    assert floor[:, 0].max() == pytest.approx(passenger_length + 0.1)
+    displaced = 0.1 * env.cabin_width_shoulder * 0.2 * env.cabin_height
+    assert changed.report.volume_m3 - coupled.report.volume_m3 == pytest.approx(displaced)
 
 
 def test_reproducible_and_parametric(spec: CabinSpec, shell: CabinShell) -> None:
@@ -129,12 +168,9 @@ def test_unrounded_feature_floor(spec: CabinSpec, shell: CabinShell) -> None:
 
 
 def test_unsupported_inputs(spec: CabinSpec) -> None:
-    with pytest.raises(ValueError, match="sedan"):
-        build_shell(replace(spec, body_class="coupe"))
-    with pytest.raises(ValueError, match="sealed cargo"):
-        build_shell(
-            replace(spec, envelope=replace(spec.envelope, cargo_coupled=True, cargo_length=0.5))
-        )
+    shallow = replace(spec.envelope, cargo_coupled=True, cargo_length=0.01)
+    with pytest.raises(ValueError, match="cargo_length"):
+        build_shell(replace(spec, envelope=shallow))
     with pytest.raises(ValueError, match="roof arc"):
         build_shell(replace(spec, envelope=replace(spec.envelope, cabin_length=1.7)))
     with pytest.raises(ValueError, match="seed"):

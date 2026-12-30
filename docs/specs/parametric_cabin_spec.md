@@ -45,13 +45,16 @@ The validator supports the inclusive ranges below to catch unit errors such as a
 | `cargo_coupled` | `bool` | `true` / `false` | Whether cargo air volume communicates with the passenger space |
 | `cargo_length` | `m` | `0.00 – 1.10` | Acoustically coupled rear cargo depth when `cargo_coupled=true` |
 
-#### Empty sedan shell
+#### Empty cabin shells
 
-The [builder](../../src/cabinrir/geometry/shell.py) accepts a sedan with sealed cargo. It uses the following modeling assumptions for the [synthetic example](../../configs/vehicles/sedan.json).
+The [builder](../../src/cabinrir/geometry/shell.py) uses the same construction for all [six synthetic presets](../../configs/vehicles). It validates any layout fields but omits seats, occupants, devices and interior blocks from the mesh.
 
-- A rectangular floor extends from the firewall to the rear bulkhead at shoulder width. The window sill is at 55% of the cabin height. Above it, the width narrows linearly to the specified roof width at the apex.
-- The front and rear glass rise at their configured angles to the cabin height minus the roof arch height. A circular arc through the two glass tops and the central crown is sampled at six equal intervals. Matching transverse sections keep the glass and roof edges aligned. Combinations that leave insufficient roof span are rejected.
-- The floor uses `carpet`, the firewall uses `dashboard_trim` and the side and rear lower panels use `door_panel`. The windshield uses `glass_windshield`, the remaining glass uses `glass_side_rear` and the roof uses `headliner`. There are no internal obstacles or air gaps in this model.
+- The floor spans the shoulder width. The window sill sits at 55% of cabin height. Above it, the width narrows linearly to the specified roof width at the apex. Four equal intervals along the sill keep the mesh independent of the rear glass projection on steep tailgates.
+- The front and rear glass rise at their configured angles to the cabin height minus the roof arch height. A circular arc through the glass tops and crown uses six equal chords, or four if the end chord's X projection would fall below the feature floor. The builder rejects insufficient roof span and checks the final triangles in either case.
+- Sealed cabins have a flat floor at Z = 0. A coupled bay starts at X = `cabin_length - cargo_length`. A step raises the load floor to 20% of cabin height, a synthetic assumption shared by all coupled presets. Air flows freely above the step to the tailgate. The floor, step and load floor use `carpet`.
+- The firewall uses `dashboard_trim` and the side and rear lower panels use `door_panel`. The windshield uses `glass_windshield`, the remaining glass uses `glass_side_rear` and the roof uses `headliner`.
+
+For example, the hatchback has a 1.90 m passenger floor and a 0.42 m bay within its 2.32 m envelope. To model the same passenger length with sealed cargo, set `cabin_length` to 1.90 m, `cargo_coupled` to `false` and `cargo_length` to 0. At fixed total length, extending the bay shortens the passenger floor and removes air equal to the extra depth times the shoulder width times the step height.
 
 Use `build_shell(spec, seed=0, c0=343.0)` from `cabinrir.geometry.shell`. The fixed shape makes no random draws. The result contains a Trimesh mesh, one tag per face in mesh order and a verification report. The CLI accepts the same seed and sound speed via `--seed` and `--c0`. A grouped OBJ preserves face order and tag names.
 
@@ -108,7 +111,7 @@ The [six example configurations](../../configs/vehicles) are synthetic and use t
 | `sedan` | `2.6 – 3.3 m³` | 2 | `false` | `25 – 32°` | Standard passenger car baseline |
 | `hatchback` | `2.4 – 3.0 m³` | 2 | `true` | `45 – 60°` | Compact ICE/EV hatchbacks |
 | `suv` | `3.2 – 4.2 m³` | 2 | `true` | `60 – 75°` | Mid-size 5-seat SUV |
-| `mpv_3row` | `4.5 – 6.0 m³` | 3 | `true` | `75 – 85°` | 7/8-seat minivan (aligns with `In-Car McVAMPIRE`) |
+| `mpv_3row` | `4.5 – 6.0 m³` | 3 | `true` | `75 – 85°` | 7/8-seat minivan |
 | `pickup` | `2.5 – 3.2 m³` | 2 | `false` | `82 – 88°` | Crew-cab pickup (vertical rear glass reflection) |
 | `coupe` | `1.9 – 2.5 m³` | 2 | `false` | `20 – 26°` | Low roofline, steep windshield, compact rear zone |
 
