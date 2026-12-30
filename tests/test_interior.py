@@ -1,4 +1,4 @@
-"""Checks for the dashboard, center console and B-pillar trim."""
+"""Checks for the dashboard, center console and optional pillar trim."""
 
 import json
 import subprocess
@@ -72,6 +72,50 @@ def test_displaced_air_and_tags(preset: str) -> None:
     ):
         on_plane = np.isclose(axis, value)
         assert on_plane.any() and np.allclose(normals[on_plane], direction)
+
+
+@pytest.mark.parametrize("preset", PRESETS)
+@pytest.mark.parametrize("with_b", [False, True])
+def test_a_pillar_trim(preset: str, with_b: bool) -> None:
+    spec = load_cabin_spec(VEHICLES / f"{preset}.json")
+    env, layout = spec.envelope, spec.interior
+    assert layout is not None
+    if with_b:
+        layout = replace(layout, b_pillar_depth=0.09)
+    occupied = with_b and preset == "coupe"
+    original = build_cabin(replace(spec, interior=layout), occupants=occupied, c0=343.2).report
+    width, depth = layout.pillar_width, 0.10 if with_b else 0.09
+    trimmed = replace(spec, interior=replace(layout, a_pillar_depth=depth))
+    cabin = build_cabin(trimmed, occupants=occupied, c0=343.2)
+    mesh, report = cabin.mesh, cabin.report
+    assert mesh.is_watertight and mesh.is_winding_consistent and mesh.volume < 0
+    floor = spec.minimum_feature_size_m(c0=343.2)
+    assert min(report.minimum_edge_m, report.minimum_altitude_m) >= floor
+
+    # Each cut removes a tetrahedron with a right triangle on the dashboard.
+    rise = env.cabin_height - env.sill_height - env.roof_arch_height
+    run = rise / np.tan(np.radians(env.windshield_rake_deg))
+    taper = (env.cabin_width_shoulder - env.cabin_width_roof) / 2
+    inset = taper * rise / (env.cabin_height - env.sill_height)
+    displaced = width * depth * rise / 3
+    assert original.volume_m3 - report.volume_m3 == pytest.approx(displaced, abs=1e-9)
+    expected = original.area_by_tag_m2.copy()
+    expected["dashboard_trim"] -= width * depth
+    expected["glass_windshield"] -= depth * np.hypot(run, rise)
+    expected["glass_side_rear"] -= width * np.hypot(inset, rise)
+    expected["door_panel"] += np.linalg.norm(
+        np.cross([width, depth, 0], [run, depth - inset, rise])
+    )
+    assert report.area_by_tag_m2 == pytest.approx(expected, abs=1e-9)
+
+
+@pytest.mark.parametrize("depth", [0.06, 0.67])
+def test_a_pillar_rejects_short_cut_or_narrow_windshield(depth: float) -> None:
+    spec = load_cabin_spec(VEHICLES / "coupe.json")
+    assert spec.interior is not None
+    layout = replace(spec.interior, a_pillar_depth=depth)
+    with pytest.raises(ValueError, match="A-pillar.*minimum feature size"):
+        build_cabin(replace(spec, interior=layout), c0=343.2)
 
 
 @pytest.mark.parametrize("preset, occupied", [(p, True) for p in PRESETS] + [("coupe", False)])
@@ -210,18 +254,19 @@ def test_invalid_inputs() -> None:
         build_cabin(spec, c0=360.0)
 
 
-def test_b_pillar_cli(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("pillar", ["A", "B"])
+def test_pillar_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], pillar: str
 ) -> None:
     from cabinrir.__main__ import main
 
     data = load_cabin_spec(VEHICLES / "hatchback.json").to_dict()
-    data["interior"]["b_pillar_depth"] = 0.09
+    data["interior"][f"{pillar.lower()}_pillar_depth"] = 0.09
     path = tmp_path / "trim.json"
     path.write_text(json.dumps(data), encoding="utf-8")
     monkeypatch.setattr(sys, "argv", ["cabinrir", "build-shell", str(path), "--interior"])
     main()
-    assert "hatchback with dashboard, console and B-pillar trim" in capsys.readouterr().out
+    assert f"hatchback with dashboard, console and {pillar}-pillar trim" in capsys.readouterr().out
 
 
 def test_interior_cli(tmp_path: Path) -> None:

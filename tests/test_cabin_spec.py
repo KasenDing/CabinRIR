@@ -133,17 +133,21 @@ def test_required_and_unknown_fields(
         load_cabin_spec(path)
 
 
-def test_optional_b_pillar_depth(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("field", "width"),
+    [("a_pillar_depth", "cabin_width_shoulder"), ("b_pillar_depth", "cabin_width_roof")],
+)
+def test_optional_pillar_depth(tmp_path: Path, field: str, width: str) -> None:
     spec = load_cabin_spec(VEHICLES / "hatchback.json")
     assert spec.interior is not None
     data = spec.to_dict()
-    assert "b_pillar_depth" not in data["interior"]
-    data["interior"]["b_pillar_depth"] = 0.09
+    assert field not in data["interior"]
+    data["interior"][field] = 0.09
     path = tmp_path / "trim.json"
     path.write_text(json.dumps(data), encoding="utf-8")
     restored = load_cabin_spec(path)
     assert restored.to_dict() == data
-    assert restored == replace(spec, interior=replace(spec.interior, b_pillar_depth=0.09))
+    assert restored == replace(spec, interior=replace(spec.interior, **{field: 0.09}))
 
     for depth in (
         False,
@@ -152,7 +156,7 @@ def test_optional_b_pillar_depth(tmp_path: Path) -> None:
         "0.10",
         float("inf"),
         float("nan"),
-        spec.envelope.cabin_width_roof / 2,
+        getattr(spec.envelope, width) / 2,
     ):
-        with pytest.raises(ValueError, match="b_pillar_depth"):
-            replace(spec, interior=replace(spec.interior, b_pillar_depth=depth))
+        with pytest.raises(ValueError, match=field):
+            replace(spec, interior=replace(spec.interior, **{field: depth}))

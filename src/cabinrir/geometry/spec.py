@@ -94,6 +94,7 @@ class InteriorSpec:
     console_width: float
     console_height: float
     pillar_width: float
+    a_pillar_depth: float | None = None
     b_pillar_depth: float | None = None
 
     @property
@@ -143,10 +144,12 @@ class InteriorSpec:
             ("pillar_width", 0.08, 0.14),
         ):
             _check_range(f"interior.{name}", getattr(self, name), low, high, "m")
-        if self.b_pillar_depth is not None:
-            _check_number("interior.b_pillar_depth", self.b_pillar_depth, "m")
-            if self.b_pillar_depth <= 0:
-                raise ValueError("interior.b_pillar_depth must be positive in m")
+        for name in ("a_pillar_depth", "b_pillar_depth"):
+            depth = getattr(self, name)
+            if depth is not None:
+                _check_number(f"interior.{name}", depth, "m")
+                if depth <= 0:
+                    raise ValueError(f"interior.{name} must be positive in m")
         if self.row3_x is not None:
             _check_range("interior.row3_x", self.row3_x, 2.40, 2.85, "m")
         if self.seat_center_y is not None:
@@ -168,6 +171,11 @@ class InteriorSpec:
 
     def check_clearance(self, envelope: CabinEnvelope) -> None:
         """Check reference points and actual seat slides against the passenger space."""
+        if (
+            self.a_pillar_depth is not None
+            and self.a_pillar_depth >= envelope.cabin_width_shoulder / 2
+        ):
+            raise ValueError("interior.a_pillar_depth must be less than half the shoulder width")
         if self.b_pillar_depth is not None and self.b_pillar_depth >= envelope.cabin_width_roof / 2:
             raise ValueError("interior.b_pillar_depth must be less than half the roof width")
         if self.seat_center_y is not None and any(

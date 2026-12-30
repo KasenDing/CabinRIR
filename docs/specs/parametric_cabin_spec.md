@@ -78,12 +78,13 @@ Seat order runs front to rear and from vehicle left (negative Y) to right within
 | `seat_trim_type` | `enum` | `fabric` / `leather` | Switches seat boundary impedance model |
 | `dash_depth` | `m` | `0.45 – 0.70` | Longitudinal intrusion of dashboard from firewall |
 | `console_width` / `console_height` | `m` | `0.18–0.32` / `0.25–0.45` | Center console & armrest divider dimensions |
-| `pillar_width` | `m` | `0.08 – 0.14` | Width along X at the sill for optional B-pillar trim |
+| `pillar_width` | `m` | `0.08 – 0.14` | Width along X at the sill for pillar trim |
+| `a_pillar_depth` | `m` | Optional, positive | Lateral cut at each lower windshield corner |
 | `b_pillar_depth` | `m` | Optional, positive | Lateral projection into the cabin on each side |
 
 #### Dashboard and center console
 
-Use `build_cabin(spec, seed=0, c0=343.0)` from [`cabinrir.geometry.interior`](../../src/cabinrir/geometry/interior.py) or pass `--interior` to `build-shell`. Both require a validated `interior` section. The result has the same mesh, tag and report format as `build_shell`, with the space occupied by two rectangular blocks removed. Seats, occupants and [B-pillar trim](#optional-b-pillar-trim) are optional. Device points do not displace air.
+Use `build_cabin(spec, seed=0, c0=343.0)` from [`cabinrir.geometry.interior`](../../src/cabinrir/geometry/interior.py) or pass `--interior` to `build-shell`. Both require a validated `interior` section. The result has the same mesh, tag and report format as `build_shell`, with the space occupied by two rectangular blocks removed. Seats, occupants, [A-pillar trim](#optional-a-pillar-trim) and [B-pillar trim](#optional-b-pillar-trim) are optional. Device points do not displace air.
 
 - The dashboard fills the shoulder width from the firewall to X = `dash_depth` and from the floor to the sill at 55% of cabin height. This approximation omits under-dash footwells.
 - The center console starts at the dashboard and ends halfway between the first two row references. Seat slide offsets leave this fixed trim in place. The console is centered on Y = 0 and rises from the floor to `console_height` across the specified `console_width`.
@@ -98,9 +99,43 @@ dash_depth * cabin_width_shoulder * (0.55 * cabin_height)
 
 The builder divides the dashboard face at each console side before sewing the air boundary in CadQuery. This avoids thin triangles across the console opening. [Interior tests](../../tests/test_interior.py) compare the displaced volume with the formula for all six presets, check the hatchback against an independent Boolean cut and vary the three trim dimensions over 100 seeds.
 
+#### Optional A-pillar trim
+
+Set `interior.a_pillar_depth` to cut the two corners where the windshield meets the dashboard and side glass. Measure `pillar_width` along X on the side window and the depth along Y on the windshield. Each cut forms a diagonal on the dashboard. Join its endpoints to the original upper windshield corner to form one `door_panel` triangle per side. This [synthetic taper](../adr/0009-windshield-trim.md) leaves the headliner and B-pillar locations unchanged. Use either depth independently or set both.
+
+Both removed legs must meet the [feature floor](#5-automated-watertightness-verification-gate). Depth must be less than half the shoulder width and leave enough glass between the cuts. For width *w*, depth *d* and vertical distance *h* from sill to eave, the two cuts displace *wdh* / 3 m³ and remove *wd* m² of dashboard. With the configured hatchback driver and 90 mm A-pillar depth, the air volume falls from 2.508657 to 2.507338 m³ at 343.2 m/s. Including the 90 mm B pillars gives 2.498405 m³.
+
+Check the [front pillar microphones](#headrest-and-front-pillar-pairs) without changing their positions. This example uses the geometry, materials and rendering dependencies for the [offline wave placement check](pffdtd_scene.md#check-point-clearance-offline). No external engine is needed.
+
+```python
+from dataclasses import replace
+from pathlib import Path
+
+from cabinrir.geometry import load_cabin_spec, pillar_microphones
+from cabinrir.geometry.interior import build_cabin
+from cabinrir.solvers.pffdtd_adapter import wave_clearance
+
+for path in sorted(Path("configs/vehicles").glob("*.json")):
+    spec = load_cabin_spec(path)
+    layout = replace(spec.interior, a_pillar_depth=0.09)
+    trimmed = replace(spec, interior=layout)
+    cabin = build_cabin(trimmed, c0=343.2)
+    points = wave_clearance(
+        cabin,
+        spec=trimmed,
+        source_positions=[[1.26, 0, 0.74]],
+        receiver_positions=[p.position_m for p in pillar_microphones(trimmed)],
+    )
+    print(path.stem, round(1000 * points[1].gap_m, 2), points[1].supported_ppw(fcc=False))
+```
+
+For this dashboard and console comparison, the left and right microphones have equal clearance. The nearest surface can be the side glass or the trim. At 90 mm depth the gaps are 57.74 mm (coupe), 58.75 mm (hatchback), 55.59 mm (three-row MPV), 53.72 mm (pickup), 58.04 mm (sedan) and 56.80 mm (SUV). All six pass the Cartesian distance check at 10 and 12 PPW. Only the hatchback also passes at 8 PPW. Check the complete scene and voxelized stencils before simulation.
+
+To check the acoustic effect, repeat the [occupied 4 × 2 hybrid example](crossover.md#render-an-experimental-hybrid-array) with only `a_pillar_depth=0.09` changed, keeping the configured devices and using a new output file. On the 10 PPW grid, the direct, first- and second-order counts remained 4, 29 and 69. The specular pressure traces also matched through order two. The full array changed by 6.62% in ℓ₂ relative to the original array. For S4/M1 the [minimum coherent fraction](crossover.md#inspect-cancellation-before-replay) fell from 0.05488 to 0.01320 at 1524 Hz. This comparison includes the voxelized geometry and a new patch of `door_panel` material. The [grid sensitivity](crossover.md#resolve-the-s4m1-dip-by-reflection-order) limits conclusions about the depth of the dip.
+
 #### Optional B-pillar trim
 
-Set `interior.b_pillar_depth` to project a pair of trim panels from the side glass toward the center of the cabin. Omit the field to recover the original uninterrupted windows. The [decision](../adr/0008-b-pillar-trim.md) keeps this choice with the spec so a saved run records the dimensions. Use the geometry extra for this example. The 90 mm depth is a synthetic test input. With a saved spec, `build-shell --interior` includes the trim and `build-shell` alone still produces an empty envelope.
+Set `interior.b_pillar_depth` to project a pair of trim panels from the side glass toward the center of the cabin. Omit both pillar depths to recover the original uninterrupted windows. The [decision](../adr/0008-b-pillar-trim.md) keeps this choice with the spec so a saved run records the dimensions. Use the geometry extra for this example. The 90 mm depth is a synthetic test input. With a saved spec, `build-shell --interior` includes the trim and `build-shell` alone still produces an empty envelope.
 
 ```python
 from dataclasses import replace
@@ -117,7 +152,7 @@ for case in (spec, trimmed):
 
 With the configured driver, the hatchback's air volume changes from 2.508657 to 2.499724 m³. The exposed `door_panel` area increases from 2.853600 to 3.170241 m². The [interior tests](../../tests/test_interior.py) check the same projection on all six occupied presets and on the coupe without seats.
 
-The two posts extend from the sill to the faceted roof. A and C pillars and the structure below the sill remain outside the model. The [front pillar microphones](#headrest-and-front-pillar-pairs) are separate point placements.
+The two posts extend from the sill to the faceted roof. C pillars and the structure below the sill remain outside this construction. The [front pillar microphones](#headrest-and-front-pillar-pairs) are separate point placements.
 
 1. Along X center a sill segment of width `pillar_width` at the midpoint of `row1_x` and `row2_x`. Seat slide leaves the sill footprint fixed.
 2. Choose the roof chord whose X midpoint is nearest to the sill center. On a tie take the front chord. For a chord spanning less than twice the sill width along X, use the entire chord. Otherwise measure one sill width along X from its nearer endpoint. This allows a sloped pillar in a short cabin. The upper width and rake depend on the roof discretization.
@@ -225,7 +260,7 @@ The resolver checks the envelope. The [mesh tests](../../tests/test_occupants.py
 Use these [placement functions](../../src/cabinrir/geometry/layouts.py) to [render an explicit two-by-two array](rendering.md#headrest-speakers-to-pillar-microphones). Both return tuples of `DeviceSpec` in vehicle left-to-right order. The count presets stay unchanged. Regenerate the tuples after changing dimensions or moving a seat. Saved poses are fixed coordinates.
 
 - `headrest_speakers(spec, seat_index=0)` selects one seat in zero-based occupant mask order, including vacant seats. The two points face forward (yaw 180°). They sit 0.05 m forward of the headrest face at mid-height and ±0.065 m from the seat centerline. The face follows the [seat dimensions](../../src/cabinrir/geometry/_seat_frame.py), including individual seat travel, recline and the backrest height limit under the rear glass.
-- `pillar_microphones(spec)` places points near the front glass edges halfway up from sill to eave. At that height, move rearward from the windshield by 0.06 m divided by the sine of its rake, giving 0.06 m normal clearance. Move each point inward 0.06 m along Y from the local side glass. Yaw is +90° on the left and −90° on the right. This uses the existing glass geometry. No pillar solid or recess is added.
+- `pillar_microphones(spec)` places points near the front glass edges halfway up from sill to eave. At that height, move rearward from the windshield by 0.06 m divided by the sine of its rake, giving 0.06 m normal clearance. Move each point inward 0.06 m along Y from the local side glass. Yaw is +90° on the left and −90° on the right. The placement follows the original glass. Enabling [A-pillar trim](#optional-a-pillar-trim) changes the clearance without moving either point.
 
 On all six presets with seats alone and with their configured occupants, the [mesh checks](../../tests/test_occupants.py) place every headrest pair and both microphones in cabin air. Minimum surface distances exceed 0.047 m for the speakers and 0.057 m for the microphones. Check custom layouts and the intended wave grid separately.
 
