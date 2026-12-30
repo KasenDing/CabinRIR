@@ -1,4 +1,4 @@
-"""Omnidirectional PFFDTD bursts on verified cabins using a separate CPU environment."""
+"""Omnidirectional PFFDTD point responses on verified cabins using a separate CPU environment."""
 
 from __future__ import annotations
 
@@ -10,13 +10,14 @@ from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, ClassVar, Literal
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from ..materials import Air, MaterialProfile
 from . import _pffdtd_cpu as cpu
+from . import _wave_signal as wave
 from ._arrays import xyz_rows
 from ._pffdtd_cpu import BAND, C0, DURATION, ERROR_LIMIT, FMAX, grid_folder
 from .pffdtd_boundary import fit_profile
@@ -34,6 +35,30 @@ class BurstResponse:
     time_step_s: float
     direction: Literal["forward", "reciprocal"]
     energy_fraction: NDArray[np.float64]
+
+
+@dataclass(frozen=True)
+class WaveBandResponse:
+    """Scalar point responses for a delayed, band-limited digital impulse.
+
+    Native traces include the resampler lookahead. Both clocks keep physical
+    [source, receiver, sample] order. Energy fractions use excitation order.
+    """
+
+    native_samples: NDArray[np.float64]
+    native_time_step_s: float
+    direction: Literal["forward", "reciprocal"]
+    energy_fraction: NDArray[np.float64]
+    latency_s: ClassVar[float] = wave.LATENCY_S
+    passband_hz: ClassVar[tuple[int, int]] = wave.PASSBAND_HZ
+
+    def at_rate(self, sample_rate_hz: int) -> NDArray[np.float64]:
+        """Return 80 ms of impulse weights at 16 or 48 kHz, including 15 ms latency."""
+        if type(sample_rate_hz) is not int or sample_rate_hz not in (16000, 48000):
+            raise ValueError("sample_rate_hz must be 16000 or 48000")
+        if not np.isfinite(self.native_samples).all():
+            raise ValueError("native wave samples must be finite")
+        return wave.resample(self.native_samples, self.native_time_step_s, sample_rate_hz)
 
 
 def _write_materials(
@@ -80,6 +105,7 @@ def _read_response(
     ppw: int,
     fcc: bool,
     reciprocal: bool,
+    duration_s: float = DURATION,
 ) -> BurstResponse:
     with np.load(path, allow_pickle=False) as data:
         if (
@@ -106,7 +132,7 @@ def _read_response(
     if reciprocal:
         samples = samples.swapaxes(0, 1)
     if (
-        samples.shape != (len(sources), len(receivers), int(np.ceil(DURATION / dt)))
+        samples.shape != (len(sources), len(receivers), int(np.ceil(duration_s / dt)))
         or samples.dtype != np.float64
         or not np.isfinite(samples).all()
         or not np.any(samples, axis=-1).all()
@@ -134,6 +160,72 @@ def simulate_burst(
     calling environment. Auto excites the smaller endpoint set, sources on
     ties. Output uses the native grid clock and includes the drive waveform.
     """
+    return _simulate(
+        shell,
+        spec=spec,
+        profile=profile,
+        source_positions=source_positions,
+        receiver_positions=receiver_positions,
+        python_executable=python_executable,
+        pffdtd_root=pffdtd_root,
+        direction=direction,
+        ppw=ppw,
+        fcc=fcc,
+        wave_band=False,
+    )
+
+
+def simulate_wave_band(
+    shell: CabinShell,
+    *,
+    spec: CabinSpec,
+    profile: MaterialProfile,
+    source_positions: ArrayLike,
+    receiver_positions: ArrayLike,
+    python_executable: str | Path,
+    pffdtd_root: str | Path,
+    direction: Literal["auto", "forward", "reciprocal"] = "auto",
+    ppw: int = 8,
+    fcc: bool = False,
+) -> WaveBandResponse:
+    """Run the isolated CPU solver with a 400–1800 Hz passband at 343.2 m/s.
+
+    The drive has unit digital gain in the passband and 15 ms latency.
+    This is a finite scalar response, without absolute pressure calibration.
+    Points and execution direction follow simulate_burst.
+    """
+    native = _simulate(
+        shell,
+        spec=spec,
+        profile=profile,
+        source_positions=source_positions,
+        receiver_positions=receiver_positions,
+        python_executable=python_executable,
+        pffdtd_root=pffdtd_root,
+        direction=direction,
+        ppw=ppw,
+        fcc=fcc,
+        wave_band=True,
+    )
+    return WaveBandResponse(
+        native.samples, native.time_step_s, native.direction, native.energy_fraction
+    )
+
+
+def _simulate(
+    shell: CabinShell,
+    *,
+    spec: CabinSpec,
+    profile: MaterialProfile,
+    source_positions: ArrayLike,
+    receiver_positions: ArrayLike,
+    python_executable: str | Path,
+    pffdtd_root: str | Path,
+    direction: Literal["auto", "forward", "reciprocal"],
+    ppw: int,
+    fcc: bool,
+    wave_band: bool,
+) -> BurstResponse:
     import trimesh
 
     from .pffdtd_scene import export_scene
@@ -152,6 +244,10 @@ def simulate_burst(
         raise ValueError("pffdtd_root must point to the upstream checkout")
     # Preserve the venv interpreter symlink. Resolving it selects the system Python.
     command = [str(Path(python_executable).absolute()), "-B", cpu.__file__, "--ppw", str(ppw)]
+    duration = DURATION
+    if wave_band:
+        command.append("--wave-band")
+        duration = wave.OUTPUT_S + wave.LOOKAHEAD_S
     if fcc:
         command.append("--fcc")
     if reciprocal:
@@ -191,4 +287,6 @@ def simulate_burst(
                 raise RuntimeError(
                     f"PFFDTD worker failed (exit {exc.returncode})\n{detail}"
                 ) from exc
-        return _read_response(root / "response.npz", sources, receivers, ppw, fcc, reciprocal)
+        return _read_response(
+            root / "response.npz", sources, receivers, ppw, fcc, reciprocal, duration
+        )

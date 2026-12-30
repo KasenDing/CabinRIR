@@ -16,7 +16,13 @@ import numpy as np
 from cabinrir.geometry import load_cabin_spec
 from cabinrir.materials import load_material_profile
 from cabinrir.solvers import _pffdtd_cpu as cpu
-from cabinrir.solvers.pffdtd_adapter import _read_response, simulate_burst
+from cabinrir.solvers._wave_signal import drive
+from cabinrir.solvers.pffdtd_adapter import (
+    WaveBandResponse,
+    _read_response,
+    simulate_burst,
+    simulate_wave_band,
+)
 
 if TYPE_CHECKING:
     from cabinrir.geometry.shell import CabinShell
@@ -90,6 +96,7 @@ def test_batch(
         working.append(cwd)
         assert cwd != Path.cwd() and check and kwargs["stderr"] == subprocess.STDOUT
         assert cmd[:3] == [sys.executable, "-B", cpu.__file__]
+        assert "--wave-band" not in cmd
         assert ("--reciprocal" in cmd) == reverse
         assert "--fcc" in cmd and cmd[cmd.index("--ppw") + 1] == "10"
         assert env["PYTHONPATH"] == str(tmp_path / "python")
@@ -124,6 +131,55 @@ def test_batch(
     with pytest.raises(ValueError, match="clearance"):
         simulate_burst(shell, source_positions=[[1.2, 0, 0.01]], **args)
     assert len(working) == 1
+
+
+def test_wave_band_handoff(
+    sedan: tuple["CabinShell", dict[str, object]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shell, settings = sedan
+    args = dict(**settings, source_positions=SOURCES, receiver_positions=RECEIVERS)
+    dt = 0.999 / (16000 * np.sqrt(3))
+    gains = np.array([[0.1, -0.2], [0.3, 0.4], [-0.5, 0.6]])
+    native = np.zeros((3, 2, int(np.ceil(0.0815 / dt))))
+    pulse = drive(dt)
+    native[..., 20 : 20 + pulse.size] = gains[..., None] * pulse
+
+    def worker(cmd: list[str], *, cwd: Path, **kwargs: object) -> None:
+        assert "--wave-band" in cmd and "--reciprocal" in cmd
+        np.savez(
+            cwd / "response.npz",
+            samples=native.swapaxes(0, 1),
+            time_step_s=dt,
+            sources=SOURCES,
+            receivers=RECEIVERS,
+            reciprocal=True,
+            energy_fraction=[0.45, 0.35],
+        )
+
+    monkeypatch.setattr(subprocess, "run", worker)
+    result = simulate_wave_band(shell, **args)
+    assert isinstance(result, WaveBandResponse)
+    assert result.direction == "reciprocal" and result.native_time_step_s == dt
+    assert result.latency_s == 0.015 and result.passband_hz == (400, 1800)
+    np.testing.assert_array_equal(result.native_samples, native)
+    np.testing.assert_array_equal(result.energy_fraction, [0.45, 0.35])
+    for rate in (16000, 48000):
+        output = result.at_rate(rate)
+        assert output.dtype == np.float64 and output.shape == (3, 2, round(0.080 * rate))
+        # The 937.5 Hz bin retains both the filter delay and 20 native ticks of flight.
+        phase = np.exp(-2j * np.pi * 937.5 * (0.015 + 20 * dt))
+        np.testing.assert_allclose(np.fft.rfft(output)[..., 75], gains * phase, rtol=1e-4)
+    for bad in (True, 16000.0, 44100):
+        with pytest.raises(ValueError):
+            result.at_rate(bad)
+
+    result.native_samples[0, 0, 0] = np.nan
+    with pytest.raises(ValueError, match="finite"):
+        result.at_rate(16000)
+
+    native = native[..., :-1]  # Losing even one lookahead sample invalidates the handoff.
+    with pytest.raises(ValueError):
+        simulate_wave_band(shell, **args)
 
 
 def test_worker_failure_preserves_the_error_and_cleans_up(
