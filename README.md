@@ -208,6 +208,8 @@ The shell builder uses CadQuery, NumPy, SciPy and Trimesh. Boundary models requi
 
 [Inspect the In-Car McVAMPIRE archive](docs/context/IN_CAR_MCVAMPIRE.md) with `python scripts/download_mcvampire.py --dry-run`. This works offline. The recordings are distributed separately under CC BY 4.0. The guide explains how to download, verify and inspect them locally.
 
+To evaluate synchronized impulse responses from a single source, install `python -m pip install -e ".[calibration]"` and try the [100 ms synthetic decay](docs/specs/rir_metrics.md#reproduce-a-short-decay). The report includes octave-band decay times, clarity, direct-to-reverberant ratio and inter-microphone coherence.
+
 ## Roadmap
 
 See the [current milestone and acceptance checks](docs/ROADMAP.md#current-milestone) for the next deliverable. The roadmap tracks progress from cabin geometry through materials, simulation and rendering.
@@ -220,6 +222,7 @@ See the [current milestone and acceptance checks](docs/ROADMAP.md#current-milest
 src/cabinrir/geometry/   Cabin inputs, shell generation and mesh checks
 src/cabinrir/materials/  Boundary models and surface material profiles
 src/cabinrir/solvers/    RIRTensor storage and solver interfaces
+src/cabinrir/calibration/  Decay, clarity and inter-microphone metrics
 configs/vehicles/        Example JSON configurations
 configs/materials/       Illustrative profiles with sources and conditions
 tests/                   Python API and command-line checks
