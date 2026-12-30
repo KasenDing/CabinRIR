@@ -25,15 +25,15 @@ All modules strictly enforce **SI units** (`m`, `Hz`, `s`, `Pa·s/m²`, `kg/m³`
 
 ### 3.1 `CabinSpec` (Geometry & Occupancy)
 
-The current [JSON loader](../src/cabinrir/geometry/spec.py) validates `body_class`, `envelope` and `target_transition_hz`. The [geometry specification](specs/parametric_cabin_spec.md) lists supported inputs. YAML, interior geometry, occupants and transducers are planned.
+The [configuration loader](../src/cabinrir/geometry/spec.py) requires `body_class`, `envelope` and `target_transition_hz`. Optional sections describe interiors, occupants and transducers. JSON and optional YAML share the [same validation rules](specs/parametric_cabin_spec.md). The empty sedan builder uses only the envelope and transition frequency once the spec has been validated.
 
 The full contract covers the following inputs.
 
 - `body_class`: `sedan`, `hatchback`, `suv`, `mpv_3row`, `pickup`, or `coupe`.
 - `envelope`: cabin length/width/height, windshield rake, rear glass rake, roof curvature, and cargo coupling flag.
-- `interior`: seat row count (`2` or `3`), seat fore-aft slide, seatback recline, headrest height/width, center console dimensions, dashboard depth, and A/B-pillar widths.
-- `occupants`: per-seat occupancy boolean, torso/head scale, and head yaw/pitch.
-- `transducers`: fixed vehicle loudspeakers (position, normal, enclosure/grille flag), fixed mic arrays, and arbitrary mobile devices (mount, handheld, or lap coordinates and orientations).
+- `interior` describes two or three rows of seats, seat adjustments, headrest height, trim, console dimensions, dashboard depth and pillar width.
+- `occupants` gives a per-seat mask, stature and head yaw/pitch.
+- `transducers` accepts channel presets or explicit positions and orientations for speakers and microphones, plus arbitrary device poses. Grille and enclosure modeling is planned.
 - `target_transition_hz`: sets the minimum geometric feature floor (≥ *c*<sub>0</sub> / (4 · *f*<sub>trans</sub>)).
 
 ### 3.2 `MaterialSpec` (Causal Boundary Physics)
