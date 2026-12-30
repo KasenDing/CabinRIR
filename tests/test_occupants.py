@@ -18,6 +18,7 @@ import trimesh
 from cabinrir.geometry.interior import build_cabin
 from cabinrir.geometry.shell import CabinShell
 from cabinrir.geometry.verify import verify_shell
+from cabinrir.solvers._cavity import _inside
 from cabinrir.surfaces import SHELL_TAGS
 
 VEHICLES = Path(__file__).resolve().parents[1] / "configs/vehicles"
@@ -71,6 +72,15 @@ def test_occupied_presets(preset: str) -> None:
     seats = build_cabin(spec, seats=True)
     cabin = build_cabin(spec, occupants=True)
     _people(cabin, spec)
+    # The schema checks the envelope only. Explicit devices must also clear the solids.
+    devices = spec.transducers
+    assert devices is not None
+    for group in (devices.speaker_layout, devices.mic_array_layout, devices.arbitrary_devices):
+        if isinstance(group, str):
+            continue
+        for pose in group:
+            for shell in (seats, cabin):
+                assert _inside(shell.mesh, np.asarray(pose.position_m)), (preset, pose)
     assert cabin.report.volume_m3 < seats.report.volume_m3
     for tag in SHELL_TAGS:
         assert cabin.report.area_by_tag_m2[tag] == pytest.approx(seats.report.area_by_tag_m2[tag])

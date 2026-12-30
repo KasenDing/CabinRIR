@@ -37,7 +37,7 @@
     "mic_array_layout": "4ch",
     "arbitrary_devices": [
       {
-        "position_m": [0.86, 0.41, 0.69],
+        "position_m": [0.86, 0.18, 0.69],
         "orientation_deg": [0, 0, 180]
       }
     ]
