@@ -133,6 +133,12 @@ The adapter truncates or zero-pads every channel to
 `round(duration_s * sample_rate_hz)`. A fully occluded, perfectly absorbing
 scene can yield silence.
 
+The 81-tap fractional-delay filter uses `sinc_lut_granularity = 20`,
+the pyroomacoustics 0.11.1 default. The adapter sets and records it under
+`ray_tracing` at both output rates and restores the caller's setting even on
+failure. Older tensors remain readable. If this field is absent, the file
+alone cannot establish which lookup table generated an off-sample arrival.
+
 Supply a nonnegative integer `seed`. Calls through this adapter are serialized
 because pyroomacoustics uses package-wide NumPy and C++ random generators.
 The adapter reseeds both, runs one worker and restores the previous backend
