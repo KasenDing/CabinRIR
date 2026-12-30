@@ -2,6 +2,21 @@
 
 The [material example](../../configs/materials/illustrative_cabin.json) uses published inputs for individual layers. These checks cover roof and floor constructions, [two commercial trims](#two-commercial-automotive-trims), [layer order](#layer-order-in-automotive-absorbers), [woven covers](#woven-fabric-on-recycled-foam), [seat facing mass](#automotive-synthetic-leather), a jute felt spectrum and [airflow through clothing](#scarf-airflow-and-the-occupant-layer).
 
+## How seat trim changes the hatchback estimate
+
+Run `python scripts/check_material_evidence.py --cabin` with the `geometry` extra. Rebuild the [hatchback](../../configs/vehicles/hatchback.json) with seats, seed 37 and the indicated driver state. At 1 kHz, use the [illustrative profile](../../configs/materials/illustrative_cabin.json) and default air. **Surface** is the total area facing the air. **A** is the [equivalent absorption area](../specs/material_impedance_spec.md#diffuse-absorption-area) for the indicated surfaces. Total A includes all exposed tags. Divide it by Surface to obtain Mean α.
+
+| Trim | Seated | Surface (m²) | Seat A (m²) | Driver A (m²) | Total A (m²) | Mean α |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| fabric | no | 18.107 | 4.679 | 0.000 | 7.091 | 0.3916 |
+| fabric | yes | 18.533 | 4.460 | 0.261 | 7.133 | 0.3849 |
+| leather | no | 18.107 | 0.382 | 0.000 | 2.794 | 0.1543 |
+| leather | yes | 18.533 | 0.364 | 0.261 | 3.037 | 0.1638 |
+
+In this synthetic cabin the seat share falls from 66% to 14% without the driver. The two cases treat every seat face as bare foam or as foam under a sealed mass sheet. The size of this change makes a matched comparison of foam, cover permeability, seams and rigid seat backs a priority. Applying the same surface to an entire seat may exaggerate its effect.
+
+Adding the driver increases total A by only 0.042 m² on fabric. The body covers some of the previously exposed seat. Adding 0.261 m² to the unoccupied total would count both surfaces at the contact. These estimates use a uniform diffuse field. They do not measure a production seat, a cabin decay time or a change in microphone level.
+
 ## One polyester panel, two orientations
 
 T. Yang et al. (2020), [*Characterization on Polyester Fibrous Panels and Their Homogeneity Assessment*](https://doi.org/10.3390/polym12092098), [Tables 1 and 2, sample 12](https://pmc.ncbi.nlm.nih.gov/articles/PMC7569921/#polymers-12-02098-t002). The thickness is 14.27 mm. The measured flow resistivity is 14,989 ± 285 Pa·s/m². The illustrative Miki model uses the central value.

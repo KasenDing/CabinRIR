@@ -2,6 +2,7 @@
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, fields
+from functools import cache
 from math import isfinite
 from numbers import Real
 
@@ -53,6 +54,15 @@ class Air(_PositiveParameters):
         return self.rho0 * self.c0
 
 
+@cache
+def _diffuse_rule() -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    # Integrate 2u (1 - |R|²) du, u = cos(theta). Use u = t² to resolve
+    # the narrow grazing-angle peak of a nearly rigid boundary.
+    nodes, weights = np.polynomial.legendre.leggauss(64)
+    t = (nodes + 1) / 2
+    return t**2, 2 * weights * t**3
+
+
 class _Boundary(_PositiveParameters, ABC):
     @abstractmethod
     def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
@@ -83,6 +93,17 @@ class _Boundary(_PositiveParameters, ABC):
         # perfect match, where computing the two terms separately can give α > 1.
         absorbed = 4 * z.real
         return absorbed / (absorbed + np.abs(z - 1) ** 2)
+
+    def diffuse_absorption(self, f_hz: ArrayLike, *, air: Air = Air()) -> NDArray[np.float64]:
+        """Local-reaction energy loss averaged over isotropic incident intensity."""
+        if not isinstance(air, Air):
+            raise ValueError("air must be an Air instance")
+        z = self.surface_impedance(f_hz, air=air) / _positive("air.z0", air.z0)
+        cosine, weights = _diffuse_rule()
+        projected = z[:, None] * cosine
+        absorbed = 4 * projected.real
+        alpha = absorbed / (absorbed + np.abs(projected - 1) ** 2)
+        return alpha @ weights
 
 
 class _EquivalentFluid(_Boundary):
