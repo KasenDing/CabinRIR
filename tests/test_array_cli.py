@@ -1,0 +1,97 @@
+"""Render a configured array through the CLI and inspect the saved physical channels."""
+
+import sys
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("cadquery")
+pytest.importorskip("trimesh")
+pytest.importorskip("h5py")
+import numpy as np
+
+from cabinrir.__main__ import main
+from cabinrir.geometry import load_cabin_spec
+from cabinrir.materials import load_material_profile
+from cabinrir.solvers.rir_tensor import load_hdf5
+
+CONFIGS = Path(__file__).resolve().parents[1] / "configs"
+CABIN = CONFIGS / "vehicles/hatchback.json"
+PROFILE = CONFIGS / "materials/illustrative_cabin.json"
+
+
+def _simulate(
+    monkeypatch: pytest.MonkeyPatch, path: Path, *args: str, profile: Path = PROFILE
+) -> None:
+    command = ["cabinrir", "simulate-early", str(CABIN), "--materials", str(profile)]
+    monkeypatch.setattr(sys, "argv", [*command, "--seed", "19", "--output", str(path), *args])
+    main()
+
+
+def test_direct_occupied_array(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "direct.h5"
+    _simulate(monkeypatch, path, "--occupants", "--max-order", "0")
+    out = capsys.readouterr().out
+    assert "Early only" in out and "400–6000 Hz" in out and "240 samples" in out
+    assert "Direct paths 4/8" in out and "No path 4/8" in out
+
+    tensor = load_hdf5(path)
+    assert tensor.sample_rate_hz == 16000 and tensor.rirs.shape == (4, 2, 1280)
+    info = tensor.metadata
+    assert info["cabin_spec"] == load_cabin_spec(CABIN).to_dict()
+    assert info["material_spec"] == load_material_profile(PROFILE).to_dict()
+    assert info["seed"] == 19 and info["direction"] == "forward" and info["max_order"] == 0
+    assert info["build"] == {"seats": True, "occupants": True}
+    assert info["latency_samples"] == 240 and info["passband_hz"] == [400, 6000]
+    direct = np.array([[0, 0], [1, 1], [0, 1], [1, 0]])
+    np.testing.assert_array_equal(info["path_counts"], direct[..., None])
+    np.testing.assert_array_equal(tensor.rirs.any(axis=-1), direct)
+
+
+def test_repeatable_default_reflections_at_48khz(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "first.h5"
+    repeat = tmp_path / "repeat.h5"
+    _simulate(monkeypatch, path, "--sample-rate", "48000")
+    out = capsys.readouterr().out
+    assert "720 samples" in out and "Direct paths 6/8" in out and "No path 0/8" in out
+    first = load_hdf5(path)
+    assert first.sample_rate_hz == 48000 and first.rirs.shape == (4, 2, 3840)
+    assert first.metadata["build"] == {"seats": True, "occupants": False}
+    assert first.metadata["latency_samples"] == 720 and first.metadata["max_order"] == 1
+    counts = np.asarray(first.metadata["path_counts"])
+    np.testing.assert_array_equal(counts.sum(axis=(0, 1)), [6, 38])
+    assert first.rirs.any(axis=-1).all()
+
+    _simulate(monkeypatch, repeat, "--sample-rate", "48000", "--max-order", "1")
+    second = load_hdf5(repeat)
+    assert second.metadata == first.metadata
+    np.testing.assert_array_equal(second.rirs, first.rirs)
+
+
+def test_existing_output_is_untouched(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "existing.h5"
+    path.write_bytes(b"keep")
+    with pytest.raises(SystemExit) as error:
+        _simulate(monkeypatch, path, "--max-order", "0")
+    assert error.value.code != 0 and path.read_bytes() == b"keep"
+    message = capsys.readouterr().err
+    assert path.name in message and "Traceback" not in message
+
+
+def test_invalid_materials_report_the_profile_before_writing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    profile = tmp_path / "incomplete.json"
+    profile.write_text("{}", encoding="utf-8")
+    output = tmp_path / "array.h5"
+    with pytest.raises(SystemExit) as error:
+        _simulate(monkeypatch, output, profile=profile)
+    message = capsys.readouterr().err
+    assert error.value.code == 2 and not output.exists()
+    assert profile.name in message and "surfaces" in message and "Traceback" not in message

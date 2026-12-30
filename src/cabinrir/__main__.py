@@ -3,7 +3,7 @@
 import argparse
 from pathlib import Path
 
-from .geometry import CabinSpec, load_cabin_spec
+from .geometry import CabinSpec, load_cabin_spec, resolve_transducers
 
 
 def _build_shell(spec: CabinSpec, args: argparse.Namespace) -> None:
@@ -38,6 +38,51 @@ def _build_shell(spec: CabinSpec, args: argparse.Namespace) -> None:
     )
     for tag, area in report.area_by_tag_m2.items():
         print(f"  {tag:<18} {area:.6f} m²")
+
+
+def _simulate_early(spec: CabinSpec, args: argparse.Namespace) -> None:
+    """Render the built-in array in its configured physical order."""
+    if args.output.exists():
+        raise FileExistsError(f"choose a new output file: {args.output}")
+    devices = resolve_transducers(spec)
+    sources, receivers = devices.speaker_layout, devices.mic_array_layout
+    assert isinstance(sources, tuple) and isinstance(receivers, tuple)
+    try:
+        from .materials import load_material_profile
+        from .rendering import early_rir_tensor
+        from .solvers.rir_tensor import save_hdf5
+
+        try:
+            profile = load_material_profile(args.materials)
+        except ValueError as exc:
+            raise ValueError(f"{args.materials}: {exc}") from exc
+        tensor = early_rir_tensor(
+            spec,
+            profile=profile,
+            sources=sources,
+            receivers=receivers,
+            sample_rate_hz=args.sample_rate,
+            seed=args.seed,
+            seats=True,
+            occupants=args.occupants,
+            max_order=args.max_order,
+        )
+    except ImportError as exc:
+        raise ValueError(
+            f'{exc}. Install with python -m pip install -e ".[geometry,rendering]"'
+        ) from exc
+    save_hdf5(args.output, tensor)
+
+    meta = tensor.metadata
+    low, high = meta["passband_hz"]
+    pairs = [counts for row in meta["path_counts"] for counts in row]
+    direct = sum(counts[0] for counts in pairs)
+    missing = sum(not any(counts) for counts in pairs)
+    print(
+        f"Early only | {tensor.rirs.shape} at {tensor.sample_rate_hz} Hz | "
+        f"{low}–{high} Hz | filter delay {meta['latency_samples']} samples"
+    )
+    print(f"Direct paths {direct}/{len(pairs)} | No path {missing}/{len(pairs)} | {args.output}")
 
 
 def _check_materials(args: argparse.Namespace) -> None:
@@ -134,6 +179,25 @@ def main() -> None:
     build.add_argument("--seed", type=int, default=0, help="Reproducibility seed (default 0)")
     build.add_argument("--c0", type=float, default=343.0, help="Sound speed in m/s (default 343)")
     build.add_argument("--output", type=Path, help="Write a new grouped .obj file")
+    early = commands.add_parser(
+        "simulate-early",
+        help="Write early array responses to HDF5 (geometry and rendering extras)",
+        description="Simulate omnidirectional speakers and microphones with seats installed. "
+        "Early sound only, without low-frequency modes or a diffuse tail.",
+    )
+    early.add_argument("path", type=Path, help="Vehicle configuration with an interior and array")
+    early.add_argument("--materials", type=Path, required=True, help="JSON material profile")
+    early.add_argument("--output", type=Path, required=True, help="New HDF5 file")
+    early.add_argument("--seed", type=int, required=True, help="Reproducibility seed")
+    early.add_argument(
+        "--occupants", action="store_true", help="Apply the configured occupancy mask"
+    )
+    early.add_argument(
+        "--max-order", type=int, choices=(0, 1, 2), default=1, help="Reflection order (default 1)"
+    )
+    early.add_argument(
+        "--sample-rate", type=int, choices=(16000, 48000), default=16000, help="Hz (default 16000)"
+    )
     args = parser.parse_args()
 
     try:
@@ -141,6 +205,9 @@ def main() -> None:
             _check_materials(args)
             return
         spec = load_cabin_spec(args.path)
+        if args.command == "simulate-early":
+            _simulate_early(spec, args)
+            return
         if args.command == "build-shell":
             _build_shell(spec, args)
             return

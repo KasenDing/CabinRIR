@@ -94,7 +94,14 @@ Run `python -m pytest tests/test_sofa.py` for [synthetic file and propagation ch
 
 ## Render a configured array
 
-Install `python -m pip install -e ".[geometry,rendering]"` and run this from the repository root with a fresh output path. The [channel presets](parametric_cabin_spec.md#resolve-channel-counts) give physical poses. This direct-only check uses omnidirectional points. It retains the [early filter delay](rir_tensor.md#filtered-early-responses) and stores all channels, including the blocked ones.
+Run the [command-line example](../../README.md#simulate-the-configured-array) with `.[geometry,rendering]` installed. The command resolves the [speaker and microphone layouts](parametric_cabin_spec.md#resolve-channel-counts) in physical order, including explicit poses. It uses omnidirectional points in the forward direction. Arbitrary devices and SOFA patterns use the [Python API](#render-an-array-through-directional-hdf5).
+
+- Supply a complete interior, `--materials` profile, integer `--seed` and new `--output` file. The dashboard, console and seats are always present. Add `--occupants` to apply the configured mask.
+- Set `--max-order` to 0 for direct paths, 1 (default) for up to one reflection or 2 for up to two. Each reflecting material must support the 200–7000 Hz filter design band. The usable band is 400–6000 Hz.
+- Set `--sample-rate` to 16000 (default) or 48000. The 80 ms response includes a [15 ms filter delay](rir_tensor.md#filtered-early-responses). Keep that delay when rendering.
+- `Direct paths` counts pairs with line of sight. `No path` counts pairs with neither a direct nor any reflected path through the selected order. These pairs retain their channel indices and contain zeros. A real cabin may still carry sound along other paths.
+
+This Python example reproduces the occupied hatchback with `--max-order 0`. Use a fresh file for each example.
 
 ```python
 from cabinrir.geometry import load_cabin_spec, resolve_transducers
@@ -114,22 +121,22 @@ tensor = early_rir_tensor(
     seed=19,
     max_order=0,
 )
-save_hdf5("array.h5", tensor)
-stored = load_hdf5("array.h5")
+save_hdf5("direct.h5", tensor)
+stored = load_hdf5("direct.h5")
 assert stored.rirs.shape == (4, 2, 1280)
 assert sum(pair[0] for row in stored.metadata["path_counts"] for pair in row) == 4
 ```
 
-The [occupied preset checks](../../tests/test_early_band.py) give these visibility counts at 16 kHz. The coupe keeps its two explicitly configured microphones. A blocked direct path can still receive [reflected sound](early_reflections.md#check-the-far-side-microphone) when the reflection order increases. Use the [SOFA workflow](#render-an-array-through-directional-hdf5) to apply patterns at known bearings.
+The [occupied preset checks](../../tests/test_early_band.py) cover the direct counts below. To reproduce the last column, use the [CLI example](../../README.md#simulate-the-configured-array) with each preset, keeping `--occupants`, seed 19, the illustrative materials and the default order and rate. The [CLI tests](../../tests/test_array_cli.py) check both rates on the hatchback. The coupe keeps its two explicit microphone poses. Even if no first-order reflection reaches a microphone, a [second-order path](early_reflections.md#check-the-far-side-microphone) may reach it.
 
-| Preset | Sources × receivers | Visible direct paths |
-| --- | ---: | ---: |
-| Hatchback | 4 × 2 | 4 / 8 |
-| Coupe | 4 × 2 | 2 / 8 |
-| Pickup | 6 × 4 | 16 / 24 |
-| Sedan | 6 × 4 | 17 / 24 |
-| SUV | 8 × 6 | 26 / 48 |
-| Three-row MPV | 12 × 8 | 48 / 96 |
+| Preset | Speakers × microphones | Direct paths | Pairs with no path through order 1 |
+| --- | ---: | ---: | ---: |
+| Hatchback | 4 × 2 | 4 / 8 | 0 / 8 |
+| Coupe | 4 × 2 | 2 / 8 | 0 / 8 |
+| Pickup | 6 × 4 | 16 / 24 | 0 / 24 |
+| Sedan | 6 × 4 | 17 / 24 | 1 / 24 |
+| SUV | 8 × 6 | 26 / 48 | 7 / 48 |
+| Three-row MPV | 12 × 8 | 48 / 96 | 10 / 96 |
 
 ## Render an array through directional HDF5
 

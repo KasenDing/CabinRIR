@@ -91,6 +91,39 @@ def test_optional_materials_install_hint() -> None:
     assert ".[materials]" in result.stderr and "Traceback" not in result.stderr
 
 
+@pytest.mark.parametrize(
+    "extra, message",
+    [
+        ([], "--seed"),
+        (["--seed", "19", "--max-order", "3"], "invalid choice"),
+        (["--seed", "19", "--sample-rate", "8000"], "invalid choice"),
+        (["--seed", "19"], ".[geometry,rendering]"),
+    ],
+)
+def test_simulate_early_without_extras(tmp_path: Path, extra: list[str], message: str) -> None:
+    output = tmp_path / "array.h5"
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-S",
+            "-m",
+            "cabinrir",
+            "simulate-early",
+            str(SEDAN),
+            "--materials",
+            str(SEDAN.parents[1] / "materials/illustrative_cabin.json"),
+            "--output",
+            str(output),
+            *extra,
+        ],
+        cwd=SEDAN.parents[2] / "src",
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 2 and message in result.stderr
+    assert "Traceback" not in result.stderr and not output.exists()
+
+
 @pytest.fixture
 def materials(tmp_path: Path) -> Path:
     pytest.importorskip("numpy")
