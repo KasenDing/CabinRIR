@@ -97,11 +97,19 @@ assert not early.by_order[0, 1, :2].any()
 
 `by_order[source, receiver, order, sample]` separates direct sound (0) and each reflection order. `samples` sums those digital impulse weights over order, in 1/m. Use ordinary discrete convolution without a time-step factor. `path_counts` counts visible paths, including any with zero gain. A missing path contributes zeros. Choose the same `max_order` values as for `early_response`.
 
-Both 16 and 48 kHz outputs last 80 ms, including a shared **15 ms** emission latency. Keep `latency_s` when comparing arrival times. The 400–6000 Hz `passband_hz` covers the [wave overlap](pffdtd_scene.md#run-a-band-limited-impulse). Match the build sound speed and air between runs. Each encountered material must cover **200–7000 Hz** including both transitions.
+Both 16 and 48 kHz outputs last 80 ms, including a shared **15 ms** emission latency. Keep `latency_s` when comparing arrival times. The default 400–6000 Hz `passband_hz` covers the [wave overlap](pffdtd_scene.md#run-a-band-limited-impulse). Match the build sound speed and air between runs. For this example each reflecting material must cover **200–7000 Hz** including both transitions.
 
 The [synthesis](../../src/cabinrir/rendering/_early_signal.py) uses a 30 ms Kaiser-windowed bandpass (β = 8.6, cutoffs 300 and 6500 Hz). Multiply the filter spectrum by each complex path transfer on a 2 Hz grid. Advance by the first integer sample on or after flight time before the inverse transform, then place the result starting at that sample. This keeps the fractional delay and material phase and gives no signal before geometric arrival.
 
-Reject paths that cannot accommodate the full filter or fail the spectral check. For length *r*, require absolute complex error below 10⁻⁴ / (4π*r*) in the passband relative to the delayed analytical transfer, and magnitude below that same bound through 200 Hz and from 7000 Hz to Nyquist. The 1 Hz check grid includes bins withheld from synthesis. This is a sampled check. Narrow resonances between bins can escape detection. The result omits the reverberant tail and low modes. Use it for early-path comparisons only.
+Reject paths that cannot accommodate the full filter or fail the spectral check. For length *r*, require absolute complex error below 10⁻⁴ / (4π*r*) in the passband relative to the delayed analytical transfer, and magnitude below that same bound from DC through the lower design edge and from the upper design edge to Nyquist. The 1 Hz check grid includes bins withheld from synthesis. This is a sampled check. Narrow resonances between bins can escape detection. The result omits the reverberant tail and low modes. Use it for early-path comparisons only.
+
+### Choose a smaller design interval
+
+Use `--design-band 500 4000` with [`simulate-early`](rendering.md#render-a-configured-array) or pass `design_band_hz=(500, 4000)` to `early_impulses`, `directional_impulses` or `early_rir_tensor`. This gives a **700–3800 Hz** passband and filter cutoffs of 600 and 3900 Hz. The [seat cutouts](../context/MATERIAL_CHECKS.md#how-seat-cutouts-change-the-early-response) use this interval. The 80 ms duration and 15 ms latency stay fixed.
+
+Choose one pair of increasing integer limits (*L*, *H*) within 200–7000 Hz for the entire batch. The passband runs from *L* + 200 to min(*H* − 200, 6000) Hz and must have positive width. Each cutoff lies halfway through its transition. The synthesis uses even frequencies in Hz even when an endpoint is odd. The complex and stopband checks above still apply.
+
+Each reflecting material and each directional gain used on a path must support **every integer Hz** from *L* through *H*. The renderer never fills missing data or selects different intervals per path. Keep the [same interval](../adr/0007-early-response-interval.md) across comparisons. A narrower passband can broaden arrivals and may exclude the wave overlap.
 
 ## Compare early energy with measured paths
 

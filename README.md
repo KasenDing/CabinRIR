@@ -109,6 +109,8 @@ Direct paths 4/8 | No path 0/8 | array.h5
 
 Four pairs have a direct path. All eight receive sound when one reflection is allowed. Try `--max-order 0` with a new filename to isolate direct sound. These 80 ms responses omit low-frequency modes, diffraction and the diffuse tail.
 
+For materials with a narrower range, add `--design-band 500 4000` to use [700–3800 Hz](docs/specs/early_reflections.md#choose-a-smaller-design-interval). The [seat comparison](docs/context/MATERIAL_CHECKS.md#how-seat-cutouts-change-the-early-response) uses the same band for both profiles.
+
 ### Simulate two microphones on CPU
 
 Use Python 3.12 and run the [hatchback example](scripts/simulate_hatchback.py) from the repository root. Each run creates a new file. The second run adds the driver between the source and the first microphone.

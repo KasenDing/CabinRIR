@@ -10,6 +10,7 @@ import numpy as np
 from ..geometry import CabinSpec, DeviceSpec
 from ..materials import Air, MaterialProfile
 from ..solvers.rir_tensor import RIRTensor
+from . import _early_signal as signal
 from .early import _check_settings
 from .early_band import directional_impulses
 from .sofa import Role, SofaDirectivity, load_sofa_directivity
@@ -66,6 +67,7 @@ def early_rir_tensor(
     occupants: bool = False,
     max_order: int = 1,
     air: Air = Air(),
+    design_band_hz: tuple[int, int] = signal.DESIGN_BAND_HZ,
 ) -> RIRTensor:
     """Build a trimmed cabin and return its forward, early-only digital responses.
 
@@ -78,6 +80,7 @@ def early_rir_tensor(
     if not isinstance(spec, CabinSpec):
         raise ValueError("expected a CabinSpec")
     _check_settings(profile, air, max_order)
+    signal.passband_hz(design_band_hz)
     if not isinstance(sources, Sequence) or not isinstance(receivers, Sequence):
         raise ValueError("sources and receivers must be sequences of DeviceSpec poses")
     src, src_ids = _patterns(source_sofa, len(sources), "source")
@@ -94,6 +97,7 @@ def early_rir_tensor(
         sample_rate_hz=sample_rate_hz,
         air=air,
         max_order=max_order,
+        design_band_hz=design_band_hz,
     )
     metadata = {
         "solver_version": "cabinrir.early.v1",

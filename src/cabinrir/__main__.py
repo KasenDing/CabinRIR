@@ -50,6 +50,7 @@ def _simulate_early(spec: CabinSpec, args: argparse.Namespace) -> None:
     try:
         from .materials import load_material_profile
         from .rendering import early_rir_tensor
+        from .rendering._early_signal import DESIGN_BAND_HZ
         from .solvers.rir_tensor import save_hdf5
 
         try:
@@ -66,6 +67,7 @@ def _simulate_early(spec: CabinSpec, args: argparse.Namespace) -> None:
             seats=True,
             occupants=args.occupants,
             max_order=args.max_order,
+            design_band_hz=tuple(args.design_band) if args.design_band else DESIGN_BAND_HZ,
         )
     except ImportError as exc:
         raise ValueError(
@@ -199,6 +201,13 @@ def main() -> None:
     )
     early.add_argument(
         "--sample-rate", type=int, choices=(16000, 48000), default=16000, help="Hz (default 16000)"
+    )
+    early.add_argument(
+        "--design-band",
+        type=int,
+        nargs=2,
+        metavar=("LOW", "HIGH"),
+        help="Frequency limits in Hz including filter transitions (default 200 7000)",
     )
     args = parser.parse_args()
 
