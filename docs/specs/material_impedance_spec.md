@@ -37,6 +37,8 @@ Direct inversion of scalar absorption α(*f*) into complex surface impedance *Z*
 - **Johnson–Champoux–Allard (JCA)** five-parameter model (ϕ, σ, α<sub>∞</sub>, Λ, Λ') should be used when richer viscous/thermal dissipation data are available. Do **not** mix individual JCA parameters borrowed from incompatible papers.
 - **Time-Domain FDTD Export**: Convert analytical *Z*<sub>n</sub>(*f*) curves into passive, stable digital boundary filters (e.g., pole-residue vector fitting) compatible with `PFFDTD`.
 
+**Example for the Miki range check.** Take an illustrative fabric seat foam with σ = 16,000 Pa·s/m². Substituting frequency in Hz and resistivity in Pa·s/m² into the rule above gives 160 < *f* < 16,000 Hz. The 125 Hz band falls below the range, 250 Hz is inside it and both endpoints are excluded. This example tests the bounds only and supplies no measured impedance data.
+
 ## 4. Domain Randomization & In-Situ Calibration Without an Impedance Tube
 
 1. **Physically Bounded Domain Randomization (ML Training)**:
