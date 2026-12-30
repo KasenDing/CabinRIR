@@ -29,13 +29,13 @@
 
 Validate JSON configurations for six vehicle classes with Python 3.10+ and the standard library. Optional extras add YAML input, cabin meshes, acoustic boundary models and a [CPU ray-tracing example](#simulate-two-microphones-on-cpu). Hybrid wave and ray simulation remains planned.
 
-From the repository root, create a virtual environment and run the [synthetic sedan example](configs/vehicles/sedan.json).
+From the repository root, create a virtual environment and run the [minimal sedan example](configs/examples/sedan_envelope.json).
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate  # Windows PowerShell: .venv\Scripts\Activate.ps1
 python -m pip install -e .
-python -m cabinrir validate configs/vehicles/sedan.json
+python -m cabinrir validate configs/examples/sedan_envelope.json
 ```
 
 ```text
@@ -47,7 +47,7 @@ Try changing `target_transition_hz` in a copy of the JSON file. Doubling the fre
 ```python
 from cabinrir.geometry import load_cabin_spec
 
-spec = load_cabin_spec("configs/vehicles/sedan.json")
+spec = load_cabin_spec("configs/examples/sedan_envelope.json")
 print(spec.envelope.cabin_length)  # 2.45 m
 print(spec.minimum_feature_size_m(c0=340))  # sound speed in m/s
 ```
@@ -56,9 +56,10 @@ See the [input fields and units](docs/specs/parametric_cabin_spec.md) or [run th
 
 ### Try a complete layout
 
-The [three-row MPV](configs/vehicles/mpv_3row.json) includes seat positions, an occupancy mask and channel presets. The [SUV](configs/vehicles/suv.json) adds per-seat adjustments and a device pose. These are synthetic examples for testing the input format.
+The [complete sedan](configs/vehicles/sedan.json) keeps the same envelope and adds five seats, two occupants, six speakers and four microphones. The [three-row MPV](configs/vehicles/mpv_3row.json) has eight seats. The [SUV](configs/vehicles/suv.json) adds per-seat adjustments and a device pose. These are synthetic examples for testing the input format.
 
 ```bash
+python -m cabinrir validate configs/vehicles/sedan.json
 python -m cabinrir validate configs/vehicles/mpv_3row.json
 python -m cabinrir validate configs/vehicles/suv.json
 ```
@@ -79,12 +80,13 @@ The command checks the mesh and reports the enclosed volume, triangle count, min
 
 By default, the builder creates an [empty shell](docs/specs/parametric_cabin_spec.md#empty-cabin-shells) with an open cargo bay in the hatchback, SUV and three-row MPV. Empty volumes can exceed the indicative ranges for trimmed vehicles. The sedan, for example, encloses about 3.54 m³.
 
-Use `--interior` for the [dashboard and center console](docs/specs/parametric_cabin_spec.md#dashboard-and-center-console) or `--seats` to include [individual seats](docs/specs/parametric_cabin_spec.md#individual-seats) as well. Five presets provide the required layout. The sedan example contains only the envelope.
+Use `--interior` for the [dashboard and center console](docs/specs/parametric_cabin_spec.md#dashboard-and-center-console) or `--seats` to include [individual seats](docs/specs/parametric_cabin_spec.md#individual-seats) as well. All six vehicle presets support these options and `--occupants`.
 
 ```bash
 python -m cabinrir build-shell configs/vehicles/hatchback.json --interior
 python -m cabinrir build-shell configs/vehicles/hatchback.json --seats
 python -m cabinrir build-shell configs/vehicles/hatchback.json --occupants
+python -m cabinrir build-shell configs/vehicles/sedan.json --occupants
 ```
 
 The synthetic hatchback encloses 3.315 m³ empty, 2.784 m³ with the dashboard and console, and 2.552 m³ with all five seats installed. With `--occupants`, the [configured driver](docs/specs/parametric_cabin_spec.md#seated-occupants) leaves 2.509 m³ of air. These meshes omit footwells, pillars and limbs.
@@ -209,7 +211,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the coordinate frame, data 
 
 ## Vehicle & Material Coverage
 
-The [six example files](configs/vehicles) cover a sedan, hatchback, SUV, three-row MPV, pickup and coupe. The sedan retains the original envelope-only format. The other five demonstrate optional interior, occupant and transducer inputs.
+The [six example files](configs/vehicles) cover a sedan, hatchback, SUV, three-row MPV, pickup and coupe. Each includes an interior, occupants and transducers. Compare their [air volumes at each build step](docs/context/VEHICLE_CHECKS.md#synthetic-air-volumes).
 
 The [seven-zone material example](configs/materials/illustrative_cabin.json) covers every mesh tag and both seat trims. With the `materials` extra installed, you can compare bare illustrative foam with a membrane on that foam. The [synthetic leather study](docs/context/MATERIAL_CHECKS.md#automotive-synthetic-leather) supplies the facing mass only. Run `python scripts/check_material_evidence.py` for a separate [comparison with automotive seat cutouts](docs/context/MATERIAL_CHECKS.md#automotive-seat-cutouts). With the `geometry` extra, add `--cabin` to compare the exposed absorption areas in the hatchback.
 

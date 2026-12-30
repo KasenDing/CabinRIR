@@ -105,9 +105,9 @@ Derived from Kaspar Müller and Tobias Wolff (Cerence GmbH), [In-Car McVAMPIRE V
 | hatchback | 3.3152 | 2.7839 | 2.5519 | 2.5087 |
 | mpv_3row | 6.6119 | 5.8226 | 5.4041 | 5.1936 |
 | pickup | 4.3332 | 3.5220 | 3.2774 | 3.1834 |
-| sedan | 3.5383 | — | — | — |
+| sedan | 3.5383 | 2.9782 | 2.7504 | 2.6645 |
 | suv | 4.7153 | 3.9485 | 3.6972 | 3.5696 |
 
-Each column includes the previous column's solids. Fixed trim comprises the dashboard and console. The seat column includes the mounts, cushions, backrests and headrests. Occupied volumes include the configured torsos and heads. The hatchback, MPV and SUV include a coupled cargo bay. The sedan has only an envelope. See the [mesh specification](../specs/parametric_cabin_spec.md) for closure assumptions.
+Each column includes the previous column's solids. Fixed trim comprises the dashboard and console. The seat column includes the mounts, cushions, backrests and headrests. Occupied volumes include the configured torsos and heads. The hatchback, MPV and SUV include a coupled cargo bay. See the [mesh specification](../specs/parametric_cabin_spec.md) for closure assumptions.
 
 No equivalent reference air volume or uncertainty is available from the cited descriptions for any column. Differences against a measured air volume therefore remain unavailable. In particular, the pickup's 4.3332 m³ empty volume and 3.1834 m³ occupied volume describe different boundaries. The indicative design ranges provide no independent validation.

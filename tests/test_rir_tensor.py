@@ -21,7 +21,7 @@ CONFIGS = Path(__file__).resolve().parents[1] / "configs"
 @pytest.fixture
 def metadata() -> dict[str, Any]:
     return {
-        "cabin_spec": load_cabin_spec(CONFIGS / "vehicles/sedan.json").to_dict(),
+        "cabin_spec": load_cabin_spec(CONFIGS / "examples/sedan_envelope.json").to_dict(),
         "material_spec": load_material_profile(
             CONFIGS / "materials/illustrative_cabin.json"
         ).to_dict(),

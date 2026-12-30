@@ -21,7 +21,7 @@ Use `c0 / (4 * target_transition_hz)` as the minimum size of a resolved feature 
 
 ## 2. Core Parameter Schema (~30 Parameters)
 
-The [Python loader](../../src/cabinrir/geometry/spec.py) reads a UTF-8 JSON object or a YAML mapping (`.yaml` or `.yml`, with the optional `yaml` extra). The [sedan](../../configs/vehicles/sedan.json) illustrates the three required fields.
+The [Python loader](../../src/cabinrir/geometry/spec.py) reads a UTF-8 JSON object or a YAML mapping (`.yaml` or `.yml`, with the optional `yaml` extra). The [minimal sedan](../../configs/examples/sedan_envelope.json) illustrates the three required fields. The [full sedan](../../configs/vehicles/sedan.json) produces the same empty shell. Its two rows at X = 0.84 and 1.64 m seat two and three people respectively. Seats 1 and 5 (driver and rear right) are occupied.
 
 - `body_class` takes one of the six identifiers in Section 3. It does not supply missing dimensions or enforce the typical preset angles.
 - `target_transition_hz` is a positive, finite frequency in Hz. Call `spec.minimum_feature_size_m(c0=343.0)` to calculate the feature floor for a given sound speed in m/s.
@@ -94,7 +94,7 @@ dash_depth * cabin_width_shoulder * (0.55 * cabin_height)
 + ((row1_x + row2_x) / 2 - dash_depth) * console_width * console_height
 ```
 
-The builder divides the dashboard face at each console side before sewing the air boundary in CadQuery. This avoids thin triangles across the console opening. [Interior tests](../../tests/test_interior.py) compare the displaced volume with the formula for all five presets with layouts, check the hatchback against an independent Boolean cut and vary the three trim dimensions over 100 seeds.
+The builder divides the dashboard face at each console side before sewing the air boundary in CadQuery. This avoids thin triangles across the console opening. [Interior tests](../../tests/test_interior.py) compare the displaced volume with the formula for all six presets, check the hatchback against an independent Boolean cut and vary the three trim dimensions over 100 seeds.
 
 #### Individual seats
 
@@ -107,7 +107,7 @@ Use `build_cabin(spec, seats=True)` or `build-shell --seats` to include the dash
 
 CadQuery checks the distance from each seat to the other seats and every cabin panel except the passenger floor. It subtracts the solids from the air cavity. The exposed seat surfaces use `seat_fabric` or `seat_leather` according to `seat_trim_type`. The floor under each mount is excluded. Matching subdivisions on the floor and adjacent panels limit thin triangles around these openings.
 
-[Seat tests](../../tests/test_seats.py) check individual seat motion, floor contact, exposed areas and displaced volume. The 100-seed sweep varies the trim type, slides (±0.015 m), reclines (±2°) and headrest height (±0.008 m) around the five example layouts. The builder itself makes no random draws.
+[Seat tests](../../tests/test_seats.py) check individual seat motion, floor contact, exposed areas and displaced volume. The 100-seed sweep varies the trim type, slides (±0.015 m), reclines (±2°) and headrest height (±0.008 m) around the six example layouts. The builder itself makes no random draws.
 
 ### 2.3 Occupants & Arbitrary Acoustic Devices
 
@@ -152,7 +152,7 @@ The [pickup](../../configs/vehicles/pickup.json) places its synthetic device at 
 
 [`resolve_transducers(spec)`](../../src/cabinrir/geometry/layouts.py) returns a `TransducerSpec` with ordered pose tuples. It needs only the base installation. It expands each named group independently, keeps any explicit group in the supplied order and leaves `arbitrary_devices` separate. The original configuration is unchanged. To save explicit poses instead of counts, call `dataclasses.replace(spec, transducers=devices).to_dict()` with the returned object as `devices`.
 
-A count requires an interior. The envelope-only sedan has no transducers by default. The [synthetic layouts](rendering.md#render-a-configured-array) describe point locations fixed to the body. They use nominal row references even if seats move. They do not describe measured hardware, grilles or driver bandwidths.
+A count requires an interior. The minimal sedan omits transducers. The full sedan uses `6ch` speakers and `4ch` microphones. The [synthetic layouts](rendering.md#render-a-configured-array) describe point locations fixed to the body. They use nominal row references even if seats move. They do not describe measured hardware, grilles or driver bandwidths.
 
 **Coordinates in meters.** Let *H* and *W* be cabin height and shoulder width, *D* the dashboard depth, *S* the sill height (0.55 *H*), *E* the eave height (*H* minus roof arch height), and *x*₁, *x*₂, *x*₃ the row references. Each row below contributes a pair, negative Y first. Take the first *N* channels for an *N*ch preset. The local +X axis faces inward on the doors (yaw +90° on the left and −90° on the right), downward on the roof (pitch +90°) and rearward on the dash and mirror. All other angles are zero.
 
@@ -173,11 +173,11 @@ A count requires an interior. The envelope-only sedan has no transducers by defa
 | 7–8 roof, three rows | *x*₃ | 0.05 | *E* − 0.08 |
 | 7–8 roof, two rows | *x*₁ | 0.16 | *E* − 0.08 |
 
-The resolver checks the envelope. The [mesh tests](../../tests/test_occupants.py) also check every channel of the longest layouts in all five interiors with seats alone and with occupants. For a custom build, check actual points against the final air volume and [inspect wave-grid clearance](pffdtd_scene.md#check-point-clearance-offline). A point inside the air can still have an obstructed path to another device.
+The resolver checks the envelope. The [mesh tests](../../tests/test_occupants.py) also check every channel of the longest layouts in all six interiors with seats alone and with occupants. For a custom build, check actual points against the final air volume and [inspect wave-grid clearance](pffdtd_scene.md#check-point-clearance-offline). A point inside the air can still have an obstructed path to another device.
 
 ## 3. Six Canonical Vehicle Presets
 
-The [six example configurations](../../configs/vehicles) are synthetic and use the ranges in this document. They contain no measured vehicle data. These volumes are indicative design targets. The synthetic empty sedan encloses about 3.54 m³, above the indicative sedan range. It omits the dashboard volume, seats and occupants. The broader volume check in Section 5 catches invalid builds and does not establish agreement with a particular vehicle.
+The [six example configurations](../../configs/vehicles) are synthetic and use the ranges in this document. They contain no measured vehicle data. These volumes are indicative design targets. The synthetic empty sedan encloses about 3.54 m³, above the indicative sedan range. Adding the dashboard, console, five seats and two occupants reduces its air volume to [2.6645 m³](../context/VEHICLE_CHECKS.md#synthetic-air-volumes). The broader volume check in Section 5 catches invalid builds and does not establish agreement with a particular vehicle.
 
 | Preset ID | Cabin Vol (approx.) | `num_rows` | `cargo_coupled` | `rear_glass_rake_deg` | Typical Use Case |
 | :--- | :--- | :--- | :--- | :--- | :--- |

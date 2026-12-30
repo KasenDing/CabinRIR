@@ -141,6 +141,13 @@ def test_cargo_depth_and_volume(preset: str) -> None:
     assert changed.report.volume_m3 - coupled.report.volume_m3 == pytest.approx(displaced)
 
 
+def test_minimal_sedan_has_identical_empty_cavity(shell: CabinShell) -> None:
+    minimal = build_shell(load_cabin_spec(VEHICLES.parent / "examples/sedan_envelope.json"))
+    np.testing.assert_array_equal(minimal.mesh.vertices, shell.mesh.vertices)
+    np.testing.assert_array_equal(minimal.mesh.faces, shell.mesh.faces)
+    assert minimal.tags == shell.tags and minimal.report == shell.report
+
+
 def test_reproducible_and_parametric(spec: CabinSpec, shell: CabinShell) -> None:
     again = build_shell(spec, seed=42)
     assert np.array_equal(again.mesh.vertices, shell.mesh.vertices)

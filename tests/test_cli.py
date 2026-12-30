@@ -18,10 +18,17 @@ def validate(path: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_validate_sedan() -> None:
-    result = validate(SEDAN)
+@pytest.mark.parametrize(
+    "path, label",
+    [
+        (SEDAN, "configuration"),
+        (SEDAN.parents[1] / "examples/sedan_envelope.json", "envelope"),
+    ],
+)
+def test_validate_sedan(path: Path, label: str) -> None:
+    result = validate(path)
     assert result.returncode == 0, result.stderr
-    assert "Valid sedan envelope" in result.stdout
+    assert f"Valid sedan {label}" in result.stdout
     assert "0.06039 m" in result.stdout
 
 

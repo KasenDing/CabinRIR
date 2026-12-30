@@ -155,6 +155,7 @@ def test_pickup_device_clearance(occupied: bool) -> None:
         ("hatchback", 4, 2, 4),
         ("coupe", 4, 2, 2),
         ("pickup", 6, 4, 16),
+        ("sedan", 6, 4, 17),
         ("suv", 8, 6, 26),
         ("mpv_3row", 12, 8, 48),
     ],

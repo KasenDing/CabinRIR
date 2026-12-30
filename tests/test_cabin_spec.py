@@ -7,20 +7,26 @@ import pytest
 from cabinrir.geometry import CabinSpec, load_cabin_spec
 
 VEHICLES = Path(__file__).resolve().parents[1] / "configs" / "vehicles"
+MINIMAL = VEHICLES.parent / "examples/sedan_envelope.json"
 
 
 @pytest.fixture
 def sedan() -> CabinSpec:
-    return load_cabin_spec(VEHICLES / "sedan.json")
+    return load_cabin_spec(MINIMAL)
 
 
-@pytest.mark.parametrize("path", sorted(VEHICLES.glob("*.json")), ids=lambda path: path.stem)
+@pytest.mark.parametrize(
+    "path", [*sorted(VEHICLES.glob("*.json")), MINIMAL], ids=lambda path: path.stem
+)
 def test_vehicle_files_round_trip(path: Path) -> None:
     spec = load_cabin_spec(path)
     assert spec.to_dict() == json.loads(path.read_text(encoding="utf-8"))
 
 
 def test_sedan_baseline(sedan: CabinSpec) -> None:
+    complete = load_cabin_spec(VEHICLES / "sedan.json")
+    assert set(sedan.to_dict()) == {"body_class", "target_transition_hz", "envelope"}
+    assert replace(complete, interior=None, occupants=None, transducers=None) == sedan
     assert sedan.body_class == "sedan"
     assert not sedan.envelope.cargo_coupled
     assert sedan.envelope.cargo_length == 0

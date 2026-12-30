@@ -22,7 +22,7 @@ from cabinrir.materials import load_material_profile
 from cabinrir.surfaces import SHELL_TAGS
 
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
-PRESETS = ("coupe", "hatchback", "mpv_3row", "pickup", "suv")
+PRESETS = ("coupe", "hatchback", "mpv_3row", "pickup", "sedan", "suv")
 
 
 def _check_mesh(cabin: CabinShell, spec: CabinSpec) -> None:
