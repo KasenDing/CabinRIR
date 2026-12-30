@@ -34,7 +34,7 @@ Empirical evaluation (Götz et al., 2025) confirms that time-domain wave solvers
 
 ### 2.2 Complex Surface Impedance vs. Real-Valued Absorption
 
-In automotive sound packages, absorption is heavily concentrated in soft trim rather than hard surfaces: **seats (~47%), headliner (~17%), carpet (~9%), door panels (~9%), and rear package tray (~7%)**.
+The same seat geometry can absorb very different amounts of sound depending on the cushion, facing, frequency and mounting. The [hatchback comparison](context/MATERIAL_CHECKS.md#how-seat-trim-changes-the-hatchback-estimate) changes the seat constructions and keeps the other surfaces fixed. Its estimates are sensitive to whether a covering can move or pass air.
 
 - **Fabric seats** act as open-cell porous absorbers (polyurethane foam + cloth), best modeled via equivalent-fluid porous models (Delany–Bazley–Miki or Johnson–Champoux–Allard).
 - **Leather/vinyl seats** combine an impervious or micro-perforated skin over foam, producing a **mass-spring resonance** and significant reflection phase shifts.
