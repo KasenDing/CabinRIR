@@ -83,6 +83,10 @@ The following medians are calculated from the released responses using the [metr
 
 The results describe these measurements only. The [point span check](VEHICLE_CHECKS.md#check-point-spans-before-registration) shows why a shared translation alone cannot place all six built-in loudspeaker coordinates strictly inside the generic MPV.
 
+## Compare the early response with the MPV
+
+The [early energy comparison](EARLY_WINDOWS.md) selects the eight 0° mouth sweeps, keeps all 14 microphones and tests three assumed placements of the entire array. It reports which paths share direct visibility in the model and compares first and second reflections using the same windows. A match in relative geometry leaves the distance to each cabin surface uncertain.
+
 ## Attribution and reuse
 
 Kaspar Müller and Tobias Wolff (Cerence GmbH), 2024. *In-Car McVAMPIRE – In-Car Multichannel Varying Mouth Position Impulse Response Dataset*, V1.0. Zenodo. [doi:10.5281/zenodo.12806684](https://doi.org/10.5281/zenodo.12806684).
