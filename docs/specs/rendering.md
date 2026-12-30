@@ -22,6 +22,41 @@ The device axes coincide with the cabin axes at zero rotation. Apply [roll, pitc
 
 Pass these points as `receiver_positions` **before** running a [ray](cpu_ray_tracing.md) or [wave](pffdtd_scene.md#run-omnidirectional-point-batches) simulation. Concatenate rows from multiple devices in the desired channel order. The transform needs no mesh. The solver checks each point against cabin air and its own clearance requirements. A valid device origin can still place a microphone inside an occupant. Changing pose requires new paths. Rotating the array only moves the acoustic points and supplies no directional gain.
 
+## Check a direct path
+
+Use [`DirectPath`](../../src/cabinrir/rendering/direct.py) for two point devices with a known clear line of sight. It uses the origins of their poses and a configurable sound speed `c0` in m/s. It does not test visibility or trace reflections. For a capsule offset, first resolve its position as above and make a pose at that point with the capsule’s orientation.
+
+- `departure_xyz` points from the source **toward the receiver** in source-local axes.
+- `arrival_xyz` points from the receiver **toward the source** in receiver-local axes. This bearing is opposite to the direction of wave propagation.
+- `transfer(frequencies_hz)` evaluates the scalar free-field Green function in 1/m. For distance *r* in meters and frequency *f* in Hz, the transfer is *G*ₛ(*f*) *G*ᵣ(*f*) exp(−2πi*f r* / *c*₀) / (4π*r*). Both optional gains are dimensionless pressure ratios at the corresponding local bearings. Pass a scalar or a vector of complex gains in frequency order, with no free-field propagation included. Neither gain is conjugated.
+
+In this synthetic example the devices are 0.686 m apart, giving 2 ms of propagation at 343 m/s. The receiver looks along its local +X axis. Turning the microphone around changes the pressure gain without changing the propagation delay.
+
+```python
+from dataclasses import replace
+
+import numpy as np
+
+from cabinrir.geometry import DeviceSpec
+from cabinrir.rendering import DirectPath
+
+speaker = DeviceSpec(position_m=(0.6, 0, 0.8), orientation_deg=(0, 0, 0))
+mic = DeviceSpec(position_m=(1.286, 0, 0.8), orientation_deg=(0, 0, 180))
+front = DirectPath(speaker, mic)
+back = DirectPath(speaker, replace(mic, orientation_deg=(0, 0, 0)))
+
+
+def cardioid(path):
+    gain = (1 + path.arrival_xyz[0]) / 2
+    return path.transfer([250, 500], receiver_gain=gain)
+
+
+np.testing.assert_allclose(cardioid(front), np.array([-1, 1]) / (4 * np.pi * 0.686), atol=1e-14)
+np.testing.assert_allclose(cardioid(back), 0, atol=1e-14)
+```
+
+This analytical reference contains one path. Applying a single bearing to an entire stored RIR would also weight reflections from other directions. Run `python -m pytest tests/test_direct_path.py` to check the [direct-path cases](../../tests/test_direct_path.py) offline.
+
 ## Channel and time conventions
 
 | Array | Shape | Meaning |
