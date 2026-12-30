@@ -51,3 +51,7 @@ tmp/
 .idea/
 .DS_Store
 Thumbs.db
+
+# In-Car McVAMPIRE archives outside the default data/ directory
+In-Car_McVAMPIRE_*.zip
+In-Car_McVAMPIRE_*.zip.part

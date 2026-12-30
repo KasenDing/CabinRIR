@@ -204,6 +204,10 @@ The shell builder uses CadQuery, NumPy, SciPy and Trimesh. Boundary models requi
 
 <br />
 
+## Real-vehicle measurements
+
+[Inspect the In-Car McVAMPIRE archive](docs/context/IN_CAR_MCVAMPIRE.md) with `python scripts/download_mcvampire.py --dry-run`. This works offline. The recordings are distributed separately under CC BY 4.0. The guide explains how to download, verify and inspect them locally.
+
 ## Roadmap
 
 See the [current milestone and acceptance checks](docs/ROADMAP.md#current-milestone) for the next deliverable. The roadmap tracks progress from cabin geometry through materials, simulation and rendering.
