@@ -322,7 +322,7 @@ docs/adr/                Architecture decisions
 
 We welcome speech researchers, automotive acoustic engineers, DSP/ML practitioners, and open-source developers—whether you want to contribute a vehicle body preset, cited material parameters, a solver adapter, or sim-to-real benchmarks.
 
-Start with [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) before opening an issue or pull request.
+Try a [first contribution](CONTRIBUTING.md#first-contributions) without CAD or external datasets. See [AGENTS.md](AGENTS.md) for the engineering conventions and [open work](docs/ROADMAP.md#where-to-start) for the next checks.
 
 ## License
 

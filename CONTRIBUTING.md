@@ -2,6 +2,24 @@
 
 Thank you for your interest in contributing to **CabinRIR**. Our goal is to build an open, physically grounded, and community-driven automotive cabin acoustic simulation framework that speech researchers, audio engineers, and automotive developers can rely on.
 
+## First contributions
+
+Small, focused pull requests are welcome without a prior issue. Check the [current milestone](docs/ROADMAP.md#current-milestone) and [open issues](https://github.com/KasenDing/CabinRIR/issues) for related work. Maintainers keep the milestone moving independently. If an issue asks you to claim it first, comment with your scope and verification plan before opening a draft PR.
+
+- **Geometry** — Start with the [minimal sedan](configs/examples/sedan_envelope.json). Pick an [envelope dimension](docs/specs/parametric_cabin_spec.md#21-cabin-envelope-9-parameters) and test its upper bound and a value just above it. Check [existing coverage](tests/test_cabin_spec.py) first. You can run these tests with just the `dev` extra.
+- **Materials** — Follow one surface from the [example profile](configs/materials/illustrative_cabin.json) to its source. After [setting up the environment](#local-checks), run the following commands without CAD or external datasets.
+
+```bash
+python -m pip install -e ".[dev,materials]"
+python -m cabinrir check-materials configs/materials/illustrative_cabin.json --frequencies 250 1000 4000
+python -m pytest tests/test_material_evidence.py::test_facing_mass_sensitivity
+python -m pytest tests/test_material_evidence.py::test_seat_cutout_order_provenance_and_limits
+```
+
+For example, the `seat_leather` row lists three sources. The [PVC study](docs/context/MATERIAL_CHECKS.md#automotive-synthetic-leather) gives the facing mass. The cushion is illustrative and the scattering value comes from a simulation assumption. An `unknown` band means the source record declares no limits. Passing the numerical check leaves those assumptions open.
+
+A useful PR can check just one of these inputs. Cite the table or figure, specimen, mounting, measurement method, SI conversion and applicable band where available. State what remains unknown. For a numerical change, include a small offline test or a reproducible comparison like the [carpet example](docs/context/MATERIAL_CHECKS.md#compressed-carpets-with-and-without-a-rear-cavity). The [profile notes](docs/specs/material_impedance_spec.md#36-material-profiles) explain how to cite model inputs separately from measured results. Use capability names for files, branches and issues. Keep phase numbers in the roadmap.
+
 ## Local checks
 
 From the repository root, use Python 3.10+ in a virtual environment. On Windows PowerShell, activate it with `.venv\Scripts\Activate.ps1`.
@@ -104,15 +122,6 @@ python -m pytest tests/test_cpu_cabin.py tests/test_beamforming.py tests/test_sh
 ```
 
 The [echo comparison](docs/context/ECHO_REPLAY.md) uses local speech files and measured impulse responses. Its tests use synthetic data only.
-
-## First contributions
-
-Small, focused pull requests are welcome without a prior issue.
-
-- **Test a boundary value.** Pick a supported dimension in the [envelope table](docs/specs/parametric_cabin_spec.md#21-cabin-envelope-9-parameters). Try its upper bound in a copy of the [minimal sedan](configs/examples/sedan_envelope.json), then try a value just above it. Add a case to [the validation tests](tests/test_cabin_spec.py) for a boundary that lacks coverage.
-- **Check a material reference.** Pick an illustrative input in the [example profile](configs/materials/illustrative_cabin.json). Trace one layer or scattering value to a primary source. Include the table number, measurement conditions, units and citation. The [profile notes](docs/specs/material_impedance_spec.md#36-material-profiles) explain how to distinguish model inputs from measured quantities.
-
-Maintainers continue the [current milestone](docs/ROADMAP.md) independently. When an issue requests a claim, comment on it before opening a draft PR. Include the scope you plan to cover and how you will verify it.
 
 ## Ways to Contribute
 
