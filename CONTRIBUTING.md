@@ -53,7 +53,7 @@ For [passive wave boundaries](docs/specs/pffdtd_boundary.md), check the discrete
 
 ```bash
 python -m pip install -e ".[dev,calibration,rir]"
-python -m pytest tests/test_pffdtd_boundary.py
+python -m pytest tests/test_pffdtd_boundary.py tests/test_pffdtd_profile.py tests/test_pffdtd_reference.py
 ```
 
 For changes to the optional shell builder, run the geometry checks as well.
@@ -67,7 +67,7 @@ python -m cabinrir build-shell configs/vehicles/hatchback.json --seats
 python -m cabinrir build-shell configs/vehicles/hatchback.json --occupants
 ```
 
-The [PFFDTD reference checks](docs/specs/pffdtd_scene.md#run-the-cpu-reference) have offline tests. Run `python -m pytest tests/test_pffdtd_reference.py` with the development and materials extras. Only the separate, opt-in experiment needs the upstream solver.
+Only the opt-in [PFFDTD experiment](docs/specs/pffdtd_scene.md#run-the-cpu-reference) needs the upstream solver. The offline tests above cover preparing and checking [fitted materials](docs/specs/pffdtd_scene.md#run-with-a-fitted-profile) in the CabinRIR environment.
 
 For the [CPU adapter](docs/specs/cpu_ray_tracing.md), test the synthetic rooms first. Add geometry and calibration to exercise the generated hatchback.
 

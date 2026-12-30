@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from math import isfinite
 from numbers import Real
@@ -12,7 +13,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from scipy.optimize import least_squares, nnls
 
-from ..materials import Air, ResistiveMaterial
+from ..materials import Air, MaterialProfile, ResistiveMaterial
 from ..materials.library import Boundary, _model_dict
 from ._arrays import finite_numbers
 
@@ -219,3 +220,35 @@ def fit_boundary(
         max_reflection_error=float(max_reflection_error),
         coefficients=tuple(tuple(row) for row in rows),
     )
+
+
+def fit_profile(
+    profile: MaterialProfile,
+    tags: Iterable[str],
+    *,
+    air: Air,
+    time_step_s: float,
+    frequency_range_hz: tuple[float, float],
+    max_reflection_error: float,
+    max_branches: int = 8,
+) -> dict[str, BoundaryFit]:
+    """Fit only exposed surfaces in RoomGeo order. Require a common valid band."""
+    if not isinstance(profile, MaterialProfile):
+        raise ValueError("expected a MaterialProfile")
+    fits = {}
+    problems = []
+    for tag in profile.exposed_tags(tags):
+        try:
+            fits[tag] = fit_boundary(
+                profile.surfaces[tag].model,
+                air=air,
+                time_step_s=time_step_s,
+                frequency_range_hz=frequency_range_hz,
+                max_reflection_error=max_reflection_error,
+                max_branches=max_branches,
+            )
+        except ValueError as exc:
+            problems.append(f"{tag}: {exc}")
+    if problems:
+        raise ValueError("Cannot fit exposed materials\n" + "\n".join(problems))
+    return fits

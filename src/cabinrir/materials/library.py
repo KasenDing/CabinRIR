@@ -1,7 +1,7 @@
 """Load complete, traceable material profiles without importing CAD libraries."""
 
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -100,6 +100,19 @@ class MaterialProfile:
         # Snapshot input dictionaries so a caller cannot invalidate an existing profile.
         object.__setattr__(self, "sources", MappingProxyType(dict(self.sources)))
         object.__setattr__(self, "surfaces", MappingProxyType(dict(self.surfaces)))
+
+    def exposed_tags(self, tags: Iterable[str]) -> list[str]:
+        """Check the surface names and return one entry per exposed material."""
+        if isinstance(tags, str) or not isinstance(tags, Iterable):
+            raise ValueError("expected a sequence of surface tags")
+        used = set()
+        for tag in tags:
+            if not isinstance(tag, str) or tag not in self.surfaces:
+                raise ValueError(f"unknown surface tag {tag!r}")
+            used.add(tag)
+        if not used:
+            raise ValueError("expected one or more known surface tags")
+        return sorted(used)
 
     def to_dict(self) -> dict[str, Any]:
         """Return a fresh JSON-compatible profile, including the backing model type."""

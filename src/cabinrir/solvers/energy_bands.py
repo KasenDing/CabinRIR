@@ -24,18 +24,9 @@ def resolve_profile_bands(
     centers = octave_centers(sample_rate_hz)
     if not isinstance(profile, MaterialProfile) or not isinstance(air, Air):
         raise ValueError("expected a MaterialProfile and Air")
-    if isinstance(tags, str):
-        raise ValueError("expected a sequence of surface tags")
-    used = set()
-    for tag in tags:
-        if not isinstance(tag, str) or tag not in profile.surfaces:
-            raise ValueError(f"unknown surface tag {tag!r}")
-        used.add(tag)
-    if not used:
-        raise ValueError("expected one or more known surface tags")
     result = {}
     problems = []
-    for tag in sorted(used):
+    for tag in profile.exposed_tags(tags):
         surface = profile.surfaces[tag]
         absorption = []
         for hz in centers:
