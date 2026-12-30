@@ -1,6 +1,6 @@
 # Vehicle evidence and comparison limits
 
-These checks separate published vehicle descriptions from dimensions and air volumes produced by CabinRIR. The two reference vehicles serve different purposes. The Rogue is a geometric reference candidate. The minivan has measured impulse responses.
+These checks separate published vehicle descriptions from dimensions and air volumes produced by CabinRIR. The Rogue is a candidate for mesh comparison. A crew cab drawing gives seat spacing, and the minivan has measured impulse responses.
 
 After installing CabinRIR, run the [comparison script](../../scripts/check_vehicle_evidence.py) from the repository root. The first command needs only the base package. The last command rebuilds every available cabin. Both work offline.
 
@@ -18,6 +18,7 @@ The relative difference is (preset − published) / published. The first two row
 | --- | ---: | ---: | ---: | ---: |
 | SUV vs Rogue front shoulder room (m) | 1.53 | 1.43764 | 0.09236 | +6.42% |
 | SUV vs Rogue second-row shoulder room (m) | 1.53 | 1.41986 | 0.11014 | +7.76% |
+| Pickup vs GM crew cab H-point spacing (m) | 0.86 | 0.894 | 0.034 | -3.80% |
 | MPV rows | 3 | 3 | 0 | +0.00% |
 | MPV seats | 8 | 8 | 0 | +0.00% |
 | MPV built-in speaker channels | 12 | 6 | 6 | +100.00% |
@@ -34,6 +35,15 @@ Once permissions are clear, verify the following before comparing air volumes.
 - **Scale.** Confirm the model's length unit independently. Check wheel centers against Nissan's 106.5 in wheelbase (2.70510 m) and 62.8 in front and rear tracks (1.59512 m). These exterior dimensions serve only as scale checks.
 - **Axes.** [Page 7](https://www.ccsa.gmu.edu/wp-content/uploads/2024/08/2020-nissan-rogue-documentation-v3.pdf#page=7) shows local accelerometer ZA pointing up. The [inertia diagram on p. 9](https://www.ccsa.gmu.edu/wp-content/uploads/2024/08/2020-nissan-rogue-documentation-v3.pdf#page=9) shows +Z down. Neither establishes the global mesh frame. Record the transform to [CabinRIR coordinates](../adr/0002-cabin-coordinate-frame.md), including any reflection and the floor origin below the windshield base. Verify +Z toward the roof. Check the left/right node pairs on p. 7 after transformation. The right node should have greater Y on both the rear crossmember (3881155/3881156) and the rear sills (3881120/3881127). Both midpoints should have greater X than engine-top node 3881154.
 - **Closure.** Document sealed openings, cargo coupling and retained interior solids. Verify a watertight air boundary for the same configuration as the synthetic cabin.
+
+### Crew cab row spacing
+
+The [pickup preset](../../configs/vehicles/pickup.json) places the rear hip reference point (H-point) **34 mm closer** to the front one than GM's nominal crew cab drawing does. Compare the longitudinal separation along +X. Subtracting positions removes the need to locate the firewall in the drawing.
+
+- **Drawing.** General Motors, [*Full Size C/K Light Duty Pickups – 2007*, printed p. 41](https://www.gmupfitter.com/wp-content/uploads/2021/05/2007_LD_LDPickups.pdf#page=45), drawing ANC32358.5 marked “GMT 900 2007”. Use the lower view, CK 100 43. The [model chart on printed p. 1](https://www.gmupfitter.com/wp-content/uploads/2021/05/2007_LD_LDPickups.pdf#page=5) identifies 43 as the four-door crew cab. The upper view shows an extended cab (53). The two H-point dimensions from the same vertical datum give (2361.0 − 1467.0) mm = 0.894 m. The bracketed inch values give (92.95 − 57.76) in × 0.0254 m/in = 0.893826 m. Use the metric values to avoid rounding the dimensions twice.
+- **Preset.** Subtract the [row references](../specs/parametric_cabin_spec.md#22-seats--interior-architecture) before any individual seat slides. Here `row2_x − row1_x` = 1.80 − 0.94 = 0.86 m and all slides are zero. The comparison excludes lateral and vertical displacement. It uses the design H-points, independent of how the cushions deform under load.
+
+If the metric dimensions were rounded to the nearest 0.1 mm, rounding alone contributes at most 0.1 mm to their difference. Seat adjustment, manufacturing tolerance and measurement uncertainty are unknown. [CCSA's 2007 Chevrolet Silverado validation report](https://www.ccsa.gmu.edu/wp-content/uploads/2016/11/2007-chevy-silverado-detailed-validation-v3.pdf#page=2) describes a four-door, short-box crew cab on p. 2. That body description cannot establish the seat settings in the FE model. No FE data entered the comparison. Row spacing alone leaves the [pickup air volume](#synthetic-air-volumes) unverified.
 
 ### In-Car McVAMPIRE channel mapping
 
