@@ -1,6 +1,7 @@
 """Regenerate docs/context/MATERIAL_CHECKS.md using NumPy and an optional local S1 CSV."""
 
 import argparse
+from dataclasses import replace
 from itertools import product
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from cabinrir.materials import (
     JCAModel,
     LimpMembrane,
     PermeableFacing,
+    PorousStack,
     load_material_profile,
 )
 
@@ -33,6 +35,37 @@ def panel_comparison() -> str:
         ("JCAL reverse", reverse),
     ):
         alpha = model.absorption([1000, 2000, 4000])
+        rows.append(f"| {label} | " + " | ".join(f"{x:.4f}" for x in alpha) + " |")
+    return "\n".join(rows)
+
+
+def stack_comparison() -> str:
+    """Liang et al. Tables 1–3. Preserve incident-to-wall order and each complete JCA fit."""
+    air = Air(c0=343.9, rho0=1.197)
+    # The tube specimen has its own thickness. The design study uses 10 mm per layer.
+    pu18 = JCAModel(0.96, 9582, 1.20, 159e-6, 297e-6, 0.01014)
+    a = JCAModel(0.99, 45752.28, 1.20, 192e-6, 384e-6, 0.010)
+    y = JCAModel(0.95, 143000, 5.21, 200e-6, 400e-6, 0.010)
+    p = replace(pu18, thickness=0.010)
+    # Separate 70 mm numerical case from Yu et al., in the order in Liang Fig. 3b.
+    s1 = JCAModel(0.97, 4971, 1.31, 123.19e-6, 289.54e-6, 0.020)
+    s2 = JCAModel(0.95, 8197, 1.42, 133.1e-6, 212.65e-6, 0.020)
+    s3 = JCAModel(0.94, 21235, 1, 48.62e-6, 114.39e-6, 0.030)
+    rows = [
+        "| CabinRIR prediction | 500 Hz | 1 kHz | 2 kHz | 3150 Hz | 4 kHz |",
+        "| --- | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for label, model in (
+        ("PU18 (10.14 mm)", pu18),
+        ("2 / 3 / 1 (70 mm)", PorousStack((s2, s3, s1))),
+        ("C1 A/Y/P", PorousStack((a, y, p))),
+        ("C2 A/P/Y", PorousStack((a, p, y))),
+        ("C3 Y/A/P", PorousStack((y, a, p))),
+        ("C4 Y/P/A", PorousStack((y, p, a))),
+        ("C5 P/A/Y", PorousStack((p, a, y))),
+        ("C6 P/Y/A", PorousStack((p, y, a))),
+    ):
+        alpha = model.absorption([500, 1000, 2000, 3150, 4000], air=air)
         rows.append(f"| {label} | " + " | ".join(f"{x:.4f}" for x in alpha) + " |")
     return "\n".join(rows)
 
@@ -132,6 +165,7 @@ if __name__ == "__main__":
     parser.add_argument("--jute-csv", type=Path, help="numeric S1 Data cells A3:D2878, no headers")
     args = parser.parse_args()
     print(panel_comparison())
+    print("\n" + stack_comparison())
     print("\n" + facing_comparison())
     print("\n" + textile_comparison())
     print("\n" + scarf_comparison())

@@ -21,6 +21,15 @@ def test_panel_predictions() -> None:
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
 
 
+def test_stack_predictions() -> None:
+    table = SCRIPT["stack_comparison"]()
+    assert "PU18 (10.14 mm) | 0.0498 | 0.0751 | 0.1302 | 0.2136 | 0.2877" in table
+    assert "2 / 3 / 1 (70 mm) | 0.7881 | 0.9866 | 0.9636 | 0.9666 | 0.9574" in table
+    assert "C5 P/A/Y | 0.2543 | 0.5359 | 0.8812 | 0.9679 | 0.9787" in table
+    assert "C6 P/Y/A | 0.3397 | 0.6302 | 0.8016 | 0.7907 | 0.8114" in table
+    assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
+
+
 def test_jute_columns_and_frequency_grid(tmp_path: Path) -> None:
     frequencies = np.arange(250, 6001, 2)
     alpha = JCAModel(0.96, 12742, 1, 267e-6, 267e-6, 0.01879).absorption(frequencies)
