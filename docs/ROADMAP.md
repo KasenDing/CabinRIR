@@ -57,6 +57,7 @@ Interior geometry ([#11](https://github.com/KasenDing/CabinRIR/issues/11)), real
 
 **Goal**: End-to-end automated generation of full-band (16 kHz / 48 kHz) multi-channel cabin RIRs on a single GPU.
 
+- [x] Define the [RIRTensor HDF5 format](specs/rir_tensor.md) and verify [lossless storage](../tests/test_rir_tensor.py) at 16 and 48 kHz ([#6](https://github.com/KasenDing/CabinRIR/issues/6)).
 - [ ] Build `PFFDTD` adapter: automated voxelization, 11-band passive boundary impedance fitting, GPU execution, and HDF5 extraction
 - [ ] Build high-frequency ray-tracing adapters: `pyroomacoustics v0.10+` (CPU, SOFA directivity) and `AcoustiX` (GPU Sionna RT, phase-preserving)
 - [ ] Implement reciprocity batching engine (pressure + gradient recording for arbitrary device & talker positions)

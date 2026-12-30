@@ -215,6 +215,7 @@ See the [current milestone and acceptance checks](docs/ROADMAP.md#current-milest
 ```text
 src/cabinrir/geometry/   Cabin inputs, shell generation and mesh checks
 src/cabinrir/materials/  Boundary models and surface material profiles
+src/cabinrir/solvers/    RIRTensor storage and solver interfaces
 configs/vehicles/        Example JSON configurations
 configs/materials/       Illustrative profiles with sources and conditions
 tests/                   Python API and command-line checks

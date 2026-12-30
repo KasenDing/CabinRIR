@@ -17,7 +17,7 @@ jobs:
           - python-version: "3.10"
             extras: dev
           - python-version: "3.14"
-            extras: dev,yaml,materials
+            extras: dev,yaml,materials,rir
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
