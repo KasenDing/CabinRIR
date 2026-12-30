@@ -1,6 +1,6 @@
 """Cabin geometry inputs in SI units, with angles in degrees."""
 
-from .layouts import resolve_transducers
+from .layouts import headrest_speakers, pillar_microphones, resolve_transducers
 from .spec import (
     CabinEnvelope,
     CabinSpec,
@@ -18,6 +18,8 @@ __all__ = [
     "InteriorSpec",
     "OccupantSpec",
     "TransducerSpec",
+    "headrest_speakers",
     "load_cabin_spec",
+    "pillar_microphones",
     "resolve_transducers",
 ]

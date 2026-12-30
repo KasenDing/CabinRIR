@@ -178,6 +178,15 @@ A count requires an interior. The minimal sedan omits transducers. The full seda
 
 The resolver checks the envelope. The [mesh tests](../../tests/test_occupants.py) also check every channel of the longest layouts in all six interiors with seats alone and with occupants. For a custom build, check actual points against the final air volume and [inspect wave-grid clearance](pffdtd_scene.md#check-point-clearance-offline). A point inside the air can still have an obstructed path to another device.
 
+#### Headrest and front pillar pairs
+
+Use these [placement functions](../../src/cabinrir/geometry/layouts.py) to [render an explicit two-by-two array](rendering.md#headrest-speakers-to-pillar-microphones). Both return tuples of `DeviceSpec` in vehicle left-to-right order. The count presets stay unchanged. Regenerate the tuples after changing dimensions or moving a seat. Saved poses are fixed coordinates.
+
+- `headrest_speakers(spec, seat_index=0)` selects one seat in zero-based occupant mask order, including vacant seats. The two points face forward (yaw 180°). They sit 0.05 m forward of the headrest face at mid-height and ±0.065 m from the seat centerline. The face follows the [seat dimensions](../../src/cabinrir/geometry/_seat_frame.py), including individual seat travel, recline and the backrest height limit under the rear glass.
+- `pillar_microphones(spec)` places points near the front glass edges halfway up from sill to eave. At that height, move rearward from the windshield by 0.06 m divided by the sine of its rake, giving 0.06 m normal clearance. Move each point inward 0.06 m along Y from the local side glass. Yaw is +90° on the left and −90° on the right. This uses the existing glass geometry. No pillar solid or recess is added.
+
+On all six presets with seats alone and with their configured occupants, the [mesh checks](../../tests/test_occupants.py) place every headrest pair and both microphones in cabin air. Minimum surface distances exceed 0.047 m for the speakers and 0.057 m for the microphones. Check custom layouts and the intended wave grid separately.
+
 ## 3. Six Canonical Vehicle Presets
 
 The [six example configurations](../../configs/vehicles) are synthetic and use the ranges in this document. They contain no measured vehicle data. These volumes are indicative design targets. The synthetic empty sedan encloses about 3.54 m³, above the indicative sedan range. Adding the dashboard, console, five seats and two occupants reduces its air volume to [2.6645 m³](../context/VEHICLE_CHECKS.md#synthetic-air-volumes). The broader volume check in Section 5 catches invalid builds and does not establish agreement with a particular vehicle.

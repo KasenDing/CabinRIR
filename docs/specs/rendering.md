@@ -139,6 +139,36 @@ The [occupied preset checks](../../tests/test_early_band.py) cover the direct co
 | SUV | 8 × 6 | 26 / 48 | 7 / 48 |
 | Three-row MPV | 12 × 8 | 48 / 96 | 10 / 96 |
 
+### Headrest speakers to pillar microphones
+
+With the same dependencies as above, save the [two synthetic pairs](parametric_cabin_spec.md#headrest-and-front-pillar-pairs) as explicit layouts. The original vehicle file stays unchanged. Run this example from the repository root.
+
+```sh
+d=$(mktemp -d)
+python - "$d/array.json" <<'PY'
+import json
+import sys
+from dataclasses import replace
+from pathlib import Path
+from cabinrir.geometry import headrest_speakers, load_cabin_spec, pillar_microphones
+
+spec = load_cabin_spec("configs/vehicles/hatchback.json")
+devices = replace(
+    spec.transducers,
+    speaker_layout=headrest_speakers(spec, seat_index=0),
+    mic_array_layout=pillar_microphones(spec),
+)
+model = replace(spec, transducers=devices)
+Path(sys.argv[1]).write_text(json.dumps(model.to_dict(), indent=2), encoding="utf-8")
+PY
+python -m cabinrir simulate-early "$d/array.json" --occupants --seed 19 \
+    --materials configs/materials/illustrative_cabin.json --output "$d/driver.h5"
+python -m cabinrir simulate-early "$d/array.json" --seed 19 \
+    --materials configs/materials/illustrative_cabin.json --output "$d/seats.h5"
+```
+
+Each HDF5 tensor has shape `(2, 2, 1280)` at 16 kHz. The speaker and microphone axes each run left to right. With seats alone, all four direct paths and 18 first-order reflections survive. With the driver, only left-to-left and right-to-right have line of sight. Ten first-order reflections remain across the array. Every channel contains a path at this order. The [CLI test](../../tests/test_array_cli.py) reads back the poses and path counts. The points are omnidirectional here, so the stored orientations do not cause this change.
+
 ## Render an array through directional HDF5
 
 Use [`early_rir_tensor`](../../src/cabinrir/rendering/early_tensor.py) to build the trimmed cabin, evaluate [each path with its own SOFA bearings](early_reflections.md#apply-sofa-patterns-to-an-early-batch), and package the summed pressure weights in [RIRTensor v1](rir_tensor.md#filtered-early-responses). The response is **early sound only**, with a default 400–6000 Hz passband, 80 ms record and 15 ms filter delay measured from the start of the digital drive.

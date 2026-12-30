@@ -141,7 +141,6 @@ def _assemble(
             spec.envelope,
             spec.interior,
             spec.minimum_feature_size_m(c0=c0),
-            spec.envelope.sill_height,
             spec.occupants if occupants else None,
         )
     if not solid.isValid():

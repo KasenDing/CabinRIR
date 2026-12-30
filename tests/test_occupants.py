@@ -8,7 +8,13 @@ from random import Random
 
 import pytest
 
-from cabinrir.geometry import CabinSpec, load_cabin_spec, resolve_transducers
+from cabinrir.geometry import (
+    CabinSpec,
+    headrest_speakers,
+    load_cabin_spec,
+    pillar_microphones,
+    resolve_transducers,
+)
 
 pytest.importorskip("cadquery")
 pytest.importorskip("trimesh")
@@ -88,6 +94,19 @@ def test_occupied_presets(preset: str) -> None:
         for pose in group:
             for shell in (seats, cabin):
                 assert _inside(shell.mesh, np.asarray(pose.position_m)), (preset, pose)
+    speakers = [
+        p
+        for i in range(sum(spec.interior.row_sizes))
+        for p in headrest_speakers(spec, seat_index=i)
+    ]
+    for shell in (seats, cabin):
+        points = np.array([p.position_m for p in (*speakers, *pillar_microphones(spec))])
+        assert all(_inside(shell.mesh, p) for p in points)
+        _, gaps, _ = trimesh.proximity.closest_point_naive(shell.mesh, points)
+        # Check every speaker against the actual headrest on the vacant seat mesh.
+        if shell is seats:
+            np.testing.assert_allclose(gaps[:-2], 0.05, atol=1e-8)
+        assert gaps.min() > 0.047 and gaps[-2:].min() > 0.057
     assert cabin.report.volume_m3 < seats.report.volume_m3
     for tag in SHELL_TAGS:
         assert cabin.report.area_by_tag_m2[tag] == pytest.approx(seats.report.area_by_tag_m2[tag])

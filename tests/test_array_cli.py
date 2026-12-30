@@ -2,6 +2,7 @@
 
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -12,7 +13,7 @@ pytest.importorskip("h5py")
 import numpy as np
 
 from cabinrir.__main__ import main
-from cabinrir.geometry import load_cabin_spec
+from cabinrir.geometry import headrest_speakers, load_cabin_spec, pillar_microphones
 from cabinrir.materials import load_material_profile
 from cabinrir.solvers.rir_tensor import load_hdf5
 
@@ -22,11 +23,44 @@ PROFILE = CONFIGS / "materials/illustrative_cabin.json"
 
 
 def _simulate(
-    monkeypatch: pytest.MonkeyPatch, path: Path, *args: str, profile: Path = PROFILE
+    monkeypatch: pytest.MonkeyPatch,
+    path: Path,
+    *args: str,
+    profile: Path = PROFILE,
+    cabin: Path = CABIN,
 ) -> None:
-    command = ["cabinrir", "simulate-early", str(CABIN), "--materials", str(profile)]
+    command = ["cabinrir", "simulate-early", str(cabin), "--materials", str(profile)]
     monkeypatch.setattr(sys, "argv", [*command, "--seed", "19", "--output", str(path), *args])
     main()
+
+
+@pytest.mark.parametrize("occupied", [False, True])
+def test_headrest_to_pillars(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, occupied: bool
+) -> None:
+    spec = load_cabin_spec(CABIN)
+    assert spec.transducers
+    speakers = headrest_speakers(spec, seat_index=0)
+    mics = pillar_microphones(spec)
+    devices = replace(spec.transducers, speaker_layout=speakers, mic_array_layout=mics)
+    model = replace(spec, transducers=devices)
+    cabin = tmp_path / "array.json"
+    cabin.write_text(json.dumps(model.to_dict()), encoding="utf-8")
+    path = tmp_path / "response.h5"
+    flags = ["--occupants"] if occupied else []
+    _simulate(monkeypatch, path, *flags, cabin=cabin)
+    tensor = load_hdf5(path)
+    assert tensor.rirs.shape == (2, 2, 1280)
+    assert tensor.rirs.any(axis=-1).all()
+    meta = tensor.metadata
+    assert meta["cabin_spec"] == model.to_dict()
+    for role, poses in (("source", speakers), ("receiver", mics)):
+        assert meta[f"{role}_positions"] == [list(p.position_m) for p in poses]
+        assert meta[f"{role}_orientations_deg"] == [list(p.orientation_deg) for p in poses]
+    direct = np.eye(2) if occupied else np.ones((2, 2))
+    counts = np.array(meta["path_counts"])
+    np.testing.assert_array_equal(counts[..., 0], direct)
+    assert counts[..., 1].sum() == (10 if occupied else 18)
 
 
 def test_direct_occupied_array(
