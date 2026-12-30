@@ -1,6 +1,6 @@
 # Specification: Automotive Acoustic Material Impedance & Calibration
 
-This specification defines the baseline acoustic material parameters, causal impedance models, domain randomization bounds, and in-situ calibration protocol for CabinRIR (`src/cabinrir/materials/` and `src/cabinrir/calibration/`).
+Section 3 documents the implemented boundary models. Sections 1 and 2 collect design estimates for the planned material library. Section 4 outlines future calibration and randomization work.
 
 ## 1. Acoustic Absorption Balance in Passenger Cabins
 
@@ -17,17 +17,21 @@ For a typical European wagon cabin (21.68 m² interior surface area), switching 
 
 ## 2. Seven-Zone Reference Material Table
 
+The values below still need source and measurement checks in [#4](https://github.com/KasenDing/CabinRIR/issues/4) before use as defaults or randomization bounds. Absorption area per person (m²) and dimensionless surface absorption are different quantities. Use a documented layer impedance for an occupant surface.
+
 | Zone Tag | Typical α @ 1 kHz | Recommended Boundary Model | Physical Parameter Ranges (SI Units) | High-Freq Scattering *s* |
 | :--- | :--- | :--- | :--- | :--- |
 | `glass_windshield` / `glass_side_rear` | `0.03` (`0.01–0.05`) | Hard resistive α (mid/high *f*); optional low-*f* panel compliance (< 300 Hz) | Constant α ∈ [0.01, 0.05] | `0.10 – 0.15` |
 | `seat_fabric` | `0.89` (unoccupied) | **Miki** or **JCA** equivalent fluid over rigid backing | Open-cell PU foam: ϕ ∈ [0.90, 0.995], σ ∈ [10,000, 32,000] Pa·s/m² (flexible PU ~10k–16k), *h* ∈ [0.05, 0.12] m | `0.45 – 0.70` |
 | `seat_leather` | `0.61` (unoccupied) | **Complex surface impedance *Z*<sub>n</sub>(*f*)** (impervious/micro-perforated skin + foam mass-spring resonance) | Measured complex impedance curve or limp-membrane + Miki/JCA backing | `0.40 – 0.65` |
-| `headliner` | `0.60` (13 mm molded glass fiber) | **Miki (Qunli foam)** or **JCA** | ϕ ≈ 0.99, σ ∈ [10,500, 16,800] Pa·s/m², *h* ∈ [0.013, 0.025] m, α<sub>∞</sub> ≈ 1.01 | `0.20 – 0.35` |
+| `headliner` | `0.60` (13 mm molded glass fiber) | **Miki** for fibrous trim or **JCA** with matching parameters | ϕ ≈ 0.99, σ ∈ [10,500, 16,800] Pa·s/m², *h* ∈ [0.013, 0.025] m, α<sub>∞</sub> ≈ 1.01 | `0.20 – 0.35` |
 | `carpet` | `0.18–0.42` (6–12 mm); up to `0.6–0.8` (luxury) | **Miki (fiber)** or **JCA** multi-layer felt/pad | Fiber felt: ϕ ≈ 0.96, σ ∈ [5,300, 12,800] Pa·s/m², *h* ∈ [0.006, 0.020] m; dense PU pad: ϕ ∈ [0.77, 0.88], σ ∈ [72,000, 124,000] Pa·s/m² | `0.25 – 0.45` |
 | `dashboard_trim` / `door_panel` | Hard plastic `0.02–0.06`; soft-touch trim `~0.18` | Constant or octave-band resistive α | α ∈ [0.02, 0.20] depending on soft-touch/fabric insert share | `0.20 – 0.40` |
 | `occupant` | Octave bands (125–4k Hz): `0.29 / 0.43 / 0.51 / 0.68 / 0.71 / 0.73` (Sabine units/person) | Equivalent porous clothing layer + rigid body core | Sampled across light (summer) to heavy (winter) clothing ranges | `0.70 – 0.80` |
 
-*Primary references: COMSOL Car Cabin Acoustics Tutorial (App ID 15013); DTU Forum Acusticum 2023 Porous Compilation; del Rey et al. (Applied Acoustics, 2012); John & Wang SEA Carpet Study; Farina (I3DA 2021); MDPI Applied Sciences (2024).*
+The [COMSOL car cabin example](https://www.comsol.com/model/car-cabin-acoustics-frequency-domain-analysis-15013) explicitly uses generic boundary data. It illustrates complex impedance for leather and separate Qunli and Miki coefficient sets for foam and fiber. The `MikiModel` below implements only Miki's coefficients. The example's scalar absorption inputs for hard trim cannot specify reflection phase.
+
+Other source leads to check against each row include the DTU Forum Acusticum 2023 porous compilation, del Rey et al. (Applied Acoustics, 2012), John & Wang's SEA carpet study, Farina (I3DA 2021) and MDPI Applied Sciences (2024).
 
 ## 3. Causal Impedance Requirement
 
