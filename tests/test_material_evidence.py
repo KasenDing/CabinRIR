@@ -49,3 +49,11 @@ def test_facing_mass_sensitivity() -> None:
     assert "0.765 | 0.8333 | 0.1604 | 0.0447" in table
     assert "0.773 | 0.8243 | 0.1571 | 0.0438" in table
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
+
+
+def test_unperforated_foam_and_fabric_predictions() -> None:
+    table = SCRIPT["textile_comparison"]()
+    assert "Bare foam | 0.1082 | 0.3479 | 0.7852 | 0.9824" in table
+    assert "T1 on foam | 0.2601 | 0.6148 | 0.8926 | 0.9260" in table
+    assert "T2 on foam | 0.2502 | 0.5996 | 0.8942 | 0.9354" in table
+    assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")

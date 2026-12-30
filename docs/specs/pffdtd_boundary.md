@@ -4,7 +4,7 @@
 
 ## Check a material
 
-From the repository root, install `python -m pip install -e ".[dev,calibration,rir]"`. The [offline tests](../../tests/test_pffdtd_boundary.py) solve the discrete velocity and displacement equations independently, compare against all five model types and check passivity beyond the fitted interval. Run `python -m pytest tests/test_pffdtd_boundary.py`.
+From the repository root, install `python -m pip install -e ".[dev,calibration,rir]"`. The [offline tests](../../tests/test_pffdtd_boundary.py) solve the discrete velocity and displacement equations independently, compare against resistive, porous and impervious boundaries and check passivity beyond the fitted interval. The [woven facing tests](../../tests/test_permeable_facing.py) also check the fit with a permeable sheet. Run `python -m pytest tests/test_pffdtd_boundary.py tests/test_permeable_facing.py`.
 
 The example uses the [CPU reference](pffdtd_scene.md#run-the-cpu-reference) at 2 kHz and 8 points per wavelength. For each grid, compare with the fabric seat model on another 12,003 frequencies and write a new file. Choose fresh paths for a repeat run.
 

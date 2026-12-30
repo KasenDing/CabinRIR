@@ -9,15 +9,25 @@ from typing import Any, Literal
 
 from .._config import unique_fields
 from ..surfaces import SURFACE_TAGS
-from .models import JCALModel, JCAModel, LimpMembrane, MikiModel, PorousLayer, ResistiveMaterial
+from .models import (
+    JCALModel,
+    JCAModel,
+    LimpMembrane,
+    MikiModel,
+    PermeableFacing,
+    PorousLayer,
+    ResistiveMaterial,
+)
 
-Boundary = PorousLayer | LimpMembrane | ResistiveMaterial
+Facing = LimpMembrane | PermeableFacing
+Boundary = PorousLayer | Facing | ResistiveMaterial
 _MODELS = {
     "miki": MikiModel,
     "jca": JCAModel,
     "jcal": JCALModel,
     "resistive": ResistiveMaterial,
     "limp_membrane": LimpMembrane,
+    "permeable_facing": PermeableFacing,
 }
 
 
@@ -60,8 +70,8 @@ class MaterialSpec:
         _text(self.scattering_source, "scattering_source")
         if self.backing_source is not None:
             _text(self.backing_source, "backing_source")
-            if not isinstance(self.model, LimpMembrane):
-                raise ValueError("backing_source requires a limp_membrane")
+            if not isinstance(self.model, Facing):
+                raise ValueError("backing_source requires a limp_membrane or permeable_facing")
 
     def source_ids(self) -> tuple[str, ...]:
         """The model source covers the entire assembly unless a backing source is given."""
@@ -134,7 +144,7 @@ class MaterialProfile:
 def _model_dict(model: Boundary) -> dict[str, Any]:
     kind = next(name for name, cls in _MODELS.items() if isinstance(model, cls))
     values = asdict(model)
-    if isinstance(model, LimpMembrane):
+    if isinstance(model, Facing):
         values["backing"] = _model_dict(model.backing)
     return {"type": kind, **values}
 
@@ -151,8 +161,8 @@ def _read_model(data: object, *, backing: bool = False) -> Boundary:
     if not isinstance(kind, str) or kind not in _MODELS:
         raise ValueError(f"unknown model type {kind!r}")
     if backing and not issubclass(_MODELS[kind], PorousLayer):
-        raise ValueError("membrane backing must be miki, jca or jcal")
-    if kind == "limp_membrane":
+        raise ValueError("facing backing must be miki, jca or jcal")
+    if issubclass(_MODELS[kind], Facing):
         values["backing"] = _read_model(values.get("backing"), backing=True)
     return _MODELS[kind](**values)
 
