@@ -87,6 +87,8 @@ The results describe these measurements only. The [point span check](VEHICLE_CHE
 
 The [early energy comparison](EARLY_WINDOWS.md) selects the eight 0° mouth sweeps, keeps all 14 microphones and tests three assumed placements of the entire array. It reports which paths share direct visibility in the model and compares first and second reflections using the same windows. A match in relative geometry leaves the distance to each cabin surface uncertain.
 
+The [wave clearance report](VEHICLE_CHECKS.md#check-all-mouth-positions-against-the-wave-grid) uses all eleven angles per seat. It lists which channels are too close to a surface for each grid.
+
 The [beamforming check](BEAMFORMING.md) uses the same three placements and retains all channels, including modeled obstructions. It measures how well simulated steering separates two seats using the measured responses.
 
 ## Driving noise

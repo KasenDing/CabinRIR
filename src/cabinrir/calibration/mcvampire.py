@@ -13,7 +13,7 @@ from scipy.io import loadmat, wavfile
 SAMPLE_RATE_HZ = 24_000
 DRIVING_SPEEDS_KPH = (0, *range(30, 151, 10))
 _NOISE_FRAMES = 30 * SAMPLE_RATE_HZ
-_ANGLES = (90, 60, 45, 30, 15, 0, -15, -30, -45, -60, -90)
+MOUTH_ANGLES_DEG = (90, 60, 45, 30, 15, 0, -15, -30, -45, -60, -90)
 _AXES = np.array([-1.0, -1.0, 1.0])
 _Array = NDArray[np.float64]
 
@@ -57,7 +57,7 @@ def _sources(geometry: dict) -> Iterator[tuple[str, _Array, _Array, int | None]]
         if (
             angles.shape != (11, 2)
             or directions.shape != (11, 3)
-            or set(angles[:, 0]) != set(_ANGLES)
+            or set(angles[:, 0]) != set(MOUTH_ANGLES_DEG)
             or np.any(angles[:, 1] != 0)
         ):
             raise ValueError(f"unexpected mouth angles at position {index}")

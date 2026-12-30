@@ -1,5 +1,6 @@
 """Offline checks with invented responses and geometry only."""
 
+from dataclasses import replace
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
@@ -14,6 +15,7 @@ import trimesh
 
 from cabinrir.calibration.mcvampire import MeasuredResponse
 from cabinrir.rendering import EarlyBandResponse
+from cabinrir.solvers.pffdtd_adapter import PointClearance, required_clearance_m
 
 
 @pytest.fixture
@@ -130,3 +132,71 @@ def test_reject_unverified_file(
     with pytest.raises(SystemExit):
         cli.main([str(archive)])
     assert "wrong size" in capsys.readouterr().err
+
+
+def _mouth_sweeps() -> list[MeasuredResponse]:
+    mics = np.arange(14)[:, None] * [0.10, 0.035, -0.003]
+    mouths = []
+    for seat, x in enumerate(np.repeat([0.91, 1.81, 2.66], [2, 3, 3])):
+        center = np.array([x - 0.635, 0.13 * seat, -0.25])
+        for angle in np.roll([0, 90, -90, 15, -15, 30, -30, 45, -45, 60, -60], seat):
+            radians = np.deg2rad(angle)
+            direction = np.array([-np.cos(radians), -np.sin(radians), 0])
+            name = f"ir/ir_mouth_pos{seat + 1}_{angle}.wav"
+            mouths.append(
+                MeasuredResponse(name, center, direction, mics, int(angle), np.empty((14, 0)))
+            )
+    return mouths
+
+
+def test_clearance_keeps_signed_mouth_motion(
+    cli: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mouths = _mouth_sweeps()
+    speaker = replace(mouths[0], member="ir/ir_ls1.wav", mouth_angle_deg=None)
+    expected = np.stack([m.center_m + 0.07 * m.direction for m in mouths])
+    heights = []
+
+    def build(spec, *, seats, occupants, c0):
+        assert seats and not occupants and c0 == 343.2
+        return spec
+
+    def check(shell, *, spec, source_positions, receiver_positions):
+        assert shell is spec
+        z = receiver_positions[0, 2]
+        heights.append(z)
+        shift = np.array([0.635, -0.420, z])
+        np.testing.assert_allclose(source_positions, expected + shift, atol=1e-12, rtol=0)
+        np.testing.assert_allclose(
+            receiver_positions, mouths[0].microphones_m + shift, atol=1e-12, rtol=0
+        )
+        gaps = [PointClearance("source", i, 0.2) for i in range(88)]
+        gaps += [PointClearance("receiver", i, 0.2) for i in range(14)]
+        # Equality fails. S1 at −90° fails FCC 8 only, M1 fails FCC 8 and 10.
+        gaps[2] = PointClearance("source", 2, required_clearance_m(8, fcc=True))
+        gaps[88] = PointClearance("receiver", 0, required_clearance_m(10, fcc=True))
+        return tuple(gaps)
+
+    monkeypatch.setattr(cli, "build_cabin", build)
+    monkeypatch.setattr(cli, "wave_clearance", check)
+    monkeypatch.setattr(cli, "early_impulses", lambda *a, **kw: pytest.fail("unexpected rendering"))
+    report = cli.clearance(iter([speaker, *mouths]))
+    np.testing.assert_allclose(heights, [1.27, 1.24, 1.21])
+    assert "| 8 PPW | 10 PPW | 12 PPW |" in report
+    rows = report.splitlines()
+    assert sum("| FCC |" in r and r.endswith("| S1@-90°, M1 | M1 | — |") for r in rows) == 3
+    assert sum("| Cartesian |" in r and r.endswith("| — | — | — |") for r in rows) == 3
+
+
+def test_clearance_checks_every_sweep(cli: ModuleType) -> None:
+    mouths = _mouth_sweeps()
+    last = mouths[-1]
+    with pytest.raises(ValueError, match="angles"):
+        cli.clearance(mouths[:-1])
+    for bad, error in [
+        (replace(last, mouth_angle_deg=mouths[-2].mouth_angle_deg), "angles"),
+        (replace(last, center_m=last.center_m + [0.01, 0, 0]), "center"),
+        (replace(last, microphones_m=last.microphones_m + [0, 0, 0.01]), "microphones"),
+    ]:
+        with pytest.raises(ValueError, match=error):
+            cli.clearance([*mouths[:-1], bad])
