@@ -13,6 +13,7 @@ from numpy.typing import ArrayLike, NDArray
 
 from ..materials import Air, MaterialProfile
 from ..surfaces import SURFACE_TAGS
+from ._arrays import finite_numbers, xyz_rows
 from .energy_bands import octave_centers, resolve_profile_bands
 from .rir_tensor import RIRTensor
 
@@ -40,25 +41,6 @@ def _seeded_engine(seed: int) -> Iterator[None]:
         finally:
             for key, value in previous.items():
                 pra.constants.set(key, value)
-
-
-def _numbers(data: ArrayLike, name: str) -> NDArray[np.float64]:
-    values = np.asarray(data)
-    # Mixed Python lists silently promote booleans to 0 or 1.
-    if not isinstance(data, np.ndarray) and any(
-        isinstance(x, (bool, np.bool_)) for x in np.asarray(data, dtype=object).flat
-    ):
-        raise ValueError(f"{name} must contain numbers, not booleans")
-    if np.ma.isMaskedArray(data) or values.dtype.kind not in "iuf" or not np.isfinite(values).all():
-        raise ValueError(f"{name} must contain finite real numbers")
-    return values.astype(np.float64, copy=False)
-
-
-def _xyz(data: ArrayLike, name: str) -> NDArray[np.float64]:
-    points = _numbers(data, name)
-    if points.ndim != 2 or points.shape[1] != 3 or not points.size:
-        raise ValueError(f"{name} must be a nonempty array of XYZ triples in meters")
-    return points
 
 
 def _mesh(xyz: NDArray[np.float64], faces: ArrayLike) -> trimesh.Trimesh:
@@ -108,7 +90,7 @@ def _materials(
             raise ValueError(f"expected absorption and scattering for a known surface tag: {tag}")
         bands = {}
         for key, lower in (("absorption", 0.0), ("scattering", 0.1)):
-            values = _numbers(row[key], f"{tag}.{key}")
+            values = finite_numbers(row[key], f"{tag}.{key}")
             if key == "scattering" and values.ndim == 0:
                 values = np.full(n_bands, values.item())
             if values.shape != (n_bands,) or not np.all((lower <= values) & (values <= 1)):
@@ -152,7 +134,7 @@ def simulate_rir(
         if type(value) not in (float, int) or not 0 < value <= float_info.max:
             raise ValueError(f"{name} must be positive and finite")
 
-    xyz = _xyz(vertices, "vertices")
+    xyz = xyz_rows(vertices, "vertices")
     mesh = _mesh(xyz, faces)
     if np.shape(tags) != (len(mesh.faces),) or not all(
         isinstance(t, str) and t in SURFACE_TAGS for t in tags
@@ -168,8 +150,8 @@ def simulate_rir(
     else:
         table = _materials(tags, materials, len(centers))
     material_spec["surfaces"] = table
-    sources = _xyz(source_positions, "source_positions")
-    receivers = _xyz(receiver_positions, "receiver_positions")
+    sources = xyz_rows(source_positions, "source_positions")
+    receivers = xyz_rows(receiver_positions, "receiver_positions")
     distances = np.linalg.norm(sources[:, None, :] - receivers[None, :, :], axis=2)
     if np.any(distances <= receiver_radius_m):
         raise ValueError("sources must lie outside every receiver sphere")
