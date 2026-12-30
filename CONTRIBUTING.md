@@ -18,6 +18,14 @@ python -m ruff format --check .
 
 These checks run on a CPU without CAD software or external datasets. The [CI workflow](.github/workflows/checks.yml) also checks a non-editable installation. To work on validation alone, run `python -m pytest tests/test_cabin_spec.py`.
 
+For layout or file-format changes, check all presets and the optional YAML reader.
+
+```bash
+python -m pip install -e ".[dev,yaml]"
+python -m pytest tests/test_layouts.py tests/test_yaml.py
+for file in configs/vehicles/*.json; do python -m cabinrir validate "$file"; done
+```
+
 For changes to the optional shell builder, run the geometry checks as well.
 
 ```bash

@@ -21,13 +21,13 @@ Use `c0 / (4 * target_transition_hz)` as the minimum size of a resolved feature 
 
 ## 2. Core Parameter Schema (~30 Parameters)
 
-The current [Python implementation](../../src/cabinrir/geometry/spec.py) reads a UTF-8 JSON object with three required fields. See [sedan.json](../../configs/vehicles/sedan.json) for a synthetic example.
+The [Python loader](../../src/cabinrir/geometry/spec.py) reads a UTF-8 JSON object or a YAML mapping (`.yaml` or `.yml`, with the optional `yaml` extra). The [sedan](../../configs/vehicles/sedan.json) illustrates the three required fields.
 
 - `body_class` takes one of the six identifiers in Section 3. It does not supply missing dimensions or enforce the typical preset angles.
 - `target_transition_hz` is a positive, finite frequency in Hz. Call `spec.minimum_feature_size_m(c0=343.0)` to calculate the feature floor for a given sound speed in m/s.
 - `envelope` contains all nine fields in Section 2.1. Use finite JSON numbers in meters or degrees and a JSON boolean for `cargo_coupled`.
 
-Missing, duplicate and unknown fields are errors. Sections 2.2 and 2.3 describe planned extensions. Validation covers input parameters only. Mesh checks are defined separately in Section 5.
+The optional sections are `interior`, `occupants` and `transducers`. Unknown or duplicate keys, missing required fields, non-finite values and booleans in numeric fields are errors in either format. Use arrays in files and tuples in Python constructors. `spec.to_dict()` returns JSON-compatible data and omits absent sections. Mesh checks are separate from input validation.
 
 ### 2.1 Cabin Envelope (9 parameters)
 
@@ -55,11 +55,16 @@ The [builder](../../src/cabinrir/geometry/shell.py) accepts a sedan with sealed 
 
 Use `build_shell(spec, seed=0, c0=343.0)` from `cabinrir.geometry.shell`. The fixed shape makes no random draws. The result contains a Trimesh mesh, one tag per face in mesh order and a verification report. The CLI accepts the same seed and sound speed via `--seed` and `--c0`. A grouped OBJ preserves face order and tag names.
 
-### 2.2 Seats & Interior Architecture (11 parameters)
+### 2.2 Seats & Interior Architecture
 
-| Parameter | Unit | Typical Range | Description |
+When `interior` is present, supply the fields below. Only a three-row layout takes `row3_x`. The optional `seats_per_row` array defaults to `[2, 3]` or `[2, 3, 3]`. For example, use `[2, 2, 3]` for a seven-seat MPV.
+
+Seat order runs front to rear and from vehicle left (negative Y) to right within a row. Each reference point and each shifted seat must lie behind the dashboard and preceding row, and ahead of `cabin_length - cargo_length`. Slide and recline accept a shared number or one value for each seat.
+
+| Parameter | Unit | Supported Range | Description |
 | :--- | :--- | :--- | :--- |
 | `num_rows` | `int` | `2` or `3` | Two-row (sedan/SUV/pickup) or three-row (MPV/large SUV) |
+| `seats_per_row` | `list[int]` | `1–3` seats per row | Optional counts in row order |
 | `row1_x` | `m` | `0.75 – 1.05` | Longitudinal reference position of front seat H-point |
 | `row2_x` | `m` | `1.60 – 2.05` | Longitudinal reference position of second-row H-point |
 | `row3_x` | `m` | `2.40 – 2.85` | Third-row H-point (used when `num_rows=3`) |
@@ -71,9 +76,13 @@ Use `build_shell(spec, seed=0, c0=343.0)` from `cabinrir.geometry.shell`. The fi
 | `console_width` / `console_height` | `m` | `0.18–0.32` / `0.25–0.45` | Center console & armrest divider dimensions |
 | `pillar_width` | `m` | `0.08 – 0.14` | A/B-pillar structural recess width |
 
-### 2.3 Occupants & Arbitrary Acoustic Devices (10 parameters)
+### 2.3 Occupants & Arbitrary Acoustic Devices
 
-| Parameter | Unit | Typical Range | Description |
+`occupants` requires an interior and one boolean for every seat, including vacant seats. Stature, yaw and pitch take a shared value or an array in the same order as the mask. See the [SUV](../../configs/vehicles/suv.json).
+
+`transducers` requires speaker and microphone layouts. Choose a channel preset below or provide a nonempty list of device poses, as in the [coupe](../../configs/vehicles/coupe.json). `arbitrary_devices` defaults to an empty list. Preset names describe channel counts. They do not yet resolve to fixed positions.
+
+| Parameter | Unit | Supported Range | Description |
 | :--- | :--- | :--- | :--- |
 | `occupant_mask` | `list[bool]` | per seat | Presence of driver and passengers |
 | `occupant_stature` | `m` | `1.55 – 1.90` | Scales seated torso height, shoulder width, and mouth elevation |
@@ -82,9 +91,17 @@ Use `build_shell(spec, seed=0, c0=343.0)` from `cabinrir.geometry.shell`. The fi
 | `mic_array_layout` | `preset` / `list` | `2ch`, `4ch`, `6ch`, `8ch` | Overhead console, mirror, A-pillar, or seat-zone mic arrays |
 | `arbitrary_devices` | `list[DeviceSpec]` | `0–N` devices | Unspecified devices (dash mount phone, handheld, console/lap) with 6DoF pose |
 
+Each `DeviceSpec` contains two three-component arrays.
+
+```json
+{"position_m": [0.52, -0.22, 0.85], "orientation_deg": [0, 0, 90]}
+```
+
+Position follows the XYZ cabin frame. The loader checks the bounding box from the firewall to the back wall, within half the shoulder width on either side and between floor and roof height. Exact clearance from sloped glass and interior objects requires geometry. Orientation is roll, pitch, yaw in degrees with rotation `Rz(yaw) Ry(pitch) Rx(roll)` acting on column vectors. Roll and yaw accept ±180°, pitch ±90°. The example rotates a local +X direction toward vehicle right.
+
 ## 3. Six Canonical Vehicle Presets
 
-These volumes are indicative design targets. The synthetic empty sedan encloses about 3.54 m³, above the indicative sedan range. It omits the dashboard volume, seats and occupants. The broader volume check in Section 5 catches invalid builds and does not establish agreement with a particular vehicle.
+The [six example configurations](../../configs/vehicles) are synthetic and use the ranges in this document. They contain no measured vehicle data. These volumes are indicative design targets. The synthetic empty sedan encloses about 3.54 m³, above the indicative sedan range. It omits the dashboard volume, seats and occupants. The broader volume check in Section 5 catches invalid builds and does not establish agreement with a particular vehicle.
 
 | Preset ID | Cabin Vol (approx.) | `num_rows` | `cargo_coupled` | `rear_glass_rake_deg` | Typical Use Case |
 | :--- | :--- | :--- | :--- | :--- | :--- |
