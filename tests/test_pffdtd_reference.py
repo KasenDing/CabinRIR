@@ -9,6 +9,8 @@ import pytest
 pytest.importorskip("numpy")
 import numpy as np
 
+from cabinrir.solvers import _pffdtd_cpu as cpu
+
 SCRIPT = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/check_pffdtd.py"))
 
 
@@ -17,7 +19,7 @@ def test_grid_clock(ppw: int, fcc: bool) -> None:
     courant = 0.999 if fcc else 0.999 / np.sqrt(3)
     h = 343.2 / (2000 * ppw)
     sim = SimpleNamespace(c=343.2, h=h, Ts=h * courant / 343.2, l=courant, l2=courant**2, fcc=fcc)
-    check = SCRIPT["check_clock"]
+    check = cpu.check_clock
     check(sim, ppw, fcc)
     for key in ("c", "h", "Ts", "l", "l2"):
         bad = SimpleNamespace(**{**vars(sim), key: 1.001 * getattr(sim, key)})
@@ -29,7 +31,7 @@ def test_grid_clock(ppw: int, fcc: bool) -> None:
 
 
 def test_blocked_links_require_reverse_and_cannot_wrap() -> None:
-    check = SCRIPT["check_links"]
+    check = cpu.check_links
     shape = (4, 5, 6)
     directions = np.array([[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]])
     nodes = np.array([37, 38])
@@ -52,7 +54,7 @@ def test_stencil_requires_trilinear_weights(fcc: bool) -> None:
     corners = 2 + (2 if fcc else 1) * np.indices((2, 2, 2)).reshape(3, -1)
     nodes = np.ravel_multi_index(corners, grid.Nxyz)
     center = axis[corners].mean(axis=1)
-    check = SCRIPT["check_stencil"]
+    check = cpu.check_stencil
     check(grid, fcc, center, nodes, np.full(8, 0.125))
     with pytest.raises(ValueError):
         check(grid, fcc, center, nodes, np.full((1, 8), 0.125))
@@ -62,7 +64,7 @@ def test_stencil_requires_trilinear_weights(fcc: bool) -> None:
 
 
 def test_energy_before_update_and_decay_after_source_stops() -> None:
-    check = SCRIPT["check_energy"]
+    check = cpu.check_energy
     energy = np.array([0.0, 8, 10, 7.5, 2.5])
     losses = np.array([0.0, 0, 0, 2.5, 7.5, 8])
     work = np.array([0.0, 8, 10, 10, 10, 10])
@@ -159,7 +161,7 @@ def test_upstream_failure_is_isolated(tmp_path: Path, monkeypatch: pytest.Monkey
 
 
 def test_engine_materials_follow_room_order_and_active_branch_counts() -> None:
-    check = SCRIPT["check_loaded_materials"]
+    check = cpu.check_loaded_materials
     tags = ["door_panel", "seat_fabric"]
     rows = np.zeros((2, 12, 3))
     rows[0, 0] = [0, 3, 0]
@@ -189,7 +191,7 @@ def test_fitted_material_handoff(tmp_path: Path) -> None:
     tags = ["dashboard_trim", "glass_windshield"]
     scene.write_text(json.dumps({"mats_hash": dict.fromkeys(reversed(tags), {})}), encoding="utf-8")
     prepare = SCRIPT["prepare_materials"]
-    read = SCRIPT["read_materials"]
+    read = cpu.read_materials
     prepare(scene, profile, root, [8])
     with pytest.raises(FileExistsError):
         prepare(scene, profile, root, [8])

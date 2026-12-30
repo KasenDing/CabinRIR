@@ -1,0 +1,194 @@
+"""Omnidirectional PFFDTD bursts on verified cabins using a separate CPU environment."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import subprocess
+from collections.abc import Iterable
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import TYPE_CHECKING, Literal
+
+import numpy as np
+from numpy.typing import ArrayLike, NDArray
+
+from ..materials import Air, MaterialProfile
+from . import _pffdtd_cpu as cpu
+from ._arrays import xyz_rows
+from ._pffdtd_cpu import BAND, C0, DURATION, ERROR_LIMIT, FMAX, grid_folder
+from .pffdtd_boundary import fit_profile
+
+if TYPE_CHECKING:
+    from ..geometry import CabinSpec
+    from ..geometry.shell import CabinShell
+
+
+@dataclass(frozen=True)
+class BurstResponse:
+    """Native [source, receiver, sample] traces and final energy fraction per excitation."""
+
+    samples: NDArray[np.float64]
+    time_step_s: float
+    direction: Literal["forward", "reciprocal"]
+    energy_fraction: NDArray[np.float64]
+
+
+def _write_materials(
+    root: Path, profile: MaterialProfile, tags: Iterable[str], clocks: list[tuple[int, bool]]
+) -> dict[str, tuple[str, float]]:
+    """Fit the exposed surfaces on each requested clock before writing any files."""
+    tags = tuple(tags)
+    air = Air(c0=C0)
+    grids = {}
+    for ppw, fcc in clocks:
+        courant = 0.999 if fcc else 0.999 / np.sqrt(3)
+        grids[grid_folder(root, ppw, fcc)] = fit_profile(
+            profile,
+            tags,
+            air=air,
+            time_step_s=courant / (FMAX * ppw),
+            frequency_range_hz=BAND,
+            max_reflection_error=ERROR_LIMIT,
+        )
+
+    root.mkdir()
+    checksums = {}
+    errors = {}
+    for folder, fits in grids.items():
+        folder.mkdir()
+        for tag, fit in fits.items():
+            path = folder / f"{tag}.h5"
+            fit.save(path)
+            checksums[path.relative_to(root).as_posix()] = hashlib.sha256(
+                path.read_bytes()
+            ).hexdigest()
+        worst = max(fits, key=lambda tag: fits[tag].max_error)
+        errors[folder.name] = worst, fits[worst].max_error
+    # Write last so the reader cannot treat a partial export as complete.
+    manifest = {"profile": profile.to_dict(), "air": asdict(air), "sha256": checksums}
+    (root / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    return errors
+
+
+def _read_response(
+    path: Path,
+    sources: NDArray[np.float64],
+    receivers: NDArray[np.float64],
+    ppw: int,
+    fcc: bool,
+    reciprocal: bool,
+) -> BurstResponse:
+    with np.load(path, allow_pickle=False) as data:
+        if (
+            not np.array_equal(data["sources"], sources)
+            or not np.array_equal(data["receivers"], receivers)
+            or not np.array_equal(data["reciprocal"], reciprocal)
+        ):
+            raise ValueError("point order or excitation direction changed")
+        dt = float(data["time_step_s"].item())
+        samples = data["samples"]
+        fractions = data["energy_fraction"]
+    expected = (0.999 if fcc else 0.999 / np.sqrt(3)) / (FMAX * ppw)
+    if not np.isclose(dt, expected, atol=0, rtol=1e-12):
+        raise ValueError("incorrect native time step")
+    count = len(receivers) if reciprocal else len(sources)
+    if (
+        fractions.shape != (count,)
+        or fractions.dtype != np.float64
+        or not np.all((0 <= fractions) & (fractions < 1))
+    ):
+        raise ValueError("invalid per-excitation energy fractions")
+    if samples.ndim != 3:
+        raise ValueError("expected three point response axes")
+    if reciprocal:
+        samples = samples.swapaxes(0, 1)
+    if (
+        samples.shape != (len(sources), len(receivers), int(np.ceil(DURATION / dt)))
+        or samples.dtype != np.float64
+        or not np.isfinite(samples).all()
+        or not np.any(samples, axis=-1).all()
+    ):
+        raise ValueError("missing, silent or invalid point response")
+    return BurstResponse(samples, dt, "reciprocal" if reciprocal else "forward", fractions)
+
+
+def simulate_burst(
+    shell: CabinShell,
+    *,
+    spec: CabinSpec,
+    profile: MaterialProfile,
+    source_positions: ArrayLike,
+    receiver_positions: ArrayLike,
+    python_executable: str | Path,
+    pffdtd_root: str | Path,
+    direction: Literal["auto", "forward", "reciprocal"] = "auto",
+    ppw: int = 8,
+    fcc: bool = False,
+) -> BurstResponse:
+    """Run the 1 kHz CPU experiment for omnidirectional points at 343.2 m/s.
+
+    Supply a trusted interpreter and PFFDTD checkout. Both run outside the
+    calling environment. Auto excites the smaller endpoint set, sources on
+    ties. Output uses the native grid clock and includes the drive waveform.
+    """
+    import trimesh
+
+    from .pffdtd_scene import export_scene
+
+    if type(ppw) is not int or ppw not in (8, 10, 12) or type(fcc) is not bool:
+        raise ValueError("expected 8, 10 or 12 PPW and a boolean fcc flag")
+    if not isinstance(direction, str) or direction not in ("auto", "forward", "reciprocal"):
+        raise ValueError("expected auto, forward or reciprocal direction")
+    sources = xyz_rows(source_positions, "source_positions")
+    receivers = xyz_rows(receiver_positions, "receiver_positions")
+    reciprocal = direction == "reciprocal" or (
+        direction == "auto" and len(receivers) < len(sources)
+    )
+    upstream = Path(pffdtd_root).resolve() / "python"
+    if not (upstream / "fdtd/sim_fdtd.py").is_file():
+        raise ValueError("pffdtd_root must point to the upstream checkout")
+    # Preserve the venv interpreter symlink. Resolving it selects the system Python.
+    command = [str(Path(python_executable).absolute()), "-B", cpu.__file__, "--ppw", str(ppw)]
+    if fcc:
+        command.append("--fcc")
+    if reciprocal:
+        command.append("--reciprocal")
+
+    with TemporaryDirectory() as folder:
+        root = Path(folder)
+        export_scene(
+            root / "scene.json",
+            shell,
+            spec=spec,
+            source_positions=sources,
+            receiver_positions=receivers,
+            c0=C0,
+        )
+        # Keep every trilinear corner and its stencil neighbors inside the cavity.
+        radius = (2 * np.sqrt(3) + np.sqrt(2)) if fcc else (np.sqrt(3) + 1)
+        points = np.vstack((sources, receivers))
+        _, gaps, _ = trimesh.proximity.closest_point_naive(shell.mesh, points)
+        if gaps.min() <= radius * C0 / (FMAX * ppw):
+            raise ValueError("insufficient wall clearance for the interpolation stencil")
+        _write_materials(root / "fits", profile, shell.tags, [(ppw, fcc)])
+        # Keep upstream progress output out of the caller's terminal, retaining failures.
+        with (root / "engine.log").open("w+b") as log:
+            try:
+                subprocess.run(
+                    command,
+                    cwd=root,
+                    env={**os.environ, "PYTHONPATH": str(upstream)},
+                    stdout=log,
+                    stderr=subprocess.STDOUT,
+                    check=True,
+                )
+            except subprocess.CalledProcessError as exc:
+                log.seek(max(0, log.tell() - 2048))
+                detail = log.read().decode(errors="replace").strip()
+                raise RuntimeError(
+                    f"PFFDTD worker failed (exit {exc.returncode})\n{detail}"
+                ) from exc
+        return _read_response(root / "response.npz", sources, receivers, ppw, fcc, reciprocal)
