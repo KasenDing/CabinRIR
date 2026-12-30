@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from _box_response import bipolar_response, check_trace, window_error
 from _rigid_box import room_data
 from check_pffdtd import reciprocity_db
 
@@ -169,6 +170,21 @@ def probe(ppw: int) -> np.ndarray:
         frequency[i], error = measure(traces, eng.Ts)
         residual = max(residual, error)
 
+    expected, low, kept = bipolar_response(
+        cells,
+        (POINTS_M - LOWER_M) / grid.h,
+        grid.h,
+        sim.l,
+        signals[0].shape[-1],
+        2 * np.pi * FMAX_HZ * sim.Ts,
+    )
+    worst = max(check_trace(expected, signal[0]) for signal in signals)
+    short = window_error(expected, low, sim.Ts, 0.015)
+    long = window_error(expected, low, sim.Ts, 0.030)
+    print(
+        f"Full trace error {worst:.3e} | retaining {kept}/{cells.prod()} modes through "
+        f"{FMAX_HZ} Hz | 40–400 Hz relative errors at 15 / 30 ms {short:.5f} / {long:.5f}"
+    )
     reciprocal = reciprocity_db(signals[0][None], signals[1][None])
     discrete, mismatch = check_frequencies(frequency, cells, sim.l, sim.Ts)
     print(

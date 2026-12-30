@@ -76,6 +76,25 @@ Use lengths *L* = (2.145, 1.4586, 1.1154) m and *c*₀ = 343.2 m/s. For 8 and 16
 
 Both directions agree at the precision shown. Every mode moves toward the continuum, with the worst relative error falling from 0.162621% to 0.040611%. The largest discrepancy from the discrete solution was 1.66 × 10⁻¹¹ Hz (limit 10⁻⁸ Hz). The relative recurrence residual and energy drift after the drive stayed below 2.2 × 10⁻¹⁴ (limit 10⁻¹⁰). Rigid walls dissipated no energy. The worst relative microphone error on reversal was −279.61 dB (limit −40 dB). These checks use the simulated full field. The [vehicle check](../context/IN_CAR_MCVAMPIRE.md#which-low-frequency-peaks-recur) shows how a short microphone record can yield recurrent spectral peaks even with a single echo. It cannot identify adjacent modes on its own.
 
+### Predict the microphone waveform
+
+The same command checks every recorded sample against the [complete discrete solution](../../scripts/_box_response.py). A gain error or a one-sample shift in both directions could preserve both reciprocity and the modal frequencies.
+
+For each mode, interpolate the unit-normalized cosine product at the source and microphone separately using the surrounding grid nodes. Call the two projections *S* and *R*. With angular frequency θ = 2π *f* Δ*t* from the discrete spectrum above, sum
+
+```text
+(λ² / h) S R cos((n − ½) θ) / cos(θ / 2)
+```
+
+over all modes for *n* ≥ 1. The source adds λ² / *h* times its interpolation weights on the first update and subtracts the same amount on the second. The formula is the difference of the two impulse solutions. The spatially uniform mode contributes a step, including at the first nonzero tick. Sample zero precedes the first update. Compare the entire record without shifting or fitting its gain. The relative ℓ₂ error in each direction must stay below 10⁻¹⁰.
+
+| PPW | Worst trace error | Modes at or below 500 Hz / total | 15 ms error | 30 ms error |
+| ---: | ---: | ---: | ---: | ---: |
+| 8 | 2.88 × 10⁻¹⁴ | 77 / 5,525 | 0.02736 | 0.16918 |
+| 16 | 5.73 × 10⁻¹⁴ | 73 / 44,200 | 0.36310 | 0.20365 |
+
+The last two columns compare the truncated and complete **predictions**. Transform samples with 0 ≤ *t* < window length directly at 40, 50, …, 400 Hz. Divide the ℓ₂ norm of the complex difference by that of the complete spectrum. The bipolar drive is broadband. Short rectangular windows mix higher modes into the observed band, and increasing the duration changes the interference in either direction. These errors depend on the points, cutoff and window. The full-trace agreement checks the discrete update and clock. It leaves vehicle damping and absolute transducer response open.
+
 ## Check the rigid MPV spectrum
 
 The [MPV experiment](../../scripts/check_cabin_modes.py) asks how close adjacent modes can be on a generated cabin mesh. Compare the [eight-seat preset](../../configs/vehicles/mpv_3row.json) with its five configured occupants absent and present. Treat **every surface as rigid**, including the seats, occupants and glass. This isolates the shape of the air region. It provides no damping or microphone levels.
