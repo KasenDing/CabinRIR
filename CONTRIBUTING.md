@@ -26,6 +26,13 @@ python -m pytest tests/test_layouts.py tests/test_yaml.py
 for file in configs/vehicles/*.json; do python -m cabinrir validate "$file"; done
 ```
 
+For boundary models, install NumPy and run the [numerical reference checks](docs/specs/material_impedance_spec.md#34-independent-numerical-checks). These work without CAD or measurements.
+
+```bash
+python -m pip install -e ".[dev,materials]"
+python -m pytest tests/test_materials.py
+```
+
 For changes to the optional shell builder, run the geometry checks as well.
 
 ```bash
