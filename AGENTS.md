@@ -17,6 +17,7 @@ Always load the relevant source-of-truth document before making architectural or
 | Topic | Source of Truth |
 | :--- | :--- |
 | Why this project exists & physical failure modes | `docs/PROBLEM_STATEMENT.md` |
+| Long-horizon master plan (v0.1 → v1.0) & anti-drift guardrails | `docs/VISION_AND_MASTER_PLAN.md` |
 | End-to-end architecture, coordinate frame, data contracts | `docs/ARCHITECTURE.md` |
 | Phased delivery plan & acceptance criteria | `docs/ROADMAP.md` |
 | Vehicle parameters, 6 body presets, watertight mesh rules | `docs/specs/parametric_cabin_spec.md` |
