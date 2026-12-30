@@ -32,7 +32,7 @@ This document records the verified open-source, commercial, academic, and datase
 
 ## 4. Public 3D Vehicle Geometry Landscape
 
-- **NHTSA / GMU CCSA Crash FE Models** ([ccsa.gmu.edu/models](https://www.ccsa.gmu.edu/models/), public domain): Detailed LS-DYNA full-vehicle models (e.g., 2020 Nissan Rogue SUV, 2015 Toyota Camry, 2014 Honda Accord) with separated interior Part IDs. Non-watertight structural shells—useful as **1–2 cleaned validation anchors**, not as a parametric generator.
+- **NHTSA / GMU CCSA Crash FE Models**. The [CCSA catalog](https://www.ccsa.gmu.edu/models/) includes detailed LS-DYNA vehicle models with interior components. Verify the selected version’s terms, units and closure before deriving an acoustic cavity. See the [2020 Rogue evidence and limitations](VEHICLE_CHECKS.md#rogue-geometry-candidate).
 - **OpenVT Generic Vehicle Interior** ([openvt.eu](https://openvt.eu/fem/generic-vehicle-interior), Apache-2.0): Average front cabin buck + VIVA+ human body models; unsealed rear cavity.
 - **DrivAerNet++ / ShapeNetCore / Objaverse / SVIRO**: Excluded due to missing interiors, non-watertight meshes, or `CC-BY-NC` / proprietary asset restrictions.
 - **Commercial 3D Marketplaces (TurboSquid / CGTrader `No AI`)**: Explicitly excluded to preserve clean MIT / AI-training compliance.
