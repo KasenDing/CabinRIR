@@ -109,6 +109,8 @@ Direct paths 4/8 | No path 0/8 | array.h5
 
 Four pairs have a direct path. All eight receive sound when one reflection is allowed. Try `--max-order 0` with a new filename to isolate direct sound. These 80 ms responses omit low-frequency modes, diffraction and the diffuse tail.
 
+To try another layout, [render headrest speakers to front pillar microphones](docs/specs/rendering.md#headrest-speakers-to-pillar-microphones) with and without the driver.
+
 For materials with a narrower range, add `--design-band 500 4000` to use [700–3800 Hz](docs/specs/early_reflections.md#choose-a-smaller-design-interval). The [seat comparison](docs/context/MATERIAL_CHECKS.md#how-seat-cutouts-change-the-early-response) uses the same band for both profiles.
 
 ### Simulate two microphones on CPU

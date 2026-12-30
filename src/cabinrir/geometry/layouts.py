@@ -1,6 +1,9 @@
-"""Synthetic, body-fixed point transducers for the channel-count presets."""
+"""Synthetic point transducers attached to the body or to a seat."""
 
-from .spec import CabinSpec, DeviceSpec, TransducerSpec
+from math import radians, sin, tan
+
+from ._seat_frame import back_rise, cushion_height, headrest_front
+from .spec import CabinSpec, DeviceSpec, TransducerSpec, _seat_values
 
 
 def _pair(
@@ -70,3 +73,50 @@ def resolve_transducers(spec: CabinSpec) -> TransducerSpec:
     )
     result.check_positions(env)
     return result
+
+
+def pillar_microphones(spec: CabinSpec) -> tuple[DeviceSpec, ...]:
+    """Point microphones near the front glass edges, vehicle left then right."""
+    if not isinstance(spec, CabinSpec):
+        raise ValueError("expected a CabinSpec")
+    env = spec.envelope
+    eave = env.cabin_height - env.roof_arch_height
+    z = (env.sill_height + eave) / 2
+    taper = (z - env.sill_height) / (env.cabin_height - env.sill_height)
+    width = env.cabin_width_shoulder + taper * (env.cabin_width_roof - env.cabin_width_shoulder)
+    rake = radians(env.windshield_rake_deg)
+    x = (z - env.sill_height) / tan(rake) + 0.06 / sin(rake)
+    pair = _pair(x, width / 2 - 0.06, z, inward=True)
+    for mic in pair:
+        mic.check_position(env)
+    return pair
+
+
+def headrest_speakers(spec: CabinSpec, *, seat_index: int) -> tuple[DeviceSpec, ...]:
+    """Forward-facing stereo pair on one seat, in zero-based occupant mask order."""
+    if not isinstance(spec, CabinSpec) or spec.interior is None:
+        raise ValueError("headrest speakers require a cabin with an interior")
+    env, layout = spec.envelope, spec.interior
+    count = sum(layout.row_sizes)
+    if type(seat_index) is not int or not 0 <= seat_index < count:
+        raise ValueError(f"seat_index must be an integer in [0, {count})")
+    slides = _seat_values("seat_fore_aft_offset", layout.seat_fore_aft_offset, count)
+    angles = _seat_values("seatback_recline_deg", layout.seatback_recline_deg, count)
+    index = seat_index
+    for row, centers in enumerate(layout.seat_rows_y, start=1):
+        if index < len(centers):
+            break
+        index -= len(centers)
+    reference = getattr(layout, f"row{row}_x")
+    rise = back_rise(env, reference)
+    if rise <= 0:
+        raise ValueError("insufficient space for a backrest under the rear glass")
+    front = headrest_front(reference + slides[seat_index], rise, angles[seat_index])
+    z = cushion_height(env) + rise + layout.headrest_height / 2
+    pair = tuple(
+        DeviceSpec(position_m=(front - 0.05, centers[index] + dy, z), orientation_deg=(0, 0, 180))
+        for dy in (-0.065, 0.065)
+    )
+    for speaker in pair:
+        speaker.check_position(env)
+    return pair

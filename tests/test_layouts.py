@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import replace
+from math import cos, radians, sin, tan
 from pathlib import Path
 
 import pytest
@@ -11,7 +12,9 @@ from cabinrir.geometry import (
     InteriorSpec,
     OccupantSpec,
     TransducerSpec,
+    headrest_speakers,
     load_cabin_spec,
+    pillar_microphones,
     resolve_transducers,
 )
 
@@ -285,3 +288,78 @@ def test_device_error_path(
         load_cabin_spec(path)
     assert f"transducers.{layout}[1]{suffix}" in str(error.value)
     assert reason in str(error.value)
+
+
+def test_pillar_microphones_follow_the_windshield_edges() -> None:
+    spec = load_cabin_spec(VEHICLES / "sedan.json")
+    env = spec.envelope
+    left, right = pillar_microphones(spec)
+    x, y, z = left.position_m
+    assert y < 0
+    assert right.position_m == (x, -y, z)
+    assert left.orientation_deg == (0, 0, 90)
+    assert right.orientation_deg == (0, 0, -90)
+    assert 2 * z == pytest.approx(env.sill_height + env.cabin_height - env.roof_arch_height)
+    angle = radians(env.windshield_rake_deg)
+    assert x * sin(angle) - (z - env.sill_height) * cos(angle) == pytest.approx(0.06)
+    taper = (z - env.sill_height) / (env.cabin_height - env.sill_height)
+    width = (1 - taper) * env.cabin_width_shoulder + taper * env.cabin_width_roof
+    assert width / 2 + y == pytest.approx(0.06)
+    steeper = replace(env, windshield_rake_deg=env.windshield_rake_deg + 1)
+    assert pillar_microphones(replace(spec, envelope=steeper))[0].position_m[0] < x
+
+
+def test_headrest_speakers_follow_only_the_selected_seat(tmp_path: Path) -> None:
+    base = load_cabin_spec(VEHICLES / "mpv_3row.json")
+    assert base.interior and base.transducers
+    centers = (-0.43, 0.44, -0.39, 0.40, -0.42, 0.01, 0.45)
+    layout = replace(
+        base.interior,
+        seats_per_row=(2, 2, 3),
+        seat_center_y=centers,
+        seat_fore_aft_offset=0,
+        seatback_recline_deg=20,
+    )
+    spec = replace(base, interior=layout, occupants=None)
+    moved = replace(
+        spec,
+        interior=replace(
+            layout,
+            seat_fore_aft_offset=(0, 0, 0, 0.04, 0, 0, 0),
+            seatback_recline_deg=(20, 20, 20, 30, 20, 20, 20),
+        ),
+    )
+    for index, y in enumerate(centers):
+        pair = headrest_speakers(spec, seat_index=index)
+        updated = headrest_speakers(moved, seat_index=index)
+        assert [p.position_m[1] for p in pair] == pytest.approx([y - 0.065, y + 0.065])
+        assert all(p.orientation_deg == (0, 0, 180) for p in pair)
+        if index != 3:
+            assert updated == pair
+            continue
+        rise = 0.34 * base.envelope.cabin_height
+        dx = 0.04 + rise * (tan(radians(30)) - tan(radians(20)))
+        for before, after in zip(pair, updated, strict=True):
+            x, y0, z = before.position_m
+            assert after.position_m == pytest.approx((x + dx, y0, z))
+    assert pillar_microphones(spec) == pillar_microphones(moved)
+    devices = replace(
+        base.transducers,
+        speaker_layout=headrest_speakers(moved, seat_index=3),
+        mic_array_layout=pillar_microphones(moved),
+    )
+    explicit = replace(moved, transducers=devices)
+    path = tmp_path / "local-pair.json"
+    path.write_text(json.dumps(explicit.to_dict()), encoding="utf-8")
+    assert resolve_transducers(load_cabin_spec(path)) == devices
+    assert devices.arbitrary_devices == base.transducers.arbitrary_devices
+
+
+def test_headrest_requires_a_valid_seat() -> None:
+    spec = load_cabin_spec(VEHICLES / "hatchback.json")
+    for index in (-1, 5, True, 0.0, "1"):
+        with pytest.raises(ValueError, match="seat_index"):
+            headrest_speakers(spec, seat_index=index)
+    bare = load_cabin_spec(VEHICLES.parent / "examples/sedan_envelope.json")
+    with pytest.raises(ValueError, match="interior"):
+        headrest_speakers(bare, seat_index=0)

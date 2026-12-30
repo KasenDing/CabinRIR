@@ -1,16 +1,12 @@
 """Separated synthetic seat solids in the cabin frame."""
 
-from math import atan, ceil, cos, degrees, dist, isclose, radians, sin, tan
+from math import atan, ceil, degrees, dist, isclose, radians, tan
 
 import cadquery as cq
 
+from ._seat_frame import BACK_DEPTH, FRONT, REAR, back_rise, cushion_height, headrest_front
 from .occupants import occupied_seat
 from .spec import SEAT_WIDTH_M, CabinEnvelope, InteriorSpec, OccupantSpec, _seat_values
-
-# Distances from the shifted row reference, in meters.
-_FRONT = -0.22
-_REAR = 0.10
-_BACK_DEPTH = 0.12
 
 
 def _seat(
@@ -20,26 +16,29 @@ def _seat(
     base = cushion - 0.11
     top = cushion + rise
     offset = rise * tan(radians(recline))
-    back = _REAR - _BACK_DEPTH
+    back = REAR - BACK_DEPTH
     # Extrude the entire side profile so the cushion and back have no internal face.
     profile = [
-        (_FRONT, base),
-        (_REAR, base),
-        (_REAR, cushion),
-        (_REAR + offset, top),
+        (FRONT, base),
+        (REAR, base),
+        (REAR, cushion),
+        (REAR + offset, top),
         (back + offset, top),
         (back, cushion),
-        (_FRONT, cushion),
+        (FRONT, cushion),
     ]
     side = cq.Wire.makePolygon([(x + u, y - SEAT_WIDTH_M / 2, z) for u, z in profile], close=True)
     seat = cq.Solid.extrudeLinear(side, [], (0, SEAT_WIDTH_M, 0))
     head = cq.Solid.makeBox(
-        _BACK_DEPTH, SEAT_WIDTH_M / 2, headrest, (x + back + offset, y - SEAT_WIDTH_M / 4, top)
+        BACK_DEPTH,
+        SEAT_WIDTH_M / 2,
+        headrest,
+        (headrest_front(x, rise, recline), y - SEAT_WIDTH_M / 4, top),
     )
 
     mount = (
-        cq.Workplane("XY", origin=(x + (_FRONT + _REAR) / 2, y, base))
-        .rect(_REAR - _FRONT, SEAT_WIDTH_M)
+        cq.Workplane("XY", origin=(x + (FRONT + REAR) / 2, y, base))
+        .rect(REAR - FRONT, SEAT_WIDTH_M)
         .extrude(-base, taper=degrees(atan(0.08 / base)))
         .val()
     )
@@ -49,22 +48,10 @@ def _seat(
     return parts[0]
 
 
-def _back_rise(env: CabinEnvelope, reference: float, sill: float) -> float:
-    """Size a row once at its neutral setting, leaving room under sloped rear glass."""
-    # Normal distance to the rear glass at the back of the headrest, with a
-    # reference lean of 25 degrees, headrest height 0.21 m and clearance 0.08 m.
-    rake = radians(env.rear_glass_rake_deg)
-    room = (env.cabin_length - reference - _REAR) * sin(rake)
-    room += (sill - 0.22 * env.cabin_height - 0.21) * cos(rake)
-    limit = (room - 0.08) / (cos(rake) + sin(rake) * tan(radians(25)))
-    return min(0.34 * env.cabin_height, limit)
-
-
 def _seat_solids(
     env: CabinEnvelope,
     layout: InteriorSpec,
     floor: float,
-    sill: float,
     occupants: OccupantSpec | None,
 ) -> tuple[list[cq.Solid], list[tuple[str, cq.Face]]]:
     """Build seats in row order, from negative to positive Y within each row."""
@@ -73,10 +60,10 @@ def _seat_solids(
     angles = iter(_seat_values("seatback_recline_deg", layout.seatback_recline_deg, count))
     seats = []
     surfaces = []
-    cushion = 0.22 * env.cabin_height
+    cushion = cushion_height(env)
     for row, centers in enumerate(layout.seat_rows_y, start=1):
         reference = getattr(layout, f"row{row}_x")
-        rise = _back_rise(env, reference, sill)
+        rise = back_rise(env, reference)
         if rise < floor:
             raise ValueError(
                 f"row {row} has insufficient space for a backrest under the rear glass"
@@ -123,11 +110,10 @@ def cut_seats(
     env: CabinEnvelope,
     layout: InteriorSpec,
     floor: float,
-    sill: float,
     occupants: OccupantSpec | None,
 ) -> tuple[cq.Shape, list[tuple[str, cq.Face]]]:
     """Keep the original tags everywhere except the floor where the mounts attach."""
-    seats, surfaces = _seat_solids(env, layout, floor, sill, occupants)
+    seats, surfaces = _seat_solids(env, layout, floor, occupants)
     exposed = [(tag, face) for tag, face in panels if not _on_floor(face)]
     boundaries = [(tag, face, face.BoundingBox().wrapped) for tag, face in exposed]
     for index, seat in enumerate(seats, start=1):
