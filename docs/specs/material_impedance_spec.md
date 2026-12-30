@@ -191,6 +191,8 @@ Start at the wall with pressure 1 and velocity 0. Propagate through the gap and 
 
 The gap uses *z* = 1 and *k* = ω / *c*₀. Scaling the matrix by exp(−*j*θ) keeps its entries bounded for large attenuation. Common factors cancel in the final ratio *p* / *v*. The [reference tests](../../tests/test_porous_stack.py) solve independently for the forward and backward waves at all interfaces.
 
+See the [layer order comparison](../context/MATERIAL_CHECKS.md#layer-order-in-automotive-absorbers) for a single fitted foam, a 70 mm numerical reference and six simulated automotive constructions.
+
 ### 3.6 Material profiles
 
 `load_material_profile(path)` reads a UTF-8 JSON object with two required keys. See the [complete example and bibliography](../../configs/materials/illustrative_cabin.json).

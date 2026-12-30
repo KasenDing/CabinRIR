@@ -1,6 +1,6 @@
 # Material evidence for cabin surfaces
 
-The [material example](../../configs/materials/illustrative_cabin.json) uses published inputs for individual layers. These checks cover roof and floor constructions, [woven covers](#woven-fabric-on-recycled-foam), [seat facing mass](#automotive-synthetic-leather), a jute felt spectrum and [airflow through clothing](#scarf-airflow-and-the-occupant-layer).
+The [material example](../../configs/materials/illustrative_cabin.json) uses published inputs for individual layers. These checks cover roof and floor constructions, [layer order](#layer-order-in-automotive-absorbers), [woven covers](#woven-fabric-on-recycled-foam), [seat facing mass](#automotive-synthetic-leather), a jute felt spectrum and [airflow through clothing](#scarf-airflow-and-the-occupant-layer).
 
 ## One polyester panel, two orientations
 
@@ -35,6 +35,41 @@ These are calculations at octave centers within the 800–5500 Hz test sweep. Th
 K. Jagatheesan (2026), [*Development of Hemp/PLA based sustainable headliner for automotive interiors*](https://doi.org/10.56042/ijftr.v51i3.20383), [Sections 2.6, 2.7.8 and 3.7, Tables 3, 4 and 6](https://or.niscpr.res.in/index.php/IJFTR/article/download/20383/6561). From roof to cabin, the three bonded prototypes used a nominal 4 mm hemp/PLA board, 3 mm recycled PET and low-melt polyester nonwoven (70:30, 300 g/m²) and 2 mm knitted polyester facing (150 g/m²). Board serrations varied from one to three per 2 cm.
 
 The ASTM E1050 / ISO 10534-2 tube results for HL1, HL2 and HL3 at 1 kHz were 0.30, 0.23 and 0.40 respectively. At 2 kHz they were 0.40, 0.70 and 0.80. These measurements describe different specimens from the single panel above. The study does not establish the installed roof gap, complex impedance or scattering. Its fabric air permeability measured under pressure cannot directly supply the static flow resistivity of the assembly. The example therefore remains illustrative.
+
+## Layer order in automotive absorbers
+
+J. Liang, T. Zhu, W. Huang and B. Li (2026), [*Optimization of Layer Sequencing in Multi-Layer Porous Absorbers for Automotive NVH Applications*](https://doi.org/10.3390/wevj17020075), Sections 3–4 and Tables 1–3. Run `python scripts/check_material_evidence.py` to calculate normal-incidence absorption for the three distinct comparisons below. We use [CabinRIR JCA](../specs/material_impedance_spec.md#ordered-porous-layers-and-rear-air-gap) with a rigid wall, no rear gap, *c*₀ = 343.9 m/s and ρ₀ = 1.197 kg/m³ from Liang's tube setup. We assume the remaining `Air` defaults and the same air for the other calculations. The input lengths in the [script](../../scripts/check_material_evidence.py) are in meters.
+
+| CabinRIR prediction | 500 Hz | 1 kHz | 2 kHz | 3150 Hz | 4 kHz |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| PU18 (10.14 mm) | 0.0498 | 0.0751 | 0.1302 | 0.2136 | 0.2877 |
+| 2 / 3 / 1 (70 mm) | 0.7881 | 0.9866 | 0.9636 | 0.9666 | 0.9574 |
+| C1 A/Y/P | 0.3877 | 0.6317 | 0.7393 | 0.7485 | 0.8077 |
+| C2 A/P/Y | 0.3265 | 0.6426 | 0.9173 | 0.9337 | 0.9358 |
+| C3 Y/A/P | 0.4539 | 0.6517 | 0.6859 | 0.6420 | 0.6621 |
+| C4 Y/P/A | 0.4605 | 0.6797 | 0.6951 | 0.6038 | 0.6090 |
+| C5 P/A/Y | 0.2543 | 0.5359 | 0.8812 | 0.9679 | 0.9787 |
+| C6 P/Y/A | 0.3397 | 0.6302 | 0.8016 | 0.7907 | 0.8114 |
+
+### Single foam specimen
+
+Liang Sections 3.2–3.4 describe 30 and 100 mm disks measured at 22.3 °C and 51% RH with a B&K 4206 tube (ASTM E1050, 200–6300 Hz). For PU18 the measured flow resistivity is 9582 Pa·s/m² (ASTM C522). Porosity 0.96, tortuosity 1.20 and characteristic lengths 159 and 297 µm were fitted against absorption. The 10.14 mm specimen's measured curve in Figure 4b reads about 0.09, 0.13, 0.23 and 0.29 at 1, 2, 3.15 and 4 kHz. The predictions above differ by up to about 0.02 at those points. These are approximate plot readings on the fitting data. We have no raw spectrum to reproduce the 1.39% RMSE in Table 4.
+
+We use our total-area density and bulk modulus and the Johnson square root. The printed Equation 1 has a power of −1 on the viscous correction where our model uses 1/2. Equations 1–2 also differ in porosity normalization. This comparison uses the published parameters and makes no inference about the code behind the plots.
+
+### Three-layer numerical reference
+
+C. Yu, Z. Luo, H. Luo and F. He (2022), [*Research on Acoustic Modeling and Acoustic Performance Prediction of Layered Porous Materials*](https://doi.org/10.11896/cldb.21040182), [original paper](https://www.mater-rep.com/CN/article/downloadArticleFile.do?attachType=PDF&id=5189), Section 2, Table 1 and Figures 5(c) and 7. Use samples 2, 3 and 1 from the incident side at **20, 30 and 20 mm**, respectively. These are the design thicknesses in Figure 5(c). Table 1 lists other thicknesses for the original specimens.
+
+Liang Table 2 supplies the same fluid inputs. Figure 5's black trace reads about 0.79, 0.99, 0.97 and 0.97 at 500, 1000, 2000 and 4000 Hz, within about 0.013 of our predictions at those frequencies. Liang labels this comparison experimental. Yu's Figure 7 compares analytical and finite-element calculations. Yu's actual tube experiment in Section 3.2 used a separate 25 mm specimen with 15 and 25 mm rear gaps. Count the 70 mm comparison as numerical evidence only.
+
+### Six simulated layer orders
+
+A, Y and P denote A2 polyester felt, Yellow Foam and PU18, respectively. Each layer is 10 mm. The sequence runs from cabin to wall as specified by **Liang Table 3**. The original tube specimens were 15.00, 16.08 and 10.14 mm thick. The 30 mm combinations in Section 4.2 are simulations over 200–5000 Hz.
+
+At 2 kHz Figure 6 gives approximately 0.74, 0.92, 0.69, 0.70, 0.89 and 0.80 in legend order C1–C6. Each differs from the table above by less than 0.01 at the displayed precision. At 3150 Hz the plotted C5 curve approaches 1.00 while our P/A/Y prediction is 0.968. The plot readings here and above have roughly 0.01 resolution. This describes reading precision only.
+
+Two inconsistencies affect interpretation. Sections 4.2 and 5 describe P/Y/A as C5, while Table 3 assigns it to C6. At 2 kHz the C2 curve is also higher than C1 and C3 despite the discussion ranking C2 lower. Keep the explicit sequences when comparing designs. These results supply no measured complex impedance, mounting details or scattering for an installed headliner. The illustrative profile stays unchanged.
 
 ## Floor mat versus a foam layer
 
