@@ -1,6 +1,6 @@
 # Specification: Automotive Acoustic Material Impedance & Calibration
 
-Section 3 documents the boundary models and [profile format](#36-material-profiles). Section 1 explains the area calculation. Section 2 collects design estimates. Section 4 covers seeded sampling. Section 5 outlines future calibration work.
+Section 3 documents the boundary models and [profile format](#36-material-profiles). Section 1 explains the area calculation. Section 2 collects design estimates. Section 4 covers seeded sampling. Section 5 describes the first [held-out calibration check](#5-in-situ-calibration).
 
 ## 1. Acoustic Absorption Balance in Passenger Cabins
 
@@ -348,6 +348,32 @@ Constructing the bounds evaluates all nine surfaces of every candidate, includin
 
 For CPU simulation pass `frequencies_hz=octave_centers(sample_rate_hz)` from `cabinrir.solvers.energy_bands` and use the solver's `Air(c0=...)`. The narrow-band illustration above will fail at some of those centers, as [documented](cpu_ray_tracing.md#using-a-material-profile). The [offline tests](../../tests/test_material_randomizer.py) exercise 100 seeds, both seat trims, native frequency checks, source collisions and JSON replay.
 
-## 5. Planned in-situ calibration
+## 5. In-situ calibration
+
+The [roof experiment](../context/HEADLINER_FIT.md) fits one effective Miki thickness to four measured seats. It reserves the other four for evaluation. The grid minimum reaches the upper bound, and the visible direct component alone scores better on every held-out seat. The experiment supplies a check on the fitting method. The installed roof construction remains unknown.
+
+For each seat and frequency let *a* and *m* be the simulated and measured complex pressure vectors across the same ordered microphones. The [spatial loss](../../src/cabinrir/calibration/spatial.py) averages the following error over frequencies.
+
+```text
+error = 1 − |aᴴ m|² / (‖a‖₂² ‖m‖₂²)
+```
+
+Parallel vectors give zero error and orthogonal vectors give one. A common nonzero complex factor across microphones cancels at each frequency, including a common measurement delay. This retains relative channel phase and level. It cannot assess absolute gain, latency or decay. Silent bins across the entire array are undefined.
+
+```python
+import numpy as np
+
+from cabinrir.calibration.spatial import fit_candidate, spatial_loss
+
+
+# Each trial and the measurement have shape [seat, microphone, frequency].
+def select(trials, measurement):
+    losses = np.stack([spatial_loss(trial, measurement) for trial in trials])
+    return fit_candidate(losses, training_seats=[0, 2, 4, 6])
+```
+
+Supply a nonempty proper subset of distinct zero-based seats. The first candidate with the lowest mean training loss wins. Check the whole grid on training seats for ties, flat regions and boundary minima. In the [offline recovery test](../../tests/test_headliner_fit.py) a known 19 mm synthetic layer is recovered with different gains and delays per source.
+
+### Further measurements
 
 Fit a small set of physical parameters to matched source and microphone paths. Compare octave-band decays, clarity, direct energy and modal transfer functions under equivalent measurement conditions. The [measured reference](../context/IN_CAR_MCVAMPIRE.md#measured-results) shows how short captures bias the subset with usable decay estimates. Keep separate paths or specimens for validation.

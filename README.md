@@ -267,6 +267,8 @@ The shell builder uses CadQuery, NumPy, SciPy and Trimesh. Boundary models requi
 
 [Inspect the In-Car McVAMPIRE archive](docs/context/IN_CAR_MCVAMPIRE.md) with `python scripts/download_mcvampire.py --dry-run`. This works offline. The recordings are distributed separately under CC BY 4.0. The guide explains how to download and verify them locally. With the calibration extra, run `python scripts/measure_mcvampire.py` to reproduce [measured results and fit coverage](docs/context/IN_CAR_MCVAMPIRE.md#measured-results) for all 1,316 paths at 24 kHz. The [MPV comparison](docs/context/EARLY_WINDOWS.md) checks how closely the first two reflection orders reproduce the measured early energy on a common set of 90 paths.
 
+The [headliner experiment](docs/context/HEADLINER_FIT.md) fits one effective layer on four measured seats and checks the other four. The fit reaches the search limit at all three assumed heights. Direct sound alone gives a lower error on each held-out seat.
+
 The [beamforming comparison](docs/context/BEAMFORMING.md) uses all 14 measured microphones to check how well the nearest microphone, free-space steering, shoebox images and seated MPV simulations separate two passengers. It covers all 56 ordered seat pairs. With the optional CPU wave engine, [compare the same pairs at 500–1800 Hz](docs/context/BEAMFORMING.md#band-limited-wave-steering) on two Cartesian grids. You can also [mix measured driving noise](docs/specs/noise.md#replay-a-measured-driving-condition) with the matching microphone array or [compare steering at 14 speeds](docs/context/BEAMFORMING.md#driving-noise), from engine idle to 150 km/h.
 
 To evaluate synchronized impulse responses from a single source, install `python -m pip install -e ".[calibration]"` and try the [100 ms synthetic decay](docs/specs/rir_metrics.md#reproduce-a-short-decay). The report includes octave-band decay times, clarity, direct-to-reverberant ratio and inter-microphone coherence.
@@ -285,7 +287,7 @@ src/cabinrir/materials/  Boundary models and surface material profiles
 src/cabinrir/solvers/    RIRTensor storage, wave and geometric acoustics
 src/cabinrir/rendering/  Device poses, directional paths and microphone signals
 src/cabinrir/augmentation/  Playback distortion and microphone noise
-src/cabinrir/calibration/  Decay, clarity and inter-microphone metrics
+src/cabinrir/calibration/  RIR metrics and spatial fitting across seats
 configs/vehicles/        Example JSON configurations
 configs/materials/       Illustrative profiles with sources and conditions
 tests/                   Python API and command-line checks

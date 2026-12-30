@@ -30,7 +30,7 @@ For [RIR metrics](docs/specs/rir_metrics.md), run the synthetic tests offline.
 
 ```bash
 python -m pip install -e ".[dev,calibration]"
-python -m pytest tests/test_calibration_metrics.py tests/test_mcvampire.py tests/test_download_mcvampire.py
+python -m pytest tests/test_calibration_metrics.py tests/test_spatial_fit.py tests/test_mcvampire.py tests/test_download_mcvampire.py
 ```
 
 For boundary models, install NumPy and run the [numerical reference checks](docs/specs/material_impedance_spec.md#34-independent-numerical-checks). These work without CAD or measurements.
@@ -83,12 +83,12 @@ python -m cabinrir build-shell configs/vehicles/hatchback.json --occupants
 python -m cabinrir build-shell configs/vehicles/sedan.json --occupants
 ```
 
-The [early reflection checks](docs/specs/early_reflections.md) use the same cabin and placement checks as the wave solver. The [point adapter](docs/specs/pffdtd_scene.md#run-omnidirectional-point-batches) has offline tests for the handoff between environments. The [three-monitor comparison](docs/specs/early_reflections.md#compare-three-monitors-with-both-wave-grids) runs offline by default. Its optional `--wave` flag, the [grid update probe](docs/specs/wave_grid.md#verify-the-cpu-updates), the [rigid floor check](docs/specs/wave_grid.md#isolate-one-rigid-reflection), the [direct-path crossover](docs/specs/crossover.md#cross-an-isolated-direct-path), the [reference experiment](docs/specs/pffdtd_scene.md#run-the-cpu-reference) and the [external tests](docs/specs/pffdtd_scene.md#reproduce-the-physical-checks) use PFFDTD.
+The [roof fit](docs/context/HEADLINER_FIT.md) includes an offline recovery test for a known layer. The [early reflection checks](docs/specs/early_reflections.md) use the same cabin and placement checks as the wave solver. The [point adapter](docs/specs/pffdtd_scene.md#run-omnidirectional-point-batches) has offline tests for the handoff between environments. The [three-monitor comparison](docs/specs/early_reflections.md#compare-three-monitors-with-both-wave-grids) runs offline by default. Its optional `--wave` flag, the [grid update probe](docs/specs/wave_grid.md#verify-the-cpu-updates), the [rigid floor check](docs/specs/wave_grid.md#isolate-one-rigid-reflection), the [direct-path crossover](docs/specs/crossover.md#cross-an-isolated-direct-path), the [reference experiment](docs/specs/pffdtd_scene.md#run-the-cpu-reference) and the [external tests](docs/specs/pffdtd_scene.md#reproduce-the-physical-checks) use PFFDTD.
 
 ```bash
 python -m pip install -e ".[dev,geometry,calibration,rir]"
 python -m pytest tests/test_pffdtd_adapter.py tests/test_early_response.py
-python -m pytest tests/test_early_signal.py tests/test_early_band.py tests/test_early_comparison.py tests/test_measured_early.py tests/test_sofa.py
+python -m pytest tests/test_early_signal.py tests/test_early_band.py tests/test_early_comparison.py tests/test_measured_early.py tests/test_headliner_fit.py tests/test_sofa.py
 python scripts/compare_early_paths.py
 ```
 
