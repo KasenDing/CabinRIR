@@ -65,8 +65,16 @@ def trim_comparison() -> str:
     return "\n".join(rows)
 
 
+def _unused_source_id(base: MaterialProfile, preferred: str) -> str:
+    """Keep existing citations intact when adding an experimental construction."""
+    while preferred in base.sources:
+        preferred += "_"
+    return preferred
+
+
 def seat_cutouts(base: MaterialProfile) -> MaterialProfile:
     """Replace only the seat models. The scattering remains an illustrative assumption."""
+    source_id = _unused_source_id(base, "cutouts")
     source = MaterialSource(
         kind="literature",
         reference=(
@@ -88,9 +96,9 @@ def seat_cutouts(base: MaterialProfile) -> MaterialProfile:
     surfaces = dict(base.surfaces)
     for tag, model in (("seat_fabric", fabric), ("seat_leather", leather)):
         surfaces[tag] = replace(
-            surfaces[tag], model=model, model_source="cutouts", backing_source=None
+            surfaces[tag], model=model, model_source=source_id, backing_source=None
         )
-    return replace(base, surfaces=surfaces, sources={**base.sources, "cutouts": source})
+    return replace(base, surfaces=surfaces, sources={**base.sources, source_id: source})
 
 
 def seat_comparison() -> str:
@@ -177,9 +185,7 @@ def carpet_bounds(base: MaterialProfile, gap_m: float) -> MaterialBounds:
     """Vary the compressed carpet at one fixed mounting. Keep the base scattering."""
     if type(gap_m) not in (int, float) or gap_m not in (0, 0.030):
         raise ValueError("gap_m must be 0 or 0.030 m")
-    source_id = "lupescu"
-    while source_id in base.sources:
-        source_id += "_"
+    source_id = _unused_source_id(base, "lupescu")
     profiles = []
     for label, sigma in CARPETS:
         source = MaterialSource(

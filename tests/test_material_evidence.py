@@ -1,6 +1,7 @@
 """Published layer calculations and a synthetic four-column spectrum."""
 
 import runpy
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -90,6 +91,33 @@ def test_carpet_rejects_other_mountings() -> None:
     for gap in (False, -0.03, 0.015, 30, np.nan, "0.030"):
         with pytest.raises(ValueError, match="gap_m"):
             SCRIPT["carpet_bounds"](base, gap)
+
+
+def test_seat_and_carpet_sources_preserve_existing_citations() -> None:
+    base = load_material_profile(SCRIPT["EXAMPLE"])
+    glass = base.surfaces["glass_windshield"]
+    occupied = {
+        "cutouts": base.sources[glass.model_source],
+        "cutouts_": base.sources[glass.scattering_source],
+        "lupescu": base.sources[glass.scattering_source],
+        "lupescu_": base.sources[glass.model_source],
+    }
+    windshield = replace(glass, model_source="cutouts", scattering_source="lupescu")
+    custom = replace(
+        base,
+        sources={**base.sources, **occupied},
+        surfaces={**base.surfaces, "glass_windshield": windshield},
+    )
+    bounds = SCRIPT["carpet_bounds"](SCRIPT["seat_cutouts"](custom), 0.030)
+    for profile in bounds.profiles:
+        assert all(profile.sources[key] == source for key, source in occupied.items())
+    draw = sample_material_profile(37, bounds=bounds)
+    glass = draw.surfaces["glass_windshield"]
+    assert draw.sources[glass.model_source] == occupied["cutouts"]
+    assert draw.sources[glass.scattering_source] == occupied["lupescu"]
+    for tag in ("seat_fabric", "seat_leather"):
+        assert "10.4271/2013-26-0105" in draw.sources[draw.surfaces[tag].model_source].reference
+    assert "10.3390/fib13010004" in draw.sources[draw.surfaces["carpet"].model_source].reference
 
 
 def test_jute_columns_and_frequency_grid(tmp_path: Path) -> None:
