@@ -11,7 +11,7 @@ pytest.importorskip("h5py")
 import numpy as np
 
 from cabinrir.materials import Air, load_material_profile
-from cabinrir.rendering._early_signal import frequencies_hz, synthesize
+from cabinrir.rendering._early_signal import frequencies_hz, passband_hz, synthesize
 
 PROFILE = Path(__file__).resolve().parents[1] / "configs/materials/illustrative_cabin.json"
 AIR = Air(c0=343.2)
@@ -76,3 +76,58 @@ def test_late_and_aliased_paths_fail_instead_of_wrapping(rate: int) -> None:
     with pytest.raises(ValueError, match="passband"):
         synthesize(aliased, delay, 1.0, rate)
     assert not synthesize(transfer * 0, delay, 1.0, rate).any()
+
+
+@pytest.mark.parametrize(
+    "band, usable",
+    [
+        ((500, 4000), (700, 3800)),
+        ((501, 3999), (701, 3799)),
+        ((313, 1948), (513, 1748)),
+        ((1000, 6751), (1200, 6000)),
+    ],
+)
+def test_restricted_interval(rate: int, band: tuple[int, int], usable: tuple[int, int]) -> None:
+    low, high = band
+    assert passband_hz(band) == usable
+    f = frequencies_hz(band)
+    np.testing.assert_array_equal(f, np.arange(low, high + 1))
+    delay = 1.17 / AIR.c0
+    gain = 1 / (4 * np.pi * 1.17)
+    transfer = gain * np.exp(-2j * np.pi * f * delay)
+    y = synthesize(transfer, delay, 1.17, rate, band)
+    assert not y[: ceil(rate * delay)].any()
+    bins = np.fft.rfftfreq(2 * rate, 1 / rate)
+    measured = np.fft.rfft(y, 2 * rate) / gain
+    lo, hi = usable
+    keep = (lo <= bins) & (bins <= hi)
+    target = np.exp(-2j * np.pi * bins[keep] * (delay + 0.015))
+    assert abs(measured[keep] - target).max() < 1e-4
+    assert abs(measured[(bins <= low) | (bins >= high)]).max() < 1e-4
+
+    # Synthesis must still use absolute even Hz when the first supplied Hz is odd.
+    transfer[f % 2 == 1] *= -1
+    with pytest.raises(ValueError, match="passband"):
+        synthesize(transfer, delay, 1.17, rate, band)
+
+
+@pytest.mark.parametrize(
+    "band",
+    [
+        None,
+        (),
+        (500,),
+        (500, 1000, 2000),
+        (500.0, 1000),
+        (True, 1000),
+        (199, 2000),
+        (500, 7001),
+        (500, 500),
+        (1200, 900),
+        (500, 900),
+        (5800, 7000),
+    ],
+)
+def test_reject_invalid_design_band(band: object) -> None:
+    with pytest.raises(ValueError, match="design_band_hz"):
+        frequencies_hz(band)

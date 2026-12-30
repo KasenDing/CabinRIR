@@ -29,9 +29,12 @@ class EarlyBandResponse:
     path_counts: NDArray[np.int64]
     sample_rate_hz: int
     latency_s: ClassVar[float] = signal.LATENCY_S
-    passband_hz: ClassVar[tuple[int, int]] = signal.PASSBAND_HZ
-    design_band_hz: ClassVar[tuple[int, int]] = signal.DESIGN_BAND_HZ
+    design_band_hz: tuple[int, int] = signal.DESIGN_BAND_HZ
     direction: ClassVar[str] = "forward"
+
+    @property
+    def passband_hz(self) -> tuple[int, int]:
+        return signal.passband_hz(self.design_band_hz)
 
     @property
     def samples(self) -> NDArray[np.float64]:
@@ -49,12 +52,13 @@ def early_impulses(
     sample_rate_hz: int,
     air: Air = Air(),
     max_order: int = 1,
+    design_band_hz: tuple[int, int] = signal.DESIGN_BAND_HZ,
 ) -> EarlyBandResponse:
     """Render 80 ms of early sound for omnidirectional points at 16 or 48 kHz.
 
-    Positions are rows of XYZ coordinates in meters. The 400–6000 Hz passband
-    includes 15 ms of common latency. Each reflection requires its material
-    model to cover 200–7000 Hz. Missing paths have zero weight and zero count.
+    Positions are rows of XYZ coordinates in meters. The default 200–7000 Hz
+    design interval gives a 400–6000 Hz passband. Each reflection requires
+    coverage over the design interval. Missing paths have zero weight and zero count.
     """
 
     def points(positions: ArrayLike, name: str) -> list[DeviceSpec]:
@@ -72,6 +76,7 @@ def early_impulses(
         sample_rate_hz=sample_rate_hz,
         air=air,
         max_order=max_order,
+        design_band_hz=design_band_hz,
     )
 
 
@@ -108,19 +113,23 @@ def directional_impulses(
     receiver_patterns: Sequence[SofaDirectivity | None] | None = None,
     air: Air = Air(),
     max_order: int = 1,
+    design_band_hz: tuple[int, int] = signal.DESIGN_BAND_HZ,
 ) -> EarlyBandResponse:
     """Render early sound forward from ordered source poses to receiver poses.
 
     Supply one role-matched SOFA pattern per device in physical channel order.
     None selects omnidirectional gain for a channel or a whole group. Each visible
-    path needs exact local bearings and every integer Hz from 200 through 7000.
-    The 80 ms result includes 15 ms of latency and covers 400–6000 Hz.
+    path needs exact local bearings and every integer Hz in design_band_hz.
+    The 80 ms result includes 15 ms of latency. The passband starts 200 Hz
+    above the lower edge and ends 200 Hz below the upper edge or at 6000 Hz,
+    whichever is lower.
     """
     from ..solvers._cavity import verify_points
 
     _check_settings(profile, air, max_order)
     if type(sample_rate_hz) is not int or sample_rate_hz not in (16000, 48000):
         raise ValueError("sample_rate_hz must be 16000 or 48000")
+    f = signal.frequencies_hz(design_band_hz)
     source_gains = _gains(sources, source_patterns, "source")
     receiver_gains = _gains(receivers, receiver_patterns, "receiver")
     verify_points(
@@ -128,7 +137,6 @@ def directional_impulses(
     )
     counts = np.zeros((len(sources), len(receivers), max_order + 1), dtype=np.int64)
     weights = np.zeros((*counts.shape, round(signal.OUTPUT_S * sample_rate_hz)))
-    f = signal.frequencies_hz()
 
     for i, source in enumerate(sources):
         for j, receiver in enumerate(receivers):
@@ -139,9 +147,9 @@ def directional_impulses(
             for path in response.paths:
                 order = len(path.reflections)
                 weights[i, j, order] += signal.synthesize(
-                    path.transfer, path.delay_s, path.distance_m, sample_rate_hz
+                    path.transfer, path.delay_s, path.distance_m, sample_rate_hz, design_band_hz
                 )
                 counts[i, j, order] += 1
 
     counts.flags.writeable = weights.flags.writeable = False
-    return EarlyBandResponse(weights, counts, sample_rate_hz)
+    return EarlyBandResponse(weights, counts, sample_rate_hz, design_band_hz)

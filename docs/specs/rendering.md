@@ -97,7 +97,8 @@ Run `python -m pytest tests/test_sofa.py` for [synthetic file and propagation ch
 Run the [command-line example](../../README.md#simulate-the-configured-array) with `.[geometry,rendering]` installed. The command resolves the [speaker and microphone layouts](parametric_cabin_spec.md#resolve-channel-counts) in physical order, including explicit poses. It uses omnidirectional points in the forward direction. Arbitrary devices and SOFA patterns use the [Python API](#render-an-array-through-directional-hdf5).
 
 - Supply a complete interior, `--materials` profile, integer `--seed` and new `--output` file. The dashboard, console and seats are always present. Add `--occupants` to apply the configured mask.
-- Set `--max-order` to 0 for direct paths, 1 (default) for up to one reflection or 2 for up to two. Each reflecting material must support the 200–7000 Hz filter design band. The usable band is 400–6000 Hz.
+- Set `--max-order` to 0 for direct paths, 1 (default) for up to one reflection or 2 for up to two. By default each reflecting material must support 200–7000 Hz for a usable band of 400–6000 Hz.
+- Set [`--design-band LOW HIGH`](early_reflections.md#choose-a-smaller-design-interval) in integer Hz to restrict the filter to the available data. Both transitions must fit inside those limits.
 - Set `--sample-rate` to 16000 (default) or 48000. The 80 ms response includes a [15 ms filter delay](rir_tensor.md#filtered-early-responses). Keep that delay when rendering.
 - `Direct paths` counts pairs with line of sight. `No path` counts pairs with neither a direct nor any reflected path through the selected order. These pairs retain their channel indices and contain zeros. A real cabin may still carry sound along other paths.
 
@@ -140,7 +141,7 @@ The [occupied preset checks](../../tests/test_early_band.py) cover the direct co
 
 ## Render an array through directional HDF5
 
-Use [`early_rir_tensor`](../../src/cabinrir/rendering/early_tensor.py) to build the trimmed cabin, evaluate [each path with its own SOFA bearings](early_reflections.md#apply-sofa-patterns-to-an-early-batch), and package the summed pressure weights in [RIRTensor v1](rir_tensor.md#filtered-early-responses). The response is **early sound only**, with a 400–6000 Hz passband, 80 ms record and 15 ms filter delay measured from the start of the digital drive.
+Use [`early_rir_tensor`](../../src/cabinrir/rendering/early_tensor.py) to build the trimmed cabin, evaluate [each path with its own SOFA bearings](early_reflections.md#apply-sofa-patterns-to-an-early-batch), and package the summed pressure weights in [RIRTensor v1](rir_tensor.md#filtered-early-responses). The response is **early sound only**, with a default 400–6000 Hz passband, 80 ms record and 15 ms filter delay measured from the start of the digital drive.
 
 For a self-contained example, run these commands from the repository root on Python 3.12. The [optional writer](../../scripts/make_example_patterns.py) needs a new folder and creates two synthetic patterns. Skip the writer and its `sofar` dependency when supplying your own compatible files.
 

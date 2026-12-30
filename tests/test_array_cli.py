@@ -115,3 +115,28 @@ def test_reflection_overflow_leaves_no_output(
     assert (
         profile.name in message and "calculation failed" in message and "Traceback" not in message
     )
+
+
+def test_explicit_design_band_and_missing_transition(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    data = json.loads(PROFILE.read_text(encoding="utf-8"))
+    for source in data["sources"].values():
+        source["frequency_range_hz"] = [500, 4000]
+    profile = tmp_path / "limited.json"
+    profile.write_text(json.dumps(data), encoding="utf-8")
+    path = tmp_path / "limited.h5"
+    for band in (("500", "850"), ("499", "4000")):
+        with pytest.raises(SystemExit) as error:
+            _simulate(monkeypatch, path, "--design-band", *band, profile=profile)
+        message = capsys.readouterr().err
+        assert error.value.code == 2 and "Traceback" not in message and not path.exists()
+        assert ("no passband" if band[0] == "500" else "499 Hz outside") in message
+
+    _simulate(monkeypatch, path, "--design-band", "500", "4000", profile=profile)
+    assert "700–3800 Hz" in capsys.readouterr().out
+    stored = load_hdf5(path)
+    assert stored.metadata["design_band_hz"] == [500, 4000]
+    assert stored.metadata["passband_hz"] == [700, 3800]
+    assert stored.metadata["latency_samples"] == 240
+    assert stored.metadata["material_spec"] == data

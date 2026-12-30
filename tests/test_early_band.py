@@ -12,7 +12,7 @@ import numpy as np
 from cabinrir.geometry import DeviceSpec, load_cabin_spec, resolve_transducers
 from cabinrir.geometry.interior import build_cabin
 from cabinrir.geometry.shell import CabinShell
-from cabinrir.materials import Air, load_material_profile
+from cabinrir.materials import Air, MaterialProfile, load_material_profile
 from cabinrir.rendering import (
     device_positions,
     directional_impulses,
@@ -43,13 +43,25 @@ def shell() -> CabinShell:
     return build_cabin(SPEC, seats=True, occupants=True, c0=AIR.c0)
 
 
+def _roof_band(band: tuple[int, int]) -> MaterialProfile:
+    sources = dict(PROFILE.sources)
+    sources["nonwoven"] = replace(sources["nonwoven"], frequency_range_hz=band)
+    return replace(PROFILE, sources=sources)
+
+
 @pytest.mark.parametrize("rate", [16000, 48000])
-def test_batch_by_order_matches_complex_paths_and_reciprocity(shell: CabinShell, rate: int) -> None:
-    scene = dict(spec=SPEC, profile=PROFILE, air=AIR, max_order=2)
+@pytest.mark.parametrize("band", [None, (500, 4000)])
+def test_batch_by_order_matches_complex_paths_and_reciprocity(
+    shell: CabinShell, rate: int, band: tuple[int, int] | None
+) -> None:
+    scene = dict(spec=SPEC, profile=_roof_band(band) if band else PROFILE, air=AIR, max_order=2)
     args = dict(**scene, sample_rate_hz=rate)
+    if band:
+        args["design_band_hz"] = band
     result = early_impulses(shell, source_positions=[SOURCE], receiver_positions=MICS, **args)
     assert result.sample_rate_hz == rate and result.direction == "forward"
-    assert result.latency_s == 0.015 and result.passband_hz == (400, 6000)
+    assert result.latency_s == 0.015 and result.design_band_hz == (band or (200, 7000))
+    assert result.passband_hz == ((700, 3800) if band else (400, 6000))
     n = round(0.080 * rate)
     assert result.samples.shape == (1, 3, n) and result.by_order.shape == (1, 3, 3, n)
     assert result.samples.dtype == result.by_order.dtype == np.float64
@@ -80,6 +92,15 @@ def test_batch_by_order_matches_complex_paths_and_reciprocity(shell: CabinShell,
     reverse = early_impulses(shell, source_positions=MICS, receiver_positions=[SOURCE], **args)
     np.testing.assert_array_equal(reverse.path_counts.swapaxes(0, 1), result.path_counts)
     np.testing.assert_allclose(reverse.by_order.swapaxes(0, 1), result.by_order, atol=1e-13, rtol=0)
+
+
+def test_reflected_paths_need_the_full_design_band(shell: CabinShell) -> None:
+    for bounds, missing in [((501, 4000), 500), ((500, 3999), 4000)]:
+        args = dict(BATCH, profile=_roof_band(bounds), design_band_hz=(500, 4000))
+        with pytest.raises(ValueError, match=f"headliner.*nonwoven.*{missing} Hz"):
+            early_impulses(shell, **args)
+        # Direct-only paths never evaluate the roof.
+        assert early_impulses(shell, **args, max_order=0).samples.any()
 
 
 def test_default_order_and_silent_channels(shell: CabinShell) -> None:

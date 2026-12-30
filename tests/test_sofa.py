@@ -136,10 +136,14 @@ def _pose(x: float, yaw: float, y: float = -0.55) -> DeviceSpec:
 
 
 @pytest.mark.parametrize("rate", [16000, 48000])
+@pytest.mark.parametrize("band", [None, (500, 4000)])
 def test_directional_batch_preserves_order_phase_and_nulls(
-    tmp_path: Path, cabin: dict[str, Any], rate: int
+    tmp_path: Path, cabin: dict[str, Any], rate: int, band: tuple[int, int] | None
 ) -> None:
-    f = np.arange(200.0, 7001.0)
+    options = {"design_band_hz": band} if band else {}
+    design = band or (200, 7000)
+    lo, hi = (700, 3800) if band else (400, 6000)
+    f = np.arange(design[0], design[1] + 1, dtype=float)
     angles = np.array([[0, 0, 1], [90, 0, 1], [180, 0, 1]])
     one, zero = np.ones_like(f), np.zeros_like(f)
     src = [one, 0.6 * np.exp(-2j * np.pi * f * 0.00011), zero]
@@ -157,6 +161,7 @@ def test_directional_batch_preserves_order_phase_and_nulls(
         receiver_patterns=(None, pattern, pattern),
         sample_rate_hz=rate,
         max_order=0,
+        **options,
     )
     assert result.direction == "forward" and result.samples.shape == (2, 3, round(rate * 0.08))
     np.testing.assert_array_equal(result.path_counts, np.ones((2, 3, 1)))
@@ -165,8 +170,9 @@ def test_directional_batch_preserves_order_phase_and_nulls(
     r = np.subtract.outer([1.16, 1.28, 1.32], [0.785, 0.815]).T[..., None]
     gain = np.stack([src[1], one])[:, None, :] * np.stack([one, mic[1], zero])
     expected = gain * np.exp(-2j * np.pi * f * (r / 343 + 0.015))
-    actual = np.fft.rfft(result.samples, rate)[..., 400:6001] * (4 * np.pi * r)
-    np.testing.assert_allclose(actual, expected[..., (400 <= f) & (f <= 6000)], atol=1e-4, rtol=0)
+    target = expected[..., (lo <= f) & (f <= hi)]
+    actual = np.fft.rfft(result.samples, rate)[..., lo : hi + 1] * (4 * np.pi * r)
+    np.testing.assert_allclose(actual, target, atol=1e-4, rtol=0)
 
     # Retain phase, channel order and the common filter delay through HDF5.
     args = dict(
@@ -180,6 +186,7 @@ def test_directional_batch_preserves_order_phase_and_nulls(
         max_order=0,
         seed=19,
         occupants=True,
+        **options,
     )
     path = tmp_path / "early.h5"
     save_hdf5(path, early_rir_tensor(**args))
@@ -189,8 +196,8 @@ def test_directional_batch_preserves_order_phase_and_nulls(
     assert meta["direction"] == "forward" and meta["crossover_hz"] is None
     assert meta["build"] == {"seats": True, "occupants": True}
     assert meta["latency_samples"] == round(0.015 * rate)
-    assert meta["passband_hz"] == [400, 6000]
-    assert meta["design_band_hz"] == [200, 7000]
+    assert meta["passband_hz"] == [lo, hi]
+    assert meta["design_band_hz"] == list(design)
     assert meta["time_origin"] == "digital_drive_start"
     assert meta["seed"] == 19 and meta["max_order"] == 0
     assert meta["material_spec"] == cabin["profile"].to_dict()
@@ -200,8 +207,8 @@ def test_directional_batch_preserves_order_phase_and_nulls(
     checksum = sha256(capsule.read_bytes()).hexdigest()
     assert meta["receiver_sofa_sha256"] == [None, checksum, checksum]
     np.testing.assert_array_equal(meta["path_counts"], np.ones((2, 3, 1)))
-    actual = np.fft.rfft(stored.rirs.astype(float), rate)[..., 400:6001] * (4 * np.pi * r)
-    np.testing.assert_allclose(actual, expected[..., (400 <= f) & (f <= 6000)], atol=1e-4, rtol=0)
+    actual = np.fft.rfft(stored.rirs.astype(float), rate)[..., lo : hi + 1] * (4 * np.pi * r)
+    np.testing.assert_allclose(actual, target, atol=1e-4, rtol=0)
 
     tracks = np.random.default_rng(37).standard_normal((2, 80))
     mixed = render_microphones(stored, tracks, sample_rate_hz=rate)
@@ -310,9 +317,19 @@ def test_batch_requires_matching_devices_roles_and_coverage(
         directional_impulses(**settings, source_patterns=[src])
     with pytest.raises(ValueError, match="frequency"):
         directional_impulses(**settings, receiver_patterns=[mic])
+    # Each transition edge and the intervening odd Hz need exact samples.
+    angles = np.array([[0, 0, 1], [180, 0, 1]])
+    for missing in (500, 501, 4000):
+        f = np.arange(500.0, 4001.0)
+        f = f[f != missing]
+        path = _write_sofa(tmp_path, "receiver", f, angles, np.ones((2, f.size)))
+        pattern = load_sofa_directivity(path, role="receiver")
+        with pytest.raises(ValueError, match="frequency"):
+            directional_impulses(
+                **settings, receiver_patterns=[pattern], design_band_hz=(500, 4000)
+            )
     # A 100 ms relative delay would push this response past the end of the record.
     f = np.arange(200.0, 7001.0)
-    angles = np.array([[0, 0, 1], [180, 0, 1]])
     data = np.stack([np.ones_like(f), np.exp(-2j * np.pi * f * 0.1)])
     path = _write_sofa(tmp_path, "receiver", f, angles, data)
     with pytest.raises(ValueError, match="passband"):

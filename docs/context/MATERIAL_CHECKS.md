@@ -48,6 +48,51 @@ On p. 5 the black experimental markers in Fig. 8 (fabric) read approximately 0.6
 
 The fabric calculation comes close at 1 and 2 kHz but misses by about 0.11 at 4 kHz. Leather falls about 0.24 short at 1 kHz and exceeds the 3 kHz reading by about 0.23. Equation 9 specifies a sheet impedance without fixing the motion and leakage law used here. These are CabinRIR predictions. The separate four-seat chamber results in Fig. 4 cannot substitute for normal incidence or validate reflection phase. An installed baseline still needs evidence for the facing, mounting and exposed parts.
 
+### How seat cutouts change the early response
+
+Use the [array quickstart](../../README.md#simulate-the-configured-array) environment and run this from the repository root. Within each trim, compare the illustrative profile *X* with the corresponding cutout *Y* on the same occupied hatchback. Use direct and first-order paths only. The [design interval](../specs/early_reflections.md#choose-a-smaller-design-interval) stays inside the seat comparison range for **both** profiles.
+
+```bash
+PYTHONPATH="$PWD/scripts:$PWD/src" python - <<'PY'
+from dataclasses import replace
+import numpy as np
+from check_material_evidence import EXAMPLE, seat_cutouts
+from cabinrir.geometry import load_cabin_spec, resolve_transducers
+from cabinrir.materials import load_material_profile
+from cabinrir.rendering import early_rir_tensor
+
+base = load_cabin_spec("configs/vehicles/hatchback.json")
+devices = resolve_transducers(base)
+profile = load_material_profile(EXAMPLE)
+for rate in (16000, 48000):
+    for trim in ("fabric", "leather"):
+        spec = replace(base, interior=replace(base.interior, seat_trim_type=trim))
+        spectra = []
+        for material in (profile, seat_cutouts(profile)):
+            response = early_rir_tensor(
+                spec, profile=material, sources=devices.speaker_layout,
+                receivers=devices.mic_array_layout, occupants=True, seed=19,
+                sample_rate_hz=rate, design_band_hz=(500, 4000),
+            )
+            f = np.fft.rfftfreq(response.rirs.shape[-1], 1 / rate)
+            lo, hi = response.metadata["passband_hz"]
+            h = np.fft.rfft(response.rirs.astype(float), axis=-1)
+            spectra.append(h[..., (lo <= f) & (f <= hi)])
+        x, y = spectra
+        norm = np.linalg.norm
+        print(rate, trim, norm(y - x) / norm(x), 20 * np.log10(norm(y) / norm(x)))
+PY
+```
+
+Combine the eight complex spectra over 700–3800 Hz inclusive (12.5 Hz bins), without alignment or normalization. The results agree to the digits shown at both rates.
+
+| Trim | Relative complex difference ‖Y − X‖₂ / ‖X‖₂ | Level change 20 log₁₀(‖Y‖₂ / ‖X‖₂) |
+| --- | ---: | ---: |
+| Fabric | 0.21966 | −0.065 dB |
+| Leather | 0.45115 | −1.281 dB |
+
+All four runs per rate retain four direct and 29 reflected paths. The fabric example shows how a small change in total level can accompany a larger change in complex pressure. Both the backing and the facing vary. Scattering stays fixed. This comparison measures sensitivity to a modeling choice. It cannot validate installed seat performance.
+
 ## One polyester panel, two orientations
 
 T. Yang et al. (2020), [*Characterization on Polyester Fibrous Panels and Their Homogeneity Assessment*](https://doi.org/10.3390/polym12092098), [Tables 1 and 2, sample 12](https://pmc.ncbi.nlm.nih.gov/articles/PMC7569921/#polymers-12-02098-t002). The thickness is 14.27 mm. The measured flow resistivity is 14,989 ± 285 Pa·s/m². The illustrative Miki model uses the central value.
