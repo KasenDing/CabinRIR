@@ -1,4 +1,4 @@
-"""Keep a synthetic headliner assembly intact through sampling and wave export."""
+"""Keep bare and covered stacks intact through sampling and wave export."""
 
 import json
 from dataclasses import asdict
@@ -14,9 +14,11 @@ from cabinrir.materials import (
     Air,
     JCALModel,
     JCAModel,
+    LimpMembrane,
     MaterialBounds,
     MaterialProfile,
     MikiModel,
+    PermeableFacing,
     PorousStack,
     load_material_profile,
     sample_material_profile,
@@ -45,6 +47,20 @@ def data() -> dict[str, Any]:
         "air_gap": 0.012,
     }
     return raw
+
+
+@pytest.fixture
+def covered(data: dict[str, Any]) -> dict[str, Any]:
+    data["sources"]["cushion"] = dict(data["sources"]["panel"], frequency_range_hz=[125, 8000])
+    surfaces = data["surfaces"]
+    stack = surfaces["headliner"]["model"]
+    surfaces["seat_fabric"]["model"] = dict(
+        type="permeable_facing", surface_mass=0.2, specific_resistance=400, backing=stack
+    )
+    surfaces["seat_leather"]["model"]["backing"] = stack
+    for tag in ("seat_fabric", "seat_leather"):
+        surfaces[tag]["backing_source"] = "cushion"
+    return data
 
 
 def _load(tmp_path: Path, data: dict[str, Any]) -> MaterialProfile:
@@ -76,26 +92,53 @@ def test_stack_sampling_and_ray_bands(
         resolve_profile_bands(draw, ["headliner"], 48000)
 
 
-def test_stack_wave_export(tmp_path: Path, data: dict[str, Any]) -> None:
+def test_covered_seats_retain_backing_and_source_band(
+    tmp_path: Path, covered: dict[str, Any]
+) -> None:
+    profile = _load(tmp_path, covered)
+    assert profile.to_dict() == covered
+    bounds = MaterialBounds(profiles=[profile], frequencies_hz=(250, 1000, 8000))
+    draw = sample_material_profile(seed=37, bounds=bounds)
+    assert sample_material_profile(seed=37, bounds=bounds) == _load(tmp_path, draw.to_dict())
+    stack = PorousStack(LAYERS, air_gap=0.012)
+    models = {
+        "seat_fabric": PermeableFacing(0.2, 400, stack),
+        "seat_leather": LimpMembrane(0.765, stack),
+    }
+    bands = resolve_profile_bands(draw, models, 16000)
+    for tag, model in models.items():
+        seat = draw.surfaces[tag]
+        assert seat.model == model
+        assert draw.sources[seat.backing_source] == profile.sources["cushion"]
+        np.testing.assert_allclose(
+            bands[tag]["absorption"], model.absorption(octave_centers(16000))
+        )
+    with pytest.raises(ValueError, match="seat_fabric.*cushion.*8001 Hz"):
+        MaterialBounds(profiles=[draw], frequencies_hz=(250, 8001))
+
+
+def test_stack_wave_export(tmp_path: Path, covered: dict[str, Any]) -> None:
     pytest.importorskip("scipy")
     h5py = pytest.importorskip("h5py")
     from cabinrir.solvers.pffdtd_boundary import fit_profile
 
+    tags = ("headliner", "seat_fabric", "seat_leather")
     fits = fit_profile(
-        _load(tmp_path, data),
-        ["headliner"],
+        _load(tmp_path, covered),
+        tags,
         air=Air(c0=343.2),
         time_step_s=0.999 / 16000,
         frequency_range_hz=(200, 2000),
         max_reflection_error=0.02,
     )
-    fit = fits["headliner"]
-    assert fit.max_error <= 0.02
-    path = tmp_path / "headliner.h5"
-    fit.save(path)
-    with h5py.File(path) as file:
-        assert json.loads(file.attrs["model_json"]) == data["surfaces"]["headliner"]["model"]
-        np.testing.assert_array_equal(file["DEF"][()], fit.coefficients)
+    for tag in tags:
+        fit = fits[tag]
+        assert fit.max_error <= 0.02
+        path = tmp_path / f"{tag}.h5"
+        fit.save(path)
+        with h5py.File(path) as file:
+            assert json.loads(file.attrs["model_json"]) == covered["surfaces"][tag]["model"]
+            np.testing.assert_array_equal(file["DEF"][()], fit.coefficients)
 
 
 @pytest.mark.parametrize("layers", [None, {}, [], [{}], [{"type": "resistive", "resistance": 500}]])
@@ -105,14 +148,17 @@ def test_invalid_json_layers(tmp_path: Path, data: dict[str, Any], layers: objec
         _load(tmp_path, data)
 
 
-def test_stack_cannot_be_nested(tmp_path: Path, data: dict[str, Any]) -> None:
-    panel = data["surfaces"]["headliner"]
-    stack = panel["model"]
+def test_invalid_stack_and_facing_nesting(tmp_path: Path, covered: dict[str, Any]) -> None:
+    panel = covered["surfaces"]["headliner"]
+    fabric = covered["surfaces"]["seat_fabric"]["model"]
+    leather = covered["surfaces"]["seat_leather"]["model"]
     for model in (
-        dict(type="porous_stack", layers=[stack], air_gap=0.0),
-        dict(type="limp_membrane", surface_mass=0.4, backing=stack),
-        dict(type="permeable_facing", surface_mass=0.2, specific_resistance=400, backing=stack),
+        dict(type="porous_stack", layers=[panel["model"]]),
+        dict(type="porous_stack", layers=[fabric]),
+        dict(fabric, backing=leather),
+        dict(leather, backing=fabric),
+        dict(fabric, backing=dict(type="resistive", resistance=500)),
     ):
         panel["model"] = model
         with pytest.raises(ValueError, match="headliner"):
-            _load(tmp_path, data)
+            _load(tmp_path, covered)

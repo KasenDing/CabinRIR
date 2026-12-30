@@ -122,7 +122,7 @@ The [tests](../../tests/test_materials.py) compare complex impedance and absorpt
 
 ### 3.5 Impervious limp membrane over a porous layer
 
-`LimpMembrane(surface_mass=..., backing=...)` represents an idealized leather facing in direct contact with a rigid-backed `MikiModel`, `JCAModel` or `JCALModel`. Supply a finite positive mass per unit area *m′* in kg/m². The backing retains its frequency limits. The sheet has no perforations, tension, bending stiffness or internal damping.
+`LimpMembrane(surface_mass=..., backing=...)` represents an idealized leather facing in direct contact with a rigid-backed `MikiModel`, `JCAModel`, `JCALModel` or `PorousStack`. Supply a finite positive mass per unit area *m′* in kg/m². The backing retains its frequency limits. The sheet has no perforations, tension, bending stiffness or internal damping.
 
 The sheet and backing share the same normal velocity *v* into the layer. Newton's second law per unit area gives the pressure difference across the sheet. Under the phase convention in Section 3.2,
 
@@ -154,7 +154,7 @@ With *s* = *jω*, both paths see the same pressure drop. Their velocities add. T
 Zₙ = Z_back + Z_sheet
 ```
 
-The sheet pole is at −*R*ₛ / *m′*. The real part of its impedance is nonnegative. At fixed positive frequency the sheet tends to the impervious mass as resistance grows and to a transparent layer as resistance approaches zero. The backing retains its own frequency limits. This model assumes direct contact with the foam and neglects fabric tension, bending stiffness, an air gap and the motion of the foam frame.
+The sheet pole is at −*R*ₛ / *m′*. The real part of its impedance is nonnegative. At fixed positive frequency the sheet tends to the impervious mass as resistance grows and to a transparent layer as resistance approaches zero. The backing retains its own frequency limits. This model assumes direct contact with the foam and neglects fabric tension, bending stiffness, gaps between textile and foam and the motion of the foam frame.
 
 ```python
 from cabinrir.materials import JCAModel, PermeableFacing
@@ -202,7 +202,7 @@ See the [layer order comparison](../context/MATERIAL_CHECKS.md#layer-order-in-au
 
 Each surface has a `model`, a dimensionless high-frequency `scattering` fraction in [0.1, 1], and two source IDs, `model_source` and `scattering_source`. Model objects use `type` and the SI parameter names below. The loader rejects duplicate keys, unknown fields and incomplete records.
 
-For a [porous stack](#ordered-porous-layers-and-rear-air-gap), `model_source` must describe all layers, their order and the mounting. Sampling preserves the whole assembly. The loader accepts a stack only as a top-level model.
+A [porous stack](#ordered-porous-layers-and-rear-air-gap) can stand alone or serve as the backing of one facing. The facing touches the first layer. Any air gap stays behind the last layer. Each layer must be an individual porous model. Nested stacks and multiple facings are invalid. The source for the stack must describe all layers, order and mounting. Sampling preserves the whole assembly. See the [two seat cutouts](../context/MATERIAL_CHECKS.md#automotive-seat-cutouts) for both configurations.
 
 A `limp_membrane` or `permeable_facing` surface can also include `backing_source`. When present, `model_source` identifies the facing parameters and `backing_source` identifies the porous cushion. Put both IDs on the surface, outside the nested model. When omitted, `model_source` covers the entire boundary and the serialized profile keeps its original two source fields. Leave out unused fields. A backing ID on any other boundary, a null value or an unresolved ID is invalid. Sampling preserves all source records with the construction.
 
@@ -213,8 +213,8 @@ A `limp_membrane` or `permeable_facing` surface can also include `backing_source
 | `jca` | The Miki input names plus `porosity`, `tortuosity`, `viscous_length` (m) and `thermal_length` (m) |
 | `jcal` | All `jca` fields plus `thermal_permeability` (m²) |
 | `porous_stack` | A nonempty `layers` array of complete `miki`, `jca` or `jcal` objects in cabin-to-wall order. Optional `air_gap` (m) defaults to zero. |
-| `permeable_facing` | `surface_mass` (kg/m²), `specific_resistance` (Pa·s/m) and `backing`, a complete `miki`, `jca` or `jcal` model |
-| `limp_membrane` | `surface_mass` (kg/m²) and `backing`, a complete `miki`, `jca` or `jcal` model. Required for `seat_leather` in this format. |
+| `permeable_facing` | `surface_mass` (kg/m²), `specific_resistance` (Pa·s/m) and `backing`, a complete `miki`, `jca`, `jcal` or `porous_stack` model |
+| `limp_membrane` | `surface_mass` (kg/m²) and `backing`, a complete `miki`, `jca`, `jcal` or `porous_stack` model. Required for `seat_leather` in this format. |
 
 ```python
 from cabinrir.materials import load_material_profile

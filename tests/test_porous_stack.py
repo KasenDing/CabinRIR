@@ -7,7 +7,16 @@ import pytest
 pytest.importorskip("numpy")
 import numpy as np
 
-from cabinrir.materials import Air, JCALModel, JCAModel, MikiModel, PorousStack, ResistiveMaterial
+from cabinrir.materials import (
+    Air,
+    JCALModel,
+    JCAModel,
+    LimpMembrane,
+    MikiModel,
+    PermeableFacing,
+    PorousStack,
+    ResistiveMaterial,
+)
 from cabinrir.materials.models import PorousLayer
 
 MIKI = MikiModel(16_000, 0.018)
@@ -75,6 +84,33 @@ def test_interface_continuity_and_order(gap: float) -> None:
         np.testing.assert_allclose(z, [_matched(order, gap, hz) for hz in f], rtol=1e-12)
         results.append(z)
     assert not np.allclose(*results)
+
+
+def test_facing_in_series_with_the_complete_stack() -> None:
+    stack = PorousStack((JCAL, MIKI, JCA), air_gap=0.012)
+    f = np.array([250, 1000, 4000])
+    bare = np.array([_matched(stack.layers, stack.air_gap, hz) for hz in f])
+    mass = 2j * np.pi * f * 0.2
+    for model, sheet in (
+        (LimpMembrane(0.2, stack), mass),
+        (PermeableFacing(0.2, 400, stack), 400 * mass / (400 + mass)),
+    ):
+        expected = bare + sheet
+        z = model.surface_impedance(f, air=AIR)
+        np.testing.assert_allclose(z, expected, rtol=1e-12)
+        assert np.all(z.real > 0)
+        with pytest.raises(ValueError, match="Miki"):
+            model.absorption([160, 1000])
+
+
+@pytest.mark.parametrize("facing", [LimpMembrane(0.2, MIKI), PermeableFacing(0.2, 400, JCA)])
+def test_facing_cannot_be_a_layer_or_backing(facing: object) -> None:
+    with pytest.raises(ValueError, match="layers"):
+        PorousStack((facing, JCA))
+    with pytest.raises(ValueError, match="backing"):
+        LimpMembrane(0.3, facing)
+    with pytest.raises(ValueError, match="backing"):
+        PermeableFacing(0.3, 350, facing)
 
 
 @pytest.mark.parametrize("layer", [MIKI, JCA, JCAL])

@@ -8,7 +8,12 @@ import pytest
 pytest.importorskip("numpy")
 import numpy as np
 
-from cabinrir.materials import JCAModel
+from cabinrir.materials import (
+    JCAModel,
+    MaterialBounds,
+    load_material_profile,
+    sample_material_profile,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = runpy.run_path(str(ROOT / "scripts/check_material_evidence.py"))
@@ -89,4 +94,29 @@ def test_hatchback_absorption_areas() -> None:
     table = SCRIPT["cabin_comparison"]()
     assert "fabric | yes | 18.533 | 4.460 | 0.261 | 7.133" in table
     assert "leather | no | 18.107 | 0.382 | 0.000 | 2.794" in table
+    assert "Cutouts | fabric | yes | 18.533 | 4.098 | 0.261 | 6.770" in table
+    assert "Cutouts | leather | no | 18.107 | 3.295 | 0.000 | 5.707" in table
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
+
+
+def test_seat_cutout_order_provenance_and_limits() -> None:
+    table = SCRIPT["seat_comparison"]()
+    assert "seat_fabric | 0.5434 | 0.9848 | 0.9118" in table
+    assert "seat_leather | 0.4970 | 0.7546 | 0.4508" in table
+    assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
+    base = load_material_profile(SCRIPT["EXAMPLE"])
+    profile = SCRIPT["seat_cutouts"](base)
+    bounds = MaterialBounds(profiles=[profile], frequencies_hz=np.geomspace(500, 4000, 257))
+    draw = sample_material_profile(37, bounds=bounds)
+    fabric = draw.surfaces["seat_fabric"]
+    leather = draw.surfaces["seat_leather"]
+    assert fabric.model_source == leather.model_source
+    assert draw.sources[fabric.model_source].frequency_range_hz == (500, 4000)
+    assert leather.backing_source is None
+    assert fabric.model.backing.layers[1] == leather.model.backing
+    assert [layer.thickness for layer in fabric.model.backing.layers] == [0.006, 0.040]
+    assert fabric.model.specific_resistance == pytest.approx(30)
+    assert fabric.model.surface_mass == pytest.approx(0.006)
+    assert leather.model.surface_mass == pytest.approx(0.075)
+    with pytest.raises(ValueError, match="cutouts"):
+        MaterialBounds(profiles=[profile], frequencies_hz=[250, 500])
