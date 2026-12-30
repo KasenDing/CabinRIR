@@ -74,7 +74,12 @@ python -m cabinrir build-shell configs/vehicles/hatchback.json --seats
 python -m cabinrir build-shell configs/vehicles/hatchback.json --occupants
 ```
 
-Only the opt-in [PFFDTD experiment](docs/specs/pffdtd_scene.md#run-the-cpu-reference) needs the upstream solver. The offline tests above cover preparing and checking [fitted materials](docs/specs/pffdtd_scene.md#run-with-a-fitted-profile) in the CabinRIR environment.
+The [point adapter](docs/specs/pffdtd_scene.md#run-omnidirectional-point-batches) has offline tests for the handoff between environments. Only the optional [reference experiment](docs/specs/pffdtd_scene.md#run-the-cpu-reference) and [external tests](docs/specs/pffdtd_scene.md#reproduce-the-physical-checks) run PFFDTD.
+
+```bash
+python -m pip install -e ".[dev,geometry,calibration,rir]"
+python -m pytest tests/test_pffdtd_adapter.py
+```
 
 For the [CPU adapter](docs/specs/cpu_ray_tracing.md), test the synthetic rooms first. Add geometry and calibration to exercise the generated hatchback.
 

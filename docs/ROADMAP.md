@@ -72,10 +72,11 @@ The [CPU example](specs/cpu_ray_tracing.md) connects cabin geometry, multichanne
 - [x] Check [reciprocity, energy and grid sensitivity](specs/pffdtd_scene.md#run-the-cpu-reference) in the external CPU engine with synthetic resistors and a 1 kHz burst on the occupied hatchback.
 - [x] Fit and export [one passive boundary](specs/pffdtd_boundary.md) at the actual time step. Check the complex reflection against the physical model and the discrete state updates ([#37](https://github.com/KasenDing/CabinRIR/issues/37)).
 - [x] Assign [fitted profile boundaries](specs/pffdtd_scene.md#run-with-a-fitted-profile) by exposed tag and verify the loaded coefficients, reciprocal paths and energy on the occupied hatchback in the external CPU engine.
-- [ ] Build `PFFDTD` adapter: automated voxelization, 11-band passive boundary impedance fitting, GPU execution, and HDF5 extraction
+- [x] Run [omnidirectional point batches](specs/pffdtd_scene.md#run-omnidirectional-point-batches) on verified shells in the isolated CPU engine. Check energy and all six reciprocal paths on an occupied hatchback and compare the direct burst with free-field propagation in an empty sedan ([#12](https://github.com/KasenDing/CabinRIR/issues/12)).
+- [ ] Extend the CPU experiment to a calibrated wave response with 11-band passive boundaries, GPU execution and HDF5 extraction.
 - [x] Run a [forward CPU ray-tracing baseline](specs/cpu_ray_tracing.md) using pyroomacoustics 0.11.1 ([#6](https://github.com/KasenDing/CabinRIR/issues/6)). [Integration tests](../tests/test_cpu_cabin.py) check driver occlusion, two-channel simulation and HDF5 output.
 - [ ] Add SOFA directivity to the CPU path and evaluate the AcoustiX GPU backend for phase-preserving ray tracing.
-- [ ] Implement reciprocity batching engine (pressure + gradient recording for arbitrary device & talker positions)
+- [ ] Extend point batching to pressure gradients for directional devices and talkers.
 - [x] Verify [complementary FIR filters and fractional alignment](specs/crossover.md) on coherent CPU signals. [Tests](../tests/test_crossover.py) cover known signed delays, flat reconstruction, inter-microphone timing and physical order at 16 and 48 kHz ([#12](https://github.com/KasenDing/CabinRIR/issues/12)).
 - [ ] Apply the crossover to calibrated wave and phase-preserving ray responses. Check path-dependent offsets and preserve the emission time in HDF5.
 - [ ] Verification gate: reciprocity error < −40 dB, smooth crossover energy/phase continuity, and modal comparison against a cleaned CCSA vehicle anchor

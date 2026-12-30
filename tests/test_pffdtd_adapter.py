@@ -1,0 +1,176 @@
+"""Offline checks of point batching and the isolated CPU handoff."""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, BinaryIO
+
+import pytest
+
+pytest.importorskip("numpy")
+pytest.importorskip("scipy")
+import numpy as np
+
+from cabinrir.geometry import load_cabin_spec
+from cabinrir.materials import load_material_profile
+from cabinrir.solvers import _pffdtd_cpu as cpu
+from cabinrir.solvers.pffdtd_adapter import _read_response, simulate_burst
+
+if TYPE_CHECKING:
+    from cabinrir.geometry.shell import CabinShell
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCES = np.array([[0.65, 0.1, 0.7], [1.1, -0.15, 0.5], [1.4, 0.3, 0.6]])
+RECEIVERS = np.array([[1.75, -0.2, 0.7], [1.8, 0.1, 0.5]])
+
+
+def test_loaded_points_follow_the_output_permutation() -> None:
+    com = SimpleNamespace(
+        in_ixyz=np.array([3, 4]),
+        in_sigs=np.ones((2, 5)),
+        out_ixyz=np.array([8, 2, 7, 2]),
+        out_alpha=np.array([[0.9, 0.1], [0.5, 0.5]]),
+    )
+    order = com.out_ixyz.argsort()
+    eng = SimpleNamespace(**vars(com), out_reorder=np.argsort(order))
+    eng.out_ixyz = com.out_ixyz[order]
+    cpu.check_points(com, eng)
+    eng.out_reorder = np.arange(4)
+    with pytest.raises(ValueError, match="stencils"):
+        cpu.check_points(com, eng)
+
+
+@pytest.fixture
+def sedan(tmp_path: Path) -> tuple["CabinShell", dict[str, object]]:
+    pytest.importorskip("cadquery")
+    pytest.importorskip("h5py")
+    from cabinrir.geometry.shell import build_shell
+
+    spec = load_cabin_spec(ROOT / "configs/vehicles/sedan.json")
+    shell = build_shell(spec, c0=343.2)
+    profile = load_material_profile(ROOT / "configs/materials/illustrative_cabin.json")
+    upstream = tmp_path / "python/fdtd"
+    upstream.mkdir(parents=True)
+    (upstream / "sim_fdtd.py").touch()
+    return shell, dict(
+        spec=spec, profile=profile, pffdtd_root=tmp_path, python_executable=sys.executable
+    )
+
+
+@pytest.mark.parametrize(
+    ("ns", "nr", "direction", "reverse"),
+    [
+        (1, 2, "auto", False),
+        (3, 2, "auto", True),
+        (2, 2, "auto", False),
+        (3, 2, "forward", False),
+        (2, 2, "reciprocal", True),
+    ],
+)
+def test_batch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    sedan: tuple["CabinShell", dict[str, object]],
+    ns: int,
+    nr: int,
+    direction: str,
+    reverse: bool,
+) -> None:
+    shell, settings = sedan
+    sources, receivers = SOURCES[:ns], RECEIVERS[:nr]
+    dt = 0.999 / (2000 * 10)
+    expected = np.arange(1, ns * nr + 1).reshape(ns, nr, 1) * np.ones(int(np.ceil(0.026 / dt)))
+    working = []
+
+    def worker(
+        cmd: list[str], *, cwd: Path, env: dict[str, str], check: bool, **kwargs: object
+    ) -> None:
+        working.append(cwd)
+        assert cwd != Path.cwd() and check and kwargs["stderr"] == subprocess.STDOUT
+        assert cmd[:3] == [sys.executable, "-B", cpu.__file__]
+        assert ("--reciprocal" in cmd) == reverse
+        assert "--fcc" in cmd and cmd[cmd.index("--ppw") + 1] == "10"
+        assert env["PYTHONPATH"] == str(tmp_path / "python")
+        scene = json.loads((cwd / "scene.json").read_text(encoding="utf-8"))
+        assert scene["sources"] == [{"xyz": p} for p in sources.tolist()]
+        assert scene["receivers"] == [{"xyz": p} for p in receivers.tolist()]
+        assert {p.stem for p in (cwd / "fits/10-fcc").glob("*.h5")} == set(shell.tags)
+        np.savez(
+            cwd / "response.npz",
+            samples=expected.swapaxes(0, 1) if reverse else expected,
+            time_step_s=dt,
+            sources=sources,
+            receivers=receivers,
+            reciprocal=reverse,
+            energy_fraction=np.full(nr if reverse else ns, 0.45),
+        )
+
+    monkeypatch.setattr(subprocess, "run", worker)
+    args = dict(
+        **settings,
+        receiver_positions=receivers,
+        direction=direction,
+        ppw=10,
+        fcc=True,
+    )
+    result = simulate_burst(shell, source_positions=sources, **args)
+    assert result.direction == ("reciprocal" if reverse else "forward")
+    assert result.time_step_s == dt
+    np.testing.assert_array_equal(result.samples, expected)
+    np.testing.assert_array_equal(result.energy_fraction, np.full(nr if reverse else ns, 0.45))
+    assert len(working) == 1 and not working[0].exists()
+    with pytest.raises(ValueError, match="clearance"):
+        simulate_burst(shell, source_positions=[[1.2, 0, 0.01]], **args)
+    assert len(working) == 1
+
+
+def test_worker_failure_preserves_the_error_and_cleans_up(
+    sedan: tuple["CabinShell", dict[str, object]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shell, settings = sedan
+    args = dict(**settings, source_positions=SOURCES, receiver_positions=RECEIVERS)
+    working = []
+
+    def fail(cmd: list[str], *, cwd: Path, stdout: BinaryIO, **kwargs: object) -> None:
+        working.append(cwd)
+        stdout.write(b"diagnostic " * 1000 + b"upstream failure")
+        raise subprocess.CalledProcessError(1, cmd)
+
+    monkeypatch.setattr(subprocess, "run", fail)
+    for bad in ({"direction": "directional"}, {"ppw": 4}, {"ppw": 8.0}, {"fcc": 1}):
+        with pytest.raises(ValueError):
+            simulate_burst(shell, **args, **bad)
+    with pytest.raises(RuntimeError, match="upstream failure"):
+        simulate_burst(shell, **args)
+    assert len(working) == 1 and not working[0].exists()
+
+
+def test_bad_handoff(tmp_path: Path) -> None:
+    path = tmp_path / "response.npz"
+    dt = 0.999 / (16000 * np.sqrt(3))
+    samples = np.ones((2, 3, int(np.ceil(0.026 / dt))))
+    fields = dict(
+        sources=SOURCES,
+        receivers=RECEIVERS,
+        reciprocal=True,
+        samples=samples,
+        energy_fraction=[0.1, 0.2],
+        time_step_s=dt,
+    )
+    for change in (
+        {"sources": SOURCES[::-1]},
+        {"receivers": RECEIVERS[::-1]},
+        {"reciprocal": False},
+        {"time_step_s": dt * 1.001},
+        {"samples": samples.swapaxes(0, 1)},
+        {"samples": samples[:, :, :-1]},
+        {"samples": samples * np.nan},
+        {"samples": samples * 0},
+        {"energy_fraction": [0.1]},
+        {"energy_fraction": [0.1, 1.0]},
+    ):
+        np.savez(path, **{**fields, **change})
+        with pytest.raises(ValueError):
+            _read_response(path, SOURCES, RECEIVERS, 8, False, True)

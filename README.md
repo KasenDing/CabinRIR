@@ -89,7 +89,7 @@ python -m cabinrir build-shell configs/vehicles/hatchback.json --occupants
 
 The synthetic hatchback encloses 3.315 m³ empty, 2.784 m³ with the dashboard and console, and 2.552 m³ with all five seats installed. With `--occupants`, the [configured driver](docs/specs/parametric_cabin_spec.md#seated-occupants) leaves 2.509 m³ of air. These meshes omit footwells, pillars and limbs.
 
-For wave solver development, [export the mesh and point locations to PFFDTD JSON](docs/specs/pffdtd_scene.md) with the same geometry installation. An [optional CPU wave experiment](docs/specs/pffdtd_scene.md#run-the-cpu-reference) checks the occupied hatchback in a separate PFFDTD environment.
+For wave solver development, [export the mesh and point locations to PFFDTD JSON](docs/specs/pffdtd_scene.md) with the same geometry installation. The [CPU point adapter](docs/specs/pffdtd_scene.md#run-omnidirectional-point-batches) can run a 1 kHz burst in a separate PFFDTD environment. It uses the smaller set of omnidirectional endpoints and returns the paths in physical channel order.
 
 ### Simulate two microphones on CPU
 

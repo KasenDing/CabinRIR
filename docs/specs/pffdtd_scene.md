@@ -1,6 +1,6 @@
 # Cabin geometry for PFFDTD
 
-[`export_scene`](../../src/cabinrir/solvers/pffdtd_scene.py) writes a JSON scene for the [PFFDTD RoomGeo reader](https://github.com/bsxfun/pffdtd/blob/aa319f6c86517cb95aabfae8656277da62c3ead5/python/common/room_geo.py#L66-L152). It needs only the `geometry` extra. A separate [CPU reference experiment](#run-the-cpu-reference) checks one occupied hatchback with synthetic resistors or a [fitted material profile](#run-with-a-fitted-profile). GPU execution and integration with the [crossover](crossover.md) remain open in [#12](https://github.com/KasenDing/CabinRIR/issues/12).
+[`export_scene`](../../src/cabinrir/solvers/pffdtd_scene.py) writes a JSON scene for the [PFFDTD RoomGeo reader](https://github.com/bsxfun/pffdtd/blob/aa319f6c86517cb95aabfae8656277da62c3ead5/python/common/room_geo.py#L66-L152). It needs only the `geometry` extra. The [point adapter](#run-omnidirectional-point-batches) runs a short CPU experiment on a verified shell. A separate [CPU reference experiment](#run-the-cpu-reference) checks one occupied hatchback with synthetic resistors or a [fitted material profile](#run-with-a-fitted-profile). GPU execution and integration with the [crossover](crossover.md) remain open in [#12](https://github.com/KasenDing/CabinRIR/issues/12).
 
 ## Write a scene
 
@@ -78,10 +78,10 @@ git -C "$trial/pffdtd" fetch --depth 1 --filter=blob:none https://github.com/bsx
 git -C "$trial/pffdtd" checkout FETCH_HEAD -- LICENSE python
 python3.10 -m venv "$trial/env"
 "$trial/env/bin/python" -m pip install --only-binary=:all: numpy==1.21.6 scipy==1.10.1 numba==0.57.1 h5py==3.10.0 matplotlib==3.7.5 memory-profiler==0.61.0 psutil==7.2.2 tqdm==4.70.2
-PYTHONPATH="$trial/pffdtd/python" "$trial/env/bin/python" -B scripts/check_pffdtd.py outputs/hatchback.json --ppw 8 10 12
+PYTHONPATH="$trial/pffdtd/python:$PWD/src" "$trial/env/bin/python" -B scripts/check_pffdtd.py outputs/hatchback.json --ppw 8 10 12
 ```
 
-Omit `--ppw 8 10 12` for just the first pair of grids. Keep Python assertions enabled. The script gives each run a fresh working directory because the upstream voxelizer clears files in `mmap_dat/` and replaces its HDF5 outputs. The `Reference` and `Refinement` lines summarize the results. The [offline tests](../../tests/test_pffdtd_reference.py) exercise the checks with NumPy alone.
+The reference script now shares the [CPU worker](../../src/cabinrir/solvers/_pffdtd_cpu.py) with the [point adapter](#run-omnidirectional-point-batches). Include `$PWD/src` in the script’s `PYTHONPATH` as shown above. The worker imports only NumPy, the standard library and upstream dependencies. Omit `--ppw 8 10 12` for just the first pair of grids. Keep Python assertions enabled. The script gives each run a fresh working directory because the upstream voxelizer clears files in `mmap_dat/` and replaces its HDF5 outputs. The `Reference` and `Refinement` lines summarize the results. The [offline tests](../../tests/test_pffdtd_reference.py) exercise the checks with NumPy alone.
 
 ### What the experiment checks
 
@@ -113,7 +113,7 @@ Use the same freshly exported scene and separate PFFDTD environment as above. Ke
 ```bash
 python -m pip install -e ".[calibration,rir]"
 python scripts/check_pffdtd.py outputs/hatchback.json --fit configs/materials/illustrative_cabin.json outputs/fits --ppw 8 10 12
-PYTHONPATH="$trial/pffdtd/python" "$trial/env/bin/python" -B scripts/check_pffdtd.py outputs/hatchback.json --materials outputs/fits --ppw 8 10 12
+PYTHONPATH="$trial/pffdtd/python:$PWD/src" "$trial/env/bin/python" -B scripts/check_pffdtd.py outputs/hatchback.json --materials outputs/fits --ppw 8 10 12
 ```
 
 Omit both `--ppw` lists to check just 8 PPW. Each fit needs a new directory. A run without `--materials` retains the synthetic resistor experiment. An explicit but missing or incompatible fit fails.
@@ -134,3 +134,58 @@ The same 24 excitations passed on the six grids. Across the 48 fits the largest 
 | FCC, 10 to 12 PPW | 0.23664 | 0.12302 | 0.22196 | 0.10680 |
 
 Every pair changed less in the last refinement. The largest change still reached 26.23%, compared with 13.52% for the synthetic resistors. This comparison includes refitting at each new time step and changes in the discretized geometry. It cannot isolate either contribution. Small boundary fit errors and excellent reciprocity alone do not establish grid convergence.
+
+## Run omnidirectional point batches
+
+Use [`simulate_burst`](../../src/cabinrir/solvers/pffdtd_adapter.py) to check a verified shell with arbitrary **omnidirectional** point sources and monitors. Install `python -m pip install -e ".[geometry,calibration,rir]"` in the CabinRIR environment. Prepare the external Python 3.10 environment and pinned checkout as in [the CPU reference](#run-the-cpu-reference), through the dependency installation. Run `export CABINRIR_PFFDTD_TRIAL="$trial"` in the same shell. Supply only an interpreter and checkout you trust. The adapter runs their code in a child process.
+
+Run this example from the repository root in the CabinRIR environment. No previous scene or fit files are needed.
+
+```python
+import os
+from pathlib import Path
+
+from cabinrir.geometry import load_cabin_spec
+from cabinrir.geometry.interior import build_cabin
+from cabinrir.materials import load_material_profile
+from cabinrir.solvers.pffdtd_adapter import simulate_burst
+
+trial = Path(os.environ["CABINRIR_PFFDTD_TRIAL"])
+spec = load_cabin_spec("configs/vehicles/hatchback.json")
+shell = build_cabin(spec, occupants=True, c0=343.2)
+result = simulate_burst(
+    shell,
+    spec=spec,
+    profile=load_material_profile("configs/materials/illustrative_cabin.json"),
+    source_positions=[[0.81, -0.05, 0.77], [0.855, 0.05, 0.80], [0.95, -0.03, 0.81]],
+    receiver_positions=[[1.24, 0.045, 0.86], [1.15, -0.035, 0.70]],
+    python_executable=trial / "env/bin/python",
+    pffdtd_root=trial / "pffdtd",
+)
+print(result.direction, result.samples.shape)  # reciprocal (3, 2, 722)
+print(result.time_step_s, result.energy_fraction)  # one energy ratio per excitation
+```
+
+- `direction="auto"` excites the smaller set of points, choosing the sources on ties. Select `"forward"` to drive each source or `"reciprocal"` to drive each receiver. Each excitation records all points on the opposite side. Samples always have axes **physical source, physical receiver, time**, including square arrays. Energy ratios are in excitation order. The adapter does not apply device orientation or directivity.
+- The grid and burst use the [reference settings](#what-the-experiment-checks). Select `ppw=8`, `10` or `12` and `fcc=False` (Cartesian) or `True`. The adapter rechecks the shell at 343.2 m/s and fits only the exposed surfaces on that clock over 200–2000 Hz. It runs in temporary directories and leaves the parent working directory and Python path unchanged.
+- Each point must be farther from the mesh than (√3 + 1) *h* on Cartesian or (2√3 + √2) *h* on FCC. A source and receiver may not share a nonzero interpolation node. The worker checks for nonzero exterior boundary values in the final two states in addition to checking global energy. This can detect some leaks. It cannot prove closure.
+- Each trace begins at time zero, with native sample period `time_step_s` in seconds. It includes a 6 ms drive and stops after approximately 26 ms. The amplitude follows the solver's scalar source convention. Do not label this burst an impulse response, use it as calibrated pressure in Pa or pass it to the full-band crossover.
+
+### Reproduce the physical checks
+
+With the same environment variable set and the `dev` extra installed, run `python -m pytest -qs tests/test_pffdtd_external.py`. By default the [external checks](../../tests/test_pffdtd_external.py) are skipped. The [offline tests](../../tests/test_pffdtd_adapter.py) use a synthetic worker output to exercise direction selection and reject malformed responses.
+
+In the occupied hatchback example at 8 PPW, two reciprocal excitations reproduced all six forward paths. The worst relative waveform error in binary64 was −279.48 dB on Cartesian and −276.14 dB on FCC. All ten excitations across the two directions and grids passed the energy checks. The test compares unshifted, unscaled traces.
+
+To check the propagation independently of reciprocity, the second test uses one source and two receivers in an empty sedan. For source distance *r*, compare with the scalar free-field solution *pulse*(*t* − *r* / *c*₀) / (4π*r*) at the native sample times. The window starts at the analytical arrival and lasts 1.15 ms. There is no gain or delay fit. A numerical update travels at most one grid link per step. Even after allowing for the interpolation corners and boundary links, the first possible boundary contribution is later than 1.83 ms from emission. Both windows end before 1.76 ms.
+
+| Grid | Relative L2 error at 0.1304 m | Relative L2 error at 0.2090 m |
+| --- | ---: | ---: |
+| Cartesian, 8 PPW | 2.27% | 4.69% |
+| Cartesian, 10 PPW | 3.24% | 3.58% |
+| Cartesian, 12 PPW | 1.88% | 2.51% |
+| FCC, 8 PPW | 17.30% | 14.96% |
+| FCC, 10 PPW | 8.82% | 4.83% |
+| FCC, 12 PPW | 4.03% | 5.63% |
+
+These errors describe only the leading part of this burst at these points. They include source and monitor interpolation as well as propagation. The regression values track the pinned implementation. Both paths improved from 8 to 12 PPW on both grids. The shorter Cartesian path worsened at 10 PPW, and the longer FCC path worsened from 10 to 12 PPW. These checks do not establish convergence or phase accuracy for a hybrid crossover.
