@@ -1,4 +1,4 @@
-"""Batch impulse checks against complex early paths in the occupied hatchback."""
+"""Batch impulse checks against complex early paths in generated cabins."""
 
 from dataclasses import replace
 from pathlib import Path
@@ -13,7 +13,12 @@ from cabinrir.geometry import DeviceSpec, load_cabin_spec
 from cabinrir.geometry.interior import build_cabin
 from cabinrir.geometry.shell import CabinShell
 from cabinrir.materials import Air, load_material_profile
-from cabinrir.rendering import directional_impulses, early_impulses, early_response
+from cabinrir.rendering import (
+    device_positions,
+    directional_impulses,
+    early_impulses,
+    early_response,
+)
 
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
 SPEC = load_cabin_spec(CONFIGS / "vehicles/hatchback.json")
@@ -115,3 +120,28 @@ def test_invalid_batch_and_material_coverage(shell: CabinShell) -> None:
         profile = replace(PROFILE, surfaces={**PROFILE.surfaces, "headliner": invalid_roof})
         with pytest.raises(ValueError, match="Miki"):
             early_impulses(shell, **{**BATCH, "profile": profile})
+
+
+@pytest.mark.parametrize("occupied", [False, True])
+def test_pickup_device_clearance(occupied: bool) -> None:
+    spec = load_cabin_spec(CONFIGS / "vehicles/pickup.json")
+    cabin = build_cabin(spec, seats=True, occupants=occupied)
+    assert spec.transducers
+    device = spec.transducers.arbitrary_devices[0]
+    points = device_positions(device, [[-0.06, 0, 0], [0, 0, 0], [0.06, 0, 0]])
+    args = dict(
+        spec=spec,
+        profile=PROFILE,
+        source_positions=[[0.94, -0.05, 1.15]],
+        sample_rate_hz=16000,
+        max_order=0,
+    )
+    paths = early_impulses(cabin, receiver_positions=points, **args)
+    np.testing.assert_array_equal(paths.path_counts, np.ones((1, 3, 1)))
+    # The original pose clears the seat but lies inside the front passenger.
+    original = [[0.86, 0.41, 0.69]]
+    if occupied:
+        with pytest.raises(ValueError, match="receiver 0.*inside"):
+            early_impulses(cabin, receiver_positions=original, **args)
+    else:
+        early_impulses(cabin, receiver_positions=original, **args)
