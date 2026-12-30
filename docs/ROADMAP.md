@@ -80,6 +80,7 @@ The [CPU example](specs/cpu_ray_tracing.md) connects cabin geometry, multichanne
 - [ ] Add SOFA directivity to the CPU path and evaluate the AcoustiX GPU backend for phase-preserving ray tracing.
 - [ ] Extend point batching to pressure gradients for directional devices and talkers.
 - [x] Verify [complementary FIR filters and fractional alignment](specs/crossover.md) on coherent CPU signals. [Tests](../tests/test_crossover.py) cover known signed delays, flat reconstruction, inter-microphone timing and physical order at 16 and 48 kHz ([#12](https://github.com/KasenDing/CabinRIR/issues/12)).
+- [x] Render [400–6000 Hz early impulses](specs/early_reflections.md#render-finite-early-impulses) by reflection order at 16 and 48 kHz. Check complex transfer, common latency and blocked pairs separately from wave-grid error ([#57](https://github.com/KasenDing/CabinRIR/issues/57)).
 - [ ] Apply the crossover to calibrated wave and phase-preserving ray responses. Check path-dependent offsets and preserve the emission time in HDF5.
 - [ ] Verification gate: reciprocity error < −40 dB, smooth crossover energy/phase continuity, and modal comparison against a cleaned CCSA vehicle anchor
 

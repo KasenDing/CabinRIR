@@ -1,0 +1,106 @@
+"""Batch impulse checks against complex early paths in the occupied hatchback."""
+
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("cadquery")
+pytest.importorskip("h5py")
+import numpy as np
+
+from cabinrir.geometry import DeviceSpec, load_cabin_spec
+from cabinrir.geometry.interior import build_cabin
+from cabinrir.geometry.shell import CabinShell
+from cabinrir.materials import Air, load_material_profile
+from cabinrir.rendering import early_impulses, early_response
+
+CONFIGS = Path(__file__).resolve().parents[1] / "configs"
+SPEC = load_cabin_spec(CONFIGS / "vehicles/hatchback.json")
+PROFILE = load_material_profile(CONFIGS / "materials/illustrative_cabin.json")
+AIR = Air(c0=343.2)
+SOURCE = (0.785, -0.55, 0.90)
+MICS = [(0.785, 0.0, 0.90), (1.32, -0.55, 0.90), (0.785, 0.55, 0.90)]
+BATCH = dict(
+    spec=SPEC,
+    profile=PROFILE,
+    air=AIR,
+    sample_rate_hz=16000,
+    source_positions=[SOURCE],
+    receiver_positions=MICS,
+)
+
+
+@pytest.fixture(scope="module")
+def shell() -> CabinShell:
+    return build_cabin(SPEC, seats=True, occupants=True, c0=AIR.c0)
+
+
+@pytest.mark.parametrize("rate", [16000, 48000])
+def test_batch_by_order_matches_complex_paths_and_reciprocity(shell: CabinShell, rate: int) -> None:
+    scene = dict(spec=SPEC, profile=PROFILE, air=AIR, max_order=2)
+    args = dict(**scene, sample_rate_hz=rate)
+    result = early_impulses(shell, source_positions=[SOURCE], receiver_positions=MICS, **args)
+    assert result.sample_rate_hz == rate and result.direction == "forward"
+    assert result.latency_s == 0.015 and result.passband_hz == (400, 6000)
+    n = round(0.080 * rate)
+    assert result.samples.shape == (1, 3, n) and result.by_order.shape == (1, 3, 3, n)
+    assert result.samples.dtype == result.by_order.dtype == np.float64
+    np.testing.assert_array_equal(result.samples, result.by_order.sum(axis=2))
+    np.testing.assert_array_equal(result.path_counts, [[[0, 3, 5], [1, 4, 6], [0, 0, 2]]])
+
+    # The 80 ms DFT resolves the 49 overlap bins, including half-integer frequencies.
+    f = np.arange(1200, 1801, 12.5)
+    measured = np.fft.rfft(result.by_order[0], axis=-1)[..., 96:145]
+    measured *= np.exp(2j * np.pi * f * result.latency_s)
+    for i, mic in enumerate(MICS):
+        ref = early_response(
+            shell,
+            source=DeviceSpec(position_m=SOURCE, orientation_deg=(0, 0, 0)),
+            receiver=DeviceSpec(position_m=mic, orientation_deg=(0, 0, 0)),
+            frequencies_hz=f,
+            **scene,
+        )
+        for order in range(3):
+            paths = [p for p in ref.paths if len(p.reflections) == order]
+            if not paths:
+                assert not result.by_order[0, i, order].any()
+                continue
+            scale = sum(1 / (4 * np.pi * p.distance_m) for p in paths)
+            target = sum(p.transfer for p in paths)
+            assert abs(measured[i, order] - target).max() < 1e-4 * scale
+
+    reverse = early_impulses(shell, source_positions=MICS, receiver_positions=[SOURCE], **args)
+    np.testing.assert_array_equal(reverse.path_counts.swapaxes(0, 1), result.path_counts)
+    np.testing.assert_allclose(reverse.by_order.swapaxes(0, 1), result.by_order, atol=1e-13, rtol=0)
+
+
+def test_default_order_and_silent_channels(shell: CabinShell) -> None:
+    direct = early_impulses(shell, max_order=0, **BATCH)
+    first = early_impulses(shell, **BATCH)
+    np.testing.assert_array_equal(first.path_counts, [[[0, 3], [1, 4], [0, 0]]])
+    np.testing.assert_array_equal(direct.path_counts, first.path_counts[:, :, :1])
+    np.testing.assert_array_equal(direct.samples, first.by_order[:, :, 0])
+    assert not first.samples[0, 2].any() and first.samples[0, 0].any()
+
+
+def test_invalid_batch_and_material_coverage(shell: CabinShell) -> None:
+    for invalid in (
+        {"sample_rate_hz": 44100},
+        {"sample_rate_hz": 16000.0},
+        {"max_order": True},
+        {"max_order": 3},
+        {"source_positions": SOURCE},
+        {"receiver_positions": []},
+        {"receiver_positions": [MICS[0], SOURCE]},
+        {"source_positions": [SOURCE, (0.785, -0.355, 0.90)]},  # Inside the driver.
+    ):
+        with pytest.raises(ValueError):
+            early_impulses(shell, **{**BATCH, **invalid})
+    # Both Miki bands cover 400–6000 Hz but exclude one transition endpoint.
+    roof = PROFILE.surfaces["headliner"]
+    for sigma in (7000, 20_000):
+        invalid_roof = replace(roof, model=replace(roof.model, flow_resistivity=sigma))
+        profile = replace(PROFILE, surfaces={**PROFILE.surfaces, "headliner": invalid_roof})
+        with pytest.raises(ValueError, match="Miki"):
+            early_impulses(shell, **{**BATCH, "profile": profile})

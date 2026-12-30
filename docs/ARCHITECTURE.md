@@ -55,7 +55,7 @@ The [reader and writer](../src/cabinrir/solvers/rir_tensor.py) use the optional 
 
 The [linear renderer](specs/rendering.md) convolves synchronous source tracks with the physical channels stored in the tensor. It preserves the full tail and receiver order for both forward and reciprocal simulations. Nonlinear processing and noise remain separate from the linear response.
 
-The [direct and reflected path reference](specs/early_reflections.md) evaluates complex pressure at selected frequencies directly on a verified cabin. It retains each geometric path and its local endpoint bearings. Directional gains, including [SOFA ratios](specs/rendering.md#use-sofa-directivity-on-a-visible-path), apply before summation. Keep this calculation separate from stored scalar responses that already include early arrivals.
+The [direct and reflected path reference](specs/early_reflections.md) evaluates complex pressure at selected frequencies directly on a verified cabin. It retains each geometric path and its local endpoint bearings. Directional gains, including [SOFA ratios](specs/rendering.md#use-sofa-directivity-on-a-visible-path), apply before summation. For omnidirectional points, [finite impulses](specs/early_reflections.md#render-finite-early-impulses) retain each reflection order and a common latency at 16 or 48 kHz. Keep this calculation separate from stored scalar responses that already include early arrivals.
 
 ## 4. Hybrid Crossover & Reciprocity Strategy
 
