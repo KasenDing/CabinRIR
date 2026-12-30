@@ -17,15 +17,17 @@ All modules strictly enforce **SI units** (`m`, `Hz`, `s`, `Pa·s/m²`, `kg/m³`
 
 - **Origin `(0, 0, 0)`**: Intersection of the cabin floor plane (`Z = 0`), vehicle longitudinal centerline (`Y = 0`), and lower firewall / windshield base projection (`X = 0`).
 - **`+X`**: Rearward (toward rear seats / cargo bay).
-- **`+Y`**: Leftward (driver side in LHD vehicles).
+- **`+Y`**: Vehicle right when facing forward (the driver in a left-hand-drive vehicle has negative Y).
 - **`+Z`**: Upward (floor pan toward headliner).
-- **Orientation angles**: Azimuth φ measured counter-clockwise from `+X` in the XY plane; elevation θ measured upward from the XY plane.
+- **Orientation angles**: Azimuth φ increases from +X toward +Y (counterclockwise viewed from +Z). Elevation θ increases upward from the XY plane. See [ADR-0002](adr/0002-cabin-coordinate-frame.md) for examples.
 
 ## 3. Core Data Contracts
 
 ### 3.1 `CabinSpec` (Geometry & Occupancy)
 
-Validated configuration schema (YAML/JSON) defining:
+The current [JSON loader](../src/cabinrir/geometry/spec.py) validates `body_class`, `envelope` and `target_transition_hz`. The [geometry specification](specs/parametric_cabin_spec.md) lists supported inputs. YAML, interior geometry, occupants and transducers are planned.
+
+The full contract covers the following inputs.
 
 - `body_class`: `sedan`, `hatchback`, `suv`, `mpv_3row`, `pickup`, or `coupe`.
 - `envelope`: cabin length/width/height, windshield rake, rear glass rake, roof curvature, and cargo coupling flag.
@@ -39,7 +41,7 @@ Validated configuration schema (YAML/JSON) defining:
 Maps every semantic surface tag to:
 
 - **Wave-domain parameters**: Miki (`flow_resistivity`, `thickness`) or JCA (`porosity`, `flow_resistivity`, `tortuosity`, `viscous_length`, `thermal_length`, `thickness`), or verified complex impedance curve *Z*<sub>n</sub>(*f*), compiled into passive pole-residue boundary coefficients for FDTD.
-- **High-frequency GA parameters**: 6-to-11 octave-band absorption α(*f*) derived consistently from the porous model, plus surface scattering coefficient *s*(*f*) ≥ 0.1 (compensating omitted micro-trim < 2.5–5 cm).
+- **High-frequency GA parameters**: 6-to-11 octave-band absorption α(*f*) derived consistently from the porous model, plus surface scattering coefficient *s*(*f*) ≥ 0.1 to account for trim below the selected feature floor.
 
 ### 3.3 `RIRTensor` (Simulation Output)
 

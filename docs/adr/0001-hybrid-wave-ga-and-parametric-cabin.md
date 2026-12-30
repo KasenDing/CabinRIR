@@ -35,7 +35,7 @@ We build a **pure-Python `CadQuery` parametric cabin generator** (~30 physical p
 **Rationale**:
 
 - Open 3D ML car datasets lack watertight interiors; commercial 3D assets carry `No AI` / `Editorial Only` clauses; raw crash FE models have structural gaps that leak acoustic energy and cannot be parametrically morphed.
-- Wave solvers only resolve features down to ≈ λ<sub>trans</sub> / 4 (2.5–5 cm at 1.4–2.8 kHz); smaller cosmetic trim details harm CFL time steps without improving acoustic accuracy.
+- CabinRIR uses λ<sub>trans</sub> / 4 as a geometry simplification rule. The [geometry specification](../specs/parametric_cabin_spec.md) gives the corrected values at 343 m/s. Each solver has its own discretization and stability requirements.
 - Procedural generation guarantees watertightness, controlled minimum feature size, automatic semantic material tagging, and seamless domain randomization across all vehicle classes.
 
 ## Consequences

@@ -8,12 +8,13 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2563EB.svg?style=flat-square" alt="License: MIT" /></a>
-  <a href="docs/ROADMAP.md"><img src="https://img.shields.io/badge/Stage-Phase%200%20%C2%B7%20RFC-D97706.svg?style=flat-square" alt="Stage: Phase 0 RFC" /></a>
+  <a href="docs/ROADMAP.md"><img src="https://img.shields.io/badge/Stage-Cabin%20geometry-D97706.svg?style=flat-square" alt="Stage: Cabin geometry" /></a>
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB.svg?style=flat-square" alt="Python 3.10+" />
   <img src="https://img.shields.io/badge/Focus-Cabin%20Acoustics-162D4C.svg?style=flat-square" alt="Focus: Cabin Acoustics" />
 </p>
 
 <p align="center">
+  <a href="#quickstart">Quickstart</a> &nbsp;&middot;&nbsp;
   <a href="#background--vision">Background &amp; Vision</a> &nbsp;&middot;&nbsp;
   <a href="#why-in-cabin-acoustics-breaks-standard-simulators">The Problem</a> &nbsp;&middot;&nbsp;
   <a href="#architecture--physical-insights">Architecture</a> &nbsp;&middot;&nbsp;
@@ -23,6 +24,35 @@
 </p>
 
 <br />
+
+## Quickstart
+
+**Available today** — Validate a cabin envelope and calculate its minimum feature size. Mesh generation and RIR simulation are planned. The example runs on Python 3.10+ with no runtime dependencies.
+
+From the repository root, create a virtual environment and run the [synthetic sedan example](configs/vehicles/sedan.json).
+
+```bash
+python -m venv .venv
+source .venv/bin/activate  # Windows PowerShell: .venv\Scripts\Activate.ps1
+python -m pip install -e .
+python -m cabinrir validate configs/vehicles/sedan.json
+```
+
+```text
+Valid sedan envelope | 1420 Hz | minimum feature size 0.06039 m
+```
+
+Try changing `target_transition_hz` in a copy of the JSON file. Doubling the frequency halves the minimum feature size. The default sound speed is 343 m/s.
+
+```python
+from cabinrir.geometry import load_cabin_spec
+
+spec = load_cabin_spec("configs/vehicles/sedan.json")
+print(spec.envelope.cabin_length)  # 2.45 m
+print(spec.minimum_feature_size_m(c0=340))  # sound speed in m/s
+```
+
+See the [input fields and units](docs/specs/parametric_cabin_spec.md) or [run the contributor checks](CONTRIBUTING.md#local-checks).
 
 ## Background & Vision
 
@@ -63,7 +93,7 @@ For derivations, literature benchmarks, and quantitative evidence, read [docs/PR
 
 CabinRIR turns the small size of a car cabin from a modeling headache into a computational advantage:
 
-- **Single-GPU 3D wave acoustics is practical.** At *V* ≈ 3 m³, an explicit 3D Cartesian FDTD grid (6 points per wavelength) needs only **~1.0M nodes (~24 MB)** up to *f*<sub>max</sub> = 4 kHz and **~8.4M nodes (~200 MB)** up to *f*<sub>max</sub> = 8 kHz. Full 3D wave physics across the critical speech band runs comfortably on one workstation GPU.
+- **Estimated grid size.** At *V* ≈ 3 m³, an explicit 3D Cartesian FDTD grid (6 points per wavelength, 24 bytes per node) would use **~1.0M nodes (~24 MB)** up to *f*<sub>max</sub> = 4 kHz and **~8.4M nodes (~200 MB)** up to *f*<sub>max</sub> = 8 kHz. Actual GPU memory and runtime depend on the solver and remain to be measured.
 - **Acoustic reciprocity scales to arbitrary devices.** Because *h*<sub>s→r</sub> = *h*<sub>r→s</sub> for omnidirectional transducers and time-domain FDTD records pressure across the entire cabin volume in one pass, exciting the smaller transducer set (e.g., 4–8 overhead microphones) yields low/mid-frequency RIRs to *every* loudspeaker, passenger mouth, and arbitrary smartphone position simultaneously.
 
 <br />
@@ -81,7 +111,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the coordinate frame, data 
 
 ## Vehicle & Material Coverage
 
-Rather than manually cleaning one non-watertight 3D car mesh at a time, CabinRIR parameterizes **six canonical passenger vehicle body classes** using ~30 physical dimensions (envelope, glass rake, cargo coupling, seat slide/recline, headrests, and occupant poses), paired with a **7-zone causal boundary impedance library** (Miki/JCA porous layers and resonant leather/vinyl models).
+The design covers **six passenger vehicle body classes** and a **seven-zone material library**. The validator recognizes all six body class identifiers. The repository currently ships one example envelope for a sedan. Seat layouts, occupant poses and material models are planned.
 
 <br />
 
@@ -96,7 +126,7 @@ Rather than manually cleaning one non-watertight 3D car mesh at a time, CabinRIR
 
 ## Open-Source Building Blocks
 
-CabinRIR integrates permissively licensed open-source solvers and datasets while contributing the missing parametric geometry, causal material calibration, and hybrid stitching layers:
+The following tools and datasets are candidates for future integration and validation. The current validator uses only the Python standard library.
 
 | Layer | Open-Source Foundation | License | Role in CabinRIR |
 | :--- | :--- | :--- | :--- |
@@ -115,45 +145,19 @@ CabinRIR integrates permissively licensed open-source solvers and datasets while
 
 ## Roadmap
 
-Detailed milestones and objective acceptance gates live in [docs/ROADMAP.md](docs/ROADMAP.md).
-
-| Phase | Focus | Status |
-| :--- | :--- | :--- |
-| **Phase&nbsp;0** | Foundation, problem statement, architecture, specs, and contributor/agent workflows | **In&nbsp;Progress** |
-| **Phase&nbsp;1** | Python (`CadQuery`) parametric cabin generator for 6 vehicle classes + watertight test gate | Planned |
-| **Phase&nbsp;2** | 7-zone causal material library (Miki/JCA), domain randomizer, and McVAMPIRE calibration | Planned |
-| **Phase&nbsp;3** | Automated GPU FDTD + high-frequency ray tracing, reciprocity batching, and crossover stitching | Planned |
-| **Phase&nbsp;4** | Multi-device rendering, SOFA directivity, AEC nonlinearity/noise augmentation, and ML benchmarks | Planned |
+See the [current milestone and acceptance checks](docs/ROADMAP.md#current-milestone) for the next deliverable. The roadmap tracks progress from cabin geometry through materials, simulation and rendering.
 
 <br />
 
 ## Repository Structure
 
 ```text
-CabinRIR/
-├── AGENTS.md                        # AI agent & developer engineering guide
-├── README.md                        # Project overview, vision, and roadmap
-├── CONTRIBUTING.md                  # Contribution workflow and standards
-├── CODE_OF_CONDUCT.md               # Contributor Covenant v2.1
-├── LICENSE                          # MIT License
-├── .github/
-│   ├── ISSUE_TEMPLATE/              # Bug, feature, and preset issue forms
-│   └── PULL_REQUEST_TEMPLATE.md     # Structured PR review checklist
-└── docs/
-    ├── PROBLEM_STATEMENT.md         # Physical & engineering bottlenecks
-    ├── ARCHITECTURE.md              # Pipeline, coordinate frame, schemas
-    ├── ROADMAP.md                   # Phased milestones & acceptance gates
-    ├── adr/
-    │   └── 0001-hybrid-wave-ga-and-parametric-cabin.md  # Core ADR
-    ├── assets/
-    │   ├── hero.jpeg                # 21:9 studio cutaway hero poster
-    │   ├── architecture.svg         # Figure 1: hybrid pipeline & regimes
-    │   └── vehicles_and_materials.svg # Figure 2: 6 vehicles & spectra
-    ├── context/
-    │   └── ECOSYSTEM_SURVEY.md      # Solvers, datasets, and license audit
-    └── specs/
-        ├── parametric_cabin_spec.md # 30-parameter geometry & tagging spec
-        └── material_impedance_spec.md # 7-zone causal material spec
+src/cabinrir/geometry/   Cabin inputs and validation
+configs/vehicles/        Example JSON configurations
+tests/                   Python API and command-line checks
+docs/specs/              Geometry and material contracts
+docs/adr/                Architecture decisions
+.github/                 CI and contribution templates
 ```
 
 <br />

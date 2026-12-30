@@ -2,37 +2,47 @@
 
 This specification defines the ~30 physical parameters, semantic surface tags, vehicle class presets, and mesh-quality invariants for CabinRIR's procedural cabin generator (`src/cabinrir/geometry/`).
 
-## 1. Acoustic Detail Relevance & CFL Mesh Floor
+## 1. Coordinate frame and minimum feature size
 
-In explicit time-domain wave solvers (FDTD / DG-FEM), global runtime scales inversely with the smallest mesh edge or air gap (CFL stability limit). Following verified acoustic modeling practice (Treble detail-relevance rules and COMSOL car cabin FEM guidelines), the effective geometric resolution required is approximately λ<sub>trans</sub> / 4:
+Use the [right-handed cabin frame](../adr/0002-cabin-coordinate-frame.md) for all positions and directions. The origin lies on the floor centerline below the windshield base. +X points rearward, +Y to vehicle right and +Z upward.
+
+Use `c0 / (4 * target_transition_hz)` as the minimum size of a resolved feature or air gap. Compare against the unrounded value. The examples below use `c0 = 343 m/s`. This simplification rule is separate from a solver's CFL stability condition, which depends on its grid or elements and time stepping scheme.
 
 | Transition Frequency *f*<sub>trans</sub> | Minimum Feature Size (≈ λ / 4) | Practical Cabin Implications |
 | :--- | :--- | :--- |
-| 710 Hz | `0.10 m` | Captures cabin shell, glass rake, major seat blocks, dashboard |
-| 1,420 Hz | `0.05 m` | Captures headrests, armrests, center console, A/B-pillar recesses |
-| 2,840 Hz | `0.025 m` | Upper practical limit for macro-trim; finer details add steep CFL penalty |
+| 710 Hz | `0.12077 m` | Cabin shell, glass rake, major seat blocks, dashboard |
+| 1,420 Hz | `0.06039 m` | Headrests, armrests, center console, A/B-pillar recesses |
+| 2,840 Hz | `0.03019 m` | Smaller trim details |
 
 ### Keep vs. Omit Rules
 
-- **Mandatory macro-geometry (≥ 0.05 m)**: Cabin enclosure volume and envelope, raked windshield and rear glass, A/B/C pillar recesses, **individually separated seats** (cushion, backrest, headrest—never merged into a single solid box), center console and armrest, dashboard contour, and seated occupant bodies/heads.
-- **Omit (< 0.025–0.05 m)**: Buttons, switches, HVAC vent slats, stitching, cup-holder bevels, door handles, and steering-wheel spokes. Compensate omitted micro-geometry in the high-frequency GA band by assigning realistic scattering coefficients (*s* ≥ 0.1; seats `0.4–0.7`; occupied zones `0.7–0.8`).
+- **Preserve major geometry** including the cabin envelope, raked windshield and rear glass, A/B/C pillars, separate seats (cushion, backrest, headrest), center console and armrest, dashboard contour, and seated bodies and heads. Simplify details below the selected floor.
+- **Omit small details** such as buttons, switches, HVAC vent slats, stitching and cup-holder bevels. Account for omitted detail in the high-frequency GA band through scattering (*s* ≥ 0.1, seats `0.4–0.7`, occupied zones `0.7–0.8`).
 
 ## 2. Core Parameter Schema (~30 Parameters)
 
-All lengths are in meters (`m`) and angles in degrees (`deg`).
+The current [Python implementation](../../src/cabinrir/geometry/spec.py) reads a UTF-8 JSON object with three required fields. See [sedan.json](../../configs/vehicles/sedan.json) for a synthetic example.
+
+- `body_class` takes one of the six identifiers in Section 3. It does not supply missing dimensions or enforce the typical preset angles.
+- `target_transition_hz` is a positive, finite frequency in Hz. Call `spec.minimum_feature_size_m(c0=343.0)` to calculate the feature floor for a given sound speed in m/s.
+- `envelope` contains all nine fields in Section 2.1. Use finite JSON numbers in meters or degrees and a JSON boolean for `cargo_coupled`.
+
+Missing, duplicate and unknown fields are errors. Sections 2.2 and 2.3 describe planned extensions. Validation covers input parameters only. Mesh checks are defined separately in Section 5.
 
 ### 2.1 Cabin Envelope (9 parameters)
 
-| Parameter | Unit | Typical Range | Description |
+The validator supports the inclusive ranges below to catch unit errors such as a length of `2450` instead of `2.45` m. These bounds describe current coverage and can be extended with a documented example. Roof width cannot exceed shoulder width. Coupled cargo is part of `cabin_length` and has positive depth. A sealed cabin requires zero cargo depth.
+
+| Parameter | Unit | Supported Range | Description |
 | :--- | :--- | :--- | :--- |
 | `cabin_length` | `m` | `1.70 – 3.40` | Longitudinal interior length (firewall to rear glass / cargo wall) |
 | `cabin_width_shoulder` | `m` | `1.30 – 1.65` | Interior width at shoulder height |
 | `cabin_width_roof` | `m` | `1.05 – 1.40` | Interior width at headliner (controls tumblehome / side glass tilt) |
 | `cabin_height` | `m` | `1.08 – 1.45` | Floor pan (`Z=0`) to central headliner apex |
 | `windshield_rake_deg` | `deg` | `25 – 42` | Angle of windshield from horizontal (critical for dash tweeter reflection) |
-| `rear_glass_rake_deg` | `deg` | `20 – 85` | Steep (`70–85°`) for SUV/MPV/Pickup; shallow (`20–35°`) for Sedan/Coupe |
+| `rear_glass_rake_deg` | `deg` | `20 – 88` | Rear glass angle from horizontal, including the steep pickup range |
 | `roof_arch_height` | `m` | `0.02 – 0.08` | Longitudinal dome height of roof panel |
-| `cargo_coupled` | `bool` | `true` / `false` | `false` for sealed 3-box sedan/pickup; `true` for hatchback/SUV/MPV |
+| `cargo_coupled` | `bool` | `true` / `false` | Whether cargo air volume communicates with the passenger space |
 | `cargo_length` | `m` | `0.00 – 1.10` | Acoustically coupled rear cargo depth when `cargo_coupled=true` |
 
 ### 2.2 Seats & Interior Architecture (11 parameters)
@@ -64,6 +74,8 @@ All lengths are in meters (`m`) and angles in degrees (`deg`).
 
 ## 3. Six Canonical Vehicle Presets
 
+These are design targets. Only the sedan envelope currently ships as an example. The volumes below are estimates and have not been verified against generated meshes.
+
 | Preset ID | Cabin Vol (approx.) | `num_rows` | `cargo_coupled` | `rear_glass_rake_deg` | Typical Use Case |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `sedan` | `2.6 – 3.3 m³` | 2 | `false` | `25 – 32°` | Standard passenger car baseline |
@@ -94,3 +106,4 @@ Before any generated mesh enters a solver, the geometry test suite must assert:
 - Consistent inward-facing normals pointing into the air cavity.
 - Positive enclosed air volume within expected bounds (1.5 m³ ≤ *V* ≤ 7.0 m³).
 - Every triangle carries a valid tag from Section 4.
+- Resolved features, air gaps and minimum mesh edges meet the floor in Section 1.

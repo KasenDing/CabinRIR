@@ -1,8 +1,18 @@
 # CabinRIR Roadmap
 
-This roadmap breaks CabinRIR into five verifiable phases. Each phase defines concrete deliverables and objective acceptance gates so contributors can pick up self-contained tasks independently.
+Our goal is to generate reproducible, physically grounded multi-channel cabin impulse responses on a single workstation and validate them against real vehicles.
 
-## Phase 0 — Foundation, Context & Governance (Current)
+## Current milestone
+
+**Build and verify an empty sedan shell.** The [quickstart](../README.md#quickstart) already validates the [synthetic sedan](../configs/vehicles/sedan.json) on a CPU. The next deliverable is a reproducible air cavity that a contributor can generate and inspect from that same file.
+
+- [ ] Document one CPU command that builds the shell with CadQuery and reports its enclosed volume and surface tags. Keep validation usable without CAD dependencies.
+- [ ] Test the [mesh requirements](specs/parametric_cabin_spec.md#5-automated-watertightness-verification-gate) on the generated triangles, including watertightness, inward normals, volume, one tag per triangle and the unrounded minimum feature size.
+- [ ] Verify that changing a supported dimension changes the shell and that repeating a build with the same inputs and seed reproduces the geometry and tags.
+
+Seats, occupants, additional body styles and acoustic solvers follow separately. Maintainers own this milestone. [First contributions](../CONTRIBUTING.md#first-contributions) can proceed independently.
+
+## Phase 0 — Foundation, Context & Governance
 
 **Goal**: Establish transparent technical specifications, open-source governance, and agent-ready context before writing solver code.
 
@@ -10,18 +20,24 @@ This roadmap breaks CabinRIR into five verifiable phases. Each phase defines con
 - [x] `AGENTS.md` engineering manual, coordinate conventions, and license hygiene policy
 - [x] `docs/PROBLEM_STATEMENT.md`, `docs/ARCHITECTURE.md`, `docs/context/ECOSYSTEM_SURVEY.md`, and `ADR-0001`
 - [x] Initial specifications: `docs/specs/parametric_cabin_spec.md` and `docs/specs/material_impedance_spec.md`
-- [ ] Publish initial `good first issue` tickets for Phase 1 & Phase 2 modules
 
-## Phase 1 — Parametric Watertight Cabin Generator
+### Ongoing outreach
+
+- [ ] Publish initial `good first issue` tickets for geometry and materials. Maintainers continue engineering work regardless of ticket publication or assignment.
+
+## Phase 1 — Cabin Geometry
 
 **Goal**: Generate watertight, semantically tagged 3D cabin cavities across all 6 core vehicle classes from a single YAML/JSON spec.
 
-- [ ] Implement `CabinSpec` schema validation (`pydantic` / `dataclasses`) with SI unit checks
-- [ ] Build `CadQuery` parametric cabin shell (floor, firewall, windshield, roof, side/rear glass, optional cargo coupling)
+- [x] Validate the JSON envelope subset of `CabinSpec` with units, cargo consistency and a configurable sound speed for the feature floor
+- [x] Configure a CPU-only [check workflow](../.github/workflows/checks.yml) for the synthetic sedan example, pytest and Ruff
+- [ ] Generate and verify a closed sedan shell with floor, firewall, windshield, roof, side and rear glass
+- [ ] Extend `CabinSpec` to cover interior, occupants and transducers, and support YAML inputs
+- [ ] Add coupled cargo geometry and verify closed and open cargo layouts
 - [ ] Add parametric interior blocks: independent front/rear/third-row seats (cushion, backrest, headrest), dashboard, center console, A/B/C pillars
 - [ ] Add parametric seated occupant silhouettes (torso + head with yaw/pitch) for occlusion modeling
 - [ ] Ship 6 canonical presets: `sedan`, `hatchback`, `suv`, `mpv_3row`, `pickup`, `coupe`
-- [ ] Automated test gate: 100% watertight manifold verification, inward normal check, and minimum-edge CFL check across 100 randomized seeds
+- [ ] Verify watertightness, inward normals, air volume, semantic tags and minimum feature and edge sizes across 100 randomized seeds
 
 ## Phase 2 — Causal Acoustic Material Library & Calibration
 
