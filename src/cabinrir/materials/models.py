@@ -1,0 +1,142 @@
+"""Passive normal-incidence boundaries in SI units, with exp(+j omega t) time dependence."""
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, fields
+from math import isfinite
+from numbers import Real
+
+import numpy as np
+from numpy.typing import ArrayLike, NDArray
+
+
+@dataclass(frozen=True)
+class _PositiveParameters:
+    def __post_init__(self) -> None:
+        # Promote NumPy scalars before computing frequency bounds or squaring c0.
+        for field in fields(self):
+            value = getattr(self, field.name)
+            error = f"{field.name} must be a finite positive number"
+            if not isinstance(value, Real) or isinstance(value, bool):
+                raise ValueError(error)
+            try:
+                value = float(value)
+            except OverflowError as exc:
+                raise ValueError(error) from exc
+            if not isfinite(value) or value <= 0:
+                raise ValueError(error)
+            object.__setattr__(self, field.name, value)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Air(_PositiveParameters):
+    """Ambient air in SI units, with illustrative room-temperature values."""
+
+    rho0: float = 1.204  # density, kg/m³
+    c0: float = 343.0  # sound speed, m/s
+    viscosity: float = 1.81e-5  # dynamic viscosity, Pa·s
+    prandtl: float = 0.71
+    gamma: float = 1.4  # heat capacity ratio
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if self.gamma <= 1:
+            raise ValueError("gamma must exceed 1")
+
+    @property
+    def z0(self) -> float:
+        """Characteristic impedance of air in Pa·s/m."""
+        return self.rho0 * self.c0
+
+
+class _Boundary(_PositiveParameters, ABC):
+    @abstractmethod
+    def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
+        """Evaluate the model at validated frequencies."""
+
+    def surface_impedance(self, f_hz: ArrayLike, *, air: Air = Air()) -> NDArray[np.complex128]:
+        """Return pressure divided by particle velocity into the material (Pa·s/m)."""
+        f = np.asarray(f_hz)
+        if f.ndim != 1 or not f.size or f.dtype.kind not in "iuf":
+            raise ValueError("f_hz must be a nonempty vector of real frequencies in Hz")
+        f = f.astype(np.float64, copy=False)
+        if not np.all(np.isfinite(f) & (f > 0)):
+            raise ValueError("f_hz must contain only finite positive frequencies in Hz")
+        impedance = self._impedance(f, air)
+        if not np.all(np.isfinite(impedance) & (impedance.real >= 0)):
+            raise ValueError("surface impedance must be finite and passive")
+        return impedance
+
+    def absorption(self, f_hz: ArrayLike, *, air: Air = Air()) -> NDArray[np.float64]:
+        """Normal-incidence absorbed energy fraction in the original frequency order."""
+        z = self.surface_impedance(f_hz, air=air) / air.z0
+        # |z+1|² = 4 Re(z) + |z-1|². This form stays bounded even near a
+        # perfect match, where computing the two terms separately can give α > 1.
+        absorbed = 4 * z.real
+        return absorbed / (absorbed + np.abs(z - 1) ** 2)
+
+
+@dataclass(frozen=True)
+class MikiModel(_Boundary):
+    """Miki (1990) equivalent fluid on a rigid backing. Requires 0.01 < f / sigma < 1."""
+
+    flow_resistivity: float  # Pa·s/m²
+    thickness: float  # m
+
+    def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
+        sigma = self.flow_resistivity
+        # Dividing f by sigma first can round the first interior frequency to 0.01.
+        if not np.all((sigma / 100 < f) & (f < sigma)):
+            raise ValueError("Miki requires 0.01 < f_hz / flow_resistivity < 1 in SI units")
+        x = 1000 * (f / sigma)
+        zc = air.z0 * (1 + (5.50 - 8.43j) * x**-0.632)
+        k = 2 * np.pi * f / air.c0 * (1 + (7.81 - 11.41j) * x**-0.618)
+        return -1j * zc / np.tan(k * self.thickness)
+
+
+@dataclass(frozen=True)
+class JCAModel(_Boundary):
+    """Rigid-frame Johnson–Champoux–Allard equivalent fluid on a rigid backing."""
+
+    porosity: float
+    flow_resistivity: float  # Pa·s/m²
+    tortuosity: float
+    viscous_length: float  # m
+    thermal_length: float  # m
+    thickness: float  # m
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if self.porosity > 1:
+            raise ValueError("porosity must not exceed 1")
+        if self.tortuosity < 1:
+            raise ValueError("tortuosity must be at least 1")
+
+    def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
+        omega = 2 * np.pi * f
+        sigma = self.flow_resistivity
+        # Density and bulk modulus both refer to the total cross section.
+        rho_inf = air.rho0 * self.tortuosity / self.porosity
+        viscous = (
+            4j * omega * air.viscosity / air.rho0 * (rho_inf / (sigma * self.viscous_length)) ** 2
+        )
+        rho = rho_inf + sigma / (1j * omega) * np.sqrt(1 + viscous)
+
+        thermal = (
+            1j * omega * air.rho0 * air.prandtl * self.thermal_length**2 / (16 * air.viscosity)
+        )
+        correction = 1 + np.sqrt(1 + thermal) / (2 * thermal)
+        bulk = air.rho0 * air.c0**2 / self.porosity / (air.gamma - (air.gamma - 1) / correction)
+
+        zc = np.sqrt(rho * bulk)
+        k = omega * np.sqrt(rho / bulk)
+        return -1j * zc / np.tan(k * self.thickness)
+
+
+@dataclass(frozen=True)
+class ResistiveMaterial(_Boundary):
+    """Frequency-independent, purely real specific resistance in Pa·s/m."""
+
+    resistance: float
+
+    def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
+        return np.full(f.shape, self.resistance, dtype=np.complex128)

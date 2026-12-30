@@ -37,7 +37,60 @@ Direct inversion of scalar absorption α(*f*) into complex surface impedance *Z*
 - **Johnson–Champoux–Allard (JCA)** five-parameter model (ϕ, σ, α<sub>∞</sub>, Λ, Λ') should be used when richer viscous/thermal dissipation data are available. Do **not** mix individual JCA parameters borrowed from incompatible papers.
 - **Time-Domain FDTD Export**: Convert analytical *Z*<sub>n</sub>(*f*) curves into passive, stable digital boundary filters (e.g., pole-residue vector fitting) compatible with `PFFDTD`.
 
-**Example for the Miki range check.** Take an illustrative fabric seat foam with σ = 16,000 Pa·s/m². Substituting frequency in Hz and resistivity in Pa·s/m² into the rule above gives 160 < *f* < 16,000 Hz. The 125 Hz band falls below the range, 250 Hz is inside it and both endpoints are excluded. This example tests the bounds only and supplies no measured impedance data.
+### 3.1 Reproduce the fabric seat example
+
+Install with `python -m pip install -e ".[dev,materials]"` and run `python -m pytest tests/test_materials.py`. The [models](../../src/cabinrir/materials/models.py) accept a nonempty one-dimensional array of finite positive frequencies in Hz. Results retain the input order.
+
+```python
+from cabinrir.materials import MikiModel
+
+seat = MikiModel(flow_resistivity=16_000, thickness=0.08)
+f_hz = [250, 1000, 4000, 15_000]
+print(seat.surface_impedance(f_hz))  # Pa·s/m
+print(seat.absorption(f_hz))  # energy fraction
+```
+
+The 80 mm layer and flow resistivity σ = 16,000 Pa·s/m² are illustrative inputs within the fabric seat ranges in Section 2. At 1 kHz the calculation gives *Z*ₙ ≈ (610.47 − 166.34*j*) Pa·s/m and α ≈ 0.938. These are synthetic normal-incidence results. The Miki rule uses the numerical values in the stated SI units, giving 160 < *f* < 16,000 Hz. Including 125 Hz or either endpoint raises `ValueError` for the whole call.
+
+### 3.2 Rigid backing and phase convention
+
+Use exp(+*jωt*) with *ω* = 2π*f*. A forward wave varies as exp(−*jkx*) with local *x* increasing into the material. Surface impedance is pressure divided by normal particle velocity **into the material**, opposite to the inward mesh normals of the air cavity. For characteristic impedance *Z*<sub>c</sub>, wavenumber *k* and layer thickness *h* in meters, zero velocity at the back gives
+
+```text
+Zₙ = −j Zc / tan(k h)
+Z₀ = ρ₀ c₀
+R  = (Zₙ − Z₀) / (Zₙ + Z₀)
+α  = 1 − |R|² = 4 Z₀ Re(Zₙ) / |Zₙ + Z₀|²
+```
+
+Both methods accept `air=Air(...)`. The illustrative room-air assumptions are density ρ₀ = 1.204 kg/m³, sound speed c₀ = 343 m/s, dynamic viscosity η = 1.81 × 10⁻⁵ Pa·s, Prandtl number Pr = 0.71 and heat capacity ratio γ = 1.4. For a purely resistive surface, `ResistiveMaterial(resistance=...)` takes a positive real *Z*ₙ in Pa·s/m and uses the same reflection law.
+
+### 3.3 Equivalent fluids
+
+**Miki.** With *X* = 1000 *f* / σ, the [APMR transcription](https://apmr.matelys.com/PropagationModels/MotionlessSkeleton/DelanyBazleyMikiModel.html) of Y. Miki (1990), [Acoustical properties of porous materials – Modifications of Delany-Bazley models](https://doi.org/10.1250/ast.11.19), gives
+
+```text
+Zc = Z₀ [1 + (5.50 − 8.43j) X^(−0.632)]
+k  = (ω/c₀) [1 + (7.81 − 11.41j) X^(−0.618)]
+```
+
+**Johnson–Champoux–Allard.** Use a single set of parameters for the same rigid-frame porous medium. Open porosity satisfies 0 < ϕ ≤ 1, high-frequency tortuosity α∞ ≥ 1, and σ, viscous length Λ (m), thermal length Λ′ (m) and thickness (m) must be positive. With *s* = *jω*, use principal square roots and the adiabatic air modulus γ*P*₀ = ρ₀*c*₀². The Miki band restriction applies only to Miki. JCA is approximate at low frequencies, as discussed in the [APMR model notes](https://apmr.matelys.com/PropagationModels/MotionlessSkeleton/JohnsonChampouxAllardModel.html).
+
+```text
+ρ∞ = ρ₀ α∞ / ϕ
+ρ  = ρ∞ + (σ/s) sqrt(1 + 4s η/ρ₀ (ρ∞/(σΛ))²)
+u  = s ρ₀ Pr Λ′² / (16 η)
+K  = (γP₀/ϕ) / [γ − (γ−1)/(1 + sqrt(1+u)/(2u))]
+Zc = sqrt(ρ K)
+k  = ω sqrt(ρ/K)
+```
+
+- D. L. Johnson, J. Koplik and R. Dashen (1987), [Theory of dynamic permeability and tortuosity in fluid-saturated porous media](https://doi.org/10.1017/S0022112087000727).
+- Y. Champoux and J.-F. Allard (1991), [Dynamic tortuosity and bulk modulus in air-saturated porous media](https://doi.org/10.1063/1.349482).
+
+### 3.4 Independent numerical checks
+
+The [tests](../../tests/test_materials.py) compare complex impedance and absorption at the four frequencies above with a separate 70-decimal calculation. It sums the forward and reflected pressure waves at the surface using the round-trip factor *q* = exp(−2*jkh*) and *Z*ₙ = *Z*<sub>c</sub> (1 + *q*) / (1 − *q*). The JCA example uses the same σ and thickness, plus ϕ = 0.96, α∞ = 1.1, Λ = 100 µm and Λ′ = 200 µm. These synthetic values serve only as a numerical check. A sweep of 4,097 frequencies across the open Miki interval checks Re(*Z*ₙ) ≥ 0 and 0 ≤ α ≤ 1 without clipping.
 
 ## 4. Domain Randomization & In-Situ Calibration Without an Impedance Tube
 

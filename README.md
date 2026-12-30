@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2563EB.svg?style=flat-square" alt="License: MIT" /></a>
-  <a href="docs/ROADMAP.md"><img src="https://img.shields.io/badge/Stage-Cabin%20geometry-D97706.svg?style=flat-square" alt="Stage: Cabin geometry" /></a>
+  <a href="docs/ROADMAP.md"><img src="https://img.shields.io/badge/Stage-Geometry%20%26%20materials-D97706.svg?style=flat-square" alt="Stage: Geometry and materials" /></a>
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB.svg?style=flat-square" alt="Python 3.10+" />
   <img src="https://img.shields.io/badge/Focus-Cabin%20Acoustics-162D4C.svg?style=flat-square" alt="Focus: Cabin Acoustics" />
 </p>
@@ -79,6 +79,20 @@ The command checks the mesh and reports the enclosed volume, triangle count, min
 
 The [empty shells](docs/specs/parametric_cabin_spec.md#empty-cabin-shells) include an open cargo bay in the hatchback, SUV and three-row MPV. The builder leaves out seats, dashboard blocks and occupants even when the configuration describes them. These synthetic volumes can exceed the indicative ranges for trimmed vehicles. The sedan, for example, encloses about 3.54 m³.
 
+### Evaluate a porous boundary
+
+Install `python -m pip install -e ".[materials]"` to try a rigid-backed layer without CAD. This illustrative seat uses a flow resistivity of 16,000 Pa·s/m² and a thickness of 80 mm.
+
+```python
+from cabinrir.materials import MikiModel
+
+seat = MikiModel(flow_resistivity=16_000, thickness=0.08)
+print(seat.surface_impedance([1000])[0])  # ≈ 610.47 − 166.34j Pa·s/m
+print(seat.absorption([1000])[0])         # ≈ 0.938
+```
+
+The [model notes](docs/specs/material_impedance_spec.md#31-reproduce-the-fabric-seat-example) explain the strict frequency bounds, phase convention and independent checks for Miki and JCA. For this example Miki accepts frequencies strictly between 160 and 16,000 Hz. These results describe a synthetic layer at normal incidence.
+
 ## Background & Vision
 
 Modern vehicles are rapidly becoming multi-zone voice environments. Hands-free calling, multi-zone voice assistants, Acoustic Echo Cancellation (AEC), multi-microphone beamforming, audio zoom, In-Car Communication (ICC), and Keyword Spotting (KWS) all operate inside a cramped, heavily damped, and geometrically irregular space—often involving **4–16 built-in loudspeakers**, **2–14 cabin microphones**, **arbitrary user devices** (such as dashboard-mounted or handheld smartphones), and **multiple seated talkers**.
@@ -144,14 +158,14 @@ The [six example files](configs/vehicles) cover a sedan, hatchback, SUV, three-r
   <img src="docs/assets/vehicles_and_materials.svg" alt="Six parametric vehicle body classes and causal boundary absorption spectra" width="100%" />
 </p>
 <p align="center">
-  <em><strong>Figure 2.</strong> Six parametric vehicle body classes with representative cabin volumes and Schroeder frequencies (<strong>a</strong>), alongside normal-incidence absorption spectra across the 7-zone causal boundary library (<strong>b</strong>). Full schemas live in <a href="docs/specs/parametric_cabin_spec.md">parametric_cabin_spec.md</a> and <a href="docs/specs/material_impedance_spec.md">material_impedance_spec.md</a>.</em>
+  <em><strong>Figure 2.</strong> Six vehicle classes with illustrative volumes and Schroeder frequencies (<strong>a</strong>) and example absorption spectra for the planned material library (<strong>b</strong>). See the <a href="docs/specs/parametric_cabin_spec.md">geometry</a> and <a href="docs/specs/material_impedance_spec.md">material</a> specifications.</em>
 </p>
 
 <br />
 
 ## Open-Source Building Blocks
 
-The shell builder uses CadQuery, NumPy, SciPy and Trimesh. JSON validation uses the Python standard library. The optional YAML reader uses PyYAML. Solver and dataset integrations below are planned.
+The shell builder uses CadQuery, NumPy, SciPy and Trimesh. Boundary models require only NumPy. JSON validation uses the Python standard library. The optional YAML reader uses PyYAML. Solver and dataset integrations below are planned.
 
 | Layer | Open-Source Foundation | License | Role in CabinRIR |
 | :--- | :--- | :--- | :--- |
@@ -178,6 +192,7 @@ See the [current milestone and acceptance checks](docs/ROADMAP.md#current-milest
 
 ```text
 src/cabinrir/geometry/   Cabin inputs, shell generation and mesh checks
+src/cabinrir/materials/  Rigid-backed porous layers and resistive boundaries
 configs/vehicles/        Example JSON configurations
 tests/                   Python API and command-line checks
 docs/specs/              Geometry and material contracts

@@ -4,13 +4,13 @@ Our goal is to generate reproducible, physically grounded multi-channel cabin im
 
 ## Current milestone
 
-**Verify a porous boundary model** ([#4](https://github.com/KasenDing/CabinRIR/issues/4)). Start the materials work with a rigid-backed Miki layer for one fabric seat. A contributor should be able to reproduce the result without CAD or measured recordings.
+**Build a traceable seven-zone material library** ([#4](https://github.com/KasenDing/CabinRIR/issues/4)). The [Miki and JCA reference checks](specs/material_impedance_spec.md#34-independent-numerical-checks) run without CAD or recordings. Next, connect each surface tag to a sourced boundary profile.
 
-- [ ] Document the reference equations, units, phase convention and an illustrative set of inputs.
-- [ ] Test the strict [frequency bounds](specs/material_impedance_spec.md#3-causal-impedance-requirement) and compare complex impedance and normal-incidence absorption with an independent reference calculation.
-- [ ] Check passivity over the valid band before extending the library to JCA and the remaining surfaces.
+- [ ] Validate a profile loader against every [surface tag](specs/parametric_cabin_spec.md#4-semantic-surface-tags-mandatory-export-contract), including both seat trim options. Reject missing tags, invalid model inputs and scattering outside [0.1, 1].
+- [ ] Trace the model parameters, layer construction, measurement conditions and scattering values to sources for each zone. Keep illustrative test inputs separate from published defaults.
+- [ ] Check passivity and absorption trends on the supported frequency bands. Give leather a measured or resonant boundary that preserves phase.
 
-Interior geometry, measurement metrics ([#5](https://github.com/KasenDing/CabinRIR/issues/5)) and the CPU solver prototype ([#6](https://github.com/KasenDing/CabinRIR/issues/6)) can proceed independently. Material randomization ([#7](https://github.com/KasenDing/CabinRIR/issues/7)) depends on the material models.
+Interior geometry ([#11](https://github.com/KasenDing/CabinRIR/issues/11)), real-vehicle checks ([#15](https://github.com/KasenDing/CabinRIR/issues/15)), measurement metrics ([#5](https://github.com/KasenDing/CabinRIR/issues/5)) and the CPU solver prototype ([#6](https://github.com/KasenDing/CabinRIR/issues/6)) can proceed independently. Material randomization ([#7](https://github.com/KasenDing/CabinRIR/issues/7)) needs verified parameter bounds.
 
 ## Phase 0 — Foundation, Context & Governance
 
@@ -43,7 +43,7 @@ Interior geometry, measurement metrics ([#5](https://github.com/KasenDing/CabinR
 
 **Goal**: Provide physically grounded, causal boundary impedance models for all 7 cabin zones plus an in-situ calibration workflow.
 
-- [ ] Implement Miki and JCA porous-layer impedance calculators with strict physical validity checks (0.01 < *f* / σ < 1.00 for DBM/Miki)
+- [x] Implement rigid-backed Miki and JCA layers and constant resistive boundaries. [Tests](../tests/test_materials.py) cover complex reference values, the open Miki interval (0.01 < *f* / σ < 1.00) and passivity.
 - [ ] Publish `configs/materials/default_automotive_materials.json` covering glass, fabric seats, leather seats, headliner, carpet, plastic/soft trim, and seated occupants
 - [ ] Implement physically bounded domain randomizer (sampling causal porous parameters rather than independent per-band α)
 - [ ] Build `In-Car McVAMPIRE` download & metric evaluation script (octave-band *T*<sub>60</sub>, EDT, DRR, C50, inter-mic MSC)

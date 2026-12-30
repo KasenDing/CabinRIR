@@ -1,0 +1,158 @@
+"""Normal-incidence checks on synthetic inputs, independent of CAD and recordings."""
+
+from dataclasses import replace
+
+import pytest
+
+pytest.importorskip("numpy")
+import numpy as np
+
+from cabinrir.materials import Air, JCAModel, MikiModel, ResistiveMaterial
+
+MIKI = MikiModel(16_000, 0.08)
+JCA = JCAModel(0.96, 16_000, 1.1, 100e-6, 200e-6, 0.08)
+
+
+@pytest.mark.parametrize(
+    ("model", "impedance", "alpha"),
+    [
+        (
+            MIKI,
+            [
+                452.820270167577 - 816.862880944086j,
+                610.473815324464 - 166.338288993538j,
+                473.466735924206 - 114.262290269307j,
+                443.250759449009 - 45.517837851052j,
+            ],
+            [0.527933406022557, 0.937982710493028, 0.979075029179097, 0.995934819933064],
+        ),
+        (
+            JCA,
+            [
+                510.005418167884 - 836.761570719578j,
+                560.551534406414 - 170.625113804989j,
+                481.916945354869 - 115.495165963960j,
+                482.682533339481 - 35.444556057226j,
+            ],
+            [0.542809767658365, 0.947901852609309, 0.977777808063275, 0.992388014887055],
+        ),
+    ],
+)
+def test_rigid_backing_reference(
+    model: MikiModel | JCAModel, impedance: list[complex], alpha: list[float]
+) -> None:
+    # Independent 70-decimal reflected-wave calculation, see material_impedance_spec.md §3.
+    f = [250, 1000, 4000, 15_000]
+    np.testing.assert_allclose(model.surface_impedance(f), impedance, rtol=1e-12)
+    np.testing.assert_allclose(model.absorption(f), alpha, rtol=1e-12)
+
+
+@pytest.mark.parametrize("sigma", [16_000, 10_002])
+def test_strict_miki_band(sigma: float) -> None:
+    model = MikiModel(sigma, 0.08)
+    # At sigma=10002 the first interior frequency divided by sigma rounds to 0.01.
+    model.surface_impedance([np.nextafter(sigma / 100, np.inf), np.nextafter(float(sigma), 0)])
+    for invalid in (sigma / 200, sigma / 100, sigma, sigma * 2):
+        with pytest.raises(ValueError, match="0.01"):
+            model.surface_impedance([250, invalid])
+        with pytest.raises(ValueError, match="0.01"):
+            model.absorption([invalid])
+
+
+@pytest.mark.parametrize("model", [MIKI, JCA])
+def test_passivity(model: MikiModel | JCAModel) -> None:
+    f = np.geomspace(np.nextafter(160.0, np.inf), np.nextafter(16_000.0, 0), 4097)
+    if isinstance(model, JCAModel):
+        f = np.concatenate(([20, 125], f, [20_000]))
+    z = model.surface_impedance(f)
+    alpha = model.absorption(f)
+    assert np.all(np.isfinite(z) & (z.real >= 0))
+    assert np.all((alpha >= 0) & (alpha <= 1))
+    reflection = (z - Air().z0) / (z + Air().z0)
+    np.testing.assert_allclose(alpha, 1 - abs(reflection) ** 2, atol=1e-14)
+
+
+def test_miki_similarity() -> None:
+    # Keeping f/sigma and f*h/c0 fixed preserves normalized impedance and absorption.
+    f = np.array([4000, 250, 1000])
+    air = Air(rho0=1.18, c0=350)
+    scaled = MikiModel(8000, 0.16 * air.c0 / Air().c0)
+    np.testing.assert_allclose(
+        scaled.surface_impedance(f / 2, air=air) / air.z0, MIKI.surface_impedance(f) / Air().z0
+    )
+    np.testing.assert_allclose(scaled.absorption(f / 2, air=air), MIKI.absorption(f))
+
+
+def test_numpy_scalar_parameters() -> None:
+    # A float32 division would round the excluded lower endpoint down.
+    model = MikiModel(np.float32(10_002), 0.08)
+    with pytest.raises(ValueError, match="0.01"):
+        model.surface_impedance([100.02])
+    # Squaring the speed in int16 would overflow in the JCA bulk modulus.
+    air = Air(c0=np.int16(343))
+    np.testing.assert_allclose(
+        JCA.surface_impedance([1000], air=air), JCA.surface_impedance([1000])
+    )
+
+
+def test_resistance_and_air_properties() -> None:
+    air = Air(rho0=1.2, c0=340)
+    matched = ResistiveMaterial(air.z0)
+    assert matched.absorption([1000], air=air)[0] == pytest.approx(1)
+    near_match = ResistiveMaterial(np.nextafter(Air().z0, np.inf))
+    assert near_match.absorption([1000])[0] <= 1.0
+    hard = ResistiveMaterial(99 * air.z0)
+    np.testing.assert_array_equal(
+        hard.surface_impedance([125, 500], air=air), [hard.resistance] * 2
+    )
+    np.testing.assert_allclose(hard.absorption([125, 500], air=air), [0.0396, 0.0396])
+
+
+def test_synthetic_trim_absorption_trends() -> None:
+    # Illustrative layers in the spec's ranges, all within the Miki band.
+    # The ordering is specific to these inputs and frequencies.
+    f = [500, 1000, 2000]
+    seat = MIKI.absorption(f)
+    headliner = MikiModel(14_000, 0.020).absorption(f)
+    carpet = MikiModel(9_000, 0.010).absorption(f)
+    glass = ResistiveMaterial(99 * Air().z0).absorption(f)
+    assert np.all(seat > headliner)
+    assert np.all(headliner > carpet)
+    assert np.all(carpet > glass)
+    assert np.all(np.diff(headliner) > 0)
+    assert np.all(np.diff(carpet) > 0)
+
+
+@pytest.mark.parametrize("f", [[], [[250]], [0], [-1], [np.inf], [np.nan], [1j], [True], ["250"]])
+def test_invalid_frequency_vector(f: list) -> None:
+    with pytest.raises(ValueError, match="f_hz"):
+        JCA.surface_impedance(f)
+
+
+@pytest.mark.parametrize(
+    ("model", "name", "value"),
+    [
+        (MIKI, "flow_resistivity", 0),
+        (MIKI, "thickness", -0.1),
+        (MIKI, "thickness", True),
+        (MIKI, "flow_resistivity", 10**400),
+        (JCA, "porosity", 0),
+        (JCA, "porosity", 1.01),
+        (JCA, "flow_resistivity", -1),
+        (JCA, "tortuosity", 0.99),
+        (JCA, "viscous_length", np.inf),
+        (JCA, "thermal_length", 0),
+        (JCA, "thickness", np.nan),
+        (ResistiveMaterial(1), "resistance", -1),
+        (Air(), "rho0", 0),
+        (Air(), "c0", -343),
+        (Air(), "viscosity", 0),
+        (Air(), "gamma", 1),
+        (Air(), "prandtl", np.nan),
+    ],
+)
+def test_invalid_parameters(
+    model: MikiModel | JCAModel | ResistiveMaterial | Air, name: str, value: float
+) -> None:
+    with pytest.raises(ValueError, match=name):
+        replace(model, **{name: value})
