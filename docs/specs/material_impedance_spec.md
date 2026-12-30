@@ -157,6 +157,14 @@ The example combines two published sets of layer inputs with synthetic trim. All
 | Scattering | [Pinardi et al., Section VI.A](https://doi.org/10.1109/I3DA48870.2021.9610977) assumed *s* = 0.10 in a car simulation. We apply that assumption to seats, glass, roof, dashboard and doors. It supplies no measured scattering data or distinction between seat coverings. Floor and occupant values are illustrative. |
 | Other inputs | Seat foam, membrane mass, hard surface resistances and clothing are synthetic. The values exercise the model interfaces and require independent evidence before calibration or use as automotive defaults. |
 
+### 3.7 CPU solver band coverage
+
+The [CPU adapter](cpu_ray_tracing.md#using-a-material-profile) can evaluate
+a profile for the surfaces on one mesh. It retains the air properties and
+model sources in the output. A valid profile can still lack coverage at
+one or more solver frequencies. [Tests](../../tests/test_energy_bands.py)
+exercise both seat coverings, the strict Miki endpoints and both sample rates.
+
 ## 4. Domain Randomization & In-Situ Calibration Without an Impedance Tube
 
 1. **Physically Bounded Domain Randomization (ML Training)**:

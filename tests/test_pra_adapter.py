@@ -11,6 +11,7 @@ pytest.importorskip("h5py")
 import numpy as np
 import pyroomacoustics as pra
 
+from cabinrir.materials import Air, load_material_profile
 from cabinrir.solvers.pra_adapter import simulate_rir
 from cabinrir.solvers.rir_tensor import load_hdf5, save_hdf5
 
@@ -162,4 +163,36 @@ def test_invalid_bands(field: str, value: Any) -> None:
     args = _box()
     args["materials"]["carpet"][field] = value
     with pytest.raises(ValueError, match=field):
+        simulate_rir(**args)
+
+
+@pytest.mark.parametrize("rate", [16000, 48000])
+def test_tagged_profile_through_storage(rate: int, tmp_path: Path) -> None:
+    # The box uses only JCA carpet and resistive trim. Other profile entries
+    # may not cover the full solver band and should not affect this mesh.
+    args = _box(rate)
+    profile = load_material_profile(
+        Path(__file__).resolve().parents[1] / "configs/materials/illustrative_cabin.json"
+    )
+    args.update(materials=profile, c0=338.0)
+    output = simulate_rir(**args)
+    path = tmp_path / "profile.h5"
+    save_hdf5(path, output)
+    data = load_hdf5(path)
+    spec = data.metadata["material_spec"]
+    assert spec["profile"] == profile.to_dict()
+    assert spec["air"]["c0"] == data.metadata["c0"] == 338.0
+    assert spec["evaluation"] == "normal_incidence_at_centers"
+    assert set(spec["surfaces"]) == {"carpet", "door_panel"}
+    for tag, bands in spec["surfaces"].items():
+        expected = profile.surfaces[tag].model.absorption(
+            spec["center_frequencies_hz"], air=Air(c0=338.0)
+        )
+        np.testing.assert_allclose(bands["absorption"], expected, rtol=1e-12)
+    # Conversion is transparent to the ray tracer.
+    replay = simulate_rir(**{**args, "materials": spec["surfaces"]})
+    np.testing.assert_array_equal(data.rirs, replay.rirs)
+
+    args["tags"][0] = "seat_leather"
+    with pytest.raises(ValueError, match="seat_leather.*125 Hz"):
         simulate_rir(**args)
