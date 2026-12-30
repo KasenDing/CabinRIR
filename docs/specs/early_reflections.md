@@ -74,6 +74,35 @@ for order in (1, 2):
 
 The driver blocks every direct and single-reflection path to this pair. Two paths remain at second order, one via side glass and windshield (1.408683 m), the other via side glass and headliner (1.411994 m). They have different surface gains and travel times. Keep both when summing complex pressure. Different reflection points can even share a length and material sequence.
 
+## Render finite early impulses
+
+For omnidirectional point batches use [`early_impulses`](../../src/cabinrir/rendering/early_band.py). This example uses the occupied hatchback, speaker, microphone and far-side point above. The calculation goes forward from each source to all receivers. It takes positions in meters and ignores device orientations.
+
+```python
+from cabinrir.rendering import early_impulses
+
+early = early_impulses(
+    cabin,
+    spec=spec,
+    profile=profile,
+    source_positions=[speaker.position_m],
+    receiver_positions=[mic.position_m, far.position_m],
+    sample_rate_hz=16000,
+    max_order=2,
+)
+assert early.samples.shape == (1, 2, 1280)
+assert early.path_counts.tolist() == [[[0, 3, 5], [0, 0, 2]]]
+assert not early.by_order[0, 1, :2].any()
+```
+
+`by_order[source, receiver, order, sample]` separates direct sound (0) and each reflection order. `samples` sums those digital impulse weights over order, in 1/m. Use ordinary discrete convolution without a time-step factor. `path_counts` counts visible paths, including any with zero gain. A missing path contributes zeros. Choose the same `max_order` values as for `early_response`.
+
+Both 16 and 48 kHz outputs last 80 ms, including a shared **15 ms** emission latency. Keep `latency_s` when comparing arrival times. The 400–6000 Hz `passband_hz` covers the [wave overlap](pffdtd_scene.md#run-a-band-limited-impulse). Match the build sound speed and air between runs. Each encountered material must cover **200–7000 Hz** including both transitions.
+
+The [synthesis](../../src/cabinrir/rendering/_early_signal.py) uses a 30 ms Kaiser-windowed bandpass (β = 8.6, cutoffs 300 and 6500 Hz). Multiply the filter spectrum by each complex path transfer on a 2 Hz grid. Advance by the first integer sample on or after flight time before the inverse transform, then place the result starting at that sample. This keeps the fractional delay and material phase and gives no signal before geometric arrival.
+
+Reject paths that cannot accommodate the full filter or fail the spectral check. For length *r*, require absolute complex error below 10⁻⁴ / (4π*r*) in the passband relative to the delayed analytical transfer, and magnitude below that same bound through 200 Hz and from 7000 Hz to Nyquist. The 1 Hz check grid includes bins withheld from synthesis. This is a sampled check. Narrow resonances between bins can escape detection. The result omits the reverberant tail and low modes. Use it for early-path comparisons only.
+
 ## Visibility and channel order
 
 The [point checks](../../src/cabinrir/solvers/_cavity.py) shared with the [wave scene exporter](pffdtd_scene.md) recheck the mesh report and exclude devices on a surface or inside a solid. Pass the original `spec` and `air=Air(c0=...)` with the build sound speed in m/s. Both endpoints use the [cabin frame](../adr/0002-cabin-coordinate-frame.md).
@@ -90,6 +119,6 @@ Each gain function receives the local unit vector toward the other endpoint or t
 
 Use the [point transfer](rendering.md#check-a-direct-path) over the **total** broken-ray length, with the two directional pressure gains. Multiply once per hit by its [locally reacting specular coefficient](material_impedance_spec.md#specular-pressure-gain-at-oblique-incidence), using the local incidence cosine at that hit. Apply spreading once over the whole path. Each encountered model must cover the requested frequencies. `result.total` sums the complex values in 1/m, preserving interference.
 
-The plane-wave coefficient approximates a finite panel and can be inaccurate near a surface or edge. There is no diffuse tail, diffraction, reflection above second order, low-frequency mode model or absolute transducer calibration. The result is a frequency-domain reference. Adding it to a stored RIR that already includes early arrivals could count the same paths twice.
+The plane-wave coefficient approximates a finite panel and can be inaccurate near a surface or edge. There is no diffuse tail, diffraction, reflection above second order, low-frequency mode model or absolute transducer calibration. Adding an early response to a stored RIR that already includes early arrivals could count the same paths twice.
 
-Run `python -m pytest tests/test_specular.py tests/test_specular_gain.py tests/test_early_response.py` with the `dev` extra. The tests check [box images and nonconvex obstruction](../../tests/test_specular.py), [reflection energy](../../tests/test_specular_gain.py) and [a directional floor reflection, reciprocity and driver occlusion](../../tests/test_early_response.py).
+Run `python -m pytest tests/test_specular.py tests/test_specular_gain.py tests/test_early_response.py tests/test_early_signal.py tests/test_early_band.py` with the `dev` extra. The tests check [box images and nonconvex obstruction](../../tests/test_specular.py), [reflection energy](../../tests/test_specular_gain.py) and [a directional floor reflection and driver occlusion](../../tests/test_early_response.py), [fractional arrivals and alias rejection](../../tests/test_early_signal.py) and [per-order spectra and reciprocity](../../tests/test_early_band.py).

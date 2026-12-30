@@ -54,6 +54,13 @@ class EarlyResponse:
     total: NDArray[np.complex128]
 
 
+def _check_settings(profile: MaterialProfile, air: Air, max_order: int) -> None:
+    if type(max_order) is not int or max_order not in (0, 1, 2):
+        raise ValueError("max_order must be 0, 1 or 2")
+    if not isinstance(profile, MaterialProfile) or not isinstance(air, Air):
+        raise ValueError("expected a MaterialProfile and Air")
+
+
 def early_response(
     shell: CabinShell,
     *,
@@ -75,10 +82,7 @@ def early_response(
     """
     from ..solvers._cavity import verify_points
 
-    if type(max_order) is not int or max_order not in (0, 1, 2):
-        raise ValueError("max_order must be 0, 1 or 2")
-    if not isinstance(profile, MaterialProfile) or not isinstance(air, Air):
-        raise ValueError("expected a MaterialProfile and Air")
+    _check_settings(profile, air, max_order)
     if any(g is not None and not callable(g) for g in (source_gain, receiver_gain)):
         raise ValueError("directional gains must be callable")
     f = finite_numbers(frequencies_hz, "frequencies_hz").copy()
@@ -86,10 +90,24 @@ def early_response(
         raise ValueError("frequencies_hz must be a nonempty vector of positive frequencies")
     f.flags.writeable = False
     pair = DirectPath(source, receiver, c0=air.c0)
-    sources, receivers = verify_points(
-        shell, spec, [source.position_m], [receiver.position_m], air.c0
-    )
-    a, b = sources[0], receivers[0]
+    verify_points(shell, spec, [source.position_m], [receiver.position_m], air.c0)
+    return _evaluate_pair(shell, pair, profile, air, max_order, f, source_gain, receiver_gain)
+
+
+def _evaluate_pair(
+    shell: CabinShell,
+    pair: DirectPath,
+    profile: MaterialProfile,
+    air: Air,
+    max_order: int,
+    f: NDArray[np.float64],
+    source_gain: Gain | None = None,
+    receiver_gain: Gain | None = None,
+) -> EarlyResponse:
+    """Evaluate one pair after checking the mesh and all endpoints in the batch."""
+    source, receiver = pair.source, pair.receiver
+    a = np.asarray(source.position_m, dtype=float)
+    b = np.asarray(receiver.position_m, dtype=float)
     clear, reflections = trace(shell.mesh, shell.tags, a, b, direct_only=max_order == 0)
     paths: list[PathContribution] = []
 
