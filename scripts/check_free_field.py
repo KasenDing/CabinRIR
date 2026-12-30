@@ -124,6 +124,44 @@ def record(
     return cpu.receiver_signals(eng)
 
 
+def wave_pulses(t: np.ndarray, captures: np.ndarray, rate: int) -> np.ndarray:
+    """Apply the native drive to the captured pulses, then convert the clock."""
+    from cabinrir.solvers import _wave_signal as wave
+
+    dt = t[1] - t[0]
+    drive = wave.drive(dt)
+    pad_to = int(np.ceil((wave.OUTPUT_S + wave.LOOKAHEAD_S) / dt))
+    filtered = np.zeros((*captures.shape[:2], pad_to))
+    for index in np.ndindex(captures.shape[:2]):
+        full = np.convolve(captures[index], drive)
+        filtered[index][: full.size] = full
+    return wave.resample(filtered, dt, rate)
+
+
+def geometric_pulses(distances_m: np.ndarray, rate: int) -> np.ndarray:
+    """Render the physical Gaussian and each path's spreading on the output clock."""
+    from cabinrir.rendering import _early_signal as early
+    from cabinrir.rendering.direct import _transfer
+
+    x = pulse(np.arange(int(np.ceil(rate * DURATION))) / rate)
+    high = np.empty((*distances_m.shape, round(early.OUTPUT_S * rate) + x.size - 1))
+    for index in np.ndindex(distances_m.shape):
+        r = distances_m[index]
+        delay = r / cpu.C0
+        path = _transfer(early.frequencies_hz(), r, delay, 1, 1)
+        high[index] = np.convolve(early.synthesize(path, delay, r, rate), x)
+    return high
+
+
+def spectrum(samples: np.ndarray, rate: int) -> np.ndarray:
+    """Zero-pad beyond the full linear convolution. Every other bin is 12.5 Hz."""
+    nfft = round(0.160 * rate)
+    if samples.shape[-1] > nfft:
+        raise ValueError("insufficient FFT length")
+    bins = np.rint(FREQUENCIES * nfft / rate).astype(int)
+    return np.fft.rfft(samples, n=nfft)[..., bins]
+
+
 def output_check(
     t: np.ndarray,
     forward: np.ndarray,
@@ -133,34 +171,15 @@ def output_check(
     rate: int,
 ) -> str:
     """Check both production filters and one coherent split on the recorded pulse."""
-    from cabinrir.rendering import _early_signal as early
-    from cabinrir.rendering.direct import _transfer
-    from cabinrir.solvers import _wave_signal as wave
     from cabinrir.solvers.crossover import combine_bands
 
-    dt = t[1] - t[0]
-    drive = wave.drive(dt)
-    pad_to = int(np.ceil((wave.OUTPUT_S + wave.LOOKAHEAD_S) / dt))
-    # Apply the drive to the captured response, retaining the Gaussian excitation.
-    # Keep a shortened capture as a separate window-sensitivity check.
     short = np.where(t > DURATION - 0.00035, 0, forward)
     captures = np.concatenate((forward, reverse, short))
-    filtered = np.zeros((*captures.shape[:2], pad_to))
-    for index in np.ndindex(captures.shape[:2]):
-        full = np.convolve(captures[index], drive)
-        filtered[index][: full.size] = full
-    low, back, truncated = np.split(wave.resample(filtered, dt, rate), 3)
-
-    # Render the same physical Gaussian on the geometric branch's output clock.
-    x = pulse(np.arange(int(np.ceil(rate * DURATION))) / rate)
-    high = np.empty((*low.shape[:2], low.shape[2] + x.size - 1))
-    for index in np.ndindex(distances_m.shape):
-        r = distances_m[index]
-        delay = r / cpu.C0
-        path = _transfer(early.frequencies_hz(), r, delay, 1, 1)
-        high[index] = np.convolve(early.synthesize(path, delay, r, rate), x)
+    low, back, truncated = np.split(wave_pulses(t, captures, rate), 3)
+    high = geometric_pulses(distances_m, rate)
+    padding = high.shape[-1] - low.shape[-1]
     combined, latency = combine_bands(
-        np.pad(np.concatenate((low, back)), ((0, 0), (0, 0), (0, x.size - 1))),
+        np.pad(np.concatenate((low, back)), ((0, 0), (0, 0), (0, padding))),
         np.concatenate((high, high)),
         sample_rate_hz=rate,
         crossover_hz=1500,
@@ -169,18 +188,13 @@ def output_check(
     front, reversed_mix = np.split(combined, 2)
     reciprocal = np.linalg.norm(front - reversed_mix, axis=-1) / np.linalg.norm(front, axis=-1)
 
-    # Zero pad beyond the full linear convolution. Every other bin is 12.5 Hz.
-    nfft = round(0.160 * rate)
-    bins = np.rint(FREQUENCIES * nfft / rate).astype(int)
     r = distances_m[..., None]
     omega = 2j * np.pi * FREQUENCIES
     excitation = pulse(t) @ np.exp(-t[:, None] * omega)
     reference = excitation * np.exp(-omega * (r / cpu.C0 + 0.015)) / (4 * np.pi * r)
 
     def relative(samples: np.ndarray) -> np.ndarray:
-        if samples.shape[-1] > nfft:
-            raise ValueError("insufficient FFT length")
-        return np.fft.rfft(samples, n=nfft)[..., bins] / reference
+        return spectrum(samples, rate) / reference
 
     added = np.max(abs(relative(low) - native.reshape(reference.shape)))
     tail = np.max(abs(relative(low - truncated)))

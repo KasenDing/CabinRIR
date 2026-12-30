@@ -58,7 +58,52 @@ The table summarizes the **combined** transfer at the 49 overlap frequencies fro
 
 The [script](../../scripts/check_free_field.py) checks that error stays below 0.19 and phase below 0.08 rad for this point set. It also rejects adjacent changes of 0.2 dB or 0.01 rad or more. These regression limits apply at the sampled frequencies. The largest relative difference between reciprocal waveforms after combination was **1.10e-15**, below the 0.01 limit. The geometric branch is identical by construction under reversal for omnidirectional free-space points. The reverse test therefore measures how the numerical wave paths affect the combined result.
 
-The output-clock change is small compared with propagation error. The [offline tests](../../tests/test_free_field.py) use exact delayed pulses and reject changed gain, swapped monitors, a small echo that introduces spectral ripple, and an incorrect latency. The short capture excludes boundary returns. Its window sensitivity cannot bound the unrecorded tail or establish equivalence to driving the engine for 81.5 ms. These are filtered direct-path tests. Reflections, blocked pairs, low cabin modes and emission-aligned HDF5 output remain separate work.
+The output-clock change is small compared with propagation error. The [offline tests](../../tests/test_free_field.py) use exact delayed pulses and reject changed gain, swapped monitors, a small echo that introduces spectral ripple, and an incorrect latency. The short capture excludes boundary returns. Its window sensitivity cannot bound the unrecorded tail or establish equivalence to driving the engine for 81.5 ms. These are filtered direct-path tests. Blocked pairs, low cabin modes and emission-aligned HDF5 output remain separate work.
+
+## Cross a direct path and one reflection
+
+**A delay estimated at one microphone can make the other microphone worse.** The two solvers in this test already share an emission clock. An apparent lag from phase slope can include path-dependent propagation error. For these probes, retain the known clock as the control.
+
+Use the same [isolated CPU setup](wave_grid.md#isolate-one-rigid-reflection) as the floor checks. The extra rows after each pair of native results use both complete front records. The two commands select a rigid floor and a [resistive floor](wave_grid.md#check-a-resistive-floor) respectively.
+
+```bash
+export OPENBLAS_NUM_THREADS=1 NUMBA_NUM_THREADS=1
+PYTHONPATH="$trial/pffdtd/python:$PWD/src" "$trial/env/bin/python" -B scripts/check_rigid_floor.py --ppw 8 10 12 --crossover
+PYTHONPATH="$trial/pffdtd/python:$PWD/src" "$trial/env/bin/python" -B scripts/check_rigid_floor.py --ppw 8 10 12 --crossover --resistive
+```
+
+1. Keep direct and reflected pressure together in the 3.5 ms wave capture. Use the same drive, output filters and 1500 Hz crossover as in the [direct check](#cross-an-isolated-direct-path). On the geometric branch add the direct path and one image with pressure gain (μ − β)/(μ + β), where μ is the incidence cosine and β is 0 or 0.5. Use each path's own flight time and spreading. Neither point has directivity.
+2. For the reference, add the direct Gaussian to the analytical finite-distance return on the **same native samples**. This includes the part of the resistive tail inside the gate. The geometric image omits that tail. Across 400–1800 Hz check the filtered wave and geometry against their respective native targets (recorded sum and analytical direct plus plane-wave term). Require each complex difference to be below 0.00025 times the reference magnitude.
+3. Compare zero offset (**clock**) with a single delay estimated from the isolated free-air direct path to R1 at 16 kHz (**R1 fit**). Apply the same delay in seconds to both microphones at both rates in both directions. The free-air reference is independent of the floor. No level fit or delay estimate uses the reflected records.
+4. Form the complex ratio *Q* of the combined spectrum to the reference after removing the known 15 ms input latency and the returned FIR latency in the comparison only. Keep the Gaussian and physical path delays. Require the reference magnitude to exceed 40% of the isolated direct magnitude. The dip near 1257 Hz at R2 with a rigid floor comes from interference between paths.
+
+Each row below gives the maximum |*Q* − 1| across 49 frequencies from 1200 to 1800 Hz and both output rates. The sign of the estimated delay follows the [alignment convention](#estimate-a-common-delay).
+
+| Grid | PPW | Floor | Estimate (µs) | R1 clock | R1 fit | R2 clock | R2 with R1 fit |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| Cartesian | 8 | Rigid | +7.0071 | 0.045653 | 0.048584 | 0.058484 | 0.076125 |
+| Cartesian | 8 | Resistive | +7.0071 | 0.044964 | 0.038730 | 0.053952 | 0.092653 |
+| FCC | 8 | Rigid | -6.2435 | 0.173739 | 0.172385 | 0.225456 | 0.209055 |
+| FCC | 8 | Resistive | -6.2435 | 0.165275 | 0.166036 | 0.176532 | 0.158296 |
+| Cartesian | 10 | Rigid | +3.3123 | 0.035728 | 0.040568 | 0.050392 | 0.060760 |
+| Cartesian | 10 | Resistive | +3.3123 | 0.032814 | 0.034465 | 0.048726 | 0.065619 |
+| FCC | 10 | Rigid | +4.1914 | 0.072241 | 0.067033 | 0.172557 | 0.187273 |
+| FCC | 10 | Resistive | +4.1914 | 0.075416 | 0.064255 | 0.125379 | 0.142792 |
+| Cartesian | 12 | Rigid | +3.1066 | 0.019880 | 0.019060 | 0.039862 | 0.052817 |
+| Cartesian | 12 | Resistive | +3.1066 | 0.022468 | 0.021014 | 0.048878 | 0.058467 |
+| FCC | 12 | Rigid | +2.7991 | 0.047787 | 0.043761 | 0.133779 | 0.147443 |
+| FCC | 12 | Resistive | +2.7991 | 0.052425 | 0.043066 | 0.072617 | 0.088974 |
+
+The fitted delay reduced the maximum error in 8 of 12 cases at R1 and only 2 of 12 at R2. Both improved together only on the rigid FCC grid at 8 PPW. With a resistive floor on Cartesian at 8 PPW, for example, R1 improved from 0.045 to 0.039 while R2 worsened from 0.054 to 0.093.
+
+The [script](../../scripts/_floor_crossover.py) also prints each rate, method, delay, receiver, complex error, absolute level and phase errors, adjacent changes and reciprocal error. The step sizes measure changes in *Q* per 12.5 Hz, so they exclude the continuum interference pattern. Each entry below is a maximum over all paths and rates.
+
+| Timing | Level (dB) | Phase (rad) | Level step (dB) | Phase step (rad) | Reverse relative L2 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Clock | 1.96346 | 0.163173 | 0.15693 | 0.012609 | 5.81e-16 |
+| R1 fit | 1.96346 | 0.138049 | 0.15728 | 0.011268 | 5.86e-16 |
+
+For these two probes the regression limits are 0.25 for complex error, 2.1 dB and 0.18 rad for absolute errors, 0.2 dB and 0.015 rad for steps, and 0.01 for the full reverse waveform error. The [offline tests](../../tests/test_floor_crossover.py) recover injected ±6 µs clock offsets on exact rigid images. None of these checks establishes a vehicle tolerance or reconstructs the unrecorded resistive tail.
 
 ## Estimate a common delay
 
