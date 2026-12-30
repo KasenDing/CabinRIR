@@ -44,6 +44,7 @@ The [CPU example](specs/cpu_ray_tracing.md) connects cabin geometry, multichanne
 - [x] Build a dashboard and center console for all five layouts. [Interior tests](../tests/test_interior.py) check displaced air, tagged surface areas, a separate Boolean cut and 100 seeded variations in trim dimensions.
 - [x] Fit individual cushions, reclining backrests and headrests ([#11](https://github.com/KasenDing/CabinRIR/issues/11)). [Seat tests](../tests/test_seats.py) check clearance, displacement, tags and 100 seeded variations across five layouts.
 - [x] Compare [published dimensions, channel counts and synthetic volumes](context/VEHICLE_CHECKS.md) with a reproducible offline command. The measurement and simulation channel counts differ.
+- [x] Screen [measured point spans](context/VEHICLE_CHECKS.md#check-point-spans-before-registration) before registration. LS3 and LS4 span 1.65 m across the cabin, exceeding the MPV box width by 0.05 m ([#15](https://github.com/KasenDing/CabinRIR/issues/15)).
 - [ ] Verify the FE model terms, global frame and acoustic closure before comparing equivalent air volumes ([#15](https://github.com/KasenDing/CabinRIR/issues/15)).
 - [ ] Add pillar recesses and check their clearance to the seats.
 - [x] Fit [seated torsos and heads](specs/parametric_cabin_spec.md#seated-occupants) by seat mask, stature, yaw and pitch for geometric occlusion ([#11](https://github.com/KasenDing/CabinRIR/issues/11)).

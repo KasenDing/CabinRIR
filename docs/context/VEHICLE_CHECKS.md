@@ -45,6 +45,30 @@ K. Müller, M. Buck, S. Doclo, J. Østergaard and T. Wolff (2025), [*A Steered R
 
 The [V1.0 geometry and WAV checks](IN_CAR_MCVAMPIRE.md#channel-order-and-coordinates) now confirm a 2/3/3 seat layout, 14 microphone channels and six loudspeakers. The reader maps all 94 source conditions into cabin axes relative to microphone 1. [Arrival times](IN_CAR_MCVAMPIRE.md#measured-results) support the authors' 7 cm mouth offset. Register the measurement frame to a known floor origin and match source directivity and cabin boundaries before comparing individual paths with simulation. The generic MPV stays independent.
 
+### Check point spans before registration
+
+Use the [verified V1.0 archive](IN_CAR_MCVAMPIRE.md#download-and-inspect) with the `calibration` extra. The command reads the 94 measured source conditions locally and reports point spans in cabin axes. It skips acoustic metric calculations and needs no CAD software. Pass the local ZIP as a positional argument if it is outside the default directory.
+
+```bash
+python scripts/measure_mcvampire.py --spans configs/vehicles/mpv_3row.json
+```
+
+For each axis compute max(position) − min(position). A common translation preserves this span. Subtract it from the corresponding cabin length, shoulder width or height. The table reports the smallest difference and its axis. This difference is the available translation interval along that axis in the outer box, before accounting for the tapered roof, glass, cargo floor or interior solids. A strictly interior fit requires all three differences to be positive. Values are rounded to four decimals for display.
+
+| Point set | Count | X span (m) | Y span (m) | Z span (m) | Limiting axis | Box minus span (m) |
+| --- | ---: | ---: | ---: | ---: | --- | ---: |
+| Microphones | 14 | 1.9400 | 1.1300 | 0.0000 | Y | +0.4700 |
+| Built-in | 6 | 2.1600 | 1.6500 | 0.1800 | Y | -0.0500 |
+| Mouth | 88 | 1.8600 | 1.1200 | 0.0000 | Y | +0.4800 |
+| Mouth + microphones | 102 | 2.0600 | 1.1350 | 0.3000 | Y | +0.4650 |
+| All | 108 | 2.4100 | 1.6500 | 1.0000 | Y | -0.0500 |
+
+Derived from Müller and Wolff's [V1.0 `geometry.mat` and documentation](IN_CAR_MCVAMPIRE.md#attribution-and-reuse) (2024, CC BY 4.0). The count includes 88 alternative mouth reference points with their orientation-dependent 0.07 m offsets, six supplied speaker positions and one set of 14 microphones. A positive margin for the mouths and microphones still requires a measured floor origin, mounting information and [point-in-air checks](../../src/cabinrir/solvers/_cavity.py).
+
+**LS3 and LS4 rule out translation alone for the full set.** The three left/right speaker separations are 1.50, 1.65 and 1.40 m. At best, centering the widest pair leaves each point 0.025 m outside the generic MPV's 1.60 m width. Even the [current 1.65 m specification limit](../../src/cabinrir/geometry/spec.py) permits at most boundary contact on both sides. The solver requires interior point sources.
+
+These are nominal positions of built-in loudspeakers. The archive does not establish coordinate uncertainty or a displacement from each mounting surface to an equivalent point source. Do not use the span as a measured cabin width or move the points inward to pass validation. A comparison of the built-in channels needs documented speaker mounting and a compatible source representation.
+
 ## Synthetic air volumes
 
 | Synthetic preset | Empty (m³) | Fixed trim (m³) | With seats (m³) | With occupants (m³) |

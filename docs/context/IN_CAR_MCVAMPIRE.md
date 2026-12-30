@@ -81,7 +81,7 @@ The following medians are calculated from the released responses using the [metr
 - MSC pools all 91 microphone pairs per file at the 1 kHz bin. The 5 cm split separates the six close pairs (3–4 cm) from the other 85. Compare like spacings and keep the original common clock.
 - For timing, subtract source-to-microphone distance divided by 343 m/s from each onset time, then subtract the median residual of that file to remove its common delay. Report the pooled median absolute residual. Skip incomplete sweeps. Using the mouth reference point reduces this statistic from 0.0889 to 0.0377 ms. The check supports the relative geometry and offset convention. It cannot determine a global translation, verify absolute latency or prove the order of every closely spaced pair.
 
-The results describe these measurements only. The [generic MPV comparison](VEHICLE_CHECKS.md#in-car-mcvampire-channel-mapping) explains the remaining registration work.
+The results describe these measurements only. The [point span check](VEHICLE_CHECKS.md#check-point-spans-before-registration) shows why a shared translation alone cannot place all six built-in loudspeaker coordinates strictly inside the generic MPV.
 
 ## Attribution and reuse
 
