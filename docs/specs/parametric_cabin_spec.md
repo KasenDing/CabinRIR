@@ -45,6 +45,16 @@ The validator supports the inclusive ranges below to catch unit errors such as a
 | `cargo_coupled` | `bool` | `true` / `false` | Whether cargo air volume communicates with the passenger space |
 | `cargo_length` | `m` | `0.00 – 1.10` | Acoustically coupled rear cargo depth when `cargo_coupled=true` |
 
+#### Empty sedan shell
+
+The [builder](../../src/cabinrir/geometry/shell.py) accepts a sedan with sealed cargo. It uses the following modeling assumptions for the [synthetic example](../../configs/vehicles/sedan.json).
+
+- A rectangular floor extends from the firewall to the rear bulkhead at shoulder width. The window sill is at 55% of the cabin height. Above it, the width narrows linearly to the specified roof width at the apex.
+- The front and rear glass rise at their configured angles to the cabin height minus the roof arch height. A circular arc through the two glass tops and the central crown is sampled at six equal intervals. Matching transverse sections keep the glass and roof edges aligned. Combinations that leave insufficient roof span are rejected.
+- The floor uses `carpet`, the firewall uses `dashboard_trim` and the side and rear lower panels use `door_panel`. The windshield uses `glass_windshield`, the remaining glass uses `glass_side_rear` and the roof uses `headliner`. There are no internal obstacles or air gaps in this model.
+
+Use `build_shell(spec, seed=0, c0=343.0)` from `cabinrir.geometry.shell`. The fixed shape makes no random draws. The result contains a Trimesh mesh, one tag per face in mesh order and a verification report. The CLI accepts the same seed and sound speed via `--seed` and `--c0`. A grouped OBJ preserves face order and tag names.
+
 ### 2.2 Seats & Interior Architecture (11 parameters)
 
 | Parameter | Unit | Typical Range | Description |
@@ -74,7 +84,7 @@ The validator supports the inclusive ranges below to catch unit errors such as a
 
 ## 3. Six Canonical Vehicle Presets
 
-These are design targets. Only the sedan envelope currently ships as an example. The volumes below are estimates and have not been verified against generated meshes.
+These volumes are indicative design targets. The synthetic empty sedan encloses about 3.54 m³, above the indicative sedan range. It omits the dashboard volume, seats and occupants. The broader volume check in Section 5 catches invalid builds and does not establish agreement with a particular vehicle.
 
 | Preset ID | Cabin Vol (approx.) | `num_rows` | `cargo_coupled` | `rear_glass_rake_deg` | Typical Use Case |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -107,3 +117,5 @@ Before any generated mesh enters a solver, the geometry test suite must assert:
 - Positive enclosed air volume within expected bounds (1.5 m³ ≤ *V* ≤ 7.0 m³).
 - Every triangle carries a valid tag from Section 4.
 - Resolved features, air gaps and minimum mesh edges meet the floor in Section 1.
+
+The [empty-shell checks](../../src/cabinrir/geometry/verify.py) require one connected closed surface, consistent winding and negative signed volume for inward normals. Reported air volume is its positive magnitude and must agree with the CadQuery solid. The builder checks the roof rise, shortest mesh edge and smallest triangle altitude against the unrounded floor. An envelope can pass input validation and still fail at the requested resolution.

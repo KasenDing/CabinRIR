@@ -1,6 +1,7 @@
 import json
 import subprocess
 import sys
+from importlib.util import find_spec
 from pathlib import Path
 
 import pytest
@@ -22,6 +23,19 @@ def test_validate_sedan() -> None:
     assert result.returncode == 0, result.stderr
     assert "Valid sedan envelope" in result.stdout
     assert "0.06039 m" in result.stdout
+
+
+@pytest.mark.skipif(find_spec("cadquery") is not None, reason="needs the base installation")
+def test_optional_geometry_install_hint() -> None:
+    result = subprocess.run(
+        [sys.executable, "-m", "cabinrir", "build-shell", str(SEDAN)],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert ".[geometry]" in result.stderr
+    assert "Traceback" not in result.stderr
 
 
 def test_length_in_millimetres(tmp_path: Path) -> None:
