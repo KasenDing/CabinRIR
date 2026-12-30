@@ -2,27 +2,21 @@
 
 Thank you for your interest in contributing to **CabinRIR**. Our goal is to build an open, physically grounded, and community-driven automotive cabin acoustic simulation framework that speech researchers, audio engineers, and automotive developers can rely on.
 
----
-
 ## Ways to Contribute
 
 You do not need to write a wave solver to make a high-impact contribution. Welcome contribution areas include:
 
-- **Vehicle Presets & Parametric Geometry**: Adding or refining dimension presets for specific body classes (e.g., compact EV hatchback, 3-row minivan, pickup crew cab) or improving seat/occupant parametric geometry.
+- **Vehicle Presets & Parametric Geometry**: Adding or refining dimension presets for specific body classes (e.g., compact EV hatchback, 3-row minivan, pickup crew cab) or improving seat and occupant parametric geometry.
 - **Acoustic Material Data**: Contributing open-licensed, properly cited absorption or porous-layer parameters (Miki/JCA) for automotive glass, carpets, headliners, fabric/leather seats, and trims.
 - **Solver Backends & Adapters**: Integrating or optimizing wrappers for permissively licensed wave solvers (`PFFDTD`, `k-wave-python`, `edg-acoustics`) or ray tracers (`pyroomacoustics`, `AcoustiX`, `Steam Audio`).
-- **Validation & Calibration**: Writing objective comparison scripts against public measured datasets (such as `In-Car McVAMPIRE` or `IR64-CAR`) and downstream AEC / beamforming / KWS benchmarks.
+- **Validation & Calibration**: Writing objective comparison scripts against public measured datasets (such as `In-Car McVAMPIRE` or `IR64-CAR`) and downstream AEC, beamforming, or KWS benchmarks.
 - **Documentation & Tutorials**: Improving specs, adding reproducible notebooks, or clarifying physical derivations.
-
----
 
 ## Before You Start
 
 1. Read [AGENTS.md](AGENTS.md) to review the project's **coordinate system**, **SI unit conventions**, **watertight mesh invariants**, and **license hygiene rules**.
 2. Browse [docs/ROADMAP.md](docs/ROADMAP.md) and existing [GitHub Issues](../../issues) to avoid duplicate effort.
 3. For major architectural changes, open an issue or draft an Architecture Decision Record (`docs/adr/NNNN-title.md`) first so maintainers can align on interfaces early.
-
----
 
 ## Development Workflow
 
@@ -40,9 +34,7 @@ You do not need to write a wave solver to make a high-impact contribution. Welco
      - `test(solvers): add acoustic reciprocity unit test`
 4. **Open a Pull Request**:
    - Fill out `.github/PULL_REQUEST_TEMPLATE.md` completely.
-   - Reference related issues (`Closes #12`).
-
----
+   - Reference related issues (e.g., `Closes #12`).
 
 ## License & Data Compliance
 
