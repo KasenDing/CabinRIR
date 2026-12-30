@@ -151,6 +151,20 @@ Position follows the XYZ cabin frame. The loader checks the bounding box from th
 
 The [pickup](../../configs/vehicles/pickup.json) places its synthetic device at (0.86, 0.18, 0.69) m, on the console side of the right front passenger. At 180° yaw the [example offsets](rendering.md#place-microphones-on-a-device) of −0.06 and +0.06 m along local X give cabin X coordinates of 0.92 and 0.80 m respectively. Both points and the origin clear the configured passenger by about 0.07 m. Recheck each point against the built mesh after changing the pose or occupants. The [preset tests](../../tests/test_occupants.py) cover explicit device origins with seats alone and with the supplied occupant masks.
 
+#### Front-seat phone poses
+
+[`front_phone_pose(spec, seat_index=0, placement="handheld")`](../../src/cabinrir/geometry/layouts.py) returns a synthetic `DeviceSpec` for one of three alternative placements. Choose a zero-based index within the first row, from vehicle left to right. Let *x* be the first-row reference plus that seat's travel, *y* its lateral center, *D* dashboard depth, *S* sill height and *C* cushion height. Coordinates are meters. Angles are roll, pitch and yaw in degrees.
+
+| Placement | XYZ origin | Orientation |
+| --- | --- | --- |
+| `dashboard` | (*D* − 0.04, 0.5 *y*, *S* + 0.11) | (90, 0, 90) |
+| `handheld` | (*x* − 0.24, 0.45 *y*, *S* + 0.06) | (0, −65, 180) |
+| `lap` | ((*D* + *x* − 0.22) / 2, *y*, *C* + 0.14) | (0, 0, 90) |
+
+The mount stays fixed during seat travel. The handheld pose moves with the seat. The lap proxy sits halfway between the dashboard and cushion front, so it follows half the travel. The torso covers the cushion and the model omits hands, legs and the phone body. These choices specify acoustic points only. They do not model a grip or body contact.
+
+The [six-preset checks](../../tests/test_occupants.py) cover both front seats, the origin and offsets ±0.06 m along local X with seats alone and with the configured occupants. Recheck all points on a custom build and check wave-grid support separately. [Render the three alternatives](rendering.md#compare-three-front-seat-phone-positions) by writing explicit receiver coordinates.
+
 #### Resolve channel counts
 
 [`resolve_transducers(spec)`](../../src/cabinrir/geometry/layouts.py) returns a `TransducerSpec` with ordered pose tuples. It needs only the base installation. It expands each named group independently, keeps any explicit group in the supplied order and leaves `arbitrary_devices` separate. The original configuration is unchanged. To save explicit poses instead of counts, call `dataclasses.replace(spec, transducers=devices).to_dict()` with the returned object as `devices`.

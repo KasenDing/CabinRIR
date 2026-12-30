@@ -40,7 +40,7 @@ For layout or file-format changes, check all presets and the optional YAML reade
 
 ```bash
 python -m pip install -e ".[dev,yaml]"
-python -m pytest tests/test_layouts.py tests/test_yaml.py tests/test_vehicle_evidence.py
+python -m pytest tests/test_layouts.py tests/test_phone_poses.py tests/test_yaml.py tests/test_vehicle_evidence.py
 for file in configs/vehicles/*.json; do python -m cabinrir validate "$file"; done
 ```
 

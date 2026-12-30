@@ -10,6 +10,7 @@ import pytest
 
 from cabinrir.geometry import (
     CabinSpec,
+    front_phone_pose,
     headrest_speakers,
     load_cabin_spec,
     pillar_microphones,
@@ -20,6 +21,7 @@ pytest.importorskip("cadquery")
 pytest.importorskip("trimesh")
 import numpy as np
 import trimesh
+from scipy.spatial.transform import Rotation
 
 from cabinrir.geometry.interior import build_cabin
 from cabinrir.geometry.shell import CabinShell
@@ -107,6 +109,17 @@ def test_occupied_presets(preset: str) -> None:
         if shell is seats:
             np.testing.assert_allclose(gaps[:-2], 0.05, atol=1e-8)
         assert gaps.min() > 0.047 and gaps[-2:].min() > 0.057
+    for i in range(spec.interior.row_sizes[0]):
+        for placement in ("dashboard", "handheld", "lap"):
+            pose = front_phone_pose(spec, seat_index=i, placement=placement)
+            # Verify the center and both microphones without the HDF5 extra.
+            axis = Rotation.from_euler("xyz", pose.orientation_deg, degrees=True).apply(
+                [0.06, 0, 0]
+            )
+            origin = np.array(pose.position_m)
+            for shell in (seats, cabin):
+                for point in (origin, origin - axis, origin + axis):
+                    assert _inside(shell.mesh, point), (preset, i, placement, point)
     assert cabin.report.volume_m3 < seats.report.volume_m3
     for tag in SHELL_TAGS:
         assert cabin.report.area_by_tag_m2[tag] == pytest.approx(seats.report.area_by_tag_m2[tag])
