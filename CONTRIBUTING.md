@@ -50,11 +50,13 @@ python -m pip install -e ".[dev,rir]"
 python -m pytest tests/test_rir_tensor.py tests/test_crossover.py
 ```
 
-For [passive wave boundaries](docs/specs/pffdtd_boundary.md), check the discrete response and HDF5 export without installing PFFDTD.
+For [passive wave boundaries](docs/specs/pffdtd_boundary.md), check the discrete response and HDF5 export without installing PFFDTD. The [wave-grid check](docs/specs/wave_grid.md) uses the same environment.
 
 ```bash
 python -m pip install -e ".[dev,calibration,rir]"
 python -m pytest tests/test_pffdtd_boundary.py tests/test_pffdtd_profile.py tests/test_pffdtd_reference.py tests/test_wave_signal.py
+python -m pytest tests/test_wave_grid.py
+python scripts/check_wave_grid.py
 ```
 
 For [microphone rendering](docs/specs/rendering.md), run the synthetic multi-source checks.

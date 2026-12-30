@@ -65,6 +65,8 @@ The reader reports a negative signed volume for inward triangles. Compare its ma
 
 The JSON does not store the grid or sound speed. The pinned [SimConsts](https://github.com/bsxfun/pffdtd/blob/aa319f6c86517cb95aabfae8656277da62c3ead5/python/fdtd/sim_consts.py#L20-L50) computes speed using a ratio of temperatures in Celsius. At 10 °C this gives about 242.68 m/s. Do not rely on this conversion. A wave adapter must verify the actual propagation speed, spacing, time step and stability limit against the intended medium before simulation. Reading a scene alone cannot verify acoustic reciprocity, diffraction or crossover accuracy.
 
+Use the [plane-wave check](wave_grid.md) to separate numerical dispersion from endpoint interpolation without a cabin or external engine.
+
 ## Run the CPU reference
 
 First write the occupied hatchback scene above in the CabinRIR environment. The [check script](../../scripts/check_pffdtd.py) exercises just this fixture. Use a freshly exported file. It checks the example's channels, area side, triangle count and volume, and relies on the exporter for geometric validation.
