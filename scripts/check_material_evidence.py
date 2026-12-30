@@ -39,6 +39,31 @@ def panel_comparison() -> str:
     return "\n".join(rows)
 
 
+def trim_comparison() -> str:
+    """Liu, Table 6.1. Compare normal incidence with a local-reaction diffuse field."""
+    air = Air(rho0=1.20, c0=343.9)
+    frequencies = [500, 1000, 2000, 3150, 4000, 5000]
+    # B1 includes its double scrim in the fitted equivalent layer.
+    a1 = JCAModel(0.97, 120207, 2.54, 147.5e-6, 147.5e-6, 0.01150)
+    b1 = JCAModel(0.98, 65795, 1.00, 15.7e-6, 146.2e-6, 0.01187)
+    rows = [
+        "| Predicted absorption | 500 Hz | 1 kHz | 2 kHz | 3150 Hz | 4 kHz | 5 kHz |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    # For u = cos(incidence), integrate 2u (1 - |R(u)|²) from 0 to 1.
+    nodes, weights = np.polynomial.legendre.leggauss(64)
+    u = (1 + nodes) / 2
+    z = a1.surface_impedance(frequencies, air=air)[:, None] * u / air.z0
+    diffuse = (1 - np.abs((z - 1) / (z + 1)) ** 2) @ (u * weights)
+    for label, values in (
+        ("A1 normal", a1.absorption(frequencies, air=air)),
+        ("B1 normal", b1.absorption(frequencies, air=air)),
+        ("A1 diffuse", diffuse),
+    ):
+        rows.append(f"| {label} | " + " | ".join(f"{x:.4f}" for x in values) + " |")
+    return "\n".join(rows)
+
+
 def stack_comparison() -> str:
     """Liang et al. Tables 1–3. Preserve incident-to-wall order and each complete JCA fit."""
     air = Air(c0=343.9, rho0=1.197)
@@ -165,6 +190,7 @@ if __name__ == "__main__":
     parser.add_argument("--jute-csv", type=Path, help="numeric S1 Data cells A3:D2878, no headers")
     args = parser.parse_args()
     print(panel_comparison())
+    print("\n" + trim_comparison())
     print("\n" + stack_comparison())
     print("\n" + facing_comparison())
     print("\n" + textile_comparison())

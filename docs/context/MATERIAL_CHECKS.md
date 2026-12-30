@@ -1,6 +1,6 @@
 # Material evidence for cabin surfaces
 
-The [material example](../../configs/materials/illustrative_cabin.json) uses published inputs for individual layers. These checks cover roof and floor constructions, [layer order](#layer-order-in-automotive-absorbers), [woven covers](#woven-fabric-on-recycled-foam), [seat facing mass](#automotive-synthetic-leather), a jute felt spectrum and [airflow through clothing](#scarf-airflow-and-the-occupant-layer).
+The [material example](../../configs/materials/illustrative_cabin.json) uses published inputs for individual layers. These checks cover roof and floor constructions, [two commercial trims](#two-commercial-automotive-trims), [layer order](#layer-order-in-automotive-absorbers), [woven covers](#woven-fabric-on-recycled-foam), [seat facing mass](#automotive-synthetic-leather), a jute felt spectrum and [airflow through clothing](#scarf-airflow-and-the-occupant-layer).
 
 ## One polyester panel, two orientations
 
@@ -35,6 +35,27 @@ These are calculations at octave centers within the 800–5500 Hz test sweep. Th
 K. Jagatheesan (2026), [*Development of Hemp/PLA based sustainable headliner for automotive interiors*](https://doi.org/10.56042/ijftr.v51i3.20383), [Sections 2.6, 2.7.8 and 3.7, Tables 3, 4 and 6](https://or.niscpr.res.in/index.php/IJFTR/article/download/20383/6561). From roof to cabin, the three bonded prototypes used a nominal 4 mm hemp/PLA board, 3 mm recycled PET and low-melt polyester nonwoven (70:30, 300 g/m²) and 2 mm knitted polyester facing (150 g/m²). Board serrations varied from one to three per 2 cm.
 
 The ASTM E1050 / ISO 10534-2 tube results for HL1, HL2 and HL3 at 1 kHz were 0.30, 0.23 and 0.40 respectively. At 2 kHz they were 0.40, 0.70 and 0.80. These measurements describe different specimens from the single panel above. The study does not establish the installed roof gap, complex impedance or scattering. Its fabric air permeability measured under pressure cannot directly supply the static flow resistivity of the assembly. The example therefore remains illustrative.
+
+## Two commercial automotive trims
+
+[Zhengqing Liu, RMIT PhD thesis (2018)](https://doi.org/10.25439/rmt.27599475) identifies A1 and B1 as commercial vehicle interior treatments in §6.2.2. [Table 6.1, p. 95](https://ndownloader.figshare.com/files/50766393#page=119) combines measured depths with the five parameters fitted to tube absorption in §3.3. Keep each row together. B1 already includes the double scrim.
+
+| Specimen | Depth (m) | σ (Pa·s/m²) | φ | α∞ | Λ (m) | Λ′ (m) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A1 recycled polyfelt | 0.01150 | 120207 | 0.97 | 2.54 | 0.0001475 | 0.0001475 |
+| B1 polyester and polypropylene | 0.01187 | 65795 | 0.98 | 1.00 | 0.0000157 | 0.0001462 |
+
+The two impedance tubes cover 50–1600 and 500–6400 Hz (§3.2.1). Liu discusses low-frequency discrepancies and features near 1250 and 2490 Hz. For a rigid backing, run `python scripts/check_material_evidence.py` with NumPy. We use the [total-area JCA equations](../specs/material_impedance_spec.md#33-equivalent-fluids), ρ₀ = 1.20 kg/m³, *c*₀ = 343.9 m/s and the other `Air` defaults. For a locally reacting diffuse estimate, average 1 − |(*uz* − 1) / (*uz* + 1)|² over *u* = cos θ from 0 to 1 with weight 2*u*. Here *z* is the normalized surface impedance. The script uses 64-point Gauss–Legendre quadrature.
+
+| Predicted absorption | 500 Hz | 1 kHz | 2 kHz | 3150 Hz | 4 kHz | 5 kHz |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A1 normal | 0.1210 | 0.3093 | 0.6113 | 0.8309 | 0.9075 | 0.9295 |
+| B1 normal | 0.0992 | 0.2711 | 0.6058 | 0.8856 | 0.9667 | 0.9693 |
+| A1 diffuse | 0.1886 | 0.4108 | 0.6823 | 0.8496 | 0.9109 | 0.9406 |
+
+- **Tube fit.** At 1 and 2 kHz, the measured curves in Fig. 3.5a,c read roughly 0.29 and 0.57 for A1, 0.28 and 0.54 for B1. Allow about 0.02 for reading the plot. The B1 prediction runs about 0.07 high at 2 kHz. These data informed the fit and cannot verify its reflection phase.
+- **Separate chamber check.** A 1 m × 1 m specimen from the same batch lay on the floor of a 2.588 m³ Alpha Cabin (§§3.2.2–3.2.3). The A1 random-incidence results in Fig. 3.8a read about 0.36, 0.80 and 0.96 at 1, 2 and 3.15 kHz. The diffuse estimate falls about 0.12 short at 2 kHz. The finite sample, chamber field and third-octave averaging differ from the angle integral at each center. The apparent value near 1.06 at 5 kHz cannot be used as a passive plane-wave coefficient.
+- **Mounting.** The later one-third-scale cabin experiments (§§6.2 and 7.2) attach treatments to a flexible 1.2 mm aluminium panel. They do not establish installed roof or floor impedance, an air gap or any scattering coefficient for our cabins. Neither specimen changes the default inputs.
 
 ## Layer order in automotive absorbers
 
