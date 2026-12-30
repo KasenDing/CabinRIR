@@ -159,3 +159,99 @@ def test_shared_layout_and_paired_scores_without_engine(
     assert "| 10 | Box | -6.02 | 6.02 | 0/2 | -6.02, -6.02 |" in report
     # At the second target the weighted pressures have ratio (1+6)/(2+3).
     assert "| 12 | Wave 10 at 16 kHz | +1.46 | 2.92 | 1/2 | +0.00, +2.92 |" in report
+
+
+@pytest.mark.parametrize("rate", [16000, 48000])
+def test_cross_preserves_last_arrival_and_rechecks_m1(cli: ModuleType, rate: int) -> None:
+    n = round(0.080 * rate)
+    a = np.zeros((2, 2, n))
+    a[..., -1] = [[1, 2], [3, 4]]
+    b = a[:, :1]
+    samples, error, diagnostics = cli.cross(a, b, (a, b), rate)
+    expected = np.pad(a, ((0, 0), (0, 0), (rate // 125, rate // 125)))
+    np.testing.assert_allclose(samples, expected, atol=1e-13)
+    assert error == 0 and abs(diagnostics.step_db) < 1e-10 and abs(diagnostics.angle_deg) < 1e-10
+    with pytest.raises(ValueError, match="reciprocity"):
+        cli.cross(a, b, (a, b[::-1]), rate)
+    with pytest.raises(ValueError, match="96 ms"):
+        cli.cross(a[..., 1:], b, (a[..., 1:], b), rate)
+
+
+def test_hybrid_uses_full_band_and_reverses_early_paths(
+    cli: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from types import SimpleNamespace
+
+    pytest.importorskip("cadquery")
+    pytest.importorskip("h5py")
+    import compare_measured_early as early
+
+    from cabinrir import rendering
+
+    shift = np.array([0.1, 0.2, 1.21])
+    sources = np.array([[1, 0, -0.2], [2, 0, -0.3]])
+    mics = np.array([[0, 0, 0], [1, 0, 0]])
+    gains = np.array([[2.0, 1.0], [1.0, 2.0]])
+
+    def pressure(rate):
+        x = np.zeros((2, 2, round(0.080 * rate)))
+        x[..., round(0.015 * rate)] = gains
+        return x
+
+    def response(rate, samples):
+        return SimpleNamespace(
+            sample_rate_hz=rate, samples=samples, latency_s=0.015, passband_hz=(400, 6000)
+        )
+
+    data = SimpleNamespace(
+        sources=sources,
+        microphones=mics,
+        raw=gains[..., None],
+        runs=[(shift, 0.1, response(16000, pressure(16000)))],
+    )
+    scene = SimpleNamespace(air=object(), shell=object(), profile=object(), spec=object())
+    calls = []
+
+    def render(shell, *, source_positions, receiver_positions, sample_rate_hz, **settings):
+        assert shell is scene.shell and settings["max_order"] == 2
+        reverse = len(source_positions) == 1
+        calls.append((sample_rate_hz, reverse))
+        np.testing.assert_allclose(source_positions, (mics[:1] if reverse else sources) + shift)
+        np.testing.assert_allclose(receiver_positions, (sources if reverse else mics) + shift)
+        x = pressure(sample_rate_hz)
+        return response(sample_rate_hz, x[:, :1].swapaxes(0, 1) if reverse else x)
+
+    def wave(reverse):
+        def at_rate(rate):
+            x = pressure(rate)
+            return x[:, :1] if reverse else x
+
+        return SimpleNamespace(
+            latency_s=0.015,
+            passband_hz=(400, 1800),
+            native_samples=at_rate(20000),
+            at_rate=at_rate,
+            energy_fraction=np.array([0.001]),
+        )
+
+    controls = np.broadcast_to(np.eye(2)[..., None], (2, 2, 351)).copy()
+    monkeypatch.setattr(early, "seated_mpv", lambda *args: scene)
+    monkeypatch.setattr(early, "experiment", lambda *args, **kwargs: data)
+    monkeypatch.setattr(rendering, "early_impulses", render)
+    monkeypatch.setattr(cli, "run_grid", lambda *args: (wave(False), wave(True)))
+    monkeypatch.setattr(
+        cli,
+        "steering_models",
+        lambda *args, **kwargs: dict.fromkeys(("Nearest", "Free", "Box", "MPV"), controls),
+    )
+    report = cli.compare(None, tmp_path, [10], hybrid=True)
+    assert calls == [(16000, True), (48000, False), (48000, True)]
+    # Each simulated vector yields a 5:4 pressure ratio at both clocks.
+    assert "500–4000 Hz" in report and "Hybrid M1 error" in report
+    for rate in (16, 48):
+        assert f"Hybrid 10 at {rate} kHz | +3.01 | +1.94 | 2/2" in report
+    assert "| 10 | Box | -4.08 |" in report
+    # A silent vector at the upper endpoint must invalidate the wideband control.
+    controls[..., -1] = 0
+    with pytest.raises(ValueError, match="steering vector"):
+        cli.compare(None, tmp_path, [10], hybrid=True)

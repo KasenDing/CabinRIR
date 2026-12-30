@@ -163,6 +163,75 @@ Wave steering beats Box on only 5 of 56 pairs at 10 PPW and 6 at 12 PPW. Neither
 
 The early model discounts specular energy by the assumed scattering fraction at each bounce. The wave model uses the fitted passive impedance alone. Reflection order, finite windows, numerical propagation and surface treatment can all affect these comparisons. The assumed placement, omnidirectional devices and illustrative materials limit what one can infer about a real vehicle.
 
+## Wave and early steering through the crossover
+
+At both resolutions the combined response beat Box on **19 of 56 ordered seat pairs**. The median paired difference was **−0.40 dB**. The nearest microphone outperformed the combined response on every pair. Treat this as an experimental steering comparison. Individual channels can nearly cancel where the two solvers overlap.
+
+Use the [same archive, isolated engine and placement](#band-limited-wave-steering). The `--hybrid` option runs nine wave excitations per grid and renders the geometric paths at both output rates. This command also accepts a local ZIP before the flags.
+
+```bash
+export CABINRIR_PFFDTD_TRIAL="$trial"
+python scripts/compare_wave_steering.py --ppw 10 12 --hybrid
+```
+
+1. Keep microphone 1 at 1.21 m, *c*₀ = 343.2 m/s, seats installed and occupants absent. Use the same illustrative profile and omnidirectional points throughout. Render the visible direct and first two reflection orders. For the M1 reciprocity check, exchange the geometric endpoints and compute the paths again.
+2. Both branches contain 80 ms of pressure weights with 15 ms filter latency. Use the [1500 Hz crossover](../specs/crossover.md) with the known zero clock offset and no fitted levels. A [separate two-probe test](../specs/crossover.md#cross-a-direct-path-and-one-reflection) shows how an apparent lag on one path can mislead the alignment of another. Keep the complete 96 ms convolution including 23 ms of common latency.
+3. Check native wave reciprocity, both output clocks and both combined M1 responses. Require the relative waveform error to stay below 0.01 for every seat. Keep forward pressure for scoring. As in the [full comparison](#evaluate-all-ordered-seat-pairs), evaluate 500–4000 Hz at 10 Hz intervals. Recompute all controls for the new placement and sound speed.
+
+### Check the overlap before scoring
+
+The [overlap check](../../scripts/_steering_overlap.py) uses only simulated pressure. Zero-pad to one second on each output clock. Let *u* and *v* be the wave and early spectra multiplied by their respective complex FIR responses. Verify the full output spectrum against *u* + *v* to within 10⁻¹¹ times the maximum of |*u*| + |*v*| on each channel.
+
+Sample 1200–1800 Hz at 1 Hz intervals. The table reports the most destructive addition relative to the constructive upper bound. Use absolute values on individual channels and Euclidean norms across all 14 microphones for the array. For consecutive bins, report the largest absolute array level change and the largest angle between unit steering vectors *w*. Removing a common phase leaves the relative microphone phases intact.
+
+```text
+Cancellation (dB) = 20 log₁₀(‖u + v‖ / (‖u‖ + ‖v‖))
+Array level (dB)  = 20 log₁₀ ‖u + v‖
+Steering angle    = arccos |w(f)ᴴ w(f + 1 Hz)|
+```
+
+| PPW | Rate (Hz) | Hybrid M1 error | Channel min (dB) | Array min (dB) | Array step (dB) | Steering step (°) | Worst channel |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 10 | 16000 | 2.297e-14 | -35.1262 | -1.6955 | 0.1514 | 2.9159 | S4 M4 1443 Hz |
+| 10 | 48000 | 2.299e-14 | -35.1469 | -1.6951 | 0.1516 | 2.9157 | S4 M4 1443 Hz |
+| 12 | 16000 | 1.305e-14 | -21.5569 | -1.4973 | 0.2006 | 2.8274 | S3 M4 1442 Hz |
+| 12 | 48000 | 1.306e-14 | -21.5668 | -1.4976 | 0.2004 | 2.8271 | S3 M4 1442 Hz |
+
+Both grids show strong cancellation at microphone 4. The worst seat changes with resolution. A stable array norm can hide this effect on one channel. The minima and steps describe the sampled spectra. Finite windows, multipath, the two-reflection limit, grid errors and different scattering treatments can all affect them. The results leave the accuracy of the physical crossover open.
+
+### Steering results
+
+Median gains use all eight targets and all 56 ordered pairs. The largest absolute change in ΔSIR between the two output clocks is 1.017 × 10⁻⁵ dB at 10 PPW and 1.758 × 10⁻⁵ dB at 12 PPW. Each grid uses one set of native wave responses for both clocks.
+
+| Steering | Target (dB) | ΔSIR (dB) | Positive |
+| --- | ---: | ---: | ---: |
+| Nearest | +5.78 | +8.15 | 56/56 |
+| Free | +8.26 | +7.76 | 56/56 |
+| Box | +6.67 | +5.63 | 56/56 |
+| MPV direct | +8.48 | +7.67 | 56/56 |
+| MPV through one | +6.67 | +5.90 | 56/56 |
+| MPV | +6.55 | +5.62 | 56/56 |
+| Hybrid 10 at 16 kHz | +6.52 | +5.48 | 56/56 |
+| Hybrid 10 at 48 kHz | +6.52 | +5.48 | 56/56 |
+| Hybrid 12 at 16 kHz | +6.52 | +5.43 | 56/56 |
+| Hybrid 12 at 48 kHz | +6.52 | +5.43 | 56/56 |
+
+For each 16 kHz hybrid, subtract the named control **within each pair** before summarizing. Only the last row changes grid resolution while keeping the steering rule fixed.
+
+| PPW | Hybrid at 16 kHz minus | Median (dB) | Max absolute (dB) | Better | By target seat (dB) |
+| ---: | --- | ---: | ---: | ---: | --- |
+| 10 | Nearest | -3.53 | 7.48 | 0/56 | -2.74, -2.37, -2.05, -3.76, -3.70, -3.98, -3.98, -3.43 |
+| 10 | Free | -2.27 | 5.91 | 1/56 | -1.96, -2.16, -1.71, -2.68, -2.16, -3.14, -3.16, -3.00 |
+| 10 | Box | -0.40 | 2.70 | 19/56 | +0.28, +0.27, -0.09, -0.77, -1.11, -0.74, -1.23, -0.89 |
+| 10 | MPV | +0.01 | 0.73 | 29/56 | -0.01, +0.15, -0.07, -0.13, -0.08, +0.32, +0.26, +0.17 |
+| 12 | Nearest | -3.58 | 7.61 | 0/56 | -2.87, -2.43, -2.02, -3.79, -3.64, -4.12, -3.92, -3.26 |
+| 12 | Free | -2.27 | 5.81 | 0/56 | -2.09, -2.08, -1.72, -2.62, -2.10, -3.16, -3.16, -2.88 |
+| 12 | Box | -0.40 | 2.52 | 19/56 | +0.12, +0.20, +0.06, -0.77, -1.05, -0.81, -1.23, -0.75 |
+| 12 | MPV | -0.03 | 0.72 | 27/56 | -0.10, +0.13, -0.04, -0.13, -0.02, +0.26, +0.25, +0.22 |
+| 12 | Hybrid 10 at 16 kHz | -0.00 | 0.24 | 24/56 | -0.13, -0.03, +0.03, -0.00, +0.06, -0.06, -0.00, +0.05 |
+
+The hybrid falls behind Box at both resolutions. Its median paired difference against geometric MPV steering changes sign between grids. Moving from 10 to 12 PPW changes one pair by 0.24 dB. The [wave-only scores](#band-limited-wave-steering) use a narrower band, so comparing their medians directly would also change the evaluation frequencies. This test uses measured transfer functions from one array. Live speech, directional devices, measured mounting and a calibrated high-frequency tail remain open.
+
 ## Data credit
 
 Kaspar Müller and Tobias Wolff (Cerence GmbH), 2024. [In-Car McVAMPIRE V1.0](https://doi.org/10.5281/zenodo.12806684), Zenodo, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We transformed coordinates, selected the 0° mouth sweeps, evaluated spectra and calculated aggregate gains using simulated steering weights. We also windowed the 14 driving-noise files and compared their spatially filtered powers. See the [reuse notes](IN_CAR_MCVAMPIRE.md#attribution-and-reuse).
