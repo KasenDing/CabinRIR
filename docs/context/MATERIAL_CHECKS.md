@@ -4,18 +4,47 @@ The [material example](../../configs/materials/illustrative_cabin.json) uses pub
 
 ## How seat trim changes the hatchback estimate
 
-Run `python scripts/check_material_evidence.py --cabin` with the `geometry` extra. Rebuild the [hatchback](../../configs/vehicles/hatchback.json) with seats, seed 37 and the indicated driver state. At 1 kHz, use the [illustrative profile](../../configs/materials/illustrative_cabin.json) and default air. **Surface** is the total area facing the air. **A** is the [equivalent absorption area](../specs/material_impedance_spec.md#diffuse-absorption-area) for the indicated surfaces. Total A includes all exposed tags. Divide it by Surface to obtain Mean α.
+Run `python scripts/check_material_evidence.py --cabin` with the `geometry` extra. Rebuild the [hatchback](../../configs/vehicles/hatchback.json) with seats, seed 37 and the indicated driver state. At 1 kHz, start with the [illustrative profile](../../configs/materials/illustrative_cabin.json) and default air. **Surface** is the total area facing the air. **A** is the [equivalent absorption area](../specs/material_impedance_spec.md#diffuse-absorption-area) for the indicated surfaces. Total A includes all exposed tags. Divide it by Surface to obtain Mean α.
 
-| Trim | Seated | Surface (m²) | Seat A (m²) | Driver A (m²) | Total A (m²) | Mean α |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| fabric | no | 18.107 | 4.679 | 0.000 | 7.091 | 0.3916 |
-| fabric | yes | 18.533 | 4.460 | 0.261 | 7.133 | 0.3849 |
-| leather | no | 18.107 | 0.382 | 0.000 | 2.794 | 0.1543 |
-| leather | yes | 18.533 | 0.364 | 0.261 | 3.037 | 0.1638 |
+| Models | Trim | Seated | Surface (m²) | Seat A (m²) | Driver A (m²) | Total A (m²) | Mean α |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Example | fabric | no | 18.107 | 4.679 | 0.000 | 7.091 | 0.3916 |
+| Cutouts | fabric | no | 18.107 | 4.299 | 0.000 | 6.711 | 0.3706 |
+| Example | fabric | yes | 18.533 | 4.460 | 0.261 | 7.133 | 0.3849 |
+| Cutouts | fabric | yes | 18.533 | 4.098 | 0.261 | 6.770 | 0.3653 |
+| Example | leather | no | 18.107 | 0.382 | 0.000 | 2.794 | 0.1543 |
+| Cutouts | leather | no | 18.107 | 3.295 | 0.000 | 5.707 | 0.3152 |
+| Example | leather | yes | 18.533 | 0.364 | 0.261 | 3.037 | 0.1638 |
+| Cutouts | leather | yes | 18.533 | 3.141 | 0.261 | 5.814 | 0.3137 |
 
-In this synthetic cabin the seat share falls from 66% to 14% without the driver. The two cases treat every seat face as bare foam or as foam under a sealed mass sheet. The size of this change makes a matched comparison of foam, cover permeability, seams and rigid seat backs a priority. Applying the same surface to an entire seat may exaggerate its effect.
+The example treats every seat face as bare foam or as foam under a sealed mass sheet. Its unoccupied seat share falls from 66% to 14%. Adding the driver increases total A by only 0.042 m² on fabric. The body covers some of the previously exposed seat. Adding 0.261 m² to the unoccupied total would count both surfaces at the contact.
 
-Adding the driver increases total A by only 0.042 m² on fabric. The body covers some of the previously exposed seat. Adding 0.261 m² to the unoccupied total would count both surfaces at the contact. These estimates use a uniform diffuse field. They do not measure a production seat, a cabin decay time or a change in microphone level.
+**Cutouts** replaces only the two seat models with the constructions below. The fabric-to-leather difference in total A for empty seats falls from 4.297 to 1.004 m². Most of that change comes from the leather assembly. Both coverings and the foam underneath change between the two profiles, so this does not isolate a single physical parameter. Applying either cutout to all seat surfaces neglects seams, rigid backs and mounting. These diffuse estimates cannot establish a cabin decay time or a change in microphone level.
+
+## Automotive seat cutouts
+
+[S. K. Jain et al. (2013), SAE 2013-26-0105](https://doi.org/10.4271/2013-26-0105), Fig. 7 and Tables 2–3, pp. 4–5, give the seat sections and material inputs. The two-microphone tube follows ASTM E1050. Porosity and flow resistivity come from physical tests. The authors fitted tortuosity and characteristic lengths using tube absorption and impedance, so comparison with the same study is a consistency check.
+
+| Foam | Depth (m) | Porosity | σ (Pa·s/m²) | Tortuosity | Λ (m) | Λ′ (m) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| PU | 0.006 | 0.99 | 17280 | 2.79 | 0.000186 | 0.000187 |
+| Cushion | 0.040 | 0.95 | 8510 | 1.54 | 0.000105 | 0.000105 |
+
+Use the [local JCA and facing models](../specs/material_impedance_spec.md#ordered-porous-layers-and-rear-air-gap), default air and a rigid backing. The paper labels the cushion “Closed Cell” while reporting porosity and finite flow resistivity. The calculation assumes the reported porosity is connected.
+
+- **Fabric** has a 0.0006 m scrim, then PU, then cushion. Use a mobile permeable sheet with mass per area 10 × 0.0006 = 0.006 kg/m² and specific resistance 50000 × 0.0006 = 30 Pa·s/m.
+- **Leather** lies directly on the cushion. With the published density of 50 kg/m³ and thickness of 0.0015 m, the assumed sealed sheet has mass per area 0.075 kg/m². This is about one tenth of the separate [synthetic upholstery](#automotive-synthetic-leather) in the example. The table gives no flow resistivity for leather. A blank entry does not establish an airtight seal.
+
+Run `python scripts/check_material_evidence.py` with the `materials` extra. The script limits both model sources to the 500–4000 Hz comparison interval. The same limit applies when sampling. It is a choice for this comparison, with no extrapolation to the full solver grids.
+
+| Predicted cutout | 500 Hz | 1 kHz | 1500 Hz | 2 kHz | 3 kHz | 4 kHz |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| seat_fabric | 0.5434 | 0.9848 | 0.9118 | 0.8085 | 0.9358 | 0.9096 |
+| seat_leather | 0.4970 | 0.7546 | 0.4508 | 0.3824 | 0.4827 | 0.1770 |
+
+On p. 5 the black experimental markers in Fig. 8 (fabric) read approximately 0.66, 0.98, 0.86, 0.81, 0.98 and 0.80 at those frequencies. The upper-right Fig. 9 (leather) gives about 0.41, 0.99, 0.65, 0.42, 0.25 and 0.30. Allow roughly 0.02 for reading the plots with 0.1 vertical divisions. Experimental uncertainty is unknown.
+
+The fabric calculation comes close at 1 and 2 kHz but misses by about 0.11 at 4 kHz. Leather falls about 0.24 short at 1 kHz and exceeds the 3 kHz reading by about 0.23. Equation 9 specifies a sheet impedance without fixing the motion and leakage law used here. These are CabinRIR predictions. The separate four-seat chamber results in Fig. 4 cannot substitute for normal incidence or validate reflection phase. An installed baseline still needs evidence for the facing, mounting and exposed parts.
 
 ## One polyester panel, two orientations
 

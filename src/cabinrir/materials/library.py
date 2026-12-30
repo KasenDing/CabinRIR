@@ -19,6 +19,7 @@ from .models import (
     LimpMembrane,
     MikiModel,
     PermeableFacing,
+    PorousBacking,
     PorousLayer,
     PorousStack,
     ResistiveMaterial,
@@ -26,7 +27,7 @@ from .models import (
 )
 
 Facing = LimpMembrane | PermeableFacing
-Boundary = PorousLayer | PorousStack | Facing | ResistiveMaterial
+Boundary = PorousBacking | Facing | ResistiveMaterial
 _MODELS = {
     "miki": MikiModel,
     "jca": JCAModel,
@@ -159,7 +160,7 @@ class MaterialProfile:
             if not isinstance(spec, MaterialSpec):
                 raise ValueError(f"{tag} requires a MaterialSpec")
             if tag == "seat_leather" and not isinstance(spec.model, LimpMembrane):
-                raise ValueError("seat_leather requires a limp_membrane over a porous layer")
+                raise ValueError("seat_leather requires a limp_membrane over a porous backing")
             for key in spec.source_ids():
                 if key not in self.sources:
                     raise ValueError(f"{tag} references unknown source {key!r}")
@@ -263,21 +264,24 @@ def _object(value: object, name: str) -> dict[str, Any]:
     return value
 
 
-def _read_model(data: object, *, layer: bool = False) -> Boundary:
+def _read_model(data: object, *, role: Literal["layer", "backing"] | None = None) -> Boundary:
     values = _object(data, "model").copy()
     kind = values.pop("type", None)
     if not isinstance(kind, str) or kind not in _MODELS:
         raise ValueError(f"unknown model type {kind!r}")
-    if layer and not issubclass(_MODELS[kind], PorousLayer):
-        raise ValueError("porous layer or facing backing must be miki, jca or jcal")
-    if issubclass(_MODELS[kind], Facing):
-        values["backing"] = _read_model(values.get("backing"), layer=True)
-    elif _MODELS[kind] is PorousStack:
+    cls = _MODELS[kind]
+    if role == "layer" and not issubclass(cls, PorousLayer):
+        raise ValueError("stack layers must be miki, jca or jcal")
+    if role == "backing" and not issubclass(cls, PorousBacking):
+        raise ValueError("facing backing must be miki, jca, jcal or porous_stack")
+    if issubclass(cls, Facing):
+        values["backing"] = _read_model(values.get("backing"), role="backing")
+    elif cls is PorousStack:
         layers = values.get("layers")
         if not isinstance(layers, list):
             raise ValueError("layers must be a JSON array")
-        values["layers"] = tuple(_read_model(item, layer=True) for item in layers)
-    return _MODELS[kind](**values)
+        values["layers"] = tuple(_read_model(item, role="layer") for item in layers)
+    return cls(**values)
 
 
 def load_material_profile(path: str | Path) -> MaterialProfile:

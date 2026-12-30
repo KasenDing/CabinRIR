@@ -12,6 +12,8 @@ from cabinrir.materials import (
     JCALModel,
     JCAModel,
     LimpMembrane,
+    MaterialProfile,
+    MaterialSource,
     PermeableFacing,
     PorousStack,
     load_material_profile,
@@ -60,6 +62,49 @@ def trim_comparison() -> str:
     return "\n".join(rows)
 
 
+def seat_cutouts(base: MaterialProfile) -> MaterialProfile:
+    """Replace only the seat models. The scattering remains an illustrative assumption."""
+    source = MaterialSource(
+        kind="literature",
+        reference=(
+            "S. K. Jain et al. (2013). Evaluation of Acoustic Performance of Automotive "
+            "Seats by Experimental and Simulation Techniques. Fig. 7 and Tables 2–3. "
+            "https://doi.org/10.4271/2013-26-0105"
+        ),
+        conditions=(
+            "Cutouts in cabin-to-wall order. Rigid backing, moving scrim and impervious "
+            "leather assumed. Restricted to our comparison within Figs. 8–9. "
+            "No installed-seat or phase validation."
+        ),
+        frequency_range_hz=(500, 4000),
+    )
+    cushion = JCAModel(0.95, 8510, 1.54, 105e-6, 105e-6, 0.040)
+    foam = JCAModel(0.99, 17280, 2.79, 186e-6, 187e-6, 0.006)
+    fabric = PermeableFacing(0.0006 * 10, 0.0006 * 50000, PorousStack((foam, cushion)))
+    leather = LimpMembrane(0.0015 * 50, cushion)
+    surfaces = dict(base.surfaces)
+    for tag, model in (("seat_fabric", fabric), ("seat_leather", leather)):
+        surfaces[tag] = replace(
+            surfaces[tag], model=model, model_source="cutouts", backing_source=None
+        )
+    return replace(base, surfaces=surfaces, sources={**base.sources, "cutouts": source})
+
+
+def seat_comparison() -> str:
+    """Evaluate the two cutouts at the same frequencies as the tube plot readings."""
+    profile = seat_cutouts(load_material_profile(EXAMPLE))
+    grid = [500, 1000, 1500, 2000, 3000, 4000]
+    rows = [
+        "| Predicted cutout | 500 Hz | 1 kHz | 1500 Hz | 2 kHz | 3 kHz | 4 kHz |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for tag in ("seat_fabric", "seat_leather"):
+        profile.check_source_bands(tag, grid, include_scattering=False)
+        alpha = profile.surfaces[tag].model.absorption(grid)
+        rows.append(f"| {tag} | " + " | ".join(f"{x:.4f}" for x in alpha) + " |")
+    return "\n".join(rows)
+
+
 def cabin_comparison() -> str:
     """Compare the exposed seat surfaces before and after adding the hatchback driver."""
     from cabinrir.geometry import load_cabin_spec
@@ -67,23 +112,25 @@ def cabin_comparison() -> str:
 
     profile = load_material_profile(EXAMPLE)
     base = load_cabin_spec(EXAMPLE.parents[1] / "vehicles/hatchback.json")
+    profiles = (("Example", profile), ("Cutouts", seat_cutouts(profile)))
     rows = [
-        "| Trim | Seated | Surface (m²) | Seat A (m²) | Driver A (m²) | Total A (m²) | Mean α |",
-        "| --- | --- | ---: | ---: | ---: | ---: | ---: |",
+        "| Models | Trim | Seated | Surface (m²) | Seat A (m²) | Driver A (m²) | Total A (m²) | Mean α |",
+        "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |",
     ]
     for trim, seated in product(("fabric", "leather"), (False, True)):
         spec = replace(base, interior=replace(base.interior, seat_trim_type=trim))
         cabin = build_cabin(spec, seats=True, occupants=seated, seed=37)
         areas = cabin.report.area_by_tag_m2
-        contributions = profile.absorption_areas(areas, [1000])
         surface = sum(areas.values())
-        total = sum(contributions.values())[0]
-        seat = contributions[f"seat_{trim}"][0]
-        driver = contributions["occupant"][0] if seated else 0.0
-        rows.append(
-            f"| {trim} | {'yes' if seated else 'no'} | {surface:.3f} | {seat:.3f} | "
-            f"{driver:.3f} | {total:.3f} | {total / surface:.4f} |"
-        )
+        for name, candidate in profiles:
+            contributions = candidate.absorption_areas(areas, [1000])
+            total = sum(contributions.values())[0]
+            seat = contributions[f"seat_{trim}"][0]
+            driver = contributions["occupant"][0] if seated else 0.0
+            rows.append(
+                f"| {name} | {trim} | {'yes' if seated else 'no'} | {surface:.3f} | "
+                f"{seat:.3f} | {driver:.3f} | {total:.3f} | {total / surface:.4f} |"
+            )
     return "\n".join(rows)
 
 
@@ -216,6 +263,7 @@ if __name__ == "__main__":
     )
     args = parser.parse_args()
     print(panel_comparison())
+    print("\n" + seat_comparison())
     print("\n" + trim_comparison())
     print("\n" + stack_comparison())
     print("\n" + facing_comparison())
