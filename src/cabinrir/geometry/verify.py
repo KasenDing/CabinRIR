@@ -27,10 +27,13 @@ def verify_shell(
     *,
     c0: float = 343.0,
     seats: bool = False,
+    occupants: bool = False,
 ) -> ShellReport:
     """Check the actual triangles without repairing holes or flipping bad normals."""
     if type(seats) is not bool:
         raise ValueError("seats must be a boolean")
+    if type(occupants) is not bool:
+        raise ValueError("occupants must be a boolean")
     if mesh.is_empty or not np.isfinite(mesh.vertices).all():
         raise ValueError("expected a nonempty mesh with finite vertices")
     if not mesh.is_watertight or mesh.euler_number != 2 or mesh.body_count != 1:
@@ -43,7 +46,12 @@ def verify_shell(
     if not 1.5 <= volume <= 7.0:
         raise ValueError(f"enclosed volume {volume:g} m³ is outside [1.5, 7.0] m³")
     expected = SHELL_TAGS
-    if seats:
+    if occupants:
+        if spec.occupants is None:
+            raise ValueError("occupant tags require an occupants section")
+        if any(spec.occupants.occupant_mask):
+            expected = expected | {"occupant"}
+    if seats or occupants:
         if spec.interior is None:
             raise ValueError("seat tags require an interior layout")
         expected = expected | {f"seat_{spec.interior.seat_trim_type}"}

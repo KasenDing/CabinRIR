@@ -27,7 +27,7 @@
     "pillar_width": 0.09
   },
   "occupants": {
-    "occupant_mask": [true, false, false, true],
+    "occupant_mask": [true, true, false, false],
     "occupant_stature": 1.66,
     "head_yaw_deg": 0,
     "head_pitch_deg": 0

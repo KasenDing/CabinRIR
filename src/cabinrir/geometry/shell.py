@@ -124,6 +124,7 @@ def _assemble(
     seed: int,
     c0: float,
     seats: bool = False,
+    occupants: bool = False,
 ) -> CabinShell:
     """Sew the tagged, inward-facing panels and check the mesh against the solid."""
     if type(seed) is not int:
@@ -145,6 +146,7 @@ def _assemble(
             spec.interior,
             spec.minimum_feature_size_m(c0=c0),
             _sill_height(spec.envelope),
+            spec.occupants if occupants else None,
         )
     if not solid.isValid():
         raise ValueError("CadQuery produced an invalid cabin solid")
@@ -160,7 +162,7 @@ def _assemble(
 
     mesh = trimesh.Trimesh(vertices=vertices, faces=triangles, process=False)
     mesh.merge_vertices()
-    report = verify_shell(mesh, tags, spec, c0=c0, seats=seats)
+    report = verify_shell(mesh, tags, spec, c0=c0, seats=seats, occupants=occupants)
     if not isclose(report.volume_m3, solid.Volume(), rel_tol=1e-8):
         raise ValueError("mesh and CadQuery solid volumes disagree")
     return CabinShell(mesh, tuple(tags), report)

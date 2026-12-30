@@ -38,10 +38,10 @@ Interior geometry ([#11](https://github.com/KasenDing/CabinRIR/issues/11)), real
 - [x] Build a dashboard and center console for all five layouts. [Interior tests](../tests/test_interior.py) check displaced air, tagged surface areas, a separate Boolean cut and 100 seeded variations in trim dimensions.
 - [x] Fit individual cushions, reclining backrests and headrests ([#11](https://github.com/KasenDing/CabinRIR/issues/11)). [Seat tests](../tests/test_seats.py) check clearance, displacement, tags and 100 seeded variations across five layouts.
 - [ ] Add pillar recesses and check their clearance to the seats.
-- [ ] Add parametric seated occupant silhouettes (torso + head with yaw/pitch) for occlusion modeling
+- [x] Fit [seated torsos and heads](specs/parametric_cabin_spec.md#seated-occupants) by seat mask, stature, yaw and pitch for geometric occlusion ([#11](https://github.com/KasenDing/CabinRIR/issues/11)).
 - [x] Ship [six synthetic configurations](../configs/vehicles) and run both validation and mesh generation for each in CI.
 - [x] Verify empty shells across [100 seeded variations](../tests/test_shell.py) near the six presets. The sweep varies length, height, both glass angles and coupled cargo depth.
-- [ ] Extend the 100-seed checks to occupied cabins ([#11](https://github.com/KasenDing/CabinRIR/issues/11)).
+- [x] Check [100 occupied configurations](../tests/test_occupants.py) across five layouts, including masks spanning three rows, head rotation, exposed tags and mesh quality.
 
 ## Phase 2 — Causal Acoustic Material Library & Calibration
 

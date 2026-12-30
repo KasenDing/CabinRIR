@@ -4,7 +4,8 @@ from math import atan, ceil, cos, degrees, dist, isclose, radians, sin, tan
 
 import cadquery as cq
 
-from .spec import CabinEnvelope, InteriorSpec, _seat_values
+from .occupants import occupied_seat
+from .spec import CabinEnvelope, InteriorSpec, OccupantSpec, _seat_values
 
 # Distances from the shifted row reference, in meters.
 _FRONT = -0.22
@@ -61,13 +62,19 @@ def _back_rise(env: CabinEnvelope, reference: float, sill: float) -> float:
 
 
 def _seat_solids(
-    env: CabinEnvelope, layout: InteriorSpec, floor: float, sill: float
-) -> list[cq.Solid]:
+    env: CabinEnvelope,
+    layout: InteriorSpec,
+    floor: float,
+    sill: float,
+    occupants: OccupantSpec | None,
+) -> tuple[list[cq.Solid], list[tuple[str, cq.Face]]]:
     """Build seats in row order, from negative to positive Y within each row."""
     count = sum(layout.row_sizes)
     slides = iter(_seat_values("seat_fore_aft_offset", layout.seat_fore_aft_offset, count))
     angles = iter(_seat_values("seatback_recline_deg", layout.seatback_recline_deg, count))
     seats = []
+    surfaces = []
+    cushion = 0.22 * env.cabin_height
     lane = layout.console_width / 2 + _WIDTH / 2 + 0.09
     for row, size in enumerate(layout.row_sizes, start=1):
         reference = getattr(layout, f"row{row}_x")
@@ -84,10 +91,18 @@ def _seat_solids(
             centers = (-0.44, 0.0, 0.44)
         for y in centers:
             x = reference + next(slides)
-            seats.append(
-                _seat(x, y, 0.22 * env.cabin_height, rise, next(angles), layout.headrest_height)
-            )
-    return seats
+            angle = next(angles)
+            seat = _seat(x, y, cushion, rise, angle, layout.headrest_height)
+            if occupants and occupants.occupant_mask[len(seats)]:
+                seat, faces, body = occupied_seat(
+                    seat, occupants, len(seats), cushion, angle, floor
+                )
+                surfaces.extend(("occupant", face) for face in body)
+            else:
+                faces = seat.Faces()
+            surfaces.extend((f"seat_{layout.seat_trim_type}", f) for f in faces if not _on_floor(f))
+            seats.append(seat)
+    return seats, surfaces
 
 
 def split_floor_edges(
@@ -117,9 +132,10 @@ def cut_seats(
     layout: InteriorSpec,
     floor: float,
     sill: float,
+    occupants: OccupantSpec | None,
 ) -> tuple[cq.Shape, list[tuple[str, cq.Face]]]:
     """Keep the original tags everywhere except the floor where the mounts attach."""
-    seats = _seat_solids(env, layout, floor, sill)
+    seats, surfaces = _seat_solids(env, layout, floor, sill, occupants)
     exposed = [(tag, face) for tag, face in panels if not _on_floor(face)]
     boundaries = [(tag, face, face.BoundingBox().wrapped) for tag, face in exposed]
     for index, seat in enumerate(seats, start=1):
@@ -144,8 +160,4 @@ def cut_seats(
     for face in cut.Faces():
         if _on_floor(face):
             exposed.append(("carpet", cq.Face(face.wrapped.Reversed())))
-    for seat in seats:
-        exposed.extend(
-            (f"seat_{layout.seat_trim_type}", f) for f in seat.Faces() if not _on_floor(f)
-        )
-    return cut, exposed
+    return cut, exposed + surfaces

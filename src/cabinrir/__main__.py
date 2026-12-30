@@ -17,9 +17,14 @@ def _build_shell(spec: CabinSpec, args: argparse.Namespace) -> None:
             'Install them with python -m pip install -e ".[geometry]"'
         ) from exc
 
-    if args.interior or args.seats:
-        shell = build_cabin(spec, seed=args.seed, c0=args.c0, seats=args.seats)
-        trim = "dashboard, console and seats" if args.seats else "dashboard and console"
+    if args.interior or args.seats or args.occupants:
+        shell = build_cabin(
+            spec, seed=args.seed, c0=args.c0, seats=args.seats, occupants=args.occupants
+        )
+        if args.occupants:
+            trim = "dashboard, console, seats and configured occupancy"
+        else:
+            trim = "dashboard, console and seats" if args.seats else "dashboard and console"
         label = f"{spec.body_class} with {trim}"
     else:
         shell = build_shell(spec, seed=args.seed, c0=args.c0)
@@ -51,6 +56,11 @@ def main() -> None:
         "--seats",
         action="store_true",
         help="Include separate seats without occupants (implies --interior)",
+    )
+    build.add_argument(
+        "--occupants",
+        action="store_true",
+        help="Fit torsos and heads according to the occupancy mask (implies --seats)",
     )
     build.add_argument("--seed", type=int, default=0, help="Reproducibility seed (default 0)")
     build.add_argument("--c0", type=float, default=343.0, help="Sound speed in m/s (default 343)")
