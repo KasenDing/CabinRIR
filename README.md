@@ -196,7 +196,7 @@ for tag in ("seat_fabric", "seat_leather"):
     print(tag, surface.model.absorption([250, 1000]))
 ```
 
-The [profile notes](docs/specs/material_impedance_spec.md#36-material-profiles) identify the published layer inputs and the illustrative assumptions. These examples have yet to be calibrated to a vehicle.
+The [profile notes](docs/specs/material_impedance_spec.md#36-material-profiles) identify the published layer inputs and the illustrative assumptions. For a repeatable variation, [sample complete constructions](docs/specs/material_impedance_spec.md#4-sampling-material-profiles) from a set of profiles. The examples have yet to be calibrated to a vehicle.
 
 <br />
 
