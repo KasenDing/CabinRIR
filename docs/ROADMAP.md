@@ -83,6 +83,7 @@ The [CPU example](specs/cpu_ray_tracing.md) connects cabin geometry, multichanne
 
 **Goal**: Make CabinRIR directly actionable for automotive AEC, beamforming, ICC, and KWS training.
 
+- [x] Render [linear microphone mixtures](specs/rendering.md) from HDF5 responses and synchronized source tracks. Check direct convolution, gain, delay and physical channel order at 16 and 48 kHz ([#13](https://github.com/KasenDing/CabinRIR/issues/13)).
 - [ ] Multi-device rendering API: overhead/mirror/A-pillar mic arrays, door/dash/headrest speakers, and arbitrary smartphone placements (mount, handheld, lap)
 - [ ] SOFA directivity rendering for human speech mouth patterns and directional microphones
 - [ ] Optional AEC augmentation module: loudspeaker nonlinear distortion (memory polynomial / Wiener–Hammerstein), clipping, and multi-speed road/wind/HVAC noise mixing

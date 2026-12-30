@@ -15,6 +15,7 @@ dev = ["pytest>=8", "ruff>=0.14"]
 yaml = ["PyYAML>=6,<7"]
 materials = ["numpy>=1.24"]
 rir = ["numpy>=1.24", "h5py>=3.10"]
+rendering = ["numpy>=1.24", "h5py>=3.10", "scipy>=1.10"]
 solvers-cpu = [
     "numpy>=1.24",
     "h5py>=3.10",
