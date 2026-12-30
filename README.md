@@ -179,7 +179,7 @@ CabinRIR turns the small size of a car cabin from a modeling headache into a com
   <em><strong>Figure 1.</strong> CabinRIR end-to-end hybrid pipeline (<strong>a</strong>), frequency-domain crossover partition between GPU FDTD wave acoustics and high-frequency ray tracing (<strong>b</strong>), and interior sound-absorption budget by semantic cabin zone (<strong>c</strong>).</em>
 </p>
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the coordinate frame, data contracts (`CabinSpec`, `MaterialSpec`, `RIRTensor`), and crossover alignment rules.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the coordinate frame, data contracts (`CabinSpec`, `MaterialSpec`, `RIRTensor`), and a [two-microphone crossover example](docs/specs/crossover.md#reproduce-a-known-offset) with a known timing offset.
 
 <br />
 
