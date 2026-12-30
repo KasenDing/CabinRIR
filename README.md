@@ -130,7 +130,7 @@ mics = render_microphones(tensor, dry, sample_rate_hz=16000)
 print(mics.shape)  # (2, 17919), including the complete response tail
 ```
 
-Supply one synchronized track per source. The [renderer](docs/specs/rendering.md) sums all paths to each microphone and preserves relative gains and arrival times.
+Supply one synchronized track per source. The [renderer](docs/specs/rendering.md) sums all paths to each microphone and preserves relative gains and arrival times. To simulate driving conditions, [mix a synchronized noise recording](docs/specs/noise.md) at a specified SNR after rendering.
 
 ### Evaluate a porous boundary
 
