@@ -10,9 +10,11 @@ pytest.importorskip("numpy")
 import numpy as np
 
 from cabinrir.materials import (
+    Air,
     JCAModel,
     MaterialBounds,
     MikiModel,
+    PermeableFacing,
     PorousStack,
     load_material_profile,
     sample_material_profile,
@@ -20,6 +22,25 @@ from cabinrir.materials import (
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = runpy.run_path(str(ROOT / "scripts/check_material_evidence.py"))
+
+
+def test_sheet_motion_over_an_air_space() -> None:
+    table = SCRIPT["sheet_comparison"]()
+    assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
+    air = Air()
+    f = np.array([500, 800])
+    foam = MikiModel(16_000, 0.08)
+    # Propagate pressure and velocity from a rigid wall with unit pressure.
+    phase = 2 * np.pi * f * 0.100 / air.c0
+    p, u = np.cos(phase), 1j * np.sin(phase) / air.z0
+    for name, mass, resistance in (("3501BD", 0.050, 202.1), ("RW2250", 0.250, 1350)):
+        textile = PermeableFacing(mass, resistance, foam)
+        sheet = textile.surface_impedance(f) - foam.surface_impedance(f)
+        for label, z in (("Fixed", resistance), ("Free", sheet)):
+            # Sheet dissipation divided by forward power. The air space is lossless.
+            forward = (p + (z + air.z0) * u) / 2
+            energy = np.real(z) * air.z0 * abs(u / forward) ** 2
+            assert f"| {name} | {label} | {energy[0]:.4f} | {energy[1]:.4f} |" in table
 
 
 def test_panel_predictions() -> None:

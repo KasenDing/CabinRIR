@@ -1,6 +1,6 @@
 # Material evidence for cabin surfaces
 
-The [material example](../../configs/materials/illustrative_cabin.json) uses published inputs for individual layers. These checks cover roof and floor constructions, [two commercial trims](#two-commercial-automotive-trims), [layer order](#layer-order-in-automotive-absorbers), [woven covers](#woven-fabric-on-recycled-foam), [seat facing mass](#automotive-synthetic-leather), a jute felt spectrum and [airflow through clothing](#scarf-airflow-and-the-occupant-layer).
+The [material example](../../configs/materials/illustrative_cabin.json) uses published inputs for individual layers. These checks cover roof and floor constructions, [two commercial trims](#two-commercial-automotive-trims), [layer order](#layer-order-in-automotive-absorbers), [woven covers](#woven-fabric-on-recycled-foam), [seat facing mass](#automotive-synthetic-leather), a jute felt spectrum, [scarf airflow](#scarf-airflow-and-the-occupant-layer) and [worn clothing](#worn-clothing-and-the-occupant-layer).
 
 The [complex impedance checks](TUBE_IMPEDANCE.md) use separate foam and fiber samples to test mounting and phase. One stack is algebraically linked to other columns. Its close agreement cannot establish independent validation.
 
@@ -307,3 +307,55 @@ Run `python scripts/check_material_evidence.py` to reproduce the comparison offl
 | Synthetic occupant | 0.025 | 300 | 12,000 (input) |
 
 The synthetic layer has about **5.3 times** the specific resistance of the scarf despite the similar numerical resistivities. One flow speed cannot establish static resistivity for Miki. The experiment supplies no worn thickness, air gap, body contact conditions or complex acoustic impedance. It cannot validate the 25 mm layer or set clothing sampling bounds.
+
+## Worn clothing and the occupant layer
+
+### What a textile coupon measures
+
+I. Salopek Čubrić et al. (2022), [*Material and Structural Functionalization of Knitted Fabrics for Sportswear*](https://doi.org/10.3390/ma15093306), Sections 3.1–3.2 and Tables 2, 4 and 6 ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). The authors let the knits relax for 48 hours and measured thickness under a 20 g/cm² load (ISO 5084). They measured flow at 50 Pa (ISO 9237). Y5 used a quarter of the other samples’ test area.
+
+Run `python scripts/check_material_evidence.py` with the `materials` extra. The [calculation](../../scripts/_apparel.py) pairs each yarn with each structure (SP, SM, ST, DP, DM). For each coupon, divide the reported flow in L/min by 60,000 and by the test area in m² to get velocity *v* in m/s. Calculate *R* = 50 Pa / *v* and divide by thickness *h* in meters before taking each range. The synthetic row uses σ*h*.
+
+| Yarn at 50 Pa | Area (cm²) | Mass (kg/m²) | Thickness (mm) | Speed (m/s) | R (Pa·s/m) | R/h (Pa·s/m²) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Y1 cotton | 20 | 0.26038–0.43340 | 1.23–1.92 | 0.643–1.718 | 29.11–77.78 | 18,900–43,211 |
+| Y2 wool | 20 | 0.23819–0.45385 | 0.98–2.00 | 0.552–1.611 | 31.04–90.63 | 16,778–60,981 |
+| Y3 PAN | 20 | 0.23373–0.45936 | 1.22–2.28 | 0.432–0.922 | 54.22–115.74 | 30,461–62,443 |
+| Y4 wool/PAN | 20 | 0.23420–0.47154 | 1.00–2.06 | 0.541–1.624 | 30.79–92.45 | 16,292–47,551 |
+| Y5 PA | 5 | 0.09268–0.23154 | 0.58–1.70 | 3.034–4.876 | 10.25–16.48 | 7,325–17,728 |
+| Synthetic occupant (input) | — | — | 25 | — | 300 | 12,000 |
+
+The 25 mm synthetic layer is about 11 times as thick as the thickest knit. Its specific resistance is 2.6 times the highest apparent value. The velocities here also exceed the [scarf test](#scarf-airflow-and-the-occupant-layer) velocity. A single pressure setting gives no low-speed limit for use as static flow resistivity.
+
+### What changes in a driving posture
+
+E. Mert, A. Psikuta, M.-A. Bueno and R. M. Rossi (2017), [*The effect of body postures on the distribution of air gap thickness and contact area*](https://doi.org/10.1007/s00484-016-1217-9), pp. 365–369, Tables 1–2 and Fig. 2g. The authors compared dressed and undressed manikin scans over four repetitions. Driving posture U5 sets elbow and hip angles to 120° and 110°. Fig. 2g gives the following approximate mean **abdominal gaps**.
+
+| Garment | Fabric thickness | U5 gap |
+| --- | ---: | ---: |
+| Regular or loose jersey T-shirt, 186 g/m² | 0.83 mm | about 7 mm |
+| Loose cotton twill jacket, 345 g/m² | 1.13 mm | about 15–16 mm |
+
+The jacket gap is about 23 mm when standing (U1). The chair obscures the seated back and buttocks. A regional distance to cloth cannot supply a uniform porous thickness. These garments differ from the knits above, and the scans give no impedance.
+
+### Does the sheet move in the tube?
+
+S. Sakamoto, R. Iizuka, T. Nozawa and M. Vašina (2022), [*Effect of Sheet Vibration on the Theoretical Analysis and Experimentation of Nonwoven Fabric Sheet with Back Air Space*](https://doi.org/10.3390/ma15113840), Sections 2.1–2.2, Table 1 and Fig. 6b,f ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). These **nonwovens** are separate from both garment studies. Select the lightest and heaviest sheets. The 0.19 mm polyester 3501BD has mass 0.050 kg/m² and resistance 202.1 Pa·s/m. The 0.82 mm polypropylene RW2250 has mass 0.250 kg/m² and resistance 1350 Pa·s/m. Resistance was measured at 0.040 m/s.
+
+The normal-incidence tube used a 100 mm rear air space and covered 50–1600 Hz. For the [calculation](../../scripts/check_material_evidence.py), add the impedance of a rigidly terminated lossless air space, −*jZ*₀ cot(ω × 0.100 m / *c*₀), to either the resistance alone or the [moving sheet](../specs/material_impedance_spec.md#permeable-woven-facing) term. Use `Air()` and compute 1 − |*R*|² from the pressure reflection coefficient. This tests the sheet term separately from any foam.
+
+| Sheet | Motion | Predicted at 500 Hz | Predicted at 800 Hz |
+| --- | --- | ---: | ---: |
+| 3501BD | Fixed | 0.6971 | 0.8780 |
+| 3501BD | Free | 0.4377 | 0.6991 |
+| RW2250 | Fixed | 0.6950 | 0.7171 |
+| RW2250 | Free | 0.8787 | 0.7008 |
+
+The solid and dashed black curves give the following approximate absorption values. Allow about 0.02 for reading the plot.
+
+| Sheet | At 500 Hz, supported / unsupported | At 800 Hz, supported / unsupported |
+| --- | ---: | ---: |
+| 3501BD | 0.77 / 0.50 | 0.94 / 0.71 |
+| RW2250 | 0.65 / 0.92 | 0.69 / 0.80 |
+
+At 500 Hz the model reproduces the opposite directions of change for these two sheets. At 800 Hz it misses the increase for RW2250. The support has 73% open area and its own feature near 650 Hz. Neither idealization captures support dynamics or fabric tension. A worn assembly still needs paired airflow, motion, local spacing and acoustic measurements before it can replace the illustrative occupant or define sampling bounds.
