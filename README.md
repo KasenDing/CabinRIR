@@ -89,6 +89,8 @@ python -m cabinrir build-shell configs/vehicles/hatchback.json --occupants
 
 The synthetic hatchback encloses 3.315 m³ empty, 2.784 m³ with the dashboard and console, and 2.552 m³ with all five seats installed. With `--occupants`, the [configured driver](docs/specs/parametric_cabin_spec.md#seated-occupants) leaves 2.509 m³ of air. These meshes omit footwells, pillars and limbs.
 
+For wave solver development, [export the mesh and point locations to PFFDTD JSON](docs/specs/pffdtd_scene.md) with the same geometry installation. Wave execution remains planned.
+
 ### Simulate two microphones on CPU
 
 Use Python 3.12 and run the [hatchback example](scripts/simulate_hatchback.py) from the repository root. Each run creates a new file. The second run adds the driver between the source and the first microphone.

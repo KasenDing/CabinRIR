@@ -55,6 +55,8 @@ The [reader and writer](../src/cabinrir/solvers/rir_tensor.py) use the optional 
 
 ## 4. Hybrid Crossover & Reciprocity Strategy
 
+The [PFFDTD scene exporter](specs/pffdtd_scene.md) writes verified inward meshes and ordered source and receiver positions for the upstream geometry reader. It runs independently of PFFDTD. Voxelization, passive boundary files and wave execution remain planned.
+
 ### 4.1 Crossover Frequency Selection
 
 - **Default target crossover**: *f*<sub>c</sub> ∈ [1.5 kHz, 4.0 kHz], comfortably above the 300–600 Hz cabin Schroeder frequency so all modal resonances and major seat/headrest diffraction stay inside the wave solver.
