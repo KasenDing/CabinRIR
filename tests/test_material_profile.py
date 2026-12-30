@@ -1,4 +1,4 @@
-"""Profiles bind every surface to a validated boundary and two provenance records."""
+"""Profiles preserve the origins of each boundary, its layers and scattering."""
 
 import json
 from dataclasses import replace
@@ -36,9 +36,15 @@ def test_example_and_round_trip(tmp_path: Path) -> None:
         assert np.all(np.isfinite(z) & (z.real >= 0))
         assert np.all((0 <= alpha) & (alpha <= 1))
 
-    leather = profile.surfaces["seat_leather"].model
+    seat = profile.surfaces["seat_leather"]
+    facing = profile.sources[seat.model_source]
+    assert facing.kind == "literature" and "10.3390/ma17051076" in facing.reference
+    assert seat.backing_source == "trim" == profile.surfaces["seat_fabric"].model_source
+    assert profile.sources[seat.backing_source].kind == "illustrative"
+    leather = seat.model
     fabric = profile.surfaces["seat_fabric"].model
     assert isinstance(leather, LimpMembrane) and leather.backing == fabric
+    assert leather.surface_mass == 0.765
     assert leather.absorption([250])[0] > fabric.absorption([250])[0]
     assert leather.absorption([1000])[0] < fabric.absorption([1000])[0]
     with pytest.raises(ValueError, match="Miki"):
@@ -57,6 +63,23 @@ def test_layer_inputs_keep_units_and_sources() -> None:
     assert foam.model.absorption([1000])[0] == pytest.approx(0.4779335530181671)
 
 
+def test_legacy_assembly_source_round_trip(tmp_path: Path) -> None:
+    data = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    seat = data["surfaces"]["seat_leather"]
+    seat["model_source"] = seat.pop("backing_source")
+    seat["model"]["surface_mass"] = 0.5
+    path = tmp_path / "legacy.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    profile = load_material_profile(path)
+    leather = profile.surfaces["seat_leather"]
+    assert leather.model_source == "trim" and leather.backing_source is None
+    assert profile.to_dict() == data
+    seat["model"] = {"type": "resistive", "resistance": 200}
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match="seat_leather requires a limp_membrane"):
+        load_material_profile(path)
+
+
 def test_jcal_profile_round_trip(tmp_path: Path) -> None:
     data = json.loads(EXAMPLE.read_text(encoding="utf-8"))
     surfaces = data["surfaces"]
@@ -68,7 +91,7 @@ def test_jcal_profile_round_trip(tmp_path: Path) -> None:
     profile = load_material_profile(path)
     fabric = profile.surfaces["seat_fabric"].model
     assert isinstance(fabric, JCALModel)
-    assert profile.surfaces["seat_leather"].model == LimpMembrane(0.5, fabric)
+    assert profile.surfaces["seat_leather"].model == LimpMembrane(0.765, fabric)
     assert profile.to_dict() == data
 
 
@@ -109,6 +132,11 @@ def test_every_tag_is_required(tmp_path: Path, tag: str) -> None:
         ("surfaces", False, "surfaces"),
         ("surfaces.headliner.model_source", "missing", "unknown source"),
         ("surfaces.occupant.scattering_source", "missing", "unknown source"),
+        ("surfaces.seat_leather.backing_source", "missing", "unknown source"),
+        ("surfaces.seat_leather.backing_source", None, "backing_source"),
+        ("surfaces.seat_leather.backing_source", "", "backing_source"),
+        ("surfaces.seat_leather.backing_source", " ", "backing_source"),
+        ("surfaces.seat_fabric.backing_source", "trim", "backing_source.*limp_membrane"),
         ("surfaces.carpet.scattering", 0.09999, "scattering"),
         ("surfaces.carpet.scattering", 1.001, "scattering"),
         ("surfaces.carpet.scattering", True, "scattering"),
@@ -121,7 +149,6 @@ def test_every_tag_is_required(tmp_path: Path, tag: str) -> None:
         ("surfaces.door_panel.model.alpha", 0.1, "alpha"),
         ("surfaces.seat_leather.model.backing.type", "limp_membrane", "backing"),
         ("surfaces.seat_leather.model.backing.thickness", 0, "thickness"),
-        ("surfaces.seat_leather.model", {"type": "resistive", "resistance": 200}, "seat_leather"),
     ],
 )
 def test_reject_invalid_profile(tmp_path: Path, field: str, value: object, message: str) -> None:

@@ -137,6 +137,8 @@ At 250 Hz this gives *Z*ₙ ≈ (452.82 − 31.46*j*) Pa·s/m and α ≈ 0.997. 
 
 Each surface has a `model`, a dimensionless high-frequency `scattering` fraction in [0.1, 1], and two source IDs, `model_source` and `scattering_source`. Model objects use `type` and the SI parameter names below. The loader rejects duplicate keys, unknown fields and incomplete records.
 
+A `limp_membrane` surface can also include `backing_source`. When present, `model_source` identifies the facing mass and `backing_source` identifies the porous cushion. Put both IDs on the surface, outside the nested model. When omitted, `model_source` covers the entire boundary and the serialized profile keeps its original two source fields. Leave out unused fields. A backing ID on any other boundary, a null value or an unresolved ID is invalid. Sampling preserves all source records with the construction.
+
 | Type | Required inputs |
 | :--- | :--- |
 | `resistive` | `resistance` (Pa·s/m) |
@@ -158,14 +160,15 @@ Use `profile.surfaces[tag]` directly with the tags in `CabinShell.tags`. `profil
 
 #### What the example establishes
 
-The example combines two published sets of layer inputs with synthetic trim. All absorption values below are **new rigid-backed calculations** at normal incidence using the air in Section 3.2.
+The example combines published layer inputs and facing mass with synthetic trim. All absorption values below are **new rigid-backed calculations** at normal incidence using the air in Section 3.2.
 
 | Input | Evidence and assumptions |
 | :--- | :--- |
 | Headliner | [Yang et al., Table 1, sample 12](https://pmc.ncbi.nlm.nih.gov/articles/PMC7569921/#polymers-12-02098-t001) measured a 14.27 mm polyester panel with σ = 14,989 ± 285 Pa·s/m². The example uses the central value. Its 1 kHz prediction is α ≈ 0.165. The study used an anechoic termination for its tube experiment. The headliner placement here is illustrative. |
 | Floor | [Cai et al., Table 1](https://pmc.ncbi.nlm.nih.gov/articles/PMC13514224/#materials-19-03490-t001) gives a consistent set of five JCA inputs for a 30 mm polyurethane layer in a commercial cab study. The standalone foam predicts α ≈ 0.478 at 1 kHz. The study's composite experiment also included a resonator. Its damping loss factor is a separate quantity from scattering. |
+| Seat facing | [Li et al., Table 2](../context/MATERIAL_CHECKS.md#automotive-synthetic-leather) measured 0.765 kg/m² for a complete PVC synthetic leather. The illustrative membrane and cushion give α ≈ 0.045 at 1 kHz. Only the mass comes from this study. |
 | Scattering | [Pinardi et al., Section VI.A](https://doi.org/10.1109/I3DA48870.2021.9610977) assumed *s* = 0.10 in a car simulation. We apply that assumption to seats, glass, roof, dashboard and doors. It supplies no measured scattering data or distinction between seat coverings. Floor and occupant values are illustrative. |
-| Other inputs | Seat foam, membrane mass, hard surface resistances and clothing are synthetic. The values exercise the model interfaces and require independent evidence before calibration or use as automotive defaults. |
+| Other inputs | Seat foam, hard surface resistances and clothing are synthetic. The values exercise the model interfaces and require independent evidence before calibration or use as automotive defaults. |
 
 ### 3.7 CPU solver band coverage
 

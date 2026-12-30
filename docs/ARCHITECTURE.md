@@ -40,7 +40,7 @@ The full contract covers the following inputs.
 
 ### 3.2 `MaterialProfile` and `MaterialSpec` (Causal Boundary Physics)
 
-The [profile loader](specs/material_impedance_spec.md#36-material-profiles) maps each surface tag to a `MaterialSpec`. It records separate sources for the boundary model and scattering coefficient. Geometry and material profiles share the [same tags](../src/cabinrir/surfaces.py) without importing each other's optional dependencies.
+The [profile loader](specs/material_impedance_spec.md#36-material-profiles) maps each surface tag to a `MaterialSpec`. It records separate sources for the boundary model and scattering coefficient. A membrane can cite its facing mass and porous backing independently. Geometry and material profiles share the [same tags](../src/cabinrir/surfaces.py) without importing each other's optional dependencies.
 
 - **Wave-domain inputs** include Miki, JCA and JCAL layers, a limp membrane on a porous backing, and resistive surfaces. Measured complex impedance curves and passive pole-residue fitting for FDTD are planned.
 - **High-frequency inputs** include normal-incidence absorption α(*f*) derived from the same impedance, plus a scattering fraction 0.1 ≤ *s* ≤ 1. The current profile format uses one scattering value per surface.

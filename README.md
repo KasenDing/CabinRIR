@@ -187,7 +187,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the coordinate frame, data 
 
 The [six example files](configs/vehicles) cover a sedan, hatchback, SUV, three-row MPV, pickup and coupe. The sedan retains the original envelope-only format. The other five demonstrate optional interior, occupant and transducer inputs.
 
-The [seven-zone material example](configs/materials/illustrative_cabin.json) covers every mesh tag and both seat trims. With the `materials` extra installed, you can inspect the role of a leather facing on the same foam.
+The [seven-zone material example](configs/materials/illustrative_cabin.json) covers every mesh tag and both seat trims. With the `materials` extra installed, you can compare bare illustrative foam with a membrane on that foam. The [synthetic leather study](docs/context/MATERIAL_CHECKS.md#automotive-synthetic-leather) supplies the facing mass only.
 
 ```python
 from cabinrir.materials import load_material_profile

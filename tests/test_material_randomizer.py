@@ -39,10 +39,10 @@ FREQUENCIES = (250.0, 1000.0, 8000.0)
 
 
 def _candidate(i: int) -> MaterialProfile:
-    # Deliberately reuse both source IDs across candidates with different records.
+    # The occupant and seat backing may draw different records with the same local ID.
     sources = {
         key: MaterialSource(kind="illustrative", reference=f"{key} {i}", conditions="synthetic")
-        for key in ("layer", "scatter")
+        for key in ("layer", "foam", "scatter")
     }
     foam = JCALModel(0.96, 14000 + i * 1000, 1.1, 100e-6, 200e-6, 0.08, 2e-9)
     models = {
@@ -55,7 +55,11 @@ def _candidate(i: int) -> MaterialProfile:
     models["seat_leather"] = LimpMembrane(0.3 + i / 10, MikiModel(12000, 0.05) if i else foam)
     surfaces = {
         tag: MaterialSpec(
-            model=model, scattering=0.2 + i / 2, model_source="layer", scattering_source="scatter"
+            model=model,
+            scattering=0.2 + i / 2,
+            model_source="foam" if tag == "occupant" else "layer",
+            backing_source="foam" if tag == "seat_leather" else None,
+            scattering_source="scatter",
         )
         for tag, model in models.items()
     }
@@ -71,6 +75,7 @@ def _construction(profile: MaterialProfile, tag: str) -> tuple:
         spec.model,
         spec.scattering,
         profile.sources[spec.model_source],
+        profile.sources[spec.backing_source] if spec.backing_source is not None else None,
         profile.sources[spec.scattering_source],
     )
 

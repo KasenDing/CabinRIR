@@ -88,11 +88,12 @@ def sample_material_profile(seed: int, *, bounds: MaterialBounds) -> MaterialPro
         prefix = f"p{index}."
         for tag in tags:
             spec = profile.surfaces[tag]
-            for key in (spec.model_source, spec.scattering_source):
+            for key in spec.source_ids():
                 sources[prefix + key] = profile.sources[key]
             surfaces[tag] = replace(
                 spec,
                 model_source=prefix + spec.model_source,
                 scattering_source=prefix + spec.scattering_source,
+                backing_source=prefix + spec.backing_source if spec.backing_source else None,
             )
     return MaterialProfile(sources=sources, surfaces=surfaces)

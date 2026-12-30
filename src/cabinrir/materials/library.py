@@ -49,6 +49,7 @@ class MaterialSpec:
     scattering: float
     model_source: str
     scattering_source: str
+    backing_source: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.model, Boundary):
@@ -57,6 +58,15 @@ class MaterialSpec:
             raise ValueError("scattering must be a number in [0.1, 1]")
         _text(self.model_source, "model_source")
         _text(self.scattering_source, "scattering_source")
+        if self.backing_source is not None:
+            _text(self.backing_source, "backing_source")
+            if not isinstance(self.model, LimpMembrane):
+                raise ValueError("backing_source requires a limp_membrane")
+
+    def source_ids(self) -> tuple[str, ...]:
+        """The model source covers the entire assembly unless a backing source is given."""
+        ids = (self.model_source, self.scattering_source)
+        return ids if self.backing_source is None else (*ids, self.backing_source)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -84,7 +94,7 @@ class MaterialProfile:
                 raise ValueError(f"{tag} requires a MaterialSpec")
             if tag == "seat_leather" and not isinstance(spec.model, LimpMembrane):
                 raise ValueError("seat_leather requires a limp_membrane over a porous layer")
-            for key in (spec.model_source, spec.scattering_source):
+            for key in spec.source_ids():
                 if key not in self.sources:
                     raise ValueError(f"{tag} references unknown source {key!r}")
         # Snapshot input dictionaries so a caller cannot invalidate an existing profile.
@@ -101,6 +111,7 @@ class MaterialProfile:
                     "scattering": spec.scattering,
                     "model_source": spec.model_source,
                     "scattering_source": spec.scattering_source,
+                    **({"backing_source": spec.backing_source} if spec.backing_source else {}),
                 }
                 for tag, spec in self.surfaces.items()
             },
@@ -151,6 +162,8 @@ def load_material_profile(path: str | Path) -> MaterialProfile:
         try:
             fields = _object(data, "surface").copy()
             model = _read_model(fields.pop("model", None))
+            if "backing_source" in fields and fields["backing_source"] is None:
+                raise ValueError("omit backing_source or specify a source ID")
             surfaces[tag] = MaterialSpec(model=model, **fields)
         except (TypeError, ValueError) as exc:
             raise ValueError(f"surfaces.{tag}: {exc}") from exc
