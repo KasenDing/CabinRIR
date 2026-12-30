@@ -1,0 +1,93 @@
+"""Check profile-to-energy conversion without a ray tracer or CAD installation."""
+
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("numpy")
+import numpy as np
+
+from cabinrir.materials import (
+    Air,
+    JCAModel,
+    LimpMembrane,
+    MaterialProfile,
+    MikiModel,
+    load_material_profile,
+)
+from cabinrir.solvers.energy_bands import resolve_profile_bands
+
+EXAMPLE = Path(__file__).resolve().parents[1] / "configs/materials/illustrative_cabin.json"
+CENTERS = [125, 250, 500, 1000, 2000, 4000, 8000]
+
+
+@pytest.fixture
+def profile() -> MaterialProfile:
+    return load_material_profile(EXAMPLE)
+
+
+@pytest.mark.parametrize("rate,centers", [(16000, CENTERS), (48000, [*CENTERS, 16000])])
+@pytest.mark.parametrize("trim", ["seat_fabric", "seat_leather"])
+def test_native_bands_and_air(
+    profile: MaterialProfile, rate: int, centers: list[int], trim: str
+) -> None:
+    surfaces = dict(profile.surfaces)
+    foam = JCAModel(0.96, 16_000, 1.1, 100e-6, 200e-6, 0.08)
+    seat = foam if trim == "seat_fabric" else LimpMembrane(0.5, foam)
+    surfaces[trim] = replace(surfaces[trim], model=seat, scattering=0.45)
+    synthetic = replace(profile, surfaces=surfaces)
+    air = Air(c0=350, rho0=1.18)
+    tags = [trim, "door_panel", "carpet", trim]
+    table = resolve_profile_bands(synthetic, tags, rate, air=air)
+    assert set(table) == set(tags)
+    for tag, row in table.items():
+        spec = surfaces[tag]
+        assert set(row) == {"absorption", "scattering"}
+        assert row["scattering"] == [spec.scattering] * len(centers)
+        assert isinstance(row["absorption"], list)
+        np.testing.assert_allclose(row["absorption"], spec.model.absorption(centers, air=air))
+
+
+@pytest.mark.parametrize("rate", [16000, 48000])
+@pytest.mark.parametrize("trim", ["seat_fabric", "seat_leather"])
+def test_all_unsupported_used_bands(profile: MaterialProfile, rate: int, trim: str) -> None:
+    with pytest.raises(ValueError) as caught:
+        resolve_profile_bands(profile, ["carpet", trim, "headliner", trim], rate)
+    message = str(caught.value)
+    for tag in (trim, "headliner"):
+        failures = [line for line in message.splitlines() if tag in line]
+        assert sum("125 Hz" in line for line in failures) == 1
+        assert sum("16000 Hz" in line for line in failures) == (1 if rate == 48000 else 0)
+    for tag in profile.surfaces.keys() - {trim, "headliner"}:
+        assert tag not in message
+
+
+def test_occupant_only_needs_its_own_bands(profile: MaterialProfile) -> None:
+    table = resolve_profile_bands(profile, ["occupant"], 16000)
+    expected = profile.surfaces["occupant"].model.absorption(CENTERS)
+    np.testing.assert_allclose(table["occupant"]["absorption"], expected)
+    with pytest.raises(ValueError) as caught:
+        resolve_profile_bands(profile, ["occupant"], 48000)
+    message = str(caught.value)
+    assert "occupant" in message and "16000 Hz" in message and "125 Hz" not in message
+
+
+@pytest.mark.parametrize("sigma,endpoint", [(12_500, 125), (8_000, 8000)])
+@pytest.mark.parametrize("trim", ["seat_fabric", "seat_leather"])
+def test_open_miki_endpoints(
+    profile: MaterialProfile, sigma: int, endpoint: int, trim: str
+) -> None:
+    surfaces = dict(profile.surfaces)
+    foam = MikiModel(sigma, 0.08)
+    model = foam if trim == "seat_fabric" else LimpMembrane(0.5, foam)
+    surfaces[trim] = replace(surfaces[trim], model=model)
+    with pytest.raises(ValueError) as caught:
+        resolve_profile_bands(replace(profile, surfaces=surfaces), [trim], 16000)
+    assert trim in str(caught.value) and f"{endpoint} Hz" in str(caught.value)
+
+
+@pytest.mark.parametrize("tags,rate", [([], 16000), (["unknown"], 16000), (["carpet"], 44100)])
+def test_invalid_inputs(profile: MaterialProfile, tags: list[str], rate: int) -> None:
+    with pytest.raises(ValueError):
+        resolve_profile_bands(profile, tags, rate)

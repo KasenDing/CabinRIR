@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from dataclasses import asdict
 from sys import float_info
 from threading import Lock
 
@@ -10,7 +11,9 @@ import pyroomacoustics as pra
 import trimesh
 from numpy.typing import ArrayLike, NDArray
 
+from ..materials import Air, MaterialProfile
 from ..surfaces import SURFACE_TAGS
+from .energy_bands import octave_centers, resolve_profile_bands
 from .rir_tensor import RIRTensor
 
 _PRA_LOCK = Lock()
@@ -119,7 +122,7 @@ def simulate_rir(
     vertices: ArrayLike,
     faces: ArrayLike,
     tags: Sequence[str],
-    materials: Mapping[str, Mapping[str, ArrayLike]],
+    materials: MaterialProfile | Mapping[str, Mapping[str, ArrayLike]],
     source_positions: ArrayLike,
     receiver_positions: ArrayLike,
     *,
@@ -132,14 +135,13 @@ def simulate_rir(
 ) -> RIRTensor:
     """Trace from source to receiver using inward triangles and native octave energy bands.
 
-    Positions and vertices are rows of XYZ coordinates in meters. Each tag maps to
-    absorption and scattering from 125 Hz through 8 kHz (16 kHz at a 48 kHz rate).
+    Positions and vertices are rows of XYZ coordinates in meters. Supply a material
+    profile or a complete energy table from 125 Hz to 8 kHz (16 kHz at a 48 kHz rate).
     See docs/specs/cpu_ray_tracing.md for timing, random state and limitations.
     """
     if type(seed) is not int or seed < 0:
         raise ValueError("seed must be a nonnegative integer")
-    if type(sample_rate_hz) is not int or sample_rate_hz not in (16000, 48000):
-        raise ValueError("sample_rate_hz must be 16000 or 48000")
+    centers = octave_centers(sample_rate_hz)
     if type(n_rays) is not int or n_rays <= 0:
         raise ValueError("n_rays must be a positive integer")
     for name, value in (
@@ -156,8 +158,16 @@ def simulate_rir(
         isinstance(t, str) and t in SURFACE_TAGS for t in tags
     ):
         raise ValueError("expected one known surface tag per triangle")
-    centers = [125 * 2**i for i in range(7 if sample_rate_hz == 16000 else 8)]
-    table = _materials(tags, materials, len(centers))
+    material_spec: dict[str, object] = {"center_frequencies_hz": centers}
+    if isinstance(materials, MaterialProfile):
+        air = Air(c0=c0)
+        table = resolve_profile_bands(materials, tags, sample_rate_hz, air=air)
+        material_spec.update(
+            profile=materials.to_dict(), air=asdict(air), evaluation="normal_incidence_at_centers"
+        )
+    else:
+        table = _materials(tags, materials, len(centers))
+    material_spec["surfaces"] = table
     sources = _xyz(source_positions, "source_positions")
     receivers = _xyz(receiver_positions, "receiver_positions")
     distances = np.linalg.norm(sources[:, None, :] - receivers[None, :, :], axis=2)
@@ -219,7 +229,7 @@ def simulate_rir(
                 "faces": mesh.faces.tolist(),
                 "tags": list(tags),
             },
-            "material_spec": {"center_frequencies_hz": centers, "surfaces": table},
+            "material_spec": material_spec,
             "source_positions": sources.tolist(),
             "receiver_positions": receivers.tolist(),
             "direction": "forward",

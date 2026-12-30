@@ -37,7 +37,7 @@ For boundary models, install NumPy and run the [numerical reference checks](docs
 
 ```bash
 python -m pip install -e ".[dev,materials]"
-python -m pytest tests/test_materials.py tests/test_material_profile.py
+python -m pytest tests/test_materials.py tests/test_material_profile.py tests/test_energy_bands.py
 ```
 
 For [RIRTensor storage](docs/specs/rir_tensor.md), run the HDF5 checks without a solver.

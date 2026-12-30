@@ -63,9 +63,8 @@ The [integration test](../../tests/test_cpu_cabin.py) isolates line of sight wit
   The backend extends the outer bands to DC and Nyquist. The 8 kHz entry
   at 16 kHz sampling is a truncated edge band. The [decay metrics](rir_metrics.md)
   use only complete octaves and stop at 4 kHz at that rate.
-  Supply a complete table. The adapter does no band extrapolation.
-  The [illustrative profile](material_impedance_spec.md#36-material-profiles)
-  includes Miki layers whose valid interval excludes some required centers.
+  Supply a complete table or a [material profile](#using-a-material-profile).
+  The adapter does no band extrapolation.
 - Keep all points strictly inside the cavity and each source outside every
   receiver sphere. The receiver radius controls ray collection. Choose it
   small enough to fit within the local wall clearances. The adapter rejects
@@ -74,6 +73,43 @@ The [integration test](../../tests/test_cpu_cabin.py) isolates line of sight wit
 - The default `sample_rate_hz` is 16000, `c0` is 343 m/s, `n_rays` is 2048
   per source, `receiver_radius_m` is 0.08 m and `duration_s` is 0.12 s.
   These parameters are intended for a small CPU experiment.
+
+## Using a material profile
+
+Pass a validated `MaterialProfile` directly as the `materials` argument of
+`simulate_rir`. The adapter evaluates only the tags present in the mesh,
+using `Air(c0=c0)` with the same sound speed as the solver. It stores the
+complete profile with its sources, the air parameters, the evaluation
+convention and the resolved energy table in `metadata["material_spec"]`.
+An explicit energy table still works without a profile.
+
+To inspect coverage before tracing, install the `materials` extra and use
+the [band converter](../../src/cabinrir/solvers/energy_bands.py). This example
+uses the illustrative floor and door surfaces.
+
+```python
+from cabinrir.materials import load_material_profile
+from cabinrir.solvers.energy_bands import resolve_profile_bands
+
+profile = load_material_profile("configs/materials/illustrative_cabin.json")
+table = resolve_profile_bands(profile, ["door_panel", "carpet"], 16000)
+print(table["carpet"]["absorption"])
+```
+
+For a generated cabin, replace the tag list with `cabin.tags`. The converter
+reports all unsupported tag and frequency pairs together. Each coefficient
+is the normal-incidence absorption at the nominal center. This approximation
+omits angular dependence, integration across the passband and reflection phase.
+Scattering uses the profile's scalar fraction across all centers.
+
+The [illustrative profile](material_impedance_spec.md#36-material-profiles)
+cannot cover a full cabin at these rates. At 125 Hz both seat options and the
+headliner fall outside their Miki intervals. At 48 kHz sampling, 16 kHz is
+also out of range for these surfaces and the occupant. A single Miki layer
+can never cover both 125 Hz and 16 kHz because their ratio of 128 exceeds
+the model's open validity span of 100. A limp membrane inherits the bounds of
+its backing. Use inputs validated over the required bands. Keep the original
+complex impedance model for wave calculations.
 
 ## Timing and reproducibility
 
