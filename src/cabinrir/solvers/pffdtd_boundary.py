@@ -11,9 +11,9 @@ from pathlib import Path
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
-from scipy.optimize import least_squares, nnls
 
 from ..materials import Air, MaterialProfile, ResistiveMaterial
+from ..materials._fit import fit_branches, reflection
 from ..materials.library import Boundary, _model_dict
 from ._arrays import finite_numbers
 
@@ -42,10 +42,6 @@ def _check_inputs(
 def _frequency(f: RealArray, dt: float) -> ComplexArray:
     # The trapezoidal boundary recurrence uses s = (2/T) (z-1)/(z+1).
     return (2j / dt) * np.tan(np.pi * f * dt)
-
-
-def _reflect(y: ComplexArray) -> ComplexArray:
-    return (1 - y) / (1 + y)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -109,7 +105,7 @@ class BoundaryFit:
             raise ValueError("expected a nonempty vector of frequencies inside the fitted band")
         s = _frequency(f, self.time_step_s)[:, None]
         d, e, k = np.asarray(self.coefficients).T
-        return _reflect(np.sum(1 / (d * s + e + k / s), axis=1))
+        return reflection(np.sum(1 / (d * s + e + k / s), axis=1))
 
     def save(self, path: str | Path) -> None:
         """Write a new upstream material file. The upstream packager reads DEF only."""
@@ -123,70 +119,6 @@ class BoundaryFit:
             out.attrs["max_error"] = self.max_error
             out.attrs["model_json"] = json.dumps(_model_dict(self.model), allow_nan=False)
             out.attrs["air_json"] = json.dumps(asdict(self.air), allow_nan=False)
-
-
-def _stack(values: ComplexArray) -> RealArray:
-    return np.concatenate((values.real, values.imag))
-
-
-def _initial(
-    s: ComplexArray, target: ComplexArray, dt: float, low: float, high: float, limit: int
-) -> RealArray:
-    """Greedily choose damped resonances and refit nonnegative admittance weights."""
-    centers = np.geomspace(low / 4, max(high, min(3 * high, 0.45 / dt)), 40)
-    omega, quality = np.meshgrid(_frequency(centers, dt).imag, [0.1, 0.25, 0.5, 1, 2, 4, 8])
-    d = (quality / omega).ravel()
-    k = (quality * omega).ravel()
-    basis = 1 / (s[:, None] * d + 1 + k / s[:, None])
-    # Weight the admittance residual by the magnitude of dR/dY, up to a constant.
-    sensitivity = 1 / np.abs(1 + target) ** 2
-    matrix = _stack(basis * sensitivity[:, None])
-    rhs = _stack(target * sensitivity)
-    scale = np.linalg.norm(matrix, axis=0)
-    matrix /= scale
-    residual = rhs
-    selected = []
-    for _ in range(limit):
-        index = int(np.argmax(matrix.T @ residual))
-        if index in selected:
-            break
-        selected.append(index)
-        weights, norm = nnls(matrix[:, selected], rhs)
-        if norm < 1e-6:
-            break
-        residual = rhs - matrix[:, selected] @ weights
-    gains = weights / scale[selected]
-    active = gains > 1e-14
-    if not np.any(active):
-        raise ValueError("no active passive branches for this target")
-    return np.array([gains[active], d[selected][active], k[selected][active]])
-
-
-def _fit(s: ComplexArray, y: ComplexArray, initial: RealArray) -> RealArray:
-    """Refine positive gain, mass and stiffness against complex reflection."""
-    target = _reflect(y)
-    s = s[:, None]
-
-    def objective(x: RealArray, jacobian: bool = False) -> RealArray:
-        gain, d, k = np.exp(x.reshape(3, -1))
-        branch = 1 / (s * d + 1 + k / s)
-        total = branch @ gain
-        if not jacobian:
-            return _stack(_reflect(total) - target)
-        # Differentiate each branch with respect to the three log parameters.
-        dy = np.hstack([branch * gain, -(branch**2) * gain * s * d, -(branch**2) * gain * k / s])
-        return _stack(dy * (-2 / (1 + total) ** 2)[:, None])
-
-    # Bounded work. Acceptance depends on the dense check, not optimizer termination.
-    result = least_squares(
-        objective,
-        np.clip(np.log(initial).ravel(), -30, 30),
-        jac=lambda x: objective(x, True),
-        bounds=(-30, 30),
-        max_nfev=120,
-    )
-    gain, d, k = np.exp(result.x.reshape(3, -1))
-    return np.column_stack((d, np.ones_like(gain), k)) / gain[:, None]
 
 
 def fit_boundary(
@@ -210,8 +142,8 @@ def fit_boundary(
         f = np.geomspace(low, high, 121)
         y = air.z0 / model.surface_impedance(f, air=air)
         s = _frequency(f, time_step_s)
-        initial = _initial(s, y, time_step_s, low, high, max_branches)
-        rows = _fit(s, y, initial).tolist()
+        centers = np.geomspace(low / 4, max(high, min(3 * high, 0.45 / time_step_s)), 40)
+        rows = fit_branches(s, y, _frequency(centers, time_step_s).imag, max_branches).tolist()
     return BoundaryFit(
         model=model,
         air=air,

@@ -188,6 +188,37 @@ The gap uses *z* = 1 and *k* = ω / *c*₀. Scaling the matrix by exp(−*j*θ) 
 
 See the [layer order comparison](../context/MATERIAL_CHECKS.md#layer-order-in-automotive-absorbers) for a single fitted foam, a 70 mm numerical reference and six simulated automotive constructions.
 
+#### Fit a complex impedance sweep
+
+Supply normal-incidence specific impedance in Pa·s/m at the material surface. Use pressure divided by normal velocity **into the material** and exp(+*jωt*). Multiply normalized impedance by the measurement air's ρ₀*c*₀ first. Confirm the phase convention and reference plane from the instrument. A scalar absorption table lacks the required phase.
+
+Install `python -m pip install -e ".[calibration]"`. This example starts with a synthetic resonator. For a local numeric CSV with columns frequency (Hz), resistance and reactance (both Pa·s/m), replace the two input lines with `f, real, imag = np.loadtxt(path, delimiter=",", unpack=True)` and `z = real + 1j * imag`.
+
+```python
+import numpy as np
+
+from cabinrir.calibration.impedance import fit_impedance
+from cabinrir.materials import Air
+
+f = np.geomspace(200, 7000, 241)
+z = 270 + 1j * (2 * np.pi * f * 0.1 - 1e6 / (2 * np.pi * f))
+fit = fit_impedance(f, z, air=Air(), max_branches=1, max_reflection_error=1e-6)
+print(fit.fit_error, fit.validation_error)
+np.testing.assert_allclose(fit.model.branches[0], [0.1, 270, 1e6], rtol=1e-6)
+```
+
+Use a single contiguous measurement band with at least three strictly increasing positive frequencies and finite complex values with strictly positive real parts. Inspect uncertain or nonpassive measurements before fitting. Keep both endpoints and every even-indexed row for fitting. Reserve the odd interior indices, starting at index 1, for validation. In the example 121 points constrain the model and 120 test it.
+
+The [fitter](../../src/cabinrir/calibration/impedance.py) uses up to eight parallel branches by default. Set `max_branches` from 1 to 12. Each branch has three parameters, so the fitter also limits the branch count to two thirds of the training count rounded down. With *s* = *j*2π*f*,
+
+```text
+Z(s) = 1 / Σᵢ [1 / (Mᵢ s + Rᵢ + Kᵢ / s)]
+```
+
+Each triple gives effective mass per area *M* (kg/m²), specific resistance *R* (Pa·s/m) and stiffness per area *K* (Pa/m). Positive resistance and nonnegative mass and stiffness ensure passive branches. A constant positive resistance needs just one branch with zero mass and stiffness. For other curves the [shared optimizer](../../src/cabinrir/materials/_fit.py) selects damped resonances with nonnegative weights and refines the complex reflection. For pressure reflection Γ = (*Z* − ρ₀*c*₀) / (*Z* + ρ₀*c*₀), both error reports give the maximum of |Γpredicted − Γinput| on their respective grids. Either exceeding the budget rejects the fit. The [tests](../../tests/test_impedance_fit.py) include a phase change invisible to absorption.
+
+Use `fit.model` on the measured assembly only. Keep the specimen ID, mounting, source, band, air, raw file checksum and fit settings with the experiment. Preserve the evidence in the [material source](#36-material-profiles) and supply scattering separately. The fitted impedance stays in SI units when simulation air changes. This does not model environmental changes to the specimen. The model rejects frequencies outside the input interval. Withheld rows test interpolation within one sweep. They cannot verify gaps, narrow features between observations, another specimen or a different mounting.
+
 ### 3.6 Material profiles
 
 `load_material_profile(path)` reads a UTF-8 JSON object with two required keys. See the [complete example and bibliography](../../configs/materials/illustrative_cabin.json).
@@ -204,6 +235,7 @@ A `limp_membrane` or `permeable_facing` surface can also include `backing_source
 | Type | Required inputs |
 | :--- | :--- |
 | `resistive` | `resistance` (Pa·s/m) |
+| `passive_impedance` | [Continuous SI triples](#fit-a-complex-impedance-sweep) in `branches` and two inclusive limits in `frequency_range_hz`. This represents the whole boundary. |
 | `miki` | `flow_resistivity` (Pa·s/m²), `thickness` (m) |
 | `jca` | The Miki input names plus `porosity`, `tortuosity`, `viscous_length` (m) and `thermal_length` (m) |
 | `jcal` | All `jca` fields plus `thermal_permeability` (m²) |
