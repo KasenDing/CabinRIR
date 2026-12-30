@@ -1,6 +1,6 @@
 # Specification: Automotive Acoustic Material Impedance & Calibration
 
-Section 3 documents the boundary models and [profile format](#36-material-profiles). Sections 1 and 2 collect design estimates. Section 4 outlines future calibration and randomization work.
+Section 3 documents the boundary models and [profile format](#36-material-profiles). Sections 1 and 2 collect design estimates. Section 4 covers seeded sampling. Section 5 outlines future calibration work.
 
 ## 1. Acoustic Absorption Balance in Passenger Cabins
 
@@ -175,10 +175,46 @@ model sources in the output. A valid profile can still lack coverage at
 one or more solver frequencies. [Tests](../../tests/test_energy_bands.py)
 exercise both seat coverings, the strict Miki endpoints and both sample rates.
 
-## 4. Domain Randomization & In-Situ Calibration Without an Impedance Tube
+## 4. Sampling material profiles
 
-1. **Physically Bounded Domain Randomization (ML Training)**:
-   - Sample porous parameters (σ, ϕ, *h*) within the physical bounds of Section 2 rather than sampling uncorrelated per-band α(*f*) values.
-   - Guarantees causal phase, realistic cross-band correlation, and broad vehicle-to-vehicle generalization.
-2. **In-Situ Calibration (Real-Vehicle Alignment)**:
-   - When targeting a specific vehicle or validating against `In-Car McVAMPIRE`, optimize the 7-zone (σ, *h*) parameters via metaheuristics (GA/PSO) or differentiable reflection rendering (e.g., `DiffRIR`) to minimize a multi-term loss over octave-band *T*<sub>60</sub>, EDT, DRR, and low-frequency modal transfer-function error.
+Use [`MaterialBounds`](../../src/cabinrir/materials/randomizer.py) to define a finite set of allowed constructions for each zone. Supply an ordered sequence of complete profiles, the frequencies required by the experiment in Hz and optionally `air=Air(...)`. There is no default population. The design ranges in Section 2 still need verification.
+
+### Reproduce a controlled draw
+
+This example changes only the thickness of the synthetic clothing layer. It keeps the other constructions fixed and evaluates frequencies inside the [illustrative profile's](../../configs/materials/illustrative_cabin.json) common Miki interval. The two thicknesses illustrate the interface and carry no claim about seasonal clothing.
+
+```python
+import json
+from dataclasses import replace
+
+from cabinrir.materials import (
+    MaterialBounds,
+    MikiModel,
+    load_material_profile,
+    sample_material_profile,
+)
+
+base = load_material_profile("configs/materials/illustrative_cabin.json")
+thin = replace(base.surfaces["occupant"], model=MikiModel(12_000, 0.015))
+variant = replace(base, surfaces={**base.surfaces, "occupant": thin})
+bounds = MaterialBounds(profiles=(base, variant), frequencies_hz=(250, 500, 1000, 2000, 4000, 8000))
+sample = sample_material_profile(seed=37, bounds=bounds)
+print(sample.surfaces["occupant"].model.thickness)  # 0.015 m
+payload = json.dumps(sample.to_dict(), allow_nan=False)
+```
+
+### What stays together
+
+For each zone a local `random.Random(seed)` draws one uniform profile index with replacement. The order is glass (windshield and other glass together), seats (both trim options together), headliner, carpet, dashboard, doors and occupant. Each selected surface keeps the model, all its parameters, any membrane and backing, scattering and both source records. Prefixes such as `p1.` identify the zero-based candidate and prevent collisions between local source IDs. The result uses the existing [JSON format](#36-material-profiles). The geometry's `interior.seat_trim_type` selects which seat surface is exposed.
+
+Only supplied values can appear. Repeating an entry increases its probability. Different zones are sampled independently, so supply candidates whose zones can be combined. For a matched set of dependent zones, use a whole input profile directly. Keep the ordered inputs, nonnegative integer seed, air, frequencies and software versions with the experiment. The saved result allows replay without drawing again.
+
+### What is checked
+
+Constructing the bounds evaluates all nine surfaces of every candidate, including unused seat coverings. The layer models check passivity and frequency limits. The sampler checks finite absorption in [0, 1] and keeps each profile's validated scattering in [0.1, 1]. A single invalid candidate stops construction before any draw. These checks cover the requested grid. They cannot establish that the fit band, mounting or source data apply to another specimen.
+
+For CPU simulation pass `frequencies_hz=octave_centers(sample_rate_hz)` from `cabinrir.solvers.energy_bands` and use the solver's `Air(c0=...)`. The narrow-band illustration above will fail at some of those centers, as [documented](cpu_ray_tracing.md#using-a-material-profile). The [offline tests](../../tests/test_material_randomizer.py) exercise 100 seeds, both seat trims, native frequency checks, source collisions and JSON replay.
+
+## 5. Planned in-situ calibration
+
+Fit a small set of physical parameters to matched source and microphone paths. Compare octave-band decays, clarity, direct energy and modal transfer functions under equivalent measurement conditions. The [measured reference](../context/IN_CAR_MCVAMPIRE.md#measured-results) shows how short captures bias the subset with usable decay estimates. Keep separate paths or specimens for validation.

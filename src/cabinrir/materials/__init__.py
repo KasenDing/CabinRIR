@@ -2,16 +2,19 @@
 
 from .library import MaterialProfile, MaterialSource, MaterialSpec, load_material_profile
 from .models import Air, JCALModel, JCAModel, LimpMembrane, MikiModel, ResistiveMaterial
+from .randomizer import MaterialBounds, sample_material_profile
 
 __all__ = [
     "Air",
     "JCALModel",
     "JCAModel",
     "LimpMembrane",
+    "MaterialBounds",
     "MaterialProfile",
     "MaterialSource",
     "MaterialSpec",
     "MikiModel",
     "ResistiveMaterial",
     "load_material_profile",
+    "sample_material_profile",
 ]

@@ -1,0 +1,177 @@
+"""Sample intact synthetic constructions, including their local source records."""
+
+import json
+import random
+from itertools import combinations
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("numpy")
+import numpy as np
+
+from cabinrir.materials import (
+    Air,
+    JCALModel,
+    LimpMembrane,
+    MaterialBounds,
+    MaterialProfile,
+    MaterialSource,
+    MaterialSpec,
+    MikiModel,
+    ResistiveMaterial,
+    load_material_profile,
+    sample_material_profile,
+)
+from cabinrir.solvers.energy_bands import octave_centers, resolve_profile_bands
+from cabinrir.surfaces import SURFACE_TAGS
+
+ZONES = (
+    ("glass_windshield", "glass_side_rear"),
+    ("seat_fabric", "seat_leather"),
+    ("headliner",),
+    ("carpet",),
+    ("dashboard_trim",),
+    ("door_panel",),
+    ("occupant",),
+)
+FREQUENCIES = (250.0, 1000.0, 8000.0)
+
+
+def _candidate(i: int) -> MaterialProfile:
+    # Deliberately reuse both source IDs across candidates with different records.
+    sources = {
+        key: MaterialSource(kind="illustrative", reference=f"{key} {i}", conditions="synthetic")
+        for key in ("layer", "scatter")
+    }
+    foam = JCALModel(0.96, 14000 + i * 1000, 1.1, 100e-6, 200e-6, 0.08, 2e-9)
+    models = {
+        tag: ResistiveMaterial(1000 + 100 * i + j) for j, tag in enumerate(sorted(SURFACE_TAGS))
+    }
+    models["seat_fabric"] = foam
+    models["occupant"] = JCALModel(
+        0.94 + i * 0.02, 10_000 + 1000 * i, 1.1, 90e-6, 160e-6, 0.015 + i * 0.01, 1e-9
+    )
+    models["seat_leather"] = LimpMembrane(0.3 + i / 10, MikiModel(12000, 0.05) if i else foam)
+    surfaces = {
+        tag: MaterialSpec(
+            model=model, scattering=0.2 + i / 2, model_source="layer", scattering_source="scatter"
+        )
+        for tag, model in models.items()
+    }
+    return MaterialProfile(sources=sources, surfaces=surfaces)
+
+
+CANDIDATES = (_candidate(0), _candidate(1))
+
+
+def _construction(profile: MaterialProfile, tag: str) -> tuple:
+    spec = profile.surfaces[tag]
+    return (
+        spec.model,
+        spec.scattering,
+        profile.sources[spec.model_source],
+        profile.sources[spec.scattering_source],
+    )
+
+
+def test_seven_independent_choices_and_replay(tmp_path: Path) -> None:
+    bounds = MaterialBounds(profiles=CANDIDATES, frequencies_hz=FREQUENCIES, air=Air(c0=350))
+    path = tmp_path / "sample.json"
+    draws = []
+    for seed in range(100):
+        sample = sample_material_profile(seed, bounds=bounds)
+        text = json.dumps(sample.to_dict(), allow_nan=False)
+        replay = sample_material_profile(seed, bounds=bounds)
+        assert json.dumps(replay.to_dict(), allow_nan=False) == text
+        path.write_text(text, encoding="utf-8")
+        restored = load_material_profile(path)
+        assert restored == sample
+
+        choices = []
+        for zone in ZONES:
+            candidates = [p.surfaces[zone[0]].model for p in CANDIDATES]
+            index = candidates.index(sample.surfaces[zone[0]].model)
+            choices.append(index)
+            for tag in zone:
+                assert _construction(sample, tag) == _construction(CANDIDATES[index], tag)
+                model = restored.surfaces[tag].model
+                expected = CANDIDATES[index].surfaces[tag].model
+                z = model.surface_impedance(FREQUENCIES, air=bounds.air)
+                np.testing.assert_array_equal(
+                    z, expected.surface_impedance(FREQUENCIES, air=bounds.air)
+                )
+                assert np.all(np.isfinite(z) & (z.real >= 0))
+                alpha = model.absorption(FREQUENCIES, air=bounds.air)
+                assert np.all((0 <= alpha) & (alpha <= 1))
+        draws.append(choices)
+
+    # Exercise every pair of choices without fixing a particular RNG sequence.
+    columns = list(zip(*draws))
+    assert all(20 <= sum(column) <= 80 for column in columns)
+    for a, b in combinations(columns, 2):
+        assert len(set(zip(a, b))) == 4
+
+
+def test_native_grid_must_cover_all_constructions() -> None:
+    centers = np.array(octave_centers(16000))
+    bounds = MaterialBounds(profiles=CANDIDATES, frequencies_hz=centers)
+    centers[0] = 0
+    assert bounds.frequencies_hz[0] == 125
+    profile = sample_material_profile(8, bounds=bounds)
+    table = resolve_profile_bands(profile, SURFACE_TAGS, 16000)
+    for tag, row in table.items():
+        surface = profile.surfaces[tag]
+        np.testing.assert_allclose(
+            row["absorption"], surface.model.absorption(bounds.frequencies_hz)
+        )
+        assert row["scattering"] == [surface.scattering] * 7
+    with pytest.raises(ValueError, match="seat_leather"):
+        MaterialBounds(profiles=CANDIDATES, frequencies_hz=octave_centers(48000))
+    MaterialBounds(profiles=CANDIDATES[:1], frequencies_hz=octave_centers(48000))
+
+
+def test_snapshots_and_global_random_state() -> None:
+    profiles, frequencies = list(CANDIDATES), list(FREQUENCIES)
+    bounds = MaterialBounds(profiles=profiles, frequencies_hz=frequencies)
+    profiles.clear()
+    frequencies.clear()
+    assert bounds.profiles == CANDIDATES and bounds.frequencies_hz == FREQUENCIES
+    python_state, numpy_state = random.getstate(), np.random.get_state()
+    try:
+        first = sample_material_profile(42, bounds=bounds)
+        assert random.getstate() == python_state
+        np.testing.assert_equal(np.random.get_state(), numpy_state)
+        random.random()
+        np.random.random()
+        assert sample_material_profile(42, bounds=bounds) == first
+    finally:
+        random.setstate(python_state)
+        np.random.set_state(numpy_state)
+
+
+@pytest.mark.parametrize("frequencies", [(120, 1000), (1000, 12000)])
+def test_reject_miki_endpoint_in_second_leather_backing(frequencies: tuple) -> None:
+    with pytest.raises(ValueError, match="seat_leather"):
+        MaterialBounds(profiles=CANDIDATES, frequencies_hz=frequencies)
+
+
+@pytest.mark.parametrize(
+    "frequencies", [(), (0,), (True,), (250, True), (250, np.nan), (np.inf,), (10**400,), ((500,),)]
+)
+def test_invalid_frequencies(frequencies: tuple) -> None:
+    with pytest.raises(ValueError):
+        MaterialBounds(profiles=CANDIDATES, frequencies_hz=frequencies)
+
+
+@pytest.mark.parametrize("profiles", [(), (CANDIDATES[0], None)])
+def test_invalid_profiles(profiles: tuple) -> None:
+    with pytest.raises(ValueError):
+        MaterialBounds(profiles=profiles, frequencies_hz=FREQUENCIES)
+
+
+@pytest.mark.parametrize("seed", [True, -1, 0.5, "1"])
+def test_invalid_seed(seed: object) -> None:
+    bounds = MaterialBounds(profiles=CANDIDATES, frequencies_hz=FREQUENCIES)
+    with pytest.raises(ValueError):
+        sample_material_profile(seed, bounds=bounds)

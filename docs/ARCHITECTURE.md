@@ -45,6 +45,8 @@ The [profile loader](specs/material_impedance_spec.md#36-material-profiles) maps
 - **Wave-domain inputs** include Miki, JCA and JCAL layers, a limp membrane on a porous backing, and resistive surfaces. Measured complex impedance curves and passive pole-residue fitting for FDTD are planned.
 - **High-frequency inputs** include normal-incidence absorption α(*f*) derived from the same impedance, plus a scattering fraction 0.1 ≤ *s* ≤ 1. The current profile format uses one scattering value per surface.
 
+The [seeded sampler](specs/material_impedance_spec.md#4-sampling-material-profiles) selects complete zone constructions from an explicit collection. It checks each candidate on the requested frequency grid and returns an ordinary profile with both seat coverings. The geometry determines which covering appears on the mesh.
+
 ### 3.3 `RIRTensor` (Simulation Output)
 
 The [HDF5 v1 format](specs/rir_tensor.md) stores one `float32` array per file at 16 or 48 kHz. Its axes are always physical source, physical receiver and sample time. Metadata records the solver's execution direction, positions in meters, configuration snapshots, seed, solver version, crossover, sound speed and any computed acoustic descriptors.
