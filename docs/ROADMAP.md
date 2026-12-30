@@ -35,7 +35,8 @@ Interior geometry ([#11](https://github.com/KasenDing/CabinRIR/issues/11)), real
 - [x] Generate and verify the empty sedan shell ([#2](https://github.com/KasenDing/CabinRIR/issues/2)). [Tests](../tests/test_shell.py) check the mesh, tag coverage, parameter changes and repeat builds.
 - [x] Validate interior, occupant and transducer layouts in JSON and optional YAML ([#3](https://github.com/KasenDing/CabinRIR/issues/3)). [Layout tests](../tests/test_layouts.py) and [YAML tests](../tests/test_yaml.py) cover round trips and invalid inputs.
 - [x] Build [empty shells](specs/parametric_cabin_spec.md#empty-cabin-shells) for all six presets and check sealed and coupled cargo volumes ([#10](https://github.com/KasenDing/CabinRIR/issues/10)).
-- [ ] Add independent seats, headrests, dashboard, center console and pillars ([#11](https://github.com/KasenDing/CabinRIR/issues/11)).
+- [x] Build a dashboard and center console for all five layouts. [Interior tests](../tests/test_interior.py) check displaced air, tagged surface areas, a separate Boolean cut and 100 seeded variations in trim dimensions.
+- [ ] Add independent seat cushions, backrests, headrests and pillars ([#11](https://github.com/KasenDing/CabinRIR/issues/11)).
 - [ ] Add parametric seated occupant silhouettes (torso + head with yaw/pitch) for occlusion modeling
 - [x] Ship [six synthetic configurations](../configs/vehicles) and run both validation and mesh generation for each in CI.
 - [x] Verify empty shells across [100 seeded variations](../tests/test_shell.py) near the six presets. The sweep varies length, height, both glass angles and coupled cargo depth.

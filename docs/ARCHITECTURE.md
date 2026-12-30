@@ -27,6 +27,8 @@ All modules strictly enforce **SI units** (`m`, `Hz`, `s`, `Pa·s/m²`, `kg/m³`
 
 The [configuration loader](../src/cabinrir/geometry/spec.py) requires `body_class`, `envelope` and `target_transition_hz`. Optional sections describe interiors, occupants and transducers. JSON and optional YAML share the [same validation rules](specs/parametric_cabin_spec.md). The [empty-shell builder](specs/parametric_cabin_spec.md#empty-cabin-shells) uses only the envelope and transition frequency once the spec has been validated.
 
+For a spec with an interior layout, [`build_cabin`](../src/cabinrir/geometry/interior.py) returns a `CabinShell` with the dashboard and console volumes removed. Both builders use the same mesh checks and material tags. Seat, pillar and occupant geometry remains planned.
+
 The full contract covers the following inputs.
 
 - `body_class`: `sedan`, `hatchback`, `suv`, `mpv_3row`, `pickup`, or `coupe`.

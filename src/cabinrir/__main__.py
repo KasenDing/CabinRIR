@@ -9,6 +9,7 @@ from .geometry import CabinSpec, load_cabin_spec
 def _build_shell(spec: CabinSpec, args: argparse.Namespace) -> None:
     # Keep validate and --help available with only the standard library.
     try:
+        from .geometry.interior import build_cabin
         from .geometry.shell import build_shell
     except ImportError as exc:
         raise ValueError(
@@ -16,14 +17,17 @@ def _build_shell(spec: CabinSpec, args: argparse.Namespace) -> None:
             'Install them with python -m pip install -e ".[geometry]"'
         ) from exc
 
-    shell = build_shell(spec, seed=args.seed, c0=args.c0)
+    builder = build_cabin if args.interior else build_shell
+    shell = builder(spec, seed=args.seed, c0=args.c0)
     if args.output:
         shell.export_obj(args.output)
     report = shell.report
-    print(
-        f"Empty {spec.body_class} | {report.triangle_count} triangles | "
-        f"air volume {report.volume_m3:.6f} m³"
+    label = (
+        f"{spec.body_class} with dashboard and console"
+        if args.interior
+        else f"Empty {spec.body_class}"
     )
+    print(f"{label} | {report.triangle_count} triangles | air volume {report.volume_m3:.6f} m³")
     print(
         f"Minimum edge {report.minimum_edge_m:.6f} m | altitude {report.minimum_altitude_m:.6f} m"
     )
@@ -36,8 +40,13 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     validate = commands.add_parser("validate", help="Check a JSON or YAML cabin specification")
     validate.add_argument("path", type=Path)
-    build = commands.add_parser("build-shell", help="Build and verify an empty cabin on CPU")
+    build = commands.add_parser("build-shell", help="Build and verify a cabin on CPU")
     build.add_argument("path", type=Path)
+    build.add_argument(
+        "--interior",
+        action="store_true",
+        help="Include the dashboard and center console only (requires an interior layout)",
+    )
     build.add_argument("--seed", type=int, default=0, help="Reproducibility seed (default 0)")
     build.add_argument("--c0", type=float, default=343.0, help="Sound speed in m/s (default 343)")
     build.add_argument("--output", type=Path, help="Write a new grouped .obj file")

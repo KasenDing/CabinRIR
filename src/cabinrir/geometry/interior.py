@@ -1,0 +1,101 @@
+"""Cabin air remaining around a dashboard and center console."""
+
+from collections.abc import Iterator
+from itertools import chain
+
+from .shell import CabinShell, Point, _assemble, _panels, _sill_height
+from .spec import CabinEnvelope, CabinSpec, InteriorSpec
+
+
+def _trim(env: CabinEnvelope, layout: InteriorSpec) -> Iterator[tuple[str, list[Point]]]:
+    """Expose only the air-facing boundaries of two adjoining rectangular blocks."""
+    dash = layout.dash_depth
+    end = (layout.row1_x + layout.row2_x) / 2
+    rear = env.cabin_length - env.cargo_length
+    cabin_y = env.cabin_width_shoulder / 2
+    console_y = layout.console_width / 2
+    console_z = layout.console_height
+    sill = _sill_height(env)
+
+    # Cut the console footprint out of the passenger floor.
+    yield (
+        "carpet",
+        [
+            (dash, -cabin_y, 0),
+            (rear, -cabin_y, 0),
+            (rear, cabin_y, 0),
+            (dash, cabin_y, 0),
+            (dash, console_y, 0),
+            (end, console_y, 0),
+            (end, -console_y, 0),
+            (dash, -console_y, 0),
+        ],
+    )
+
+    # Split the dashboard face at both console sides. Tessellating it as a
+    # single notched polygon can yield slivers above a tall, narrow console.
+    yield (
+        "dashboard_trim",
+        [
+            (0, -cabin_y, sill),
+            (dash, -cabin_y, sill),
+            (dash, -console_y, sill),
+            (dash, console_y, sill),
+            (dash, cabin_y, sill),
+            (0, cabin_y, sill),
+        ],
+    )
+    yield (
+        "dashboard_trim",
+        [
+            (dash, -console_y, console_z),
+            (dash, console_y, console_z),
+            (dash, console_y, sill),
+            (dash, -console_y, sill),
+        ],
+    )
+    for sign in (-1, 1):
+        outer, inner = sign * cabin_y, sign * console_y
+        wing = [
+            (dash, outer, 0),
+            (dash, inner, 0),
+            (dash, inner, console_z),
+            (dash, inner, sill),
+            (dash, outer, sill),
+        ]
+        side = [
+            (dash, inner, 0),
+            (end, inner, 0),
+            (end, inner, console_z),
+            (dash, inner, console_z),
+        ]
+        yield "dashboard_trim", wing if sign < 0 else wing[::-1]
+        yield "dashboard_trim", side if sign < 0 else side[::-1]
+
+    yield (
+        "dashboard_trim",
+        [
+            (dash, -console_y, console_z),
+            (end, -console_y, console_z),
+            (end, console_y, console_z),
+            (dash, console_y, console_z),
+        ],
+    )
+    yield (
+        "dashboard_trim",
+        [
+            (end, -console_y, 0),
+            (end, console_y, 0),
+            (end, console_y, console_z),
+            (end, -console_y, console_z),
+        ],
+    )
+
+
+def build_cabin(spec: CabinSpec, *, seed: int = 0, c0: float = 343.0) -> CabinShell:
+    """Build a dashboard and center console. Seats, pillars and occupants are omitted."""
+    if spec.interior is None:
+        raise ValueError("build_cabin requires an interior layout")
+    floor = spec.minimum_feature_size_m(c0=c0)
+    shell = _panels(spec.envelope, floor, dash_depth=spec.interior.dash_depth)
+    return _assemble(spec, chain(shell, _trim(spec.envelope, spec.interior)), seed=seed, c0=c0)

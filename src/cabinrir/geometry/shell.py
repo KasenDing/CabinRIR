@@ -38,10 +38,16 @@ class CabinShell:
                 output.write(f"f {a + 1} {b + 1} {c + 1}\n")
 
 
-def _panels(env: CabinEnvelope, floor: float) -> Iterator[tuple[str, list[Point]]]:
-    """Join left/right point pairs, winding each panel towards the cabin air."""
+def _sill_height(env: CabinEnvelope) -> float:
+    return 0.55 * env.cabin_height
+
+
+def _panels(
+    env: CabinEnvelope, floor: float, *, dash_depth: float = 0.0
+) -> Iterator[tuple[str, list[Point]]]:
+    """With a dashboard, leave the firewall and passenger floor to the trim builder."""
     length, height = env.cabin_length, env.cabin_height
-    belt = 0.55 * height  # The envelope schema has no separate window sill height.
+    belt = _sill_height(env)
     eave = height - env.roof_arch_height
     front = (eave - belt) / tan(radians(env.windshield_rake_deg))
     rear = length - (eave - belt) / tan(radians(env.rear_glass_rake_deg))
@@ -65,7 +71,11 @@ def _panels(env: CabinEnvelope, floor: float) -> Iterator[tuple[str, list[Point]
         p = arc.positionAt(i / segments)
         roof.append(section(p.x, p.z))
     # Keep the sill independent of the steep rear glass projection.
-    sill = [section(x, belt) for x in (0, crown / 2, crown, (crown + length) / 2, length)]
+    # Match the side glass to the dashboard edge without a second, nearby vertex.
+    station = dash_depth or crown / 2
+    if dash_depth and crown - station < floor:
+        raise ValueError("insufficient space between the front sill station and roof crown")
+    sill = [section(x, belt) for x in (0, station, crown, (crown + length) / 2, length)]
     upper = [sill[0], *roof, sill[-1]]
     for i, (a, b) in enumerate(zip(upper, upper[1:])):
         tag = "headliner"
@@ -77,7 +87,7 @@ def _panels(env: CabinEnvelope, floor: float) -> Iterator[tuple[str, list[Point]
 
     # Cargo is inside the envelope. Only the step up to the load floor closes
     # part of the cross section, so the air above it remains connected.
-    lower = [section(0, 0)]
+    lower = [section(dash_depth, 0)]
     if env.cargo_coupled:
         if env.cargo_length < floor:
             raise ValueError(f"cargo_length is below minimum feature size {floor:g} m")
@@ -86,32 +96,37 @@ def _panels(env: CabinEnvelope, floor: float) -> Iterator[tuple[str, list[Point]
         lower.extend([section(start, 0), section(start, deck), section(length, deck)])
     else:
         lower.append(section(length, 0))
-    for a, b in zip(lower, lower[1:]):
+    bottom = lower[1:] if dash_depth else lower
+    for a, b in zip(bottom, bottom[1:]):
         yield "carpet", [a[0], b[0], b[1], a[1]]
 
-    yield "dashboard_trim", [*lower[0], *reversed(sill[0])]
+    if not dash_depth:
+        yield "dashboard_trim", [*lower[0], *reversed(sill[0])]
     yield "door_panel", [*sill[-1], *reversed(lower[-1])]
     # Fan from the sill under the crown so each side triangle touches just
     # one roof edge. Three adjacent roof vertices can form a sliver.
     panes = [[*sill[:3], roof[0]], [*sill[2:], roof[-1]]]
     panes.extend([sill[2], b, a] for a, b in zip(roof, roof[1:]))
+    wall_top = sill[1:] if dash_depth else sill
     for side in (0, 1):
-        wall = [s[side] for s in lower + sill[::-1]]
+        wall = [s[side] for s in lower + wall_top[::-1]]
         yield "door_panel", wall if side else wall[::-1]
         for pane in panes:
             glass = [s[side] for s in pane]
             yield "glass_side_rear", glass if side else glass[::-1]
 
 
-def build_shell(spec: CabinSpec, *, seed: int = 0, c0: float = 343.0) -> CabinShell:
-    """Build and verify an empty cabin in meters. The fixed envelope needs no random draws."""
+def _assemble(
+    spec: CabinSpec, surfaces: Iterator[tuple[str, list[Point]]], *, seed: int, c0: float
+) -> CabinShell:
+    """Sew the tagged, inward-facing panels and check the mesh against the solid."""
     if type(seed) is not int:
         raise ValueError("seed must be an integer")
     panels = []
     vertices: list[Point] = []
     triangles: list[tuple[int, int, int]] = []
     tags: list[str] = []
-    for tag, corners in _panels(spec.envelope, spec.minimum_feature_size_m(c0=c0)):
+    for tag, corners in surfaces:
         panel = cq.Face.makeFromWires(cq.Wire.makePolygon(corners, close=True))
         panels.append(panel)
         points, faces = panel.tessellate(0.001)
@@ -129,3 +144,9 @@ def build_shell(spec: CabinSpec, *, seed: int = 0, c0: float = 343.0) -> CabinSh
     if not isclose(report.volume_m3, solid.Volume(), rel_tol=1e-8):
         raise ValueError("mesh and CadQuery solid volumes disagree")
     return CabinShell(mesh, tuple(tags), report)
+
+
+def build_shell(spec: CabinSpec, *, seed: int = 0, c0: float = 343.0) -> CabinShell:
+    """Build and verify an empty cabin in meters. The fixed envelope needs no random draws."""
+    surfaces = _panels(spec.envelope, spec.minimum_feature_size_m(c0=c0))
+    return _assemble(spec, surfaces, seed=seed, c0=c0)
