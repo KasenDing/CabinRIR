@@ -27,7 +27,7 @@ The [comparison](../../scripts/compare_echo.py) runs offline. It accepts a local
 
 Use the [nominal translation](EARLY_WINDOWS.md#placement-assumptions) of (0.635, −0.420, 1.270) m. Only LS5 and LS6 lie inside the seated MPV air volume. LS1 and LS2 fall outside the air near the dashboard. [LS3 and LS4](VEHICLE_CHECKS.md#check-point-spans-before-registration) exceed the cabin width. Keep all supplied coordinates. Test LS5 at (2.445, −0.700, 0.450) m and LS6 at (2.445, +0.700, 0.450) m separately against microphones 1–14 in file order. Their location inside a synthetic cabin cannot verify the real mounting or directivity.
 
-For each path, use the complete 85 ms measured impulse response as the echo path. Resample from 24 to 16 kHz and convolve with the [early band filter](../../src/cabinrir/rendering/_early_signal.py) to match the simulated 400–6000 Hz passband and 15 ms filter delay. Keep all 1840 samples including the filter tail. Convert mono speech from PCM16 by dividing by 32768 and resample from 22,050 to 16,000 Hz. Both conversions use SciPy's polyphase resampler. Apply no level fitting or timing alignment.
+For each path, use the complete 85 ms measured impulse response as the echo path. [Convert the impulse weights](#verify-digital-transfer-gain) from 24 to 16 kHz and convolve with the [early band filter](../../src/cabinrir/rendering/_early_signal.py) to match the simulated 400–6000 Hz passband and 15 ms filter delay. Keep all 1840 samples including the filter tail. Convert mono speech from PCM16 by dividing by 32768 and resample from 22,050 to 16,000 Hz. Both conversions use SciPy's polyphase resampler. Apply no level fitting or timing alignment.
 
 Each method starts with zero coefficients. Only the tap weights differ.
 
@@ -36,6 +36,21 @@ Each method starts with zero coefficients. Only the tap weights differ.
 - **MPV** includes visible paths through two specular reflections with the [illustrative materials](../../configs/materials/illustrative_cabin.json) and seats without occupants. Four predictions contain no visible paths through this order. Use uniform weights for LS5/M3, LS5/M4, LS6/M1 and LS6/M2. Keep their measured echoes in all scores.
 
 All simulations run forward with omnidirectional points at 343 m/s. Pad each 80 ms simulation with zeros to the measured filter length *L*. Square the taps and smooth with a unit-sum Gaussian of standard deviation 16 samples (1 ms), truncated at four standard deviations with zero extension. Normalize this smoothed energy to sum to one, giving *p*. The diagonal weights *d* = 0.5 + 0.5 *L p* have mean one. Both the 50% uniform component and the 1 ms smoothing are fixed experimental choices.
+
+## Verify digital transfer gain
+
+Run `python scripts/check_measured_taps.py` with the calibration extra and the same verified archive. Supply the ZIP as the optional first argument. The [check](../../scripts/check_measured_taps.py) uses all 28 LS5 and LS6 paths before the band filter.
+
+A discrete impulse response represents weights in a convolution sum. Its transfer at DC is the **sum** of its samples. An audio resampler keeps a constant waveform at the same level, so its sum changes with the number of samples. Multiply the converted FIR weights by 24,000 divided by the output rate to account for this change in sampling interval. Leave speech and driving noise at their ordinary resampled amplitudes.
+
+Zero-pad each 85 ms record to 100 ms at its own rate. Compare the complex transfer at 400, 410, …, 6000 Hz to the original 24 kHz result. The two level columns give the median across paths of 20 log₁₀ of the converted-to-original spectral norm ratio. The last two columns identify the largest ℓ₂ norm of the complex difference relative to the original after correction. Keep the original time origin and gain.
+
+| Output | Audio conversion | FIR conversion | Worst relative error | Path |
+| ---: | ---: | ---: | ---: | --- |
+| 16 kHz | −3.516937 dB | +0.004888 dB | 0.00108491 | LS6/M9 |
+| 48 kHz | +6.026493 dB | +0.005894 dB | 0.00090256 | LS6/M10 |
+
+The remaining differences include finite resampling filter and endpoint effects. A common level change cancels from the noiseless linear echo reduction and [early energy ratios](EARLY_WINDOWS.md), but changes the level of a replay mixed with other signals. The correction preserves digital gain within the errors above. Absolute acoustic calibration still needs a transducer reference.
 
 ## Adapt once and test from rest
 
