@@ -2,6 +2,7 @@
 
 import runpy
 from dataclasses import replace
+from itertools import product
 from pathlib import Path
 
 import pytest
@@ -47,6 +48,30 @@ def test_panel_predictions() -> None:
     table = SCRIPT["panel_comparison"]()
     assert "0.2210 | 0.3804 | 0.6795" in table
     assert "0.1974 | 0.3662 | 0.6700" in table
+    assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("gap_m", [0, 0.015, 0.030, 0.045])
+def test_polyester_reflection_with_rigid_backing(gap_m: float) -> None:
+    jca, song = SCRIPT["_polyester_reflections"](gap_m)
+    # Sum round trips in the cavity and layer independently of the transfer matrix.
+    k0 = 2 * np.pi * 1000 / Air().c0
+    gap = np.exp(-2j * k0 * gap_m)
+    reflections = []
+    for x, y, a, b in [(0, 0, 0, 0), *product((-0.1, 0.1), repeat=4)]:
+        z = complex(2.8 + x, -1.55 + y)
+        k = k0 * complex(2.1 + a, -1.35 + b)
+        front = (z - 1) / (z + 1)
+        back = (gap - front) / (1 - gap * front)
+        echo = back * np.exp(-2j * k * 0.015)
+        reflections.append((front + echo) / (1 + front * echo))
+    np.testing.assert_allclose(song, reflections, rtol=1e-12)
+    assert abs(jca) < 1 and np.all(abs(song) < 1)
+
+
+def test_polyester_predictions_and_plot_sensitivity() -> None:
+    table = SCRIPT["polyester_comparison"]()
+    assert "| 45 | 0.930 | 0.916 | 0.198 | +41.4 | [0.159, 0.244] | [+31.9, +51.7] |" in table
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
 
 

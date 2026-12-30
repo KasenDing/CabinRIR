@@ -6,6 +6,7 @@ from itertools import product
 from pathlib import Path
 
 import numpy as np
+from numpy.typing import NDArray
 
 from cabinrir.materials import (
     Air,
@@ -50,6 +51,43 @@ def panel_comparison() -> str:
     ):
         alpha = model.absorption([1000, 2000, 4000])
         rows.append(f"| {label} | " + " | ".join(f"{x:.4f}" for x in alpha) + " |")
+    return "\n".join(rows)
+
+
+def _polyester_reflections(gap_m: float) -> tuple[complex, NDArray[np.complex128]]:
+    """Zhao (doi:10.25439/rmt.30383722), sample H at 1 kHz. Both reflections are predictions."""
+    air = Air()
+    k0 = 2 * np.pi * 1000 / air.c0
+    panel = JCAModel(0.999, 45065, 1.182, 58e-6, 169e-6, 0.015)  # Table 4.2
+    z = PorousStack((panel,), air_gap=gap_m).surface_impedance([1000], air=air)[0]
+    jca = (z - air.z0) / (z + air.z0)
+
+    # Fig. 4.5(h), Song_L. Nominal plot reading followed by 16 sensitivity cases.
+    x, y, a, b = np.array([(0,) * 4, *product((-0.1, 0.1), repeat=4)]).T
+    zc = 2.8 - 1.55j + x + 1j * y  # Zc / Z0
+    phase = k0 * panel.thickness * (2.1 - 1.35j + a + 1j * b)
+    c, s = np.cos(phase), 1j * np.sin(phase)
+    # Propagate (pressure, Z0 × velocity) from the rigid wall, including zero gap.
+    p, u = np.cos(k0 * gap_m), 1j * np.sin(k0 * gap_m)
+    p, u = c * p + s * zc * u, s * p / zc + c * u
+    return jca, (p - u) / (p + u)
+
+
+def polyester_comparison() -> str:
+    """Compare the four rigidly terminated cavities in §4.5.2 at normal incidence."""
+    rows = [
+        "| Gap (mm) | JCA α | Song_L α | ‖ΔR‖ | Δφ (°) | ‖ΔR‖ at corners | Δφ at corners (°) |",
+        "| ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for mm in (0, 15, 30, 45):
+        jca, song = _polyester_reflections(mm / 1000)
+        delta = abs(song - jca)
+        angle = np.angle(song / jca, deg=True)
+        rows.append(
+            f"| {mm} | {1 - abs(jca) ** 2:.3f} | {1 - abs(song[0]) ** 2:.3f} | "
+            f"{delta[0]:.3f} | {angle[0]:+.1f} | [{delta[1:].min():.3f}, {delta[1:].max():.3f}] | "
+            f"[{angle[1:].min():+.1f}, {angle[1:].max():+.1f}] |"
+        )
     return "\n".join(rows)
 
 
@@ -398,6 +436,7 @@ if __name__ == "__main__":
     )
     args = parser.parse_args()
     print(panel_comparison())
+    print("\n" + polyester_comparison())
     print("\n" + roof_comparison())
     print("\n" + seat_comparison())
     print("\n" + trim_comparison())
