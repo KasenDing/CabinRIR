@@ -12,14 +12,17 @@ from cabinrir.materials import (
     JCALModel,
     JCAModel,
     LimpMembrane,
+    MaterialBounds,
     MaterialProfile,
     MaterialSource,
+    MikiModel,
     PermeableFacing,
     PorousStack,
     load_material_profile,
 )
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "configs/materials/illustrative_cabin.json"
+CARPETS = (("C3", 75_000), ("C4", 99_000), ("C5", 121_000))  # Fig. 9a, Pa·s/m²
 
 
 def panel_comparison() -> str:
@@ -165,6 +168,70 @@ def stack_comparison() -> str:
     return "\n".join(rows)
 
 
+def _carpet(sigma: float, gap_m: float) -> PorousStack:
+    # Table 1 gives the same mean thickness for all three compressed carpets.
+    return PorousStack((MikiModel(sigma, 0.00865),), air_gap=gap_m)
+
+
+def carpet_bounds(base: MaterialProfile, gap_m: float) -> MaterialBounds:
+    """Vary the compressed carpet at one fixed mounting. Keep the base scattering."""
+    if type(gap_m) not in (int, float) or gap_m not in (0, 0.030):
+        raise ValueError("gap_m must be 0 or 0.030 m")
+    source_id = "lupescu"
+    while source_id in base.sources:
+        source_id += "_"
+    profiles = []
+    for label, sigma in CARPETS:
+        source = MaterialSource(
+            kind="literature",
+            reference=(
+                "D. Lupescu, M. Robert and S. Elkoun (2025). Table 1 and Fig. 9a, "
+                f"carpet {label}. https://doi.org/10.3390/fib13010004"
+            ),
+            conditions=(
+                f"Compressed milkweed/PLA carpet {label} with a {gap_m:.3f} m rear gap. "
+                "Resistivity read from the plot. One equivalent Miki layer and rigid wall "
+                "assumed for comparison with the normal-incidence tube data in Fig. 7."
+            ),
+            frequency_range_hz=(1500, 4000),
+        )
+        carpet = replace(
+            base.surfaces["carpet"],
+            model=_carpet(sigma, gap_m),
+            model_source=source_id,
+            backing_source=None,
+        )
+        profiles.append(
+            replace(
+                base,
+                surfaces={**base.surfaces, "carpet": carpet},
+                sources={**base.sources, source_id: source},
+            )
+        )
+    return MaterialBounds(profiles=profiles, frequencies_hz=(1500, 2000, 3000, 4000))
+
+
+def carpet_comparison() -> str:
+    """Compare normal absorption and the effect of shifting each resistivity by ±1000 Pa·s/m²."""
+    base = load_material_profile(EXAMPLE)
+    rows = [
+        "| Carpet | Gap (m) | 1500 Hz | 2 kHz | 3 kHz | 4 kHz | Max change (σ ± 1000 Pa·s/m²) |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for gap_m in (0.0, 0.030):
+        bounds = carpet_bounds(base, gap_m)
+        grid = bounds.frequencies_hz
+        for (label, sigma), profile in zip(CARPETS, bounds.profiles, strict=True):
+            alpha = profile.surfaces["carpet"].model.absorption(grid)
+            change = max(
+                np.max(np.abs(_carpet(sigma + delta, gap_m).absorption(grid) - alpha))
+                for delta in (-1000, 1000)
+            )
+            values = " | ".join(f"{x:.4f}" for x in alpha)
+            rows.append(f"| {label} | {gap_m:.3f} | {values} | {change:.5f} |")
+    return "\n".join(rows)
+
+
 def facing_comparison() -> str:
     """Compare Table 2 of Li et al. with the synthetic mass in the model checks."""
     seat = load_material_profile(EXAMPLE).surfaces["seat_leather"].model
@@ -266,6 +333,7 @@ if __name__ == "__main__":
     print("\n" + seat_comparison())
     print("\n" + trim_comparison())
     print("\n" + stack_comparison())
+    print("\n" + carpet_comparison())
     print("\n" + facing_comparison())
     print("\n" + textile_comparison())
     print("\n" + scarf_comparison())
