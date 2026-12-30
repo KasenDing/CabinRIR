@@ -1,14 +1,14 @@
-"""Cabin air around the dashboard, center console and optional B-pillar trim."""
+"""Cabin air around the dashboard, center console and optional pillar trim."""
 
 from collections.abc import Iterator
 from itertools import chain
 
-from .shell import CabinShell, Point, _assemble, _panels
+from .shell import CabinShell, Point, _assemble, _dash_corners, _panels
 from .spec import CabinEnvelope, CabinSpec, InteriorSpec
 
 
 def _trim(env: CabinEnvelope, layout: InteriorSpec) -> Iterator[tuple[str, list[Point]]]:
-    """Expose only the air-facing boundaries of two adjoining rectangular blocks."""
+    """Expose the dashboard and console, excluding contact with the pillars."""
     dash = layout.dash_depth
     end = (layout.row1_x + layout.row2_x) / 2
     rear = env.cabin_length - env.cargo_length
@@ -34,15 +34,16 @@ def _trim(env: CabinEnvelope, layout: InteriorSpec) -> Iterator[tuple[str, list[
 
     # Split the dashboard face at both console sides. Tessellating it as a
     # single notched polygon can yield slivers above a tall, narrow console.
+    corners = _dash_corners(env, layout)
     yield (
         "dashboard_trim",
         [
-            (0, -cabin_y, sill),
+            *(left for left, _ in corners),
             (dash, -cabin_y, sill),
             (dash, -console_y, sill),
             (dash, console_y, sill),
             (dash, cabin_y, sill),
-            (0, cabin_y, sill),
+            *(right for _, right in reversed(corners)),
         ],
     )
     yield (

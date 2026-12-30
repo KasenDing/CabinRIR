@@ -78,7 +78,8 @@ The [CPU example](specs/cpu_ray_tracing.md) connects cabin geometry, multichanne
 - [x] Check all [88 measured mouth positions and 14 microphones](context/VEHICLE_CHECKS.md#check-all-mouth-positions-against-the-wave-grid) in the seated MPV. Report the channels failing wave clearance at three heights and six grids ([#97](https://github.com/KasenDing/CabinRIR/issues/97)).
 - [ ] Verify the FE model terms, global frame and acoustic closure before comparing equivalent air volumes ([#15](https://github.com/KasenDing/CabinRIR/issues/15)).
 - [x] Add [optional B-pillar trim](specs/parametric_cabin_spec.md#optional-b-pillar-trim) between the first two rows. Check displaced air, material areas and clearance to seats and occupants on six presets ([#161](https://github.com/KasenDing/CabinRIR/issues/161)).
-- [ ] Model A and C pillar trim and check clearances to the glass, seats and nearby devices.
+- [x] Add [A-pillar trim](specs/parametric_cabin_spec.md#optional-a-pillar-trim) at both windshield corners. Check the effect on microphone clearance and the hybrid array ([#168](https://github.com/KasenDing/CabinRIR/issues/168)).
+- [ ] Close the rear glass corners with optional pillar trim. Verify the underside of the cut, glass, seats and nearby devices ([#171](https://github.com/KasenDing/CabinRIR/issues/171)).
 - [x] Fit [seated torsos and heads](specs/parametric_cabin_spec.md#seated-occupants) by seat mask, stature, yaw and pitch for geometric occlusion ([#11](https://github.com/KasenDing/CabinRIR/issues/11)).
 - [x] Ship [six complete layouts](../configs/vehicles) and retain the [minimal sedan](../configs/examples/sedan_envelope.json) with an identical empty mesh ([#104](https://github.com/KasenDing/CabinRIR/issues/104)). Run validation and mesh generation in CI.
 - [x] Verify empty shells across [100 seeded variations](../tests/test_shell.py) near the six presets. The sweep varies length, height, both glass angles and coupled cargo depth.

@@ -22,6 +22,8 @@ def _build_shell(spec: CabinSpec, args: argparse.Namespace) -> None:
             spec, seed=args.seed, c0=args.c0, seats=args.seats, occupants=args.occupants
         )
         parts = ["dashboard", "console"]
+        if spec.interior is not None and spec.interior.a_pillar_depth is not None:
+            parts.append("A-pillar trim")
         if spec.interior is not None and spec.interior.b_pillar_depth is not None:
             parts.append("B-pillar trim")
         if args.seats or args.occupants:
@@ -225,7 +227,7 @@ def main() -> None:
     build.add_argument(
         "--interior",
         action="store_true",
-        help="Include dashboard, console and any configured B-pillar trim (requires interior)",
+        help="Include dashboard, console and any configured pillar trim (requires interior)",
     )
     build.add_argument(
         "--seats",

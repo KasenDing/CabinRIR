@@ -309,3 +309,36 @@ def test_bad_handoff(tmp_path: Path) -> None:
         np.savez(path, **{**fields, **change})
         with pytest.raises(ValueError):
             _read_response(path, SOURCES, RECEIVERS, 8, False, True)
+
+
+def test_windshield_trim_reduces_pillar_microphone_clearance() -> None:
+    pytest.importorskip("cadquery")
+    from dataclasses import replace
+
+    from cabinrir.geometry import pillar_microphones
+    from cabinrir.geometry.interior import build_cabin
+
+    original = load_cabin_spec(ROOT / "configs/vehicles/pickup.json")
+    assert original.interior is not None
+    spec = replace(original, interior=replace(original.interior, a_pillar_depth=0.09))
+    mics = pillar_microphones(spec)
+    assert mics == pillar_microphones(original)
+    source = [[1.26, 0, 0.74]]
+    # Halfway up the windshield, 5 mm from the original glass intersection on each axis.
+    env = spec.envelope
+    x, y, z = mics[1].position_m
+    x -= 0.06 / np.sin(np.deg2rad(env.windshield_rake_deg)) - 0.005
+    corners = [[x, side * (y + 0.055), z] for side in (-1, 1)]
+    plain = build_cabin(original, c0=343.2)
+    wave_clearance(plain, spec=original, source_positions=source, receiver_positions=corners)
+    trimmed = build_cabin(spec, c0=343.2)
+    for point in corners:
+        with pytest.raises(ValueError, match="receiver 0 must lie strictly inside"):
+            wave_clearance(trimmed, spec=spec, source_positions=source, receiver_positions=[point])
+    points = wave_clearance(
+        trimmed, spec=spec, source_positions=source, receiver_positions=[p.position_m for p in mics]
+    )
+    for receiver in points[1:]:
+        assert receiver.gap_m == pytest.approx(0.05372, abs=5e-6)
+        assert receiver.supported_ppw(fcc=False) == (10, 12)
+        assert receiver.supported_ppw(fcc=True) == ()

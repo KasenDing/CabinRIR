@@ -26,6 +26,7 @@ def test_yaml_matches_json(tmp_path: Path, path: Path) -> None:
 def test_optional_interior_dimensions(tmp_path: Path) -> None:
     data = load_cabin_spec(VEHICLES / "pickup.json").to_dict()
     data["interior"]["seat_center_y"] = [-0.455, 0.455, -0.455, 0, 0.455]
+    data["interior"]["a_pillar_depth"] = 0.10
     data["interior"]["b_pillar_depth"] = 0.09
     path = tmp_path / "crew.yaml"
     path.write_text(yaml.safe_dump(data), encoding="utf-8")

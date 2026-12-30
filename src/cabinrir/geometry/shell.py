@@ -40,6 +40,17 @@ class CabinShell:
                 output.write(f"f {a + 1} {b + 1} {c + 1}\n")
 
 
+def _dash_corners(env: CabinEnvelope, layout: InteriorSpec) -> list[Section]:
+    """Shared front corners of the dash top, from the windshield to the side windows."""
+    y, z = env.cabin_width_shoulder / 2, env.sill_height
+    inner = y - (layout.a_pillar_depth or 0)
+    corners: list[Section] = [((0, -inner, z), (0, inner, z))]
+    if layout.a_pillar_depth is not None:
+        x = layout.pillar_width
+        corners.append(((x, -y, z), (x, y, z)))
+    return corners
+
+
 def _pillar_top(roof: list[Section], center: float, width: float) -> tuple[Section, Section]:
     """Attach to one chord, inserting at most one new station in the roof."""
 
@@ -122,7 +133,16 @@ def _panels(
         if dash_depth and crown - station < floor:
             raise ValueError("insufficient space between the front sill station and roof crown")
         sill = [section(x, belt) for x in (0, station, crown, (crown + length) / 2, length)]
-    upper = [sill[0], *roof, sill[-1]]
+    windshield = sill[0]
+    if layout is not None and layout.a_pillar_depth is not None:
+        # Check both legs of the removed corner, which are absent from the mesh.
+        width, depth = layout.pillar_width, layout.a_pillar_depth
+        if min(width, depth, station - width, 2 * (half - depth)) < floor:
+            raise ValueError(f"A-pillar cut or edge below minimum feature size {floor:g} m")
+        windshield, sill[0] = _dash_corners(env, layout)
+        # The chamfer tapers to the original windshield corner at the eave.
+        trim.append([windshield, sill[0], roof[0]])
+    upper = [windshield, *roof, sill[-1]]
     for i, (a, b) in enumerate(zip(upper, upper[1:])):
         tag = "headliner"
         if i == 0:
