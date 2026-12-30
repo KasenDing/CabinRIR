@@ -170,6 +170,35 @@ The renderer evaluates the specular paths first so missing material coverage ove
 
 Run `python -m pytest tests/test_hybrid_tensor.py` with the dev, geometry and rendering extras for the offline checks. With the external environment variable above, run `python -m pytest tests/test_pffdtd_external.py::test_hybrid_rir_tensor` to compare both directions on two interior sources and one microphone at 16 kHz and 8 PPW. The relative ℓ₂ error on each full channel must stay below 1%.
 
+### Resolve the S4/M1 dip by reflection order
+
+**Adding the second-order paths deepens the dip on both grids. The depth is sensitive to the wave calculation.** Run `python scripts/check_crossover_dip.py` with the environments above. This runs four CPU excitations, M1 and S4 separately on Cartesian grids of 10 and 12 points per wavelength (PPW). The [offline tests](../../tests/test_crossover_dip.py) use signed and delayed impulses.
+
+Use the same occupied hatchback, profile, seed 19 and 48 kHz drive clock as the array. For the sum, excite M1 and record at S4 as before. Keep all 4608 samples and 23 ms latency. Filter the wave and each specular order separately. Their time-domain sum must reproduce the original crossover. The 10 PPW sum also reproduced the stored float32 S4/M1 trace sample for sample on this run.
+
+At **1524 Hz**, the complex filtered wave pressures relative to the drive were −0.005806 + 0.027377j (10 PPW) and −0.010195 + 0.009680j (12 PPW), in 1/m. The filtered specular contributions stayed fixed.
+
+| Order | Paths | Real (1/m) | Imaginary (1/m) |
+| --- | ---: | ---: | ---: |
+| Direct | 1 | −0.021823 | −0.038216 |
+| First | 2 | −0.014063 | +0.007332 |
+| Second | 7 | +0.043936 | +0.005494 |
+
+Add the orders cumulatively in complex pressure. Wave, early and sum are magnitudes in 1/m at 1524 Hz. Phase is early relative to wave. Ratio divides the sum magnitude by the sum of the two magnitudes. Only the last two columns search the full 1200–1800 Hz overlap. The 1 Hz spacing comes from zero padding the finite records.
+
+| PPW | Through order | Wave | Early | Phase (°) | Sum | Ratio | Minimum ratio | Hz |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 0 | 0.027986 | 0.044008 | +138.30 | 0.029679 | 0.412245 | 0.404982 | 1527 |
+| 10 | 1 | 0.027986 | 0.047346 | +118.74 | 0.041839 | 0.555400 | 0.526213 | 1532 |
+| 10 | 2 | 0.027986 | 0.026636 | −174.38 | 0.002997 | 0.054876 | 0.054876 | 1524 |
+| 12 | 0 | 0.014058 | 0.044008 | +103.79 | 0.042889 | 0.738618 | 0.733640 | 1520 |
+| 12 | 1 | 0.014058 | 0.047346 | +84.23 | 0.050726 | 0.826089 | 0.826089 | 1524 |
+| 12 | 2 | 0.014058 | 0.026636 | +151.11 | 0.015856 | 0.389634 | 0.333829 | 1519 |
+
+Changing the grid moves the complex sum by 0.018233 1/m at 1524 Hz at every order. Across the overlap the filtered wave changes by 43.82% in ℓ₂ relative to 10 PPW. Within each grid the 48 kHz wave traces in opposite directions agree within 4.34 × 10⁻¹⁴ relative to forward. All four runs passed the energy balance and decay checks with final fractions below 0.000112.
+
+This comparison varies grid dispersion, voxelized boundaries, interpolation and time-step-dependent material fits together. Reciprocity alone cannot verify convergence. Removing order two tests the contribution of those seven paths. It gives no estimate of the omitted higher orders, diffraction or diffuse energy. No delay or gain was fitted.
+
 ## Estimate a common delay
 
 Supply two isolated 1-D broadband references of equal length with the same time origin. A positive result means the wave reference arrives later. The estimator evaluates the cross-spectrum `W · conj(R)` in 0.8–1.2 times the crossover frequency. For a pure delay *d* samples the unwrapped phase has slope −*d* against angular frequency in radians per sample. A least-squares line gives the estimate. Scaling each reference to unit peak before the FFT protects the phase calculation at extreme input levels.
