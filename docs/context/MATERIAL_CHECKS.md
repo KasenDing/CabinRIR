@@ -1,0 +1,64 @@
+# Porous layers and headliner assemblies
+
+The [material example](../../configs/materials/illustrative_cabin.json) treats the roof lining as a single rigid-backed polyester panel. The checks below compare the layer assumptions with roof and floor constructions, and our JCA calculation with a published jute felt spectrum.
+
+## One polyester panel, two orientations
+
+T. Yang et al. (2020), [*Characterization on Polyester Fibrous Panels and Their Homogeneity Assessment*](https://doi.org/10.3390/polym12092098), [Tables 1 and 2, sample 12](https://pmc.ncbi.nlm.nih.gov/articles/PMC7569921/#polymers-12-02098-t002). The thickness is 14.27 mm. The measured flow resistivity is 14,989 ± 285 Pa·s/m². The illustrative Miki model uses the central value.
+
+The paper also gives two complete fits from four-microphone reflection and transmission experiments in a 30 mm tube with an anechoic termination. Turning the sample over changed the estimates. Keep each fit together, including its static thermal permeability.
+
+| Orientation toward source | Porosity | Tortuosity | σ (Pa·s/m²) | Λ (µm) | Λ′ (µm) | k′₀ (m²) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Front (direct) | 0.998 | 1 | 14,535 | 76 | 383 | 4.03 × 10⁻⁹ |
+| Back (reverse) | 0.998 | 1 | 15,004 | 87 | 159 | 3.58 × 10⁻⁹ |
+
+The fitted resistivities differ from the measured central value by −3.03% and +0.10%. In the discussion of Figure 7, the authors flag the direct thermal length as unreliable and compare only the reverse fit with measured resistivity. We include the direct fit solely to show sensitivity. The fitted porosity differs from the 0.9689 in Table 1. Substituting that value would break the fitted parameter set.
+
+Use the [comparison script](../../scripts/check_material_evidence.py) from the repository root to calculate normal-incidence absorption with the [same air and rigid backing](../specs/material_impedance_spec.md#32-rigid-backing-and-phase-convention) for all three models.
+
+```bash
+python -m pip install -e ".[materials]"
+python scripts/check_material_evidence.py
+```
+
+| Rigid-backed prediction | 1 kHz | 2 kHz | 4 kHz |
+| --- | ---: | ---: | ---: |
+| Example | 0.1652 | 0.3826 | 0.7524 |
+| JCAL direct | 0.2210 | 0.3804 | 0.6795 |
+| JCAL reverse | 0.1974 | 0.3662 | 0.6700 |
+
+These are calculations at octave centers within the 800–5500 Hz test sweep. The backing differs from the experiment. Neither orientation establishes the installed roof response, and the sweep gives no evidence for using this fit at the CPU solver's 125 Hz or 16 kHz edge centers.
+
+## What changes in a headliner assembly
+
+K. Jagatheesan (2026), [*Development of Hemp/PLA based sustainable headliner for automotive interiors*](https://doi.org/10.56042/ijftr.v51i3.20383), [Sections 2.6, 2.7.8 and 3.7, Tables 3, 4 and 6](https://or.niscpr.res.in/index.php/IJFTR/article/download/20383/6561). From roof to cabin, the three bonded prototypes used a nominal 4 mm hemp/PLA board, 3 mm recycled PET and low-melt polyester nonwoven (70:30, 300 g/m²) and 2 mm knitted polyester facing (150 g/m²). Board serrations varied from one to three per 2 cm.
+
+The ASTM E1050 / ISO 10534-2 tube results for HL1, HL2 and HL3 at 1 kHz were 0.30, 0.23 and 0.40 respectively. At 2 kHz they were 0.40, 0.70 and 0.80. These measurements describe different specimens from the single panel above. The study does not establish the installed roof gap, complex impedance or scattering. Its fabric air permeability measured under pressure cannot directly supply the static flow resistivity of the assembly. The example therefore remains illustrative.
+
+## Floor mat versus a foam layer
+
+T. K. John (2008), [*Design & Analysis of Acoustically Improved Vehicle Floor Carpets*](https://doi.org/10.25439/rmt.27351066), Chapter 8, Sections 2–4, Table 8.1 and Figure 8.5. The production mat measured 8.71 mm thick. Prototype C3 (Model 1) combined polyethylene-backed tufting, a P830N airflow resistance layer and nominal 7 mm PT1 open-cell foam with scrim. The laminated mat measured 11.94 mm after shrinkage.
+
+At 1 kHz the normal-incidence tube curves read roughly 0.10 for the production mat and 0.35 for the prototype. These are visual estimates from Figure 8.5. The separate in-car noise tests cannot establish installed surface impedance. The example uses 30 mm of polyurethane alone, with no facing or resistance layer. Neither mat supports treating that construction as a verified automotive floor.
+
+## Jute felt against a measured spectrum
+
+X. Xu and P. Lin (2021), [*Parameter identification of sound absorption model of porous materials based on modified particle swarm optimization algorithm*](https://doi.org/10.1371/journal.pone.0250950), Sections 5.1–5.3, Tables 2 and 3. The authors identify vehicle ceilings, door interiors and seat backs as applications. Their rigid-backed felt specimens measured 18.93 and 18.65 mm thick. The ISO 10534-2 tubes cover 250–1600 and 500–6000 Hz, with an overlap combined by the authors.
+
+We used their mean thickness of 18.79 mm and porosity of 0.96 with the complete MPSO fit (σ = 12,742 Pa·s/m², α∞ = 1, Λ = Λ′ = 267 µm). CabinRIR uses its default air properties and computes 1 − |R|². Numerical air properties are unspecified in the paper.
+
+To reproduce, download Xu and Lin's [S1 Data](https://doi.org/10.1371/journal.pone.0250950.s001) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Export Sheet1 cells A3:D2878 as comma-separated numeric values without headers. Keep all four columns in their original order and use a decimal point. Run the command below with the local file.
+
+```bash
+python scripts/check_material_evidence.py --jute-csv path/to/s1.csv
+```
+
+The table summarizes CabinRIR's absolute absorption differences over all 2,876 frequencies (250–6000 Hz, every 2 Hz). Column B is the measured curve and column D is the authors' fitted prediction.
+
+| Reference | RMS difference | Largest absolute difference | Frequency (Hz) |
+| --- | ---: | ---: | ---: |
+| Experimental | 0.008041 | 0.027409 | 322 |
+| JCA-MPSO | 0.000666 | 0.001298 | 6000 |
+
+The fit already used this measured spectrum. This comparison checks implementation and fit residuals only. Neither a separate validation specimen nor the complex reflection phase is available from these columns.

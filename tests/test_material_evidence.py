@@ -1,0 +1,43 @@
+"""Published layer calculations and a synthetic four-column spectrum."""
+
+import runpy
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("numpy")
+import numpy as np
+
+from cabinrir.materials import JCAModel
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = runpy.run_path(str(ROOT / "scripts/check_material_evidence.py"))
+
+
+def test_panel_predictions() -> None:
+    table = SCRIPT["panel_comparison"]()
+    assert "0.2210 | 0.3804 | 0.6795" in table
+    assert "0.1974 | 0.3662 | 0.6700" in table
+    assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
+
+
+def test_jute_columns_and_frequency_grid(tmp_path: Path) -> None:
+    frequencies = np.arange(250, 6001, 2)
+    alpha = JCAModel(0.96, 12742, 1, 267e-6, 267e-6, 0.01879).absorption(frequencies)
+    data = np.column_stack((frequencies, alpha, np.zeros_like(alpha), alpha))
+    data[10, 1] += 0.1
+    data[-1, 3] -= 0.2
+    path = tmp_path / "synthetic.csv"
+    np.savetxt(path, data, delimiter=",")
+    table = SCRIPT["jute_comparison"](path)
+    assert f"Experimental | {0.1 / np.sqrt(len(alpha)):.6f} | 0.100000 | 270" in table
+    assert f"JCA-MPSO | {0.2 / np.sqrt(len(alpha)):.6f} | 0.200000 | 6000" in table
+    for invalid in [data[:-1], data[::-1], data[:, :3]]:
+        np.savetxt(path, invalid, delimiter=",")
+        with pytest.raises(ValueError, match="frequencies"):
+            SCRIPT["jute_comparison"](path)
+    for value in [np.nan, -0.01, 1.01]:
+        data[1, 1] = value
+        np.savetxt(path, data, delimiter=",")
+        with pytest.raises(ValueError, match="absorption"):
+            SCRIPT["jute_comparison"](path)

@@ -9,12 +9,13 @@ from typing import Any, Literal
 
 from .._config import unique_fields
 from ..surfaces import SURFACE_TAGS
-from .models import JCAModel, LimpMembrane, MikiModel, ResistiveMaterial
+from .models import JCALModel, JCAModel, LimpMembrane, MikiModel, PorousLayer, ResistiveMaterial
 
-Boundary = JCAModel | LimpMembrane | MikiModel | ResistiveMaterial
+Boundary = PorousLayer | LimpMembrane | ResistiveMaterial
 _MODELS = {
     "miki": MikiModel,
     "jca": JCAModel,
+    "jcal": JCALModel,
     "resistive": ResistiveMaterial,
     "limp_membrane": LimpMembrane,
 }
@@ -125,8 +126,8 @@ def _read_model(data: object, *, backing: bool = False) -> Boundary:
     kind = values.pop("type", None)
     if not isinstance(kind, str) or kind not in _MODELS:
         raise ValueError(f"unknown model type {kind!r}")
-    if backing and kind not in ("miki", "jca"):
-        raise ValueError("membrane backing must be miki or jca")
+    if backing and not issubclass(_MODELS[kind], PorousLayer):
+        raise ValueError("membrane backing must be miki, jca or jcal")
     if kind == "limp_membrane":
         values["backing"] = _read_model(values.get("backing"), backing=True)
     return _MODELS[kind](**values)
