@@ -91,6 +91,8 @@ The [wave clearance report](VEHICLE_CHECKS.md#check-all-mouth-positions-against-
 
 The [beamforming check](BEAMFORMING.md) uses the same three placements and retains all channels, including modeled obstructions. It measures how well simulated steering separates two seats using the measured responses.
 
+The [roof fit](HEADLINER_FIT.md) uses four seats to select one effective thickness and the other four to test it against the original profile and visible direct sound.
+
 ## Driving noise
 
 After verification, [read one speed and mix a synchronized segment](../specs/noise.md#replay-a-measured-driving-condition) on the measured array. A separate [array comparison](BEAMFORMING.md#driving-noise) covers all 14 speeds. The original 30-second recordings may contain repeated excerpts. Keep these distinct from independent trials.
