@@ -92,6 +92,44 @@ For several devices, [apply patterns to early paths](early_reflections.md#apply-
 
 Run `python -m pytest tests/test_sofa.py` for [synthetic file and propagation checks](../../tests/test_sofa.py). For the optional writer round trips install `sofar==1.3.1` on Python 3.12 with the `dev` and `rendering` extras. The tests generate and validate both conventions in temporary files. They establish format compatibility only. No measured speech pattern or microphone recording is included.
 
+## Render a configured array
+
+Install `python -m pip install -e ".[geometry,rendering]"` and run this from the repository root with a fresh output path. The [channel presets](parametric_cabin_spec.md#resolve-channel-counts) give physical poses. This direct-only check uses omnidirectional points. It retains the [early filter delay](rir_tensor.md#filtered-early-responses) and stores all channels, including the blocked ones.
+
+```python
+from cabinrir.geometry import load_cabin_spec, resolve_transducers
+from cabinrir.materials import load_material_profile
+from cabinrir.rendering import early_rir_tensor
+from cabinrir.solvers.rir_tensor import load_hdf5, save_hdf5
+
+spec = load_cabin_spec("configs/vehicles/hatchback.json")
+devices = resolve_transducers(spec)
+tensor = early_rir_tensor(
+    spec,
+    profile=load_material_profile("configs/materials/illustrative_cabin.json"),
+    sources=devices.speaker_layout,
+    receivers=devices.mic_array_layout,
+    occupants=True,
+    sample_rate_hz=16000,
+    seed=19,
+    max_order=0,
+)
+save_hdf5("array.h5", tensor)
+stored = load_hdf5("array.h5")
+assert stored.rirs.shape == (4, 2, 1280)
+assert sum(pair[0] for row in stored.metadata["path_counts"] for pair in row) == 4
+```
+
+The [occupied preset checks](../../tests/test_early_band.py) give these visibility counts at 16 kHz. The coupe keeps its two explicitly configured microphones. A blocked direct path can still receive [reflected sound](early_reflections.md#check-the-far-side-microphone) when the reflection order increases. Use the [SOFA workflow](#render-an-array-through-directional-hdf5) to apply patterns at known bearings.
+
+| Preset | Sources × receivers | Visible direct paths |
+| --- | ---: | ---: |
+| Hatchback | 4 × 2 | 4 / 8 |
+| Coupe | 4 × 2 | 2 / 8 |
+| Pickup | 6 × 4 | 16 / 24 |
+| SUV | 8 × 6 | 26 / 48 |
+| Three-row MPV | 12 × 8 | 48 / 96 |
+
 ## Render an array through directional HDF5
 
 Use [`early_rir_tensor`](../../src/cabinrir/rendering/early_tensor.py) to build the trimmed cabin, evaluate [each path with its own SOFA bearings](early_reflections.md#apply-sofa-patterns-to-an-early-batch), and package the summed pressure weights in [RIRTensor v1](rir_tensor.md#filtered-early-responses). The response is **early sound only**, with a 400–6000 Hz passband, 80 ms record and 15 ms filter delay measured from the start of the digital drive.

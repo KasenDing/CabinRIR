@@ -39,16 +39,12 @@ class CabinShell:
                 output.write(f"f {a + 1} {b + 1} {c + 1}\n")
 
 
-def _sill_height(env: CabinEnvelope) -> float:
-    return 0.55 * env.cabin_height
-
-
 def _panels(
     env: CabinEnvelope, floor: float, *, dash_depth: float = 0.0
 ) -> Iterator[tuple[str, list[Point]]]:
     """With a dashboard, leave the firewall and passenger floor to the trim builder."""
     length, height = env.cabin_length, env.cabin_height
-    belt = _sill_height(env)
+    belt = env.sill_height
     eave = height - env.roof_arch_height
     front = (eave - belt) / tan(radians(env.windshield_rake_deg))
     rear = length - (eave - belt) / tan(radians(env.rear_glass_rake_deg))
@@ -145,7 +141,7 @@ def _assemble(
             spec.envelope,
             spec.interior,
             spec.minimum_feature_size_m(c0=c0),
-            _sill_height(spec.envelope),
+            spec.envelope.sill_height,
             spec.occupants if occupants else None,
         )
     if not solid.isValid():

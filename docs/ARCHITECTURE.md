@@ -35,7 +35,7 @@ The full contract covers the following inputs.
 - `envelope`: cabin length/width/height, windshield rake, rear glass rake, roof curvature, and cargo coupling flag.
 - `interior` describes two or three rows of seats, seat adjustments, headrest height, trim, console dimensions, dashboard depth and pillar width.
 - `occupants` gives a per-seat mask, stature and head yaw/pitch.
-- `transducers` accepts channel presets or explicit positions and orientations for speakers and microphones, plus arbitrary device poses. Grille and enclosure modeling is planned.
+- `transducers` accepts channel presets or explicit positions and orientations for speakers and microphones, plus arbitrary device poses. The [layout resolver](specs/parametric_cabin_spec.md#resolve-channel-counts) expands counts without CAD dependencies or changes to the input. Grille and enclosure modeling is planned.
 - `target_transition_hz`: sets the minimum geometric feature floor (≥ *c*<sub>0</sub> / (4 · *f*<sub>trans</sub>)).
 
 ### 3.2 `MaterialProfile` and `MaterialSpec` (Causal Boundary Physics)
