@@ -1,0 +1,59 @@
+# Early energy in a measured minivan and a synthetic MPV
+
+How much energy arrives in the next few milliseconds relative to the first arrivals? The median simulated ratio falls below the measured median on a fixed set of 90 source–microphone pairs with a clear modeled line of sight at all three placements. With a 2.5 ms split and up to one reflection, the median paired difference ranges from −11.75 to −9.77 dB. Including second reflections narrows the difference to **−6.58 to −5.57 dB**. At each placement the absolute difference decreases for 82 to 88 of the 90 pairs.
+
+## Reproduce the comparison
+
+Follow the [download instructions](IN_CAR_MCVAMPIRE.md#download-and-inspect) to get the V1.0 archive. From the repository root run
+
+```bash
+python -m pip install -e ".[geometry,rendering,calibration]"
+python scripts/compare_measured_early.py
+```
+
+The [script](../../scripts/compare_measured_early.py) accepts an optional local ZIP path, defaulting to `data/mcvampire/In-Car_McVAMPIRE_V1.0.zip`. It checks the archive size and checksum, reads the geometry and impulse responses in memory and prints both tables. It works offline. The [tests](../../tests/test_measured_early.py) use invented positions and impulses.
+
+## Placement assumptions
+
+We use the eight forward-facing mouth sweeps (0°) in the measured Mercedes V-Class and all 14 overhead microphones. The [reader](IN_CAR_MCVAMPIRE.md#channel-order-and-coordinates) converts the coordinates to cabin axes relative to microphone 1. The archive gives no floor registration in the synthetic cabin. We translate all 22 points together, preserving every distance and relative microphone height.
+
+- **X** comes from the median of eight offsets. Each offset equals the nominal seat row X minus the corresponding mouth simulator center X. Rows 1–3 in the [MPV preset](../../configs/vehicles/mpv_3row.json) are at 0.91, 1.81 and 2.66 m with 2, 3 and 3 seats. This puts microphone 1 at X = 0.635 m. For propagation the acoustic point is approximately 0.07 m ahead of each center.
+- **Y** places microphone 13 on the centerline, giving microphone 1 Y = −0.420 m.
+- **Z** starts microphone 1 at the preset's front overhead microphone height of 1.27 m. We repeat with all points 30 and 60 mm lower. These are assumed placements. The other microphones keep their measured offsets from microphone 1.
+
+The synthetic cabin has seats and no occupants. We use omnidirectional points, 343 m/s, the [illustrative materials](../../configs/materials/illustrative_cabin.json) and direct, single and double specular paths from [early_impulses](../../src/cabinrir/rendering/early_band.py). The renderer checks that all points lie in air. The minimum gap is the smallest point-to-triangle distance among the 22 points. Counts sum paths of each exact order over **all 112 pairs**.
+
+| Mic 1 Z (m) | Minimum gap (mm) | Direct | One bounce | Two bounces |
+| --- | --- | --- | --- | --- |
+| 1.27 | 5.61 | 110 | 496 | 851 |
+| 1.24 | 29.25 | 104 | 505 | 895 |
+| 1.21 | 52.89 | 90 | 493 | 927 |
+
+## Timing and energy
+
+1. For each measured channel find the first sample reaching 10% of peak absolute amplitude (−20 dB) at the native 24 kHz. For each sweep take the median of onset time minus geometric flight time across all 14 microphones. Add this single offset to each channel's flight time to predict the measured arrival. The model uses flight time alone. This retains interchannel timing and allows a different common delay for each sweep.
+2. Resample the measurements to 16 kHz with SciPy `resample_poly`. Apply the [renderer’s FIR](../../src/cabinrir/rendering/_early_signal.py) by full linear convolution. Both signals now use the 400–6000 Hz passband and 15 ms filter latency. Add this latency to each predicted arrival. Sum modeled pressure over the direct path and all included orders before squaring.
+3. Relative to the resulting arrival, sum squared samples in each half-open interval. For split time *s* in milliseconds, report **10 log₁₀(E[s, 10) / E[−0.5, s))** in dB. A higher value means more energy in the second window relative to the first.
+4. Keep the same 90 pairs with modeled direct visibility at every height for all window statistics. The table gives median ratios in dB. Δ1 and Δ2 are medians of **within-pair** model minus measurement differences for each maximum reflection order. **Closer** counts pairs where adding the second order strictly reduces the absolute difference in dB. We vary the split by ±0.5 ms to check sensitivity.
+
+| Split (ms) | Mic 1 Z (m) | Measured | Up to one | Δ1 | Up to two | Δ2 | Closer |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 2.5 | 1.27 | -0.81 | -11.75 | -10.00 | -8.66 | -6.58 | 82 |
+| 2.5 | 1.24 | -0.81 | -10.68 | -9.77 | -7.39 | -5.57 | 87 |
+| 2.5 | 1.21 | -0.81 | -14.31 | -11.75 | -7.48 | -5.90 | 88 |
+| 2.0 | 1.27 | -0.41 | -11.03 | -9.69 | -6.82 | -6.34 | 84 |
+| 2.0 | 1.24 | -0.41 | -9.66 | -9.65 | -5.87 | -5.68 | 88 |
+| 2.0 | 1.21 | -0.41 | -12.47 | -10.51 | -6.13 | -5.46 | 87 |
+| 3.0 | 1.27 | -1.41 | -13.00 | -10.88 | -9.69 | -6.91 | 83 |
+| 3.0 | 1.24 | -1.41 | -13.00 | -10.54 | -8.49 | -6.30 | 83 |
+| 3.0 | 1.21 | -1.41 | -16.85 | -12.37 | -8.70 | -6.42 | 88 |
+
+## Limits
+
+The windows cannot isolate individual reflections. The first includes nearby reflections and filter ringing. The second can contain residual direct energy, later reflections, scattering and noise. The ratio cancels overall gain but retains effects of directivity and spectral response. It cannot establish DRR, absolute sound pressure, modal spacing or a calibrated material loss.
+
+The visibility rule excludes 22 pairs based on the synthetic geometry. It makes no claim about measured obstructions. The smallest clearance is only 5.61 mm, so even small changes in mounting or trim geometry could affect the result. The true microphone locations relative to synthetic surfaces remain unknown. Differences in cabin shape, the measured mouth simulator and its stand, materials, diffraction and omitted higher orders could all contribute. These comparisons alone cannot assign a cause.
+
+## Data credit
+
+Kaspar Müller and Tobias Wolff (Cerence GmbH), 2024. [In-Car McVAMPIRE V1.0](https://doi.org/10.5281/zenodo.12806684), Zenodo, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We selected the 0° recordings, transformed coordinates, resampled and filtered the measured responses and calculated the aggregate results above. See the [dataset notes and reuse terms](IN_CAR_MCVAMPIRE.md#attribution-and-reuse).

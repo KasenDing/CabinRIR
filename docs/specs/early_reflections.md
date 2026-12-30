@@ -103,6 +103,10 @@ The [synthesis](../../src/cabinrir/rendering/_early_signal.py) uses a 30 ms Kais
 
 Reject paths that cannot accommodate the full filter or fail the spectral check. For length *r*, require absolute complex error below 10⁻⁴ / (4π*r*) in the passband relative to the delayed analytical transfer, and magnitude below that same bound through 200 Hz and from 7000 Hz to Nyquist. The 1 Hz check grid includes bins withheld from synthesis. This is a sampled check. Narrow resonances between bins can escape detection. The result omits the reverberant tail and low modes. Use it for early-path comparisons only.
 
+## Compare early energy with measured paths
+
+The [MPV experiment](../context/EARLY_WINDOWS.md) uses the same filter latency and passband for the model and the eight forward-facing McVAMPIRE mouth recordings. It compares the energy in two early windows for a fixed subset of 90 pairs, including sensitivity to the assumed installation height and the split time. The comparison cannot identify individual reflection orders in the measurements.
+
 ## Apply SOFA patterns to an early batch
 
 Use `directional_impulses` with ordered [device poses](rendering.md) and [SOFA patterns](rendering.md#use-sofa-directivity-on-a-visible-path). Each list matches the corresponding channel order. Omit a pattern list for an omnidirectional group or use `None` for an individual channel.
