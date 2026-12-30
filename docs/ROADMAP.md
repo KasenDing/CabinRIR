@@ -4,7 +4,25 @@ Our goal is to generate reproducible, physically grounded multi-channel cabin im
 
 ## Current milestone
 
-**Build a traceable seven-zone material library** ([#4](https://github.com/KasenDing/CabinRIR/issues/4)). The [illustrative profile](../configs/materials/illustrative_cabin.json) connects all nine tags. Next, verify the inputs needed for an automotive baseline.
+**Build a traceable seven-zone material library** ([#4](https://github.com/KasenDing/CabinRIR/issues/4)). The [illustrative profile](../configs/materials/illustrative_cabin.json) covers every surface tag. The next step is to verify one installed assembly from its physical construction through an independent acoustic comparison. Start with a floor or roof lining whose backing and air gap are documented.
+
+- [ ] Verify the remaining trim, seat, clothing and scattering inputs against primary sources. Record which [illustrative layer assumptions](specs/material_impedance_spec.md#what-the-example-establishes) hold for an installed assembly.
+- [ ] Publish the sourced default profile and compare its impedance and absorption to reference data over the common valid bands.
+
+### Where to start
+
+For a small contribution, [trace one material input or test one dimension](../CONTRIBUTING.md#first-contributions). The [quickstart](../README.md#quickstart) runs on CPU. The table links each ongoing question to a reproducible check.
+
+| Open question | What you can run today |
+| --- | --- |
+| [#4](https://github.com/KasenDing/CabinRIR/issues/4) Which layer properties apply after installation? | [Inspect the sources for all nine tags](specs/material_impedance_spec.md#check-a-profile-before-simulation) and compare [seat models on the same array](context/MATERIAL_CHECKS.md#how-seat-cutouts-change-the-early-response). |
+| [#7](https://github.com/KasenDing/CabinRIR/issues/7) What variation is supported across vehicles? | [Draw a profile and replay it](specs/material_impedance_spec.md#save-a-draw-for-an-array) using three carpet prototypes at one fixed mounting. A population still needs verification. |
+| [#15](https://github.com/KasenDing/CabinRIR/issues/15) Which cabin dimensions and enclosed volumes are comparable? | [Check synthetic volumes](context/VEHICLE_CHECKS.md#synthetic-air-volumes) and [measured point spans](context/VEHICLE_CHECKS.md#check-point-spans-before-registration). Vehicle model terms and registration remain open. |
+| [#12](https://github.com/KasenDing/CabinRIR/issues/12) Which acoustic features can a solver reproduce? | Check [measured spectral peaks](context/IN_CAR_MCVAMPIRE.md#which-low-frequency-peaks-recur) and [rigid MPV modes](specs/wave_grid.md#check-the-rigid-mpv-spectrum) separately. |
+| [#13](https://github.com/KasenDing/CabinRIR/issues/13) How well do simulated paths transfer to speech tasks? | [Render the configured array](../README.md#simulate-the-configured-array), then review the [echo](context/ECHO_REPLAY.md) and [beamforming](context/BEAMFORMING.md) comparisons with measured paths. |
+
+<details>
+<summary>Completed material checks and supporting evidence</summary>
 
 - [x] Validate every [surface tag](specs/parametric_cabin_spec.md#4-semantic-surface-tags-mandatory-export-contract), including both seat trim options. Reject missing tags, invalid model inputs, unresolved references and scattering outside [0.1, 1].
 - [x] Test passivity and absorption with the [limp membrane model](specs/material_impedance_spec.md#35-impervious-limp-membrane-over-a-porous-layer) over Miki and JCA backings.
@@ -22,10 +40,10 @@ Our goal is to generate reproducible, physically grounded multi-channel cabin im
 - [x] [Check a complete material profile](specs/material_impedance_spec.md#check-a-profile-before-simulation) before installing a solver. List each source and distinguish unsupported model frequencies, declared limits and unknown bands ([#101](https://github.com/KasenDing/CabinRIR/issues/101)).
 - [x] [Fit a passive surface to complex impedance](specs/material_impedance_spec.md#fit-a-complex-impedance-sweep), test withheld frequencies and retain the dimensional model and its band through sampling and wave export ([#123](https://github.com/KasenDing/CabinRIR/issues/123)).
 - [x] Compare [six public tube sweeps](context/TUBE_IMPEDANCE.md) with passive fits. Check for algebraic dependence and test both layer orders, air gaps and scattering matrix passivity ([#125](https://github.com/KasenDing/CabinRIR/issues/125)).
-- [ ] Verify the remaining trim, seat, clothing and scattering inputs against primary sources. Record which [illustrative layer assumptions](specs/material_impedance_spec.md#what-the-example-establishes) hold for an installed assembly.
-- [ ] Publish the sourced default profile and compare its impedance and absorption to reference data over the common valid bands.
 
-The [CPU example](specs/cpu_ray_tracing.md) connects cabin geometry, multichannel RIR generation, [storage](specs/rir_tensor.md) and [metrics](specs/rir_metrics.md). Its uniform energy coefficients are synthetic. The [measured reference](context/IN_CAR_MCVAMPIRE.md#measured-results) covers relative geometry and acoustic descriptors. [Registration and equivalent volume checks](https://github.com/KasenDing/CabinRIR/issues/15) remain open. The [sampler](specs/material_impedance_spec.md#4-sampling-material-profiles) accepts supplied constructions. A default population still needs verified inputs.
+</details>
+
+The [CPU example](specs/cpu_ray_tracing.md) connects cabin geometry, multichannel RIR generation, [storage](specs/rir_tensor.md) and [metrics](specs/rir_metrics.md). Its uniform energy coefficients are synthetic. The [measured reference](context/IN_CAR_MCVAMPIRE.md#measured-results) covers relative geometry and acoustic descriptors.
 
 ## Phase 0 — Foundation, Context & Governance
 
