@@ -33,6 +33,13 @@ python -m pip install -e ".[dev,materials]"
 python -m pytest tests/test_materials.py tests/test_material_profile.py
 ```
 
+For [RIRTensor storage](docs/specs/rir_tensor.md), run the HDF5 checks without a solver.
+
+```bash
+python -m pip install -e ".[dev,rir]"
+python -m pytest tests/test_rir_tensor.py
+```
+
 For changes to the optional shell builder, run the geometry checks as well.
 
 ```bash
