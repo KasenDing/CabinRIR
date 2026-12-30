@@ -57,6 +57,39 @@ np.testing.assert_allclose(cardioid(back), 0, atol=1e-14)
 
 This analytical reference contains one path. Applying a single bearing to an entire stored RIR would also weight reflections from other directions. Run `python -m pytest tests/test_direct_path.py` to check the [direct-path cases](../../tests/test_direct_path.py) offline.
 
+## Use SOFA directivity on a visible path
+
+[`load_sofa_directivity`](../../src/cabinrir/rendering/sofa.py) reads a subset of [SOFA 2.1](https://www.sofaconventions.org/mediawiki/index.php/SOFA_conventions) with the existing `rendering` dependencies. Use a free-field transfer function at one positive measurement radius. Check the recording notes for a consistent excitation, time origin, microphone sensitivity and gain across all directions. A varying reference would be indistinguishable from directivity.
+
+| Role | Convention | Varying position | Complex transfer at direction *i* |
+| --- | --- | --- | --- |
+| `source` | [FreeFieldDirectivityTF 1.1](https://www.sofaconventions.org/mediawiki/index.php/FreeFieldDirectivityTF#Version_1.1) | `ReceiverPosition[R,C]` | `[0, i, :]` |
+| `receiver` | [GeneralTF 2.0](https://www.sofaconventions.org/mediawiki/index.php/GeneralTF#Version_2.0) | `SourcePosition[M,C]` | `[i, 0, :]` |
+
+The listener, emitter and fixed device positions must be at the origin in Cartesian meters. Use a canonical local frame with +X forward and +Z up. For a source, both source and listener view and up vectors must declare those axes. GeneralTF alone cannot identify a microphone or its orientation. Pass `role="receiver"` only after checking that the file describes one fixed microphone in this frame, with sources at known incident bearings.
+
+- The moving position uses spherical azimuth, elevation and radius in degrees, degrees and meters. Azimuth increases from +X toward +Y. Positive elevation points up. A bearing must match one sampled direction within a unit-sphere chord distance of 10⁻⁸. Check the [device pose](#place-microphones-on-a-device) before looking up a bearing.
+- Use unpacked floating-point `Data.Real` and `Data.Imag` with netCDF dimension scales in `[M,R,N]` order and increasing positive `N` in hertz. Requests can repeat or reorder exact bins. The reader rejects missing directions, frequencies and separate delay variables. It performs no interpolation.
+- Each complex response is divided by the response on local +X at the same frequency. An on-axis null is invalid. Check that the reference is above the measurement noise floor. This ratio removes common propagation and on-axis coloration, so the [direct path](#check-a-direct-path) applies distance and phase once. Absolute transducer sensitivity needs separate calibration.
+
+For the facing pair `front` above, supply two compatible files that both include the requested frequencies. A different pose requires the corresponding bearings in both files.
+
+```python
+from cabinrir.rendering import load_sofa_directivity
+
+mouth = load_sofa_directivity("source.sofa", role="source")
+capsule = load_sofa_directivity("mic.sofa", role="receiver")
+bins = [500, 1000, 2000]
+response = front.transfer(
+    bins,
+    source_gain=mouth.gain(front.departure_xyz, bins),
+    receiver_gain=capsule.gain(front.arrival_xyz, bins),
+)
+np.testing.assert_allclose(response, front.transfer(bins))
+```
+
+Run `python -m pytest tests/test_sofa.py` for [synthetic file and propagation checks](../../tests/test_sofa.py). For the optional writer round trips install `sofar==1.3.1` on Python 3.12 with the `dev` and `rendering` extras. The tests generate and validate both conventions in temporary files. They establish format compatibility only. No measured speech pattern or microphone recording is included.
+
 ## Channel and time conventions
 
 | Array | Shape | Meaning |
