@@ -11,7 +11,7 @@ Our goal is to generate reproducible, physically grounded multi-channel cabin im
 - [ ] Verify the remaining trim, seat, clothing and scattering inputs against primary sources. Record which [illustrative layer assumptions](specs/material_impedance_spec.md#what-the-example-establishes) hold for an installed assembly.
 - [ ] Publish the sourced default profile and compare its impedance and absorption to reference data over the common valid bands.
 
-Interior geometry ([#11](https://github.com/KasenDing/CabinRIR/issues/11)), real-vehicle checks ([#15](https://github.com/KasenDing/CabinRIR/issues/15)), measurement metrics ([#5](https://github.com/KasenDing/CabinRIR/issues/5)) and the CPU solver prototype ([#6](https://github.com/KasenDing/CabinRIR/issues/6)) can proceed independently. Material randomization ([#7](https://github.com/KasenDing/CabinRIR/issues/7)) needs verified parameter bounds.
+The [CPU example](specs/cpu_ray_tracing.md) connects cabin geometry, multichannel RIR generation, [storage](specs/rir_tensor.md) and [metrics](specs/rir_metrics.md). Its uniform energy coefficients are synthetic. Next, establish [real-vehicle checks](https://github.com/KasenDing/CabinRIR/issues/15) alongside the material work. [Material randomization](https://github.com/KasenDing/CabinRIR/issues/7) needs verified parameter bounds.
 
 ## Phase 0 — Foundation, Context & Governance
 
@@ -60,7 +60,8 @@ Interior geometry ([#11](https://github.com/KasenDing/CabinRIR/issues/11)), real
 
 - [x] Define the [RIRTensor HDF5 format](specs/rir_tensor.md) and verify [lossless storage](../tests/test_rir_tensor.py) at 16 and 48 kHz ([#6](https://github.com/KasenDing/CabinRIR/issues/6)).
 - [ ] Build `PFFDTD` adapter: automated voxelization, 11-band passive boundary impedance fitting, GPU execution, and HDF5 extraction
-- [ ] Build high-frequency ray-tracing adapters: `pyroomacoustics v0.10+` (CPU, SOFA directivity) and `AcoustiX` (GPU Sionna RT, phase-preserving)
+- [x] Run a [forward CPU ray-tracing baseline](specs/cpu_ray_tracing.md) using pyroomacoustics 0.11.1 ([#6](https://github.com/KasenDing/CabinRIR/issues/6)). [Integration tests](../tests/test_cpu_cabin.py) check driver occlusion, two-channel simulation and HDF5 output.
+- [ ] Add SOFA directivity to the CPU path and evaluate the AcoustiX GPU backend for phase-preserving ray tracing.
 - [ ] Implement reciprocity batching engine (pressure + gradient recording for arbitrary device & talker positions)
 - [ ] Implement phase-aligned crossover stitching (low/mid wave + high GA) with automated sub-voxel delay alignment
 - [ ] Verification gate: reciprocity error < −40 dB, smooth crossover energy/phase continuity, and modal comparison against a cleaned CCSA vehicle anchor

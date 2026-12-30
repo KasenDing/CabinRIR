@@ -1,0 +1,165 @@
+"""End-to-end tests on closed synthetic meshes, without CAD or measured assets."""
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+pytest.importorskip("pyroomacoustics", minversion="0.11.1")
+pytest.importorskip("trimesh")
+pytest.importorskip("h5py")
+import numpy as np
+import pyroomacoustics as pra
+
+from cabinrir.solvers.pra_adapter import simulate_rir
+from cabinrir.solvers.rir_tensor import load_hdf5, save_hdf5
+
+
+def _box(rate: int = 16000, absorption: float = 0.3) -> dict[str, Any]:
+    # Split each inward-facing rectangle into two coplanar triangles.
+    ring = [(0, -0.75), (2, -0.75), (2, 0.75), (0, 0.75)]
+    vertices = [[x, y, z] for z in (0, 1.2) for x, y in ring]
+    sides = [(i, i + 4, (i + 1) % 4 + 4, (i + 1) % 4) for i in range(4)]
+    panels = [(0, 1, 2, 3), (7, 6, 5, 4), *sides]
+    faces = [t for a, b, c, d in panels for t in ((a, b, c), (a, c, d))]
+    bands = 7 if rate == 16000 else 8
+    return {
+        "vertices": vertices,
+        "faces": faces,
+        "tags": ["carpet"] * 2 + ["door_panel"] * 10,
+        "materials": {
+            "carpet": {"absorption": [absorption] * bands, "scattering": 0.3},
+            "door_panel": {"absorption": [absorption] * bands, "scattering": [0.1] * bands},
+        },
+        "source_positions": [[0.4, -0.2, 0.65], [0.4, 0.2, 0.65]],
+        "receiver_positions": [[1.086, -0.2, 0.65], [1.772, 0.2, 0.65], [1.52, 0.4, 0.3]],
+        "seed": 37,
+        "sample_rate_hz": rate,
+    }
+
+
+@pytest.mark.parametrize("rate", [16000, 48000])
+def test_forward_timing_reciprocity_and_spreading(rate: int) -> None:
+    # With all incident energy absorbed, only the direct wave remains.
+    args = _box(rate, absorption=1.0)
+    sources, receivers = args["source_positions"], args["receiver_positions"]
+    direct = simulate_rir(**args)
+    assert direct.metadata["direction"] == "forward"
+    assert direct.metadata["crossover_hz"] is None
+    assert direct.rirs.dtype == np.float32
+    assert direct.rirs.shape == (2, 3, round(0.12 * rate))
+    distances = np.linalg.norm(np.asarray(sources)[:, None] - np.asarray(receivers), axis=2)
+    peaks = np.argmax(np.abs(direct.rirs), axis=2)
+    np.testing.assert_allclose(peaks, distances * rate / 343, atol=0.51)
+    # These paths span exactly 32 and 64 samples at 16 kHz.
+    amplitude = np.max(np.abs(direct.rirs), axis=2)
+    assert amplitude[0, 0] / amplitude[1, 1] == pytest.approx(2.0, rel=0.01)
+    args.update(source_positions=receivers, receiver_positions=sources)
+    reverse = simulate_rir(**args)
+    np.testing.assert_allclose(reverse.rirs.transpose(1, 0, 2), direct.rirs, atol=1e-6)
+
+
+def test_seeded_tail_energy_and_storage(tmp_path: Path) -> None:
+    args = _box()
+    args["c0"] = 340.0
+    tensor = simulate_rir(**args)
+    rir = tensor.rirs
+    assert np.isfinite(rir).all()
+    for s, r in np.ndindex(rir.shape[:2]):
+        source = np.asarray(args["source_positions"][s])
+        receiver = np.asarray(args["receiver_positions"][r])
+        start = int(np.linalg.norm(source - receiver) * tensor.sample_rate_hz / args["c0"])
+        assert not rir[s, r, :start].any()
+    early = np.sum(rir[:, :, :480] ** 2)
+    late = np.sum(rir[:, :, -480:] ** 2)
+    assert 0 < late < early
+    np.testing.assert_array_equal(simulate_rir(**args).rirs, rir)
+    changed = simulate_rir(**{**args, "seed": 38})
+    assert not np.array_equal(changed.rirs[:, :, 480:], rir[:, :, 480:])
+    assert tensor.metadata["solver_version"] == f"pyroomacoustics {pra.__version__}"
+    assert tensor.metadata["cabin_spec"]["tags"] == args["tags"]
+    assert tensor.metadata["material_spec"]["surfaces"]["carpet"]["scattering"] == [0.3] * 7
+    path = tmp_path / "room.h5"
+    save_hdf5(path, tensor)
+    restored = load_hdf5(path)
+    np.testing.assert_array_equal(restored.rirs, rir)
+    assert restored.metadata == tensor.metadata
+
+
+def test_occluded_and_visible_receivers() -> None:
+    # A single reflex corner blocks the path between the two arms of this L.
+    ring = [(0, 0), (2, 0), (2, 1), (1, 1), (1, 2), (0, 2)]
+    vertices = [[x, y, z] for z in (0, 1.2) for x, y in ring]
+    floor = np.array([[0, 1, 3], [1, 2, 3], [0, 3, 5], [3, 4, 5]])
+    sides = []
+    for i in range(6):
+        j = (i + 1) % 6
+        sides.extend([(i, i + 6, j), (i + 6, j + 6, j)])
+    faces = np.vstack([floor, floor[:, ::-1] + 6, sides])
+    args = _box(absorption=1.0)
+    args.update(
+        vertices=vertices,
+        faces=faces,
+        tags=["door_panel"] * len(faces),
+        source_positions=[[0.45, 1.75, 0.7]],
+        receiver_positions=[[1.75, 0.45, 0.72], [0.45, 0.55, 0.7]],
+    )
+    blocked, visible = simulate_rir(**args).rirs[0]
+    assert not blocked.any() and visible.any()
+    args["materials"]["door_panel"]["absorption"] = [0.3] * 7
+    assert simulate_rir(**args).rirs[0, 0].any()
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "message"),
+    [
+        ("vertices", [[0, np.nan, 0]], "vertices"),
+        ("faces", _box()["faces"][:-1], "closed"),
+        ("faces", np.asarray(_box()["faces"])[:, ::-1], "inward"),
+        ("faces", np.asarray(_box()["faces"], dtype=float), "indices"),
+        ("faces", [[-1, 1, 2]] * 4, "indices"),
+        ("faces", [[0, 0, 0]] * 4, "nondegenerate"),
+        ("faces", [[False, 1, 2], *_box()["faces"][1:]], "indices"),
+        ("tags", ["carpet"] * 11, "tag"),
+        ("tags", ["unknown"] * 12, "tag"),
+        ("materials", {}, "cover"),
+        ("source_positions", [[0, 0, 0.5]], "inside"),
+        ("receiver_positions", [[2.3, 0, 0.5]], "inside"),
+        ("receiver_positions", [[0.4, -0.2, 0.65]], "receiver sphere"),
+        ("receiver_positions", [[1.2, 0, 1.15]], "receiver sphere"),
+        ("receiver_positions", [1, 0, 0.5], "XYZ"),
+        ("source_positions", [[1.2, True, 0.4]], "source_positions"),
+        ("sample_rate_hz", 44100, "sample_rate_hz"),
+        ("seed", True, "seed"),
+        ("n_rays", 0, "n_rays"),
+        ("duration_s", 0.002, "duration_s"),
+        ("receiver_radius_m", 0, "receiver_radius_m"),
+        ("c0", np.inf, "c0"),
+    ],
+)
+def test_reject_invalid_inputs(key: str, value: Any, message: str) -> None:
+    args = _box()
+    args[key] = value
+    previous = pra.constants.get("rir_hpf_enable")
+    with pytest.raises(ValueError, match=message):
+        simulate_rir(**args)
+    assert pra.constants.get("rir_hpf_enable") == previous
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("absorption", [0.5] * 6),
+        ("absorption", [1.1] * 7),
+        ("absorption", [np.nan] * 7),
+        ("scattering", 0.09),
+        ("scattering", True),
+        ("absorption", [True] + [0.35] * 6),
+        ("scattering", [0.2] * 8),
+    ],
+)
+def test_invalid_bands(field: str, value: Any) -> None:
+    args = _box()
+    args["materials"]["carpet"][field] = value
+    with pytest.raises(ValueError, match=field):
+        simulate_rir(**args)

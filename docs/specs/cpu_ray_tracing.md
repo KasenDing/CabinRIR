@@ -1,0 +1,106 @@
+# CPU ray tracing on a closed cabin mesh
+
+The [adapter](../../src/cabinrir/solvers/pra_adapter.py) runs a **forward**
+simulation from omnidirectional point sources to omnidirectional receivers.
+It returns an [RIRTensor](rir_tensor.md) ordered by source, receiver and sample.
+This is a geometric acoustics baseline. It models direct sound, reflections
+and scattering. It omits diffraction, low-frequency cabin modes, transducer
+directivity and the wave-solver crossover.
+
+## Run a synthetic example
+
+Install with `python -m pip install ".[dev,solvers-cpu]"` and run
+`python -m pytest tests/test_pra_adapter.py`. The extra includes NumPy,
+Trimesh, h5py and [pyroomacoustics](https://github.com/LCAV/pyroomacoustics).
+Version 0.11.1 handles microphones with no visible image source, including
+an occluded receiver sharing a room with a visible one. Earlier versions
+can fail on this case.
+
+This box uses uniform illustrative energy coefficients. The example requires
+no CAD software, external dataset or GPU.
+
+```python
+import trimesh
+
+from cabinrir.solvers.pra_adapter import simulate_rir
+
+box = trimesh.creation.box(extents=[2.0, 1.5, 1.2])
+box.apply_translation([1.0, 0.0, 0.6])
+result = simulate_rir(
+    vertices=box.vertices,
+    faces=box.faces[:, ::-1],  # Trimesh creates outward faces. CabinRIR expects inward.
+    tags=["door_panel"] * len(box.faces),
+    materials={"door_panel": {"absorption": [0.3] * 7, "scattering": 0.2}},
+    source_positions=[[0.5, -0.25, 0.6]],
+    receiver_positions=[[1.5, -0.25, 0.8], [1.5, 0.25, 0.8]],
+    seed=37,
+)
+print(result.rirs.shape)  # (1, 2, 1920)
+```
+
+For a generated `CabinShell`, pass `cabin.mesh.vertices`, `cabin.mesh.faces`
+and `cabin.tags` directly. These faces already point into the air.
+
+## Compare two hatchback configurations
+
+Follow the [quickstart](../../README.md#simulate-two-microphones-on-cpu) to run the [two-microphone example](../../scripts/simulate_hatchback.py). A source at (0.785, −0.55, 0.90) m has two different paths. The first microphone lies on the centerline at the same X and Z. The second lies farther back on the same side. The driver blocks only the first direct path. Reflections still reach both microphones.
+
+The [integration test](../../tests/test_cpu_cabin.py) isolates line of sight with fully absorbing surfaces, then checks the example with reflections. The example uses absorption 0.3 and scattering 0.2 at every surface and octave, including the driver. These are illustrative coefficients. The reported C50 and decay estimates depend on the finite capture length and stochastic energy tail. The detected onset on a blocked path need not be a direct arrival.
+
+## Inputs and conventions
+
+- Use rows of XYZ coordinates in **meters** in the [cabin frame](../adr/0002-cabin-coordinate-frame.md).
+  Each face contains three zero-based vertex indices. The adapter checks
+  closure, connectivity, winding, nondegenerate triangles and volume sign.
+  It expects an air cavity with no handles or self-intersections. It cannot
+  detect all intersections. Apply the [geometry checks](parametric_cabin_spec.md#5-automated-watertightness-verification-gate)
+  before simulation to enforce the feature floor and clearances.
+- Supply one [surface tag](parametric_cabin_spec.md#4-semantic-surface-tags-mandatory-export-contract)
+  per triangle. Each used tag needs an `absorption` vector in [0, 1] and
+  `scattering` in [0.1, 1] as a scalar or equal-length vector. These are
+  energy fractions. At 16,000 Hz the octave centers are 125, 250, 500,
+  1,000, 2,000, 4,000 and 8,000 Hz. At 48,000 Hz append 16,000 Hz.
+  The backend extends the outer bands to DC and Nyquist. The 8 kHz entry
+  at 16 kHz sampling is a truncated edge band. The [decay metrics](rir_metrics.md)
+  use only complete octaves and stop at 4 kHz at that rate.
+  Supply a complete table. The adapter does no band extrapolation.
+  The [illustrative profile](material_impedance_spec.md#36-material-profiles)
+  includes Miki layers whose valid interval excludes some required centers.
+- Keep all points strictly inside the cavity and each source outside every
+  receiver sphere. The receiver radius controls ray collection. Choose it
+  small enough to fit within the local wall clearances. The adapter rejects
+  spheres crossing a triangle. Check convergence by
+  increasing the number of rays.
+- The default `sample_rate_hz` is 16000, `c0` is 343 m/s, `n_rays` is 2048
+  per source, `receiver_radius_m` is 0.08 m and `duration_s` is 0.12 s.
+  These parameters are intended for a small CPU experiment.
+
+## Timing and reproducibility
+
+The adapter reverses triangle corners for pyroomacoustics and uses image
+order zero for line of sight. Ray tracing supplies all reflections, avoiding
+duplicate image paths across coplanar triangles. It uses 2 ms energy bins
+and a stochastic pressure tail. Direct paths obey point-source reciprocity.
+Individual stochastic tails can differ after exchanging the endpoints.
+
+The output starts at emission time. The adapter disables the backend's
+zero-phase high-pass filter, removes its 40-sample fractional-delay latency
+and zeros samples before `floor(distance * sample_rate_hz / c0)` to discard
+filter pre-ringing. Cropping the fractional-delay filter can change direct
+energy and low-frequency gain for arrivals between samples. Keep this
+limitation in mind when comparing absolute levels or DRR across positions.
+The adapter truncates or zero-pads every channel to
+`round(duration_s * sample_rate_hz)`. A fully occluded, perfectly absorbing
+scene can yield silence.
+
+Supply a nonnegative integer `seed`. Calls through this adapter are serialized
+because pyroomacoustics uses package-wide NumPy and C++ random generators.
+The adapter reseeds both, runs one worker and restores the previous backend
+constants. Other users of pyroomacoustics in that process will see the changed
+random state. Use separate processes for independent concurrent runs.
+
+Metadata records the original mesh and tags in `cabin_spec`, the resolved
+octave table in `material_spec`, positions, speed, seed, solver version and
+tracing settings. `direction` is `forward` and `crossover_hz` is null. The
+backend uses float32 geometry and endpoints. For repeatability, keep the
+same face order, channel order, dependency versions and platform.

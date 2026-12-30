@@ -58,6 +58,15 @@ python -m cabinrir build-shell configs/vehicles/hatchback.json --seats
 python -m cabinrir build-shell configs/vehicles/hatchback.json --occupants
 ```
 
+For the [CPU adapter](docs/specs/cpu_ray_tracing.md), test the synthetic rooms first. Add geometry and calibration to exercise the generated hatchback.
+
+```bash
+python -m pip install -e ".[dev,solvers-cpu]"
+python -m pytest tests/test_pra_adapter.py
+python -m pip install -e ".[dev,geometry,solvers-cpu,calibration]"
+python -m pytest tests/test_cpu_cabin.py
+```
+
 ## First contributions
 
 Small, focused pull requests are welcome without a prior issue.
