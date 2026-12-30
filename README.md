@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2563EB.svg?style=flat-square" alt="License: MIT" /></a>
-  <a href="docs/ROADMAP.md"><img src="https://img.shields.io/badge/Stage-Geometry%20%26%20materials-D97706.svg?style=flat-square" alt="Stage: Geometry and materials" /></a>
+  <a href="docs/ROADMAP.md"><img src="https://img.shields.io/badge/Stage-CPU%20baseline-D97706.svg?style=flat-square" alt="Stage: CPU baseline" /></a>
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB.svg?style=flat-square" alt="Python 3.10+" />
   <img src="https://img.shields.io/badge/Focus-Cabin%20Acoustics-162D4C.svg?style=flat-square" alt="Focus: Cabin Acoustics" />
 </p>
@@ -27,7 +27,7 @@
 
 ## Quickstart
 
-Validate JSON configurations for six vehicle classes with Python 3.10+ and the standard library. Optional extras add YAML input, CPU mesh generation and acoustic boundary models. Full cabin impulse response simulation is planned.
+Validate JSON configurations for six vehicle classes with Python 3.10+ and the standard library. Optional extras add YAML input, cabin meshes, acoustic boundary models and a [CPU ray-tracing example](#simulate-two-microphones-on-cpu). Hybrid wave and ray simulation remains planned.
 
 From the repository root, create a virtual environment and run the [synthetic sedan example](configs/vehicles/sedan.json).
 
@@ -88,6 +88,29 @@ python -m cabinrir build-shell configs/vehicles/hatchback.json --occupants
 ```
 
 The synthetic hatchback encloses 3.315 m³ empty, 2.784 m³ with the dashboard and console, and 2.552 m³ with all five seats installed. With `--occupants`, the [configured driver](docs/specs/parametric_cabin_spec.md#seated-occupants) leaves 2.509 m³ of air. These meshes omit footwells, pillars and limbs.
+
+### Simulate two microphones on CPU
+
+Use Python 3.12 and run the [hatchback example](scripts/simulate_hatchback.py) from the repository root. Each run creates a new file. The second run adds the driver between the source and the first microphone.
+
+```bash
+python -m pip install -e ".[geometry,solvers-cpu,calibration]"
+python scripts/simulate_hatchback.py --output vacant.h5
+python scripts/simulate_hatchback.py --driver --output driver.h5
+```
+
+Each [HDF5 file](docs/specs/rir_tensor.md) contains one source, two receivers and 1,920 samples per channel (120 ms at 16 kHz), plus the mesh, simulation settings and [acoustic descriptors](docs/specs/rir_metrics.md).
+
+```python
+from cabinrir.solvers.rir_tensor import load_hdf5
+
+for path in ("vacant.h5", "driver.h5"):
+    tensor = load_hdf5(path)
+    channels = tensor.metadata["descriptors"]["channels"]
+    print(path, tensor.rirs.shape, [channel["c50_db"] for channel in channels])
+```
+
+The [CPU baseline](docs/specs/cpu_ray_tracing.md) uses uniform synthetic energy coefficients to isolate the geometry change. It omits wave diffraction and low-frequency modes. Real-vehicle validation remains open.
 
 ### Evaluate a porous boundary
 
@@ -222,7 +245,7 @@ See the [current milestone and acceptance checks](docs/ROADMAP.md#current-milest
 ```text
 src/cabinrir/geometry/   Cabin inputs, shell generation and mesh checks
 src/cabinrir/materials/  Boundary models and surface material profiles
-src/cabinrir/solvers/    RIRTensor storage and solver interfaces
+src/cabinrir/solvers/    RIRTensor storage and CPU ray tracing
 src/cabinrir/calibration/  Decay, clarity and inter-microphone metrics
 configs/vehicles/        Example JSON configurations
 configs/materials/       Illustrative profiles with sources and conditions
