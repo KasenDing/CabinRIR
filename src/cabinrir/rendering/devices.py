@@ -8,6 +8,13 @@ from ..geometry import DeviceSpec
 from ..solvers._arrays import xyz_rows
 
 
+def _rotation(device: DeviceSpec) -> Rotation:
+    if not isinstance(device, DeviceSpec):
+        raise ValueError("expected a DeviceSpec")
+    # Extrinsic XYZ on column vectors gives Rz(yaw) Ry(pitch) Rx(roll).
+    return Rotation.from_euler("xyz", device.orientation_deg, degrees=True)
+
+
 def device_positions(device: DeviceSpec, offsets_m: ArrayLike) -> NDArray[np.float64]:
     """Return ordered XYZ positions in meters for local [channel, 3] offsets.
 
@@ -15,11 +22,8 @@ def device_positions(device: DeviceSpec, offsets_m: ArrayLike) -> NDArray[np.flo
     position translates them. The receiving solver checks air clearance.
     Device rotation does not supply an acoustic directivity pattern.
     """
-    if not isinstance(device, DeviceSpec):
-        raise ValueError("expected a DeviceSpec")
+    rotation = _rotation(device)
     offsets = xyz_rows(offsets_m, "offsets_m")
-    # Extrinsic XYZ on column vectors gives Rz(yaw) Ry(pitch) Rx(roll).
-    rotation = Rotation.from_euler("xyz", device.orientation_deg, degrees=True)
     with np.errstate(over="ignore", invalid="ignore"):
         positions = rotation.apply(offsets) + device.position_m
     if not np.isfinite(positions).all():
