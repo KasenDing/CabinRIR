@@ -218,7 +218,7 @@ The shell builder uses CadQuery, NumPy, SciPy and Trimesh. Boundary models requi
 | **Parametric Geometry** | [CadQuery](https://github.com/cadquery/cadquery) | `Apache‑2.0` | Watertight 3D cabin cavities across 6 body classes with semantic surface tags |
 | **Low/Mid-Freq Wave** | [PFFDTD](https://github.com/bsxfun/pffdtd) / [k&#8209;wave&#8209;python](https://github.com/waltsims/k-wave-python) | `MIT` / `LGPL‑3.0` | Full-phase cabin modes, seat and occupant occlusion, and edge diffraction |
 | **High-Freq Geometry** | [pyroomacoustics](https://github.com/LCAV/pyroomacoustics) / [AcoustiX](https://github.com/penn-waves-lab/AcoustiX) | `MIT` | Fast specular/diffuse reflections, SOFA directivity, and scattering compensation |
-| **Validation Anchors** | [In&#8209;Car McVAMPIRE](https://zenodo.org/records/12806684) & [CCSA FE](https://www.ccsa.gmu.edu/models/) | `CC‑BY‑4.0` / Public | Measured 14-mic / 6-speaker cabin RIRs and real-vehicle geometry anchors |
+| **Validation Anchors** | [In&#8209;Car McVAMPIRE](https://zenodo.org/records/12806684) & [CCSA FE](https://www.ccsa.gmu.edu/models/) | `CC‑BY‑4.0` / check model terms | Measured 14-mic / 6-speaker cabin RIRs and [geometry reference candidates](docs/context/VEHICLE_CHECKS.md) |
 | **Inverse Calibration** | [DiffRIR](https://github.com/maswang32/hearinganythinganywhere) / JCA Fitting | `MIT` | Fitting equivalent boundary impedances from sparse real-car measurements |
 
 <br />
