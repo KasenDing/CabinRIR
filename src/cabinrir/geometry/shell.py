@@ -1,4 +1,4 @@
-"""Parametric, empty sedan shell. Requires the optional geometry extra."""
+"""Parametric empty cabin shells. Requires the optional geometry extra."""
 
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -12,6 +12,7 @@ from .spec import CabinEnvelope, CabinSpec
 from .verify import ShellReport, verify_shell
 
 Point = tuple[float, float, float]
+Section = tuple[Point, Point]
 
 
 @dataclass(frozen=True)
@@ -37,8 +38,8 @@ class CabinShell:
                 output.write(f"f {a + 1} {b + 1} {c + 1}\n")
 
 
-def _panels(env: CabinEnvelope) -> Iterator[tuple[str, list[Point]]]:
-    """Join transverse sections in order from the firewall to the rear bulkhead."""
+def _panels(env: CabinEnvelope, floor: float) -> Iterator[tuple[str, list[Point]]]:
+    """Join left/right point pairs, winding each panel towards the cabin air."""
     length, height = env.cabin_length, env.cabin_height
     belt = 0.55 * height  # The envelope schema has no separate window sill height.
     eave = height - env.roof_arch_height
@@ -50,51 +51,64 @@ def _panels(env: CabinEnvelope) -> Iterator[tuple[str, list[Point]]]:
     arc = cq.Edge.makeThreePointArc(
         (front, 0, eave), ((front + rear) / 2, 0, height), (rear, 0, eave)
     )
-    # Matching stations avoid tiny triangles where the curved roof meets side glass.
-    roof = [arc.positionAt(i / 6) for i in range(7)]
-    profile = [(0.0, belt), *((p.x, p.z) for p in roof), (length, belt)]
     half = env.cabin_width_shoulder / 2
-    sections = []
-    for x, z in profile:
-        top = half + (env.cabin_width_roof / 2 - half) * (z - belt) / (height - belt)
-        sections.append(
-            [
-                (x, -half, 0.0),
-                (x, half, 0.0),
-                (x, half, belt),
-                (x, top, z),
-                (x, -top, z),
-                (x, -half, belt),
-            ]
-        )
 
-    yield "dashboard_trim", [sections[0][i] for i in (0, 1, 2, 5)]
-    yield "door_panel", [sections[-1][i] for i in (0, 5, 2, 1)]
-    for index, (start, end) in enumerate(zip(sections, sections[1:])):
-        top_tag = "headliner"
-        if index == 0:
-            top_tag = "glass_windshield"
-        elif index == len(sections) - 2:
-            top_tag = "glass_side_rear"
-        tags = ("carpet", "door_panel", "glass_side_rear", top_tag, "glass_side_rear", "door_panel")
-        for i, tag in enumerate(tags):
-            j = (i + 1) % len(tags)
-            # At either end of the cabin the side window tapers to a point.
-            yield tag, list(dict.fromkeys((start[i], end[i], end[j], start[j])))
+    def section(x: float, z: float) -> Section:
+        taper = max(z - belt, 0) / (height - belt)
+        y = half + (env.cabin_width_roof / 2 - half) * taper
+        return (x, -y, z), (x, y, z)
+
+    # The two end chords have the shortest X projection. Coarsen a short
+    # roof symmetrically so that the crown remains a mesh vertex.
+    segments = 4 if arc.positionAt(1 / 6).x - front < floor else 6
+    roof = []
+    for i in range(segments + 1):
+        p = arc.positionAt(i / segments)
+        roof.append(section(p.x, p.z))
+    # Sample the sill independently. Projecting near-vertical rear glass
+    # down to the sill would create a very short edge at the tailgate.
+    sill = [section(length * i / 4, belt) for i in range(5)]
+    upper = [sill[0], *roof, sill[-1]]
+    for i, (a, b) in enumerate(zip(upper, upper[1:])):
+        tag = "headliner"
+        if i == 0:
+            tag = "glass_windshield"
+        elif i == len(upper) - 2:
+            tag = "glass_side_rear"
+        yield tag, [a[1], b[1], b[0], a[0]]
+
+    # Cargo is inside the envelope. Only the step up to the load floor closes
+    # part of the cross section, so the air above it remains connected.
+    lower = [section(0, 0)]
+    if env.cargo_coupled:
+        if env.cargo_length < floor:
+            raise ValueError(f"cargo_length is below minimum feature size {floor:g} m")
+        start = length - env.cargo_length
+        deck = 0.20 * height
+        lower.extend([section(start, 0), section(start, deck), section(length, deck)])
+    else:
+        lower.append(section(length, 0))
+    for a, b in zip(lower, lower[1:]):
+        yield "carpet", [a[0], b[0], b[1], a[1]]
+
+    yield "dashboard_trim", [*lower[0], *reversed(sill[0])]
+    yield "door_panel", [*sill[-1], *reversed(lower[-1])]
+    for side in (0, 1):
+        wall = [s[side] for s in lower + sill[::-1]]
+        glass = [s[side] for s in sill + roof[::-1]]
+        yield "door_panel", wall if side else wall[::-1]
+        yield "glass_side_rear", glass if side else glass[::-1]
 
 
 def build_shell(spec: CabinSpec, *, seed: int = 0, c0: float = 343.0) -> CabinShell:
-    """Build and verify a sedan in meters. The fixed envelope needs no random draws."""
+    """Build and verify an empty cabin in meters. The fixed envelope needs no random draws."""
     if type(seed) is not int:
         raise ValueError("seed must be an integer")
-    if spec.body_class != "sedan" or spec.envelope.cargo_coupled:
-        raise ValueError("build-shell currently supports only a sedan with sealed cargo")
-
     panels = []
     vertices: list[Point] = []
     triangles: list[tuple[int, int, int]] = []
     tags: list[str] = []
-    for tag, corners in _panels(spec.envelope):
+    for tag, corners in _panels(spec.envelope, spec.minimum_feature_size_m(c0=c0)):
         panel = cq.Face.makeFromWires(cq.Wire.makePolygon(corners, close=True))
         panels.append(panel)
         points, faces = panel.tessellate(0.001)

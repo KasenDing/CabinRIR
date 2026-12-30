@@ -27,7 +27,7 @@
 
 ## Quickstart
 
-Validate JSON configurations for six vehicle classes with Python 3.10+ and the standard library. YAML input and CPU mesh generation are optional. The mesh builder currently generates an empty sedan shell. Acoustic simulation is planned.
+Validate JSON configurations for six vehicle classes with Python 3.10+ and the standard library. Optional extras add YAML input and CPU generation of empty shells for all six classes. Acoustic simulation is planned.
 
 From the repository root, create a virtual environment and run the [synthetic sedan example](configs/vehicles/sedan.json).
 
@@ -65,18 +65,19 @@ python -m cabinrir validate configs/vehicles/suv.json
 
 For `.yaml` or `.yml` files, install `python -m pip install -e ".[yaml]"`. The same command and Python loader accept either format.
 
-### Build the empty sedan
+### Build an empty cabin
 
 Install the optional CAD tools in the same environment. The geometry CI job uses Python 3.12.
 
 ```bash
 python -m pip install -e ".[geometry]"
 python -m cabinrir build-shell configs/vehicles/sedan.json
+python -m cabinrir build-shell configs/vehicles/hatchback.json
 ```
 
 The command checks the mesh and reports the enclosed volume, triangle count, minimum edge and altitude, and area by surface tag. Add `--output sedan.obj` to inspect the grouped mesh locally. The export uses meters and inward normals and requires a new file.
 
-The [example model](docs/specs/parametric_cabin_spec.md#empty-sedan-shell) encloses about 3.54 m³ before fitting seats or interior structures. This is the computed volume of a synthetic shell. It exceeds the indicative sedan range in the design table and has yet to be calibrated to a real vehicle.
+The [empty shells](docs/specs/parametric_cabin_spec.md#empty-cabin-shells) include an open cargo bay in the hatchback, SUV and three-row MPV. The builder leaves out seats, dashboard blocks and occupants even when the configuration describes them. These synthetic volumes can exceed the indicative ranges for trimmed vehicles. The sedan, for example, encloses about 3.54 m³.
 
 ## Background & Vision
 
