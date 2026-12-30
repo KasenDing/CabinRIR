@@ -9,7 +9,7 @@ import pytest
 pytest.importorskip("numpy")
 import numpy as np
 
-from cabinrir.materials import JCAModel, LimpMembrane, MikiModel, load_material_profile
+from cabinrir.materials import JCALModel, JCAModel, LimpMembrane, MikiModel, load_material_profile
 from cabinrir.surfaces import SURFACE_TAGS
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "configs/materials/illustrative_cabin.json"
@@ -57,6 +57,21 @@ def test_layer_inputs_keep_units_and_sources() -> None:
     assert foam.model.absorption([1000])[0] == pytest.approx(0.4779335530181671)
 
 
+def test_jcal_profile_round_trip(tmp_path: Path) -> None:
+    data = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    surfaces = data["surfaces"]
+    layer = dict(surfaces["carpet"]["model"], type="jcal", thermal_permeability=2e-9)
+    surfaces["seat_fabric"]["model"] = layer
+    surfaces["seat_leather"]["model"]["backing"] = layer
+    path = tmp_path / "synthetic.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    profile = load_material_profile(path)
+    fabric = profile.surfaces["seat_fabric"].model
+    assert isinstance(fabric, JCALModel)
+    assert profile.surfaces["seat_leather"].model == LimpMembrane(0.5, fabric)
+    assert profile.to_dict() == data
+
+
 def test_profile_snapshots_and_validates_constructor_inputs() -> None:
     profile = load_material_profile(EXAMPLE)
     surfaces = dict(profile.surfaces)
@@ -99,6 +114,8 @@ def test_every_tag_is_required(tmp_path: Path, tag: str) -> None:
         ("surfaces.carpet.scattering", True, "scattering"),
         ("surfaces.carpet.scattering", float("nan"), "scattering"),
         ("surfaces.carpet.model.porosity", 1.1, "porosity"),
+        ("surfaces.carpet.model.type", "jcal", "thermal_permeability"),
+        ("surfaces.carpet.model.thermal_permeability", 2e-9, "thermal_permeability"),
         ("surfaces.headliner.model.thickness", -1, "thickness"),
         ("surfaces.door_panel.model.type", "absorption", "model type"),
         ("surfaces.door_panel.model.alpha", 0.1, "alpha"),

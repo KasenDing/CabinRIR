@@ -98,8 +98,8 @@ class MikiModel(_Boundary):
 
 
 @dataclass(frozen=True)
-class JCAModel(_Boundary):
-    """Rigid-frame Johnson–Champoux–Allard equivalent fluid on a rigid backing."""
+class _JohnsonLayer(_Boundary):
+    """Rigid-frame layer with Johnson dynamic density and a rigid backing."""
 
     porosity: float
     flow_resistivity: float  # Pa·s/m²
@@ -115,6 +115,10 @@ class JCAModel(_Boundary):
         if self.tortuosity < 1:
             raise ValueError("tortuosity must be at least 1")
 
+    @abstractmethod
+    def _thermal_tortuosity(self, omega: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
+        """Return the frequency-dependent correction for thermal losses."""
+
     def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
         omega = 2 * np.pi * f
         sigma = self.flow_resistivity
@@ -125,10 +129,7 @@ class JCAModel(_Boundary):
         )
         rho = rho_inf + sigma / (1j * omega) * np.sqrt(1 + viscous)
 
-        thermal = (
-            1j * omega * air.rho0 * air.prandtl * self.thermal_length**2 / (16 * air.viscosity)
-        )
-        correction = 1 + np.sqrt(1 + thermal) / (2 * thermal)
+        correction = self._thermal_tortuosity(omega, air)
         bulk = air.rho0 * air.c0**2 / self.porosity / (air.gamma - (air.gamma - 1) / correction)
 
         zc = np.sqrt(rho * bulk)
@@ -137,16 +138,44 @@ class JCAModel(_Boundary):
 
 
 @dataclass(frozen=True)
+class JCAModel(_JohnsonLayer):
+    """Johnson–Champoux–Allard equivalent fluid on a rigid backing."""
+
+    def _thermal_tortuosity(self, omega: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
+        thermal = (
+            1j * omega * air.rho0 * air.prandtl * self.thermal_length**2 / (16 * air.viscosity)
+        )
+        return 1 + np.sqrt(1 + thermal) / (2 * thermal)
+
+
+@dataclass(frozen=True)
+class JCALModel(_JohnsonLayer):
+    """Johnson–Champoux–Allard–Lafarge layer with static thermal permeability in m²."""
+
+    thermal_permeability: float
+
+    def _thermal_tortuosity(self, omega: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
+        scale = self.thermal_permeability / self.porosity
+        s_over_diffusivity = 1j * omega * air.rho0 * air.prandtl / air.viscosity
+        return 1 + np.sqrt(1 + s_over_diffusivity * (2 * scale / self.thermal_length) ** 2) / (
+            scale * s_over_diffusivity
+        )
+
+
+PorousLayer = JCALModel | JCAModel | MikiModel
+
+
+@dataclass(frozen=True)
 class LimpMembrane(_Boundary):
     """Impervious, tension-free sheet over a rigid-backed porous layer."""
 
     surface_mass: float  # kg/m²
-    backing: JCAModel | MikiModel
+    backing: PorousLayer
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "surface_mass", _positive("surface_mass", self.surface_mass))
-        if not isinstance(self.backing, (JCAModel, MikiModel)):
-            raise ValueError("backing must be a JCAModel or MikiModel")
+        if not isinstance(self.backing, PorousLayer):
+            raise ValueError("backing must be a MikiModel, JCAModel or JCALModel")
 
     def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
         # The same normal velocity drives the sheet and the porous layer.

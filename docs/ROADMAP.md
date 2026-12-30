@@ -9,6 +9,7 @@ Our goal is to generate reproducible, physically grounded multi-channel cabin im
 - [x] Validate every [surface tag](specs/parametric_cabin_spec.md#4-semantic-surface-tags-mandatory-export-contract), including both seat trim options. Reject missing tags, invalid model inputs, unresolved references and scattering outside [0.1, 1].
 - [x] Test passivity and absorption with the [limp membrane model](specs/material_impedance_spec.md#35-impervious-limp-membrane-over-a-porous-layer) over Miki and JCA backings.
 - [x] Check [CPU solver frequency coverage](specs/cpu_ray_tracing.md#using-a-material-profile) per exposed material and retain profile sources in HDF5 ([#27](https://github.com/KasenDing/CabinRIR/issues/27)).
+- [x] Compare [two JCAL fits for the same panel, headliner and floor constructions and a measured jute felt spectrum](context/MATERIAL_CHECKS.md) with the illustrative assumptions.
 - [ ] Verify the remaining trim, seat, clothing and scattering inputs against primary sources. Record which [illustrative layer assumptions](specs/material_impedance_spec.md#what-the-example-establishes) hold for an installed assembly.
 - [ ] Publish the sourced default profile and compare its impedance and absorption to reference data over the common valid bands.
 

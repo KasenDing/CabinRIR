@@ -31,7 +31,7 @@ The values below still need source and measurement checks in [#4](https://github
 
 The [COMSOL car cabin example](https://www.comsol.com/model/car-cabin-acoustics-frequency-domain-analysis-15013) explicitly uses generic boundary data. It illustrates complex impedance for leather and separate Qunli and Miki coefficient sets for foam and fiber. The `MikiModel` below implements only Miki's coefficients. The example's scalar absorption inputs for hard trim cannot specify reflection phase.
 
-Other source leads to check against each row include the DTU Forum Acusticum 2023 porous compilation, del Rey et al. (Applied Acoustics, 2012), John & Wang's SEA carpet study and MDPI Applied Sciences (2024).
+See the [material evidence checks](../context/MATERIAL_CHECKS.md) for a polyester panel, three headliner assemblies and a jute felt spectrum. Production seat measurements in A. McMullan and M. Mealman (2001), [*An Investigation of Automotive Seat Fabric Sound Absorption*](https://doi.org/10.4271/2001-01-1454), compare covers on the same seat foam. The reported improvement from perforating leather limits use of the impervious sheet model below. The abstract gives no membrane mass or full foam parameters.
 
 ## 3. Causal Impedance Requirement
 
@@ -92,13 +92,22 @@ k  = ω sqrt(ρ/K)
 - D. L. Johnson, J. Koplik and R. Dashen (1987), [Theory of dynamic permeability and tortuosity in fluid-saturated porous media](https://doi.org/10.1017/S0022112087000727).
 - Y. Champoux and J.-F. Allard (1991), [Dynamic tortuosity and bulk modulus in air-saturated porous media](https://doi.org/10.1063/1.349482).
 
+**Johnson–Champoux–Allard–Lafarge.** `JCALModel` keeps the JCA density and replaces only the thermal correction. Supply finite, positive static thermal permeability `thermal_permeability` (*k′₀*, m²) from the same specimen as the other parameters. With thermal diffusivity *D* = η/(ρ₀ Pr) and *b* = *k′₀*/ϕ,
+
+```text
+α′ = 1 + D/(s b) sqrt(1 + (s/D) (2b/Λ′)²)
+K  = (γP₀/ϕ) / [γ − (γ−1)/α′]
+```
+
+Setting *k′₀* = ϕ Λ′²/8 recovers JCA. The [APMR equations](https://apmr.matelys.com/PropagationModels/MotionlessSkeleton/JohnsonChampouxAllardLafargeModel.html#Thermal) use the same convention. See D. Lafarge, P. Lemarinier, J.-F. Allard and V. Tarnow (1997), [*Dynamic compressibility of air in porous structures at audible frequencies*](https://doi.org/10.1121/1.419690). Neither model enforces an experimental frequency window. Check the specimen, fit band and frame assumptions before using a prediction.
+
 ### 3.4 Independent numerical checks
 
-The [tests](../../tests/test_materials.py) compare complex impedance and absorption at the four frequencies above with a separate 70-decimal calculation. It sums the forward and reflected pressure waves at the surface using the round-trip factor *q* = exp(−2*jkh*) and *Z*ₙ = *Z*<sub>c</sub> (1 + *q*) / (1 − *q*). The JCA example uses the same σ and thickness, plus ϕ = 0.96, α∞ = 1.1, Λ = 100 µm and Λ′ = 200 µm. These synthetic values serve only as a numerical check. A sweep of 4,097 frequencies across the open Miki interval checks Re(*Z*ₙ) ≥ 0 and 0 ≤ α ≤ 1 without clipping.
+The [tests](../../tests/test_materials.py) compare complex impedance and absorption at the four frequencies above with a separate 70-decimal calculation. It sums the forward and reflected pressure waves at the surface using the round-trip factor *q* = exp(−2*jkh*) and *Z*ₙ = *Z*<sub>c</sub> (1 + *q*) / (1 − *q*). The JCA example uses the same σ and thickness, plus ϕ = 0.96, α∞ = 1.1, Λ = 100 µm and Λ′ = 200 µm. The JCAL reference adds *k′₀* = 1.9 × 10⁻⁹ m² to the same inputs. A separate test uses the JCA limit under changed air conditions. These synthetic values serve only as a numerical check. A sweep of 4,097 frequencies across the open Miki interval checks Re(*Z*ₙ) ≥ 0 and 0 ≤ α ≤ 1 without clipping.
 
 ### 3.5 Impervious limp membrane over a porous layer
 
-`LimpMembrane(surface_mass=..., backing=...)` represents an idealized leather facing in direct contact with a rigid-backed `MikiModel` or `JCAModel`. Supply a finite positive mass per unit area *m′* in kg/m². The backing retains its frequency limits. The sheet has no perforations, tension, bending stiffness or internal damping.
+`LimpMembrane(surface_mass=..., backing=...)` represents an idealized leather facing in direct contact with a rigid-backed `MikiModel`, `JCAModel` or `JCALModel`. Supply a finite positive mass per unit area *m′* in kg/m². The backing retains its frequency limits. The sheet has no perforations, tension, bending stiffness or internal damping.
 
 The sheet and backing share the same normal velocity *v* into the layer. Newton's second law per unit area gives the pressure difference across the sheet. Under the phase convention in Section 3.2,
 
@@ -133,7 +142,8 @@ Each surface has a `model`, a dimensionless high-frequency `scattering` fraction
 | `resistive` | `resistance` (Pa·s/m) |
 | `miki` | `flow_resistivity` (Pa·s/m²), `thickness` (m) |
 | `jca` | The Miki input names plus `porosity`, `tortuosity`, `viscous_length` (m) and `thermal_length` (m) |
-| `limp_membrane` | `surface_mass` (kg/m²) and `backing`, a complete `miki` or `jca` model. Required for `seat_leather` in this format. |
+| `jcal` | All `jca` fields plus `thermal_permeability` (m²) |
+| `limp_membrane` | `surface_mass` (kg/m²) and `backing`, a complete `miki`, `jca` or `jcal` model. Required for `seat_leather` in this format. |
 
 ```python
 from cabinrir.materials import load_material_profile

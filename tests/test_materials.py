@@ -1,16 +1,18 @@
 """Normal-incidence checks on synthetic inputs, independent of CAD and recordings."""
 
-from dataclasses import replace
+from dataclasses import asdict, replace
 
 import pytest
 
 pytest.importorskip("numpy")
 import numpy as np
 
-from cabinrir.materials import Air, JCAModel, LimpMembrane, MikiModel, ResistiveMaterial
+from cabinrir.materials import Air, JCALModel, JCAModel, LimpMembrane, MikiModel, ResistiveMaterial
+from cabinrir.materials.models import PorousLayer
 
 MIKI = MikiModel(16_000, 0.08)
 JCA = JCAModel(0.96, 16_000, 1.1, 100e-6, 200e-6, 0.08)
+JCAL = JCALModel(**asdict(JCA), thermal_permeability=1.9e-9)
 
 
 @pytest.mark.parametrize(
@@ -37,6 +39,16 @@ JCA = JCAModel(0.96, 16_000, 1.1, 100e-6, 200e-6, 0.08)
             [0.542809767658365, 0.947901852609309, 0.977777808063275, 0.992388014887055],
         ),
         (
+            JCAL,
+            [
+                468.271811549782 - 814.359250900149j,
+                549.366164687480 - 171.246979126666j,
+                485.075062346116 - 91.428185795170j,
+                483.084157934039 - 31.936766421209j,
+            ],
+            [0.537260605850835, 0.949834750766882, 0.983361349898049, 0.992616741450886],
+        ),
+        (
             LimpMembrane(surface_mass=0.5, backing=MIKI),
             [
                 452.820270167577 - 31.464717546638j,
@@ -49,7 +61,7 @@ JCA = JCAModel(0.96, 16_000, 1.1, 100e-6, 200e-6, 0.08)
     ],
 )
 def test_rigid_backing_reference(
-    model: MikiModel | JCAModel | LimpMembrane, impedance: list[complex], alpha: list[float]
+    model: PorousLayer | LimpMembrane, impedance: list[complex], alpha: list[float]
 ) -> None:
     # Independent 70-decimal reflected-wave calculation, see material_impedance_spec.md §3.
     f = [250, 1000, 4000, 15_000]
@@ -69,10 +81,19 @@ def test_strict_miki_band(sigma: float) -> None:
             model.absorption([invalid])
 
 
-@pytest.mark.parametrize("model", [MIKI, JCA])
-def test_passivity(model: MikiModel | JCAModel) -> None:
+def test_jcal_reduces_to_jca() -> None:
+    air = Air(rho0=1.1, viscosity=1.91e-5, prandtl=0.69, gamma=1.37, c0=351)
+    layer = replace(JCAL, thermal_permeability=JCA.porosity * JCA.thermal_length**2 / 8)
+    f = np.geomspace(20, 20_000, 257)
+    np.testing.assert_allclose(
+        layer.surface_impedance(f, air=air), JCA.surface_impedance(f, air=air), rtol=1e-12
+    )
+
+
+@pytest.mark.parametrize("model", [MIKI, JCA, JCAL])
+def test_passivity(model: PorousLayer) -> None:
     f = np.geomspace(np.nextafter(160.0, np.inf), np.nextafter(16_000.0, 0), 4097)
-    if isinstance(model, JCAModel):
+    if not isinstance(model, MikiModel):
         f = np.concatenate(([20, 125], f, [20_000]))
     z = model.surface_impedance(f)
     alpha = model.absorption(f)
@@ -82,8 +103,8 @@ def test_passivity(model: MikiModel | JCAModel) -> None:
     np.testing.assert_allclose(alpha, 1 - abs(reflection) ** 2, atol=1e-14)
 
 
-@pytest.mark.parametrize("backing", [MIKI, JCA])
-def test_membrane_adds_only_mass_reactance(backing: MikiModel | JCAModel) -> None:
+@pytest.mark.parametrize("backing", [MIKI, JCA, JCAL])
+def test_membrane_adds_only_mass_reactance(backing: PorousLayer) -> None:
     air = Air(rho0=1.18, c0=350)
     model = LimpMembrane(surface_mass=0.3, backing=backing)
     f = np.geomspace(161, 15_999, 4097)
@@ -186,6 +207,11 @@ def test_invalid_frequency_vector(f: list) -> None:
         (JCA, "viscous_length", np.inf),
         (JCA, "thermal_length", 0),
         (JCA, "thickness", np.nan),
+        (JCAL, "thermal_permeability", 0),
+        (JCAL, "thermal_permeability", -1e-9),
+        (JCAL, "thermal_permeability", np.inf),
+        (JCAL, "thermal_permeability", True),
+        (JCAL, "porosity", 1.1),
         (ResistiveMaterial(1), "resistance", -1),
         (Air(), "rho0", 0),
         (Air(), "c0", -343),
@@ -195,7 +221,7 @@ def test_invalid_frequency_vector(f: list) -> None:
     ],
 )
 def test_invalid_parameters(
-    model: MikiModel | JCAModel | ResistiveMaterial | Air, name: str, value: float
+    model: PorousLayer | ResistiveMaterial | Air, name: str, value: float
 ) -> None:
     with pytest.raises(ValueError, match=name):
         replace(model, **{name: value})
