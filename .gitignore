@@ -1,0 +1,53 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Simulation & Acoustic Outputs (never commit large binary data)
+*.h5
+*.hdf5
+*.wav
+*.flac
+*.sofa
+*.npz
+*.npy
+*.vtu
+*.vtk
+*.msh
+*.step
+*.stp
+*.stl
+*.obj
+*.mtl
+*.ply
+*.glb
+*.gltf
+*.mph
+*.mphbin
+*.key
+*.k
+
+# Local data & caches
+data/
+outputs/
+runs/
+cache/
+tmp/
+
+# Notebooks & IDEs
+.ipynb_checkpoints/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
