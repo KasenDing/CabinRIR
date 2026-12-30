@@ -20,7 +20,8 @@ from cabinrir.calibration.mcvampire import (
 )
 from cabinrir.geometry import CabinSpec, load_cabin_spec, resolve_transducers
 from cabinrir.geometry.interior import build_cabin
-from cabinrir.materials import Air, load_material_profile
+from cabinrir.geometry.shell import CabinShell
+from cabinrir.materials import Air, MaterialProfile, load_material_profile
 from cabinrir.rendering import EarlyBandResponse, early_impulses
 from cabinrir.rendering._early_signal import LATENCY_S, _bandpass
 from cabinrir.solvers.pffdtd_adapter import C0, wave_clearance
@@ -101,6 +102,23 @@ def summarize(
 
 
 @dataclass(frozen=True, eq=False)
+class SeatedMPV:
+    """Shared geometry, air and surface inputs for the early and wave calculations."""
+
+    spec: CabinSpec
+    shell: CabinShell
+    profile: MaterialProfile
+    air: Air
+
+
+def seated_mpv(air: Air = AIR) -> SeatedMPV:
+    spec = load_cabin_spec(CONFIGS / "vehicles/mpv_3row.json")
+    shell = build_cabin(spec, seats=True, occupants=False, c0=air.c0)
+    profile = load_material_profile(CONFIGS / "materials/illustrative_cabin.json")
+    return SeatedMPV(spec, shell, profile, air)
+
+
+@dataclass(frozen=True, eq=False)
 class Experiment:
     """The same point layout and translations for all MPV comparisons."""
 
@@ -109,6 +127,7 @@ class Experiment:
     raw: Array
     lengths: Array
     runs: list[tuple[Array, float, EarlyBandResponse]]
+    c0: float = AIR.c0
 
 
 def _translation(spec: CabinSpec, mouths: list[MeasuredResponse]) -> Array:
@@ -174,40 +193,43 @@ def clearance(responses: Iterable[MeasuredResponse]) -> str:
 
 
 def experiment(
-    responses: Iterable[MeasuredResponse], *, drops_m: tuple[float, ...] = DROPS_M
+    responses: Iterable[MeasuredResponse],
+    *,
+    drops_m: tuple[float, ...] = DROPS_M,
+    mpv: SeatedMPV | None = None,
 ) -> Experiment:
     """Use the dataset's seat order and one shared translation for each trial."""
     mouths = [r for r in responses if r.mouth_angle_deg == 0]
-    spec = load_cabin_spec(CONFIGS / "vehicles/mpv_3row.json")
+    if mpv is None:
+        mpv = seated_mpv()
+    spec, shell = mpv.spec, mpv.shell
     nominal = _translation(spec, mouths)
     mics = mouths[0].microphones_m
     sources = np.stack([r.source_m for r in mouths])
-    profile = load_material_profile(CONFIGS / "materials/illustrative_cabin.json")
-    shell = build_cabin(spec, seats=True, occupants=False, c0=AIR.c0)
     runs = []
     for drop in drops_m:
         shift = nominal - [0, 0, drop]
         response = early_impulses(
             shell,
             spec=spec,
-            profile=profile,
+            profile=mpv.profile,
             source_positions=sources + shift,
             receiver_positions=mics + shift,
             sample_rate_hz=RATE,
-            air=AIR,
+            air=mpv.air,
             max_order=2,
         )
         _, gaps, _ = closest_point_naive(shell.mesh, np.vstack([sources, mics]) + shift)
         runs.append((shift, float(gaps.min()), response))
     env = spec.envelope
     lengths = np.array([env.cabin_length, env.cabin_width_shoulder, env.cabin_height])
-    return Experiment(sources, mics, np.stack([r.rirs for r in mouths]), lengths, runs)
+    return Experiment(sources, mics, np.stack([r.rirs for r in mouths]), lengths, runs, mpv.air.c0)
 
 
 def compare(responses: Iterable[MeasuredResponse]) -> str:
     data = experiment(responses)
     sources, mics, raw = data.sources, data.microphones, data.raw
-    flight = np.linalg.norm(sources[:, None] - mics, axis=-1) / AIR.c0
+    flight = np.linalg.norm(sources[:, None] - mics, axis=-1) / data.c0
     arrival = measured_arrivals(raw, flight)
     converted = resample_poly(raw, RATE, SAMPLE_RATE_HZ, axis=-1)
     measured = fftconvolve(converted, _bandpass(RATE)[None, None], axes=-1)

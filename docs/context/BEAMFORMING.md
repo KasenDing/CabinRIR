@@ -110,6 +110,59 @@ Entries are median ΔSNR over the eight seats in dB. **MPV − Box** uses within
 
 The paired MPV difference stays negative at every speed. Each row describes the spatial filtering of that particular recording. The normalization removes absolute noise level, so comparing rows cannot estimate how loud the vehicle gets. These calculations neither mix speech nor model adaptation. A [separate example](../specs/noise.md#replay-a-measured-driving-condition) applies a gain and a seeded offset to an actual time-domain mix.
 
+## Band-limited wave steering
+
+Use the [pinned CPU environment](../specs/pffdtd_scene.md#run-the-cpu-reference) and the same local ZIP and CabinRIR extras as above. Set `trial` to the directory containing the separate interpreter and the PFFDTD checkout. The [comparison script](../../scripts/compare_wave_steering.py) defaults to 10 points per wavelength (PPW). The following command runs both resolutions, **nine excitations each**. These CPU simulations can take tens of minutes. Put an optional ZIP path before `--ppw`.
+
+```bash
+export CABINRIR_PFFDTD_TRIAL="$trial"
+python scripts/compare_wave_steering.py --ppw 10 12
+```
+
+Use the [one placement that cleared both grids](VEHICLE_CHECKS.md#check-all-mouth-positions-against-the-wave-grid). Translate all points together by (0.635, −0.420, 1.210) m. Keep the seats in the MPV and leave out occupants. Set *c*₀ = 343.2 m/s to match PFFDTD at 20 °C. Recompute **every** control at this placement and sound speed. Use only 500–1800 Hz in 10 Hz steps (131 bins) and the same power normalization and tie tolerance as above. The wider results use different conditions.
+
+For each 2 kHz Cartesian grid, excite M1 once and record the eight forward-facing mouth positions. Then excite each mouth separately and record all 14 microphone positions. Only the forward runs supply weights. The [wave adapter](../specs/pffdtd_scene.md#run-a-band-limited-impulse) checks energy balance and decay after the drive. Each pair of 16 and 48 kHz records comes from one native solve. Both output clocks and the 16 kHz early control include 15 ms latency in the 80 ms record, leaving about 65 ms after emission. Keep the entire 85 ms measured sweep.
+
+The numerical checks use the largest final energy fraction across nine excitations. For each clock, report the maximum relative L2 difference between the M1 forward and reverse waveforms across all eight seats, using the forward waveform as the denominator. The native comparison includes the interpolation lookahead. The last column compares the same 56 ordered pairs at the two output rates.
+
+| Cartesian PPW | Max final energy fraction | Max relative M1 L2 error (native, 16, 48 kHz) | Max absolute ΔSIR change across clocks (dB) |
+| ---: | ---: | --- | ---: |
+| 10 | 3.745e-04 | 3.43e-14, 3.30e-14, 3.30e-14 | 4.447e-05 |
+| 12 | 3.636e-04 | 2.77e-14, 2.67e-14, 2.67e-14 | 8.383e-05 |
+
+**Target** and **ΔSIR** are the medians over eight targets and 56 pairs respectively. All models improve separation relative to mean microphone power on every pair. The nearest microphone gives the largest median improvement.
+
+| Steering | Target (dB) | ΔSIR (dB) | Positive |
+| --- | ---: | ---: | ---: |
+| Nearest | +5.27 | +8.45 | 56/56 |
+| Free | +8.43 | +6.74 | 56/56 |
+| Box | +7.12 | +4.96 | 56/56 |
+| MPV direct | +8.58 | +7.11 | 56/56 |
+| MPV through one | +5.75 | +4.47 | 56/56 |
+| MPV | +6.06 | +4.79 | 56/56 |
+| Wave 10 at 16 kHz | +5.85 | +4.44 | 56/56 |
+| Wave 10 at 48 kHz | +5.85 | +4.44 | 56/56 |
+| Wave 12 at 16 kHz | +5.91 | +4.15 | 56/56 |
+| Wave 12 at 48 kHz | +5.91 | +4.15 | 56/56 |
+
+Subtract the named control from wave ΔSIR on each pair at 16 kHz. Report the median signed difference, largest absolute difference and number of improvements. The last column gives the median difference for each target in seat order. The last row compares the two grids.
+
+| PPW | Wave at 16 kHz minus | Median (dB) | Max absolute (dB) | Better | By target seat (dB) |
+| ---: | --- | ---: | ---: | ---: | --- |
+| 10 | Nearest | -3.62 | 7.06 | 0/56 | -4.41, -4.21, -2.92, -6.37, -3.55, -2.58, -3.83, -3.15 |
+| 10 | Free | -2.60 | 5.30 | 2/56 | -3.06, -3.14, -1.62, -1.27, -1.77, -2.54, -3.22, -2.88 |
+| 10 | Box | -1.25 | 3.31 | 5/56 | -0.43, -1.67, -1.37, -0.34, -0.63, -1.15, -1.66, -1.56 |
+| 10 | MPV | -0.06 | 1.98 | 26/56 | -0.33, -0.33, -0.08, -0.02, -0.27, +0.52, -0.21, +0.35 |
+| 12 | Nearest | -3.52 | 7.44 | 0/56 | -4.82, -4.29, -3.18, -5.90, -3.59, -2.46, -3.38, -2.24 |
+| 12 | Free | -2.47 | 5.41 | 1/56 | -3.97, -2.88, -1.98, -1.15, -1.70, -2.55, -3.07, -2.20 |
+| 12 | Box | -1.24 | 3.42 | 6/56 | -1.29, -1.25, -1.73, -0.22, -0.97, -1.03, -1.65, -1.23 |
+| 12 | MPV | -0.22 | 1.89 | 25/56 | -0.87, -0.23, -0.41, +0.24, -0.48, +0.18, +0.24, +0.68 |
+| 12 | Wave 10 at 16 kHz | -0.05 | 1.52 | 27/56 | -0.86, +0.05, -0.29, +0.12, -0.05, -0.11, +0.23, +0.33 |
+
+Wave steering beats Box on only 5 of 56 pairs at 10 PPW and 6 at 12 PPW. Neither grid beats the nearest microphone on any pair. For the change from 10 to 12 PPW, the median paired difference is −0.05 dB. One pair changes by 1.52 dB. The output clock changes ΔSIR by less than 0.0001 dB on either grid. Agreement across output clocks cannot establish spatial convergence.
+
+The early model discounts specular energy by the assumed scattering fraction at each bounce. The wave model uses the fitted passive impedance alone. Reflection order, finite windows, numerical propagation and surface treatment can all affect these comparisons. The assumed placement, omnidirectional devices and illustrative materials limit what one can infer about a real vehicle.
+
 ## Data credit
 
 Kaspar Müller and Tobias Wolff (Cerence GmbH), 2024. [In-Car McVAMPIRE V1.0](https://doi.org/10.5281/zenodo.12806684), Zenodo, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We transformed coordinates, selected the 0° mouth sweeps, evaluated spectra and calculated aggregate gains using simulated steering weights. We also windowed the 14 driving-noise files and compared their spatially filtered powers. See the [reuse notes](IN_CAR_MCVAMPIRE.md#attribution-and-reuse).
