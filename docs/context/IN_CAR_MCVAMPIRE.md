@@ -83,6 +83,53 @@ The following medians are calculated from the released responses using the [metr
 
 The results describe these measurements only. The [point span check](VEHICLE_CHECKS.md#check-point-spans-before-registration) shows why a shared translation alone cannot place all six built-in loudspeaker coordinates strictly inside the generic MPV.
 
+## Which low-frequency peaks recur?
+
+The clearest shared feature lies near **145 Hz**. A weaker match near 303 Hz depends on the prominence threshold. The following comparison uses all 94 source conditions from the [verified local archive](#download-and-inspect). With the `calibration` extra installed, run
+
+```bash
+python scripts/check_measured_peaks.py
+```
+
+Derived from Kaspar Müller and Tobias Wolff (Cerence GmbH), Zenodo (2024), https://doi.org/10.5281/zenodo.12806684, CC-BY-4.0.
+
+### Compare source families
+
+1. Use the first 85 or 60 ms of each path from the original time origin at 24 kHz. Keep the onset intact. For the tapered runs multiply the final 240 samples by the second half of a symmetric 480-sample Hann window.
+2. Evaluate squared DFT magnitude from 40 to 400 Hz inclusive. Zero padding to one second gives a 1 Hz **evaluation grid**. The reciprocal record lengths are 11.76 and 16.67 Hz. Close modes can merge. Divide each path by its mean power on this grid to compare spectral shape independently of overall gain.
+3. Average linear power within each of the six microphone pairs. Count each pair and each centerline microphone as one of eight receiver sites. Weight sites, source positions and mouth angles equally within each source family. The forward control uses only 0° at each seat.
+4. Apply [SciPy peak detection](https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.find_peaks.html) to 10 log₁₀ of the pooled power. Require the listed minimum prominence and a separation of at least one reciprocal record length rounded up (12 or 17 Hz). Discard candidates closer than this to either analysis edge.
+5. Match built-in and all-angle mouth peaks one to one within half a reciprocal record length rounded up (6 or 9 Hz). Maximize the number of matches, then minimize total absolute frequency difference.
+
+| Record (ms) | End fade (ms) | Minimum (dB) | Built-in (Hz) | Mouth (Hz) | Forward (Hz) | Built-in / mouth matches (Hz) |
+| ---: | ---: | ---: | --- | --- | --- | --- |
+| 85 | 0 | 0.5 | 73, 149, 181, 225, 303 | 144, 304 | 144, 302 | 149/144, 303/304 |
+| 85 | 0 | 1.0 | 149 | 144, 304 | 144, 302 | 149/144 |
+| 85 | 10 | 0.5 | 73, 149, 181, 225, 302 | 145, 304 | 145, 302 | 149/145, 302/304 |
+| 85 | 10 | 1.0 | 149 | 145, 304 | 145, 302 | 149/145 |
+| 60 | 0 | 0.5 | 141, 224, 302 | 145, 304 | 145, 302 | 141/145, 302/304 |
+| 60 | 0 | 1.0 | 141 | 145, 304 | 145, 302 | 141/145 |
+| 60 | 10 | 0.5 | 144, 226, 301 | 145, 304 | 145, 302 | 144/145, 301/304 |
+| 60 | 10 | 1.0 | 144 | 145, 304 | 145, 302 | 144/145 |
+
+### Check support across positions
+
+Use the 85 ms untapered record and 0.5 dB minimum prominence. Average over all axes except the one under test, then match each resulting spectrum to its own family's pooled peaks. For example, for the first mouth peak at 144 Hz, six seat averages have a peak within 6 Hz and all eight within 12 Hz. Each entry lists **counts within 6 Hz, then 12 Hz**. An angle count of 11 means that each of the eleven averages over seats and sites has a match. Individual paths can still lack that peak. These overlapping groups are descriptive checks on one vehicle.
+
+| Source | Hz | Prominence (dB) | Positions | Receiver sites | Angles |
+| --- | ---: | ---: | --- | --- | --- |
+| Built-in | 73 | 0.89 | 5, 6 of 6 | 6, 6 of 8 | — |
+| Built-in | 149 | 3.05 | 3, 5 of 6 | 6, 6 of 8 | — |
+| Built-in | 181 | 0.76 | 3, 3 of 6 | 3, 3 of 8 | — |
+| Built-in | 225 | 0.82 | 2, 4 of 6 | 4, 5 of 8 | — |
+| Built-in | 303 | 0.63 | 3, 4 of 6 | 4, 6 of 8 | — |
+| Mouth | 144 | 3.40 | 6, 8 of 8 | 7, 8 of 8 | 11, 11 of 11 |
+| Mouth | 304 | 2.24 | 4, 5 of 8 | 4, 6 of 8 | 11, 11 of 11 |
+
+On full records, the two matched peaks are 154 Hz apart in the loudspeaker average and 160 Hz apart in the mouth average. The loudspeaker average also has peaks between them. Only the lower match survives every window and threshold. The mouth spectra share excitation and compensation, and individual positions can emphasize or suppress different modes.
+
+A [two-pulse control](../../tests/test_measured_peaks.py) shows why the distinction matters. Put a half-amplitude echo 160 samples after an impulse. Its power is 1.25 + cos(2π*f*/150) at 24 kHz. It produces recurrent 150 and 300 Hz peaks in all four windows without a resonant tail. The measured spacings cannot establish adjacent eigenfrequencies. A [rigid box mode check](../specs/wave_grid.md#check-rigid-cavity-modes) uses full-field projections unavailable in these recordings. Comparing modes in a vehicle still requires matching its geometry, boundaries and source and receiver coupling.
+
 ## Compare the early response with the MPV
 
 The [early energy comparison](EARLY_WINDOWS.md) selects the eight 0° mouth sweeps, keeps all 14 microphones and tests three assumed placements of the entire array. It reports which paths share direct visibility in the model and compares first and second reflections using the same windows. A match in relative geometry leaves the distance to each cabin surface uncertain.
