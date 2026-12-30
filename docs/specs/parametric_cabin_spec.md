@@ -71,6 +71,7 @@ Seat order runs front to rear and from vehicle left (negative Y) to right within
 | `row1_x` | `m` | `0.75 – 1.05` | Longitudinal reference position of front seat H-point |
 | `row2_x` | `m` | `1.60 – 2.05` | Longitudinal reference position of second-row H-point |
 | `row3_x` | `m` | `2.40 – 2.85` | Third-row H-point (used when `num_rows=3`) |
+| `seat_center_y` | `m` (per seat) | Strictly inside the shoulder width | Optional array of absolute seat centers in cabin Y, increasing within each row |
 | `seat_fore_aft_offset` | `m` (per seat) | `-0.12 – +0.12` | Individual seat slide adjustment |
 | `seatback_recline_deg` | `deg` (per seat) | `18 – 32` | Backrest recline from vertical |
 | `headrest_height` | `m` | `0.18 – 0.28` | Vertical height of headrest above backrest top |
@@ -100,7 +101,9 @@ The builder divides the dashboard face at each console side before sewing the ai
 
 Use `build_cabin(spec, seats=True)` or `build-shell --seats` to include the dashboard, console and every seat, even when the occupant mask is empty. The [seat builder](../../src/cabinrir/geometry/seats.py) uses synthetic dimensions in meters. Seat numbers start at 1 in the order defined above.
 
-- Add each slide offset to the row's X reference. A positive offset moves that seat rearward. Two seats have centers at Y = `±(console_width / 2 + 0.27)`. A single front seat uses the negative-Y position. A single rear seat is centered. Three seats use Y = `−0.44, 0, +0.44`. A front center seat that intersects the console fails the clearance check.
+Supply `seat_center_y` as one flat array in mask order, including vacant seats. A scalar cannot specify the layout. The [crew cab example](../context/VEHICLE_CHECKS.md#crew-cab-seat-centers) uses `[-0.455, 0.455, -0.455, 0, 0.455]` for two seats followed by three. Each occupant moves with the seat. Body-mounted channels stay fixed. Read `InteriorSpec.seat_rows_y` to get the resolved centers grouped by row without CAD. The loader checks coordinate order and shoulder bounds. Build the cabin to check actual gaps to the console, other seats and sloping glass.
+
+- Add each slide offset to the row's X reference. A positive offset moves that seat rearward. When lateral coordinates are omitted, two seats have centers at Y = `±(console_width / 2 + 0.27)`. A single front seat uses the negative-Y position. A single rear seat is centered. Three seats use Y = `−0.44, 0, +0.44`. A front center seat that intersects the console fails the clearance check.
 - Each cushion spans X from −0.22 to +0.10 relative to its shifted reference. It is 0.36 wide and 0.11 thick, with the top at 22% of cabin height. A solid mount tapers from the cushion footprint to a 0.16 × 0.20 rectangle at the floor.
 - The backrest spans the cushion width and the rear 0.12 of its depth. Its top shifts rearward by `rise * tan(recline)`, with recline measured from vertical. A centered upright headrest measures 0.12 × 0.18 in plan and rises by `headrest_height` above the backrest.
 - The nominal backrest rise is 34% of cabin height. For low rear glass, limit the rise for the whole row to leave 0.08 normal clearance at zero slide, 25° recline and a 0.21 headrest. The rise stays fixed when adjusting a seat. A pose that leaves insufficient clearance fails the build.

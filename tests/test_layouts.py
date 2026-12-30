@@ -38,6 +38,10 @@ def test_presets(
     assert rake[0] <= spec.envelope.rear_glass_rake_deg <= rake[1]
     assert isinstance(spec.interior, InteriorSpec)
     assert spec.interior.row_sizes == rows
+    assert "seat_center_y" not in spec.to_dict()["interior"]
+    for size, centers in zip(rows, spec.interior.seat_rows_y, strict=True):
+        lane = spec.interior.console_width / 2 + 0.27
+        assert centers == pytest.approx((-lane, lane) if size == 2 else (-0.44, 0, 0.44))
     assert isinstance(spec.occupants, OccupantSpec)
     assert len(spec.occupants.occupant_mask) == sum(rows)
     assert isinstance(spec.transducers, TransducerSpec)
@@ -54,6 +58,26 @@ def test_ragged_seating_and_per_seat_values() -> None:
     assert replace(spec, interior=seats, occupants=people).occupants == people
     with pytest.raises(ValueError, match="occupant_mask"):
         replace(spec, interior=seats)
+
+
+def test_lateral_seat_order_and_round_trip(tmp_path: Path) -> None:
+    spec = load_cabin_spec(VEHICLES / "mpv_3row.json")
+    assert spec.interior
+    centers = (-0.43, 0.44, -0.45, 0, 0.46, -0.44, 0.01, 0.45)
+    layout = replace(spec.interior, seat_center_y=centers)
+    assert layout.seat_rows_y == (centers[:2], centers[2:5], centers[5:])
+    assert replace(layout, console_width=0.30).seat_rows_y == layout.seat_rows_y
+    moved = replace(spec, interior=layout)
+    assert resolve_transducers(moved) == resolve_transducers(spec)
+    out = tmp_path / "asymmetric.json"
+    out.write_text(json.dumps(moved.to_dict()), encoding="utf-8")
+    assert load_cabin_spec(out) == moved
+
+    single = replace(spec.interior, seats_per_row=(1, 1, 1))
+    assert single.seat_rows_y[0][0] == pytest.approx(-single.console_width / 2 - 0.27)
+    assert single.seat_rows_y[1:] == ((0,), (0,))
+    moved_single = replace(single, seat_center_y=(0.43, -0.15, 0))
+    assert moved_single.seat_rows_y == ((0.43,), (-0.15,), (0,))
 
 
 def test_explicit_channel_layout() -> None:
@@ -154,6 +178,13 @@ def test_explicit_groups_preserve_order_without_interior() -> None:
         ("interior", "row2_x", 2.01, "row2_x"),
         ("interior", "seats_per_row", [2, False], "seats_per_row"),
         ("interior", "seats_per_row", [2], "seats_per_row"),
+        ("interior", "seat_center_y", 0.4, "one coordinate per seat"),
+        ("interior", "seat_center_y", [-0.4, 0.4], "one coordinate per seat"),
+        ("interior", "seat_center_y", [0.4, -0.4, -0.45, 0, 0.45], "increase within row 1"),
+        ("interior", "seat_center_y", [-0.4, 0.4, -0.45, 0, 0], "increase within row 2"),
+        ("interior", "seat_center_y", [-0.4, 0.4, -0.45, False, 0.45], "finite number"),
+        ("interior", "seat_center_y", [-0.4, 0.4, -0.45, float("nan"), 0.45], "finite number"),
+        ("interior", "seat_center_y", [-1, 0.4, -0.45, 0, 0.45], "shoulder width"),
         ("interior", "seat_fore_aft_offset", [0, 0], "seat_fore_aft_offset"),
         ("interior", "seatback_recline_deg", [22, 22, 22, 22, True], "seatback_recline_deg"),
         ("interior", "headrest_height", float("nan"), "headrest_height"),

@@ -134,6 +134,21 @@ def test_mpv_mask_order(index: int, row: int, side: int) -> None:
     assert y == pytest.approx(side * (0.395 if row == 1 else 0.44))
 
 
+def test_pickup_occupants_follow_selected_seat_centers() -> None:
+    spec = load_cabin_spec(VEHICLES / "pickup.json")
+    assert spec.occupants and spec.interior
+    centers = (-0.455, 0.455, -0.455, 0, 0.455)
+    layout = replace(spec.interior, seat_center_y=centers)
+    pose = replace(spec.occupants, occupant_mask=(False, True, True, False, False))
+    spec = replace(spec, interior=layout, occupants=pose)
+    people = _people(build_cabin(spec, occupants=True), spec)
+    front, rear = sorted(people, key=lambda patch: patch.bounds[0, 0])
+    for person, x, y in ((front, layout.row1_x, centers[1]), (rear, layout.row2_x, centers[2])):
+        assert abs(person.bounds[:, 0].mean() - x) < 0.25
+        crown = np.isclose(person.vertices[:, 2], person.bounds[1, 2])
+        assert person.vertices[crown, 1].mean() == pytest.approx(y)
+
+
 def test_stature_and_head_rotation() -> None:
     spec = load_cabin_spec(VEHICLES / "hatchback.json")
     assert spec.occupants

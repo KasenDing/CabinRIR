@@ -27,11 +27,13 @@ def published_dimensions() -> str:
     suv = load_cabin_spec(VEHICLES / "suv.json")
     mpv = load_cabin_spec(VEHICLES / "mpv_3row.json")
     pickup = load_cabin_spec(VEHICLES / "pickup.json").interior
-    if pickup is None or pickup.num_rows != 2:
-        raise ValueError("the crew cab comparison requires a two-row interior")
+    if pickup is None or pickup.row_sizes != (2, 3):
+        raise ValueError("the crew cab comparison requires two front and three rear seats")
     # Compare the row references before individual seat adjustments.
     pitch = pickup.row2_x - pickup.row1_x
     crew_pitch = (2361.0 - 1467.0) / 1000  # GM drawing ANC32358.5, CK 100 43, mm
+    front, rear = pickup.seat_rows_y
+    crew_span = 910.0 / 1000  # GM drawings ANC32358.3 and ANC32358.4, outboard H-points, mm
     layout, devices = mpv.interior, mpv.transducers
     if layout is None or devices is None:
         raise ValueError("the MPV comparison requires an interior and transducers")
@@ -41,7 +43,9 @@ def published_dimensions() -> str:
         "| --- | ---: | ---: | ---: | ---: |",
         compare("SUV vs Rogue front shoulder room (m)", width, 56.6 * 0.0254),
         compare("SUV vs Rogue second-row shoulder room (m)", width, 55.9 * 0.0254),
-        compare("Pickup vs GM crew cab H-point spacing (m)", pitch, crew_pitch),
+        compare("Pickup vs GM crew cab longitudinal H-point spacing (m)", pitch, crew_pitch),
+        compare("Pickup vs GM front outboard span (m)", front[-1] - front[0], crew_span),
+        compare("Pickup vs GM rear outboard span (m)", rear[-1] - rear[0], crew_span),
         compare("MPV rows", layout.num_rows, 3),
         compare("MPV seats", sum(layout.row_sizes), 8),
         compare("MPV built-in speaker channels", _channels(devices.speaker_layout), 6),

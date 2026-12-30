@@ -23,6 +23,14 @@ def test_yaml_matches_json(tmp_path: Path, path: Path) -> None:
         assert load_cabin_spec(out) == spec
 
 
+def test_lateral_seat_coordinates(tmp_path: Path) -> None:
+    data = load_cabin_spec(VEHICLES / "pickup.json").to_dict()
+    data["interior"]["seat_center_y"] = [-0.455, 0.455, -0.455, 0, 0.455]
+    path = tmp_path / "crew.yaml"
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    assert load_cabin_spec(path).to_dict() == data
+
+
 @pytest.mark.parametrize(
     ("source", "problem"),
     [
