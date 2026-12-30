@@ -99,4 +99,39 @@ These are the +X results at 1800 Hz. The script also prints both diagonals. R1 a
 
 At these fixed points the excess wavenumber decreases with refinement. Endpoint loss can increase between grids. For example, the Cartesian R1 gain falls from −0.080 to −0.350 dB before recovering to −0.151 dB. At 12 PPW both FCC microphones still lose more level along X than their Cartesian counterparts.
 
-The check leaves the production drive and readout unchanged. To isolate a full 30 ms drive by time gating alone at 343.2 m/s would require over 10.29 m of excess reflected path. A spherical-wave reference must still check absolute level and phase at independent positions. Any proposed correction also needs the [reciprocity and energy checks](pffdtd_scene.md#reproduce-the-physical-checks).
+To isolate a full 30 ms drive by time gating alone at 343.2 m/s would require over 10.29 m of excess reflected path. Use a shorter drive for an independent check of the native grid.
+
+## Check spherical spreading
+
+Run the [free-field diagnostic](../../scripts/check_free_field.py) after the same isolated CPU setup. It creates temporary HDF5 inputs with no interior boundaries or materials. No scene file is needed.
+
+```bash
+OPENBLAS_NUM_THREADS=1 NUMBA_NUM_THREADS=2 PYTHONPATH="$trial/pffdtd/python:$PWD/src" \
+    "$trial/env/bin/python" -B scripts/check_free_field.py --ppw 8 10 12
+```
+
+The two sources are at (0, 0, 0) and (0.007, −0.004, 0.003) m. Four receivers sit on grid nodes at 0.1716 m times (1, 0, 0), (2, 0, 0), (1, 1, 0) and (1, 1, 1). The other two are at (0.1505, 0.024, −0.035) and (0.296, 0.152, 0.065) m. All points are omnidirectional and fixed in meters across grids.
+
+- Drive the eight source corners with the upstream impulse weights times a unit-sum Gaussian. Its standard deviation is 160 µs, centered at 960 µs and truncated at ±6 standard deviations. Record 3.5 ms on the native clock.
+- Each update can cross at most one grid index along any axis. For each [exterior face](https://github.com/bsxfun/pffdtd/blob/aa319f6c86517cb95aabfae8656277da62c3ead5/python/fdtd/sim_fdtd.py#L867-L888), sum the minimum source-corner distance and minimum receiver-corner distance to that face in grid steps. Require at least as many steps as recorded samples. This excludes even the fastest discrete return.
+- Advance one step per call so the pinned engine rebinds the previous field before each energy calculation. Check [energy balance and post-drive growth](pffdtd_scene.md#reproduce-the-physical-checks). Energy can stay constant until the pulse reaches an exterior face. The cabin check still requires net decay. Reverse all 12 pairs and require relative waveform error below 0.01 (−40 dB).
+- Evaluate the discrete-time Fourier sums of the unscaled drive *X* and measured point response *Y* from 400 to 1800 Hz every 12.5 Hz. The 113 samples include all 49 overlap frequencies. This spacing samples a short response and does not provide independent 12.5 Hz resolution. Require |*X*| > 0.19. Compare to the scalar outgoing Green function in 1/m at distance *r* with no gain, delay or sample-period adjustment.
+
+```text
+Q = (Y / X) × 4πr × exp(+j2πfr/c₀)
+```
+
+**Error** is the largest |*Q* − 1|. **Phase** is the largest absolute angle of *Q* in radians. **Axis** gives 20 log₁₀|*Q*| for the 0.3432 m on-node path at 1800 Hz. **Tail** is the largest absolute change in *Q* when omitting samples after 3.15 ms. **Reverse** is the largest relative waveform error over the 12 pairs. Maxima can occur on different paths.
+
+| Grid | PPW | Error | Phase (rad) | Axis (dB) | Tail | Reverse |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cartesian | 8 | 0.158021 | 0.155896 | +0.0046 | 1.41e-07 | 1.88e-15 |
+| FCC | 8 | 0.290956 | 0.089829 | +1.1067 | 7.00e-07 | 4.68e-15 |
+| Cartesian | 10 | 0.099638 | 0.097411 | +0.0038 | 1.34e-09 | 2.19e-15 |
+| FCC | 10 | 0.189631 | 0.055271 | +0.7021 | 1.35e-08 | 1.08e-14 |
+| Cartesian | 12 | 0.068568 | 0.066790 | +0.0030 | 1.20e-09 | 2.43e-15 |
+| FCC | 12 | 0.117580 | 0.029256 | +0.4853 | 1.01e-08 | 1.88e-14 |
+
+Both grids reduce the worst error on these paths as resolution increases. The small axial phase error on FCC in the plane-wave check can coexist with a level error above 1 dB in spherical propagation. The [offline tests](../../tests/test_free_field.py) use exact integer delays and reject a one-tick shift or a factor-of-two gain. The script's limits of 0.30 complex error, 0.16 rad phase and 10⁻⁵ window sensitivity guard this specific experiment. They do not establish accuracy for a hybrid crossover.
+
+The check concerns the native point transfer. It supplies no absolute transducer calibration in Pa, wall reflection check, or evidence for a global channel correction. The [30 ms drive and sample-rate conversion](pffdtd_scene.md#run-a-band-limited-impulse) still need a separate comparison on the output clocks.
