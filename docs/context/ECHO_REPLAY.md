@@ -1,0 +1,78 @@
+# Does a simulated delay profile help echo cancellation?
+
+The canceller learns from 250 ms of far-end speech played through a measured loudspeaker response. The simulation tells it which filter taps to update more quickly. We freeze the coefficients and replay a second utterance through the same channel. **The shoebox gave the largest median echo reduction in both splits.** The seated MPV beat it on 10 of 28 paths in one split and 5 of 28 in the other.
+
+## Run the comparison
+
+From a checkout, follow the [opt-in McVAMPIRE instructions](IN_CAR_MCVAMPIRE.md#download-and-inspect). Save the two official [LJ Speech examples](https://keithito.com/LJ-Speech-Dataset/) in a new directory. These commands use Python 3.12 and a POSIX shell.
+
+```bash
+python -m pip install -e ".[geometry,solvers-cpu,calibration]"
+mkdir -p data/lj-speech
+for id in LJ037-0171 LJ025-0076; do
+  curl -fSL --max-filesize 1048576 "https://keithito.com/LJ-Speech-Dataset/$id.wav" \
+    -o "data/lj-speech/$id.wav"
+done
+python scripts/compare_echo.py
+```
+
+The [comparison](../../scripts/compare_echo.py) runs offline. It accepts a local ZIP as a positional argument and a different directory via `--speech-dir`. It checks the [archive checksum](IN_CAR_MCVAMPIRE.md#download-and-inspect) and these SHA-256 values before processing. The recordings stay outside Git and CI.
+
+| Speech file | SHA-256 |
+| --- | --- |
+| LJ037-0171.wav | `d4c1fdbe920c2efeb525dcc067ed01c7feaa07ded719a98bd7e62a8f277cd0cd` |
+| LJ025-0076.wav | `b31133c05e9667a27db5be539ca089aa99e95ca7bef52040c902ff781680873a` |
+
+## Measured paths and controls
+
+Use the [nominal translation](EARLY_WINDOWS.md#placement-assumptions) of (0.635, −0.420, 1.270) m. Only LS5 and LS6 lie inside the seated MPV air volume. LS1 and LS2 fall outside the air near the dashboard. [LS3 and LS4](VEHICLE_CHECKS.md#check-point-spans-before-registration) exceed the cabin width. Keep all supplied coordinates. Test LS5 at (2.445, −0.700, 0.450) m and LS6 at (2.445, +0.700, 0.450) m separately against microphones 1–14 in file order. Their location inside a synthetic cabin cannot verify the real mounting or directivity.
+
+For each path, use the complete 85 ms measured impulse response as the echo path. Resample from 24 to 16 kHz and convolve with the [early band filter](../../src/cabinrir/rendering/_early_signal.py) to match the simulated 400–6000 Hz passband and 15 ms filter delay. Keep all 1840 samples including the filter tail. Convert mono speech from PCM16 by dividing by 32768 and resample from 22,050 to 16,000 Hz. Both conversions use SciPy's polyphase resampler. Apply no level fitting or timing alignment.
+
+Each method starts with zero coefficients. Only the tap weights differ.
+
+- **Uniform** uses the same step size at every tap.
+- **Free** uses unobstructed propagation. **Box** adds six first-order and 18 second-order images from [pyroomacoustics](BEAMFORMING.md#fixed-geometry-and-steering). [Both sets of impulses](../../scripts/_shoebox.py) use the MPV's 16 kHz path synthesis and 15 ms filter delay.
+- **MPV** includes visible paths through two specular reflections with the [illustrative materials](../../configs/materials/illustrative_cabin.json) and seats without occupants. Four predictions contain no visible paths through this order. Use uniform weights for LS5/M3, LS5/M4, LS6/M1 and LS6/M2. Keep their measured echoes in all scores.
+
+All simulations run forward with omnidirectional points at 343 m/s. Pad each 80 ms simulation with zeros to the measured filter length *L*. Square the taps and smooth with a unit-sum Gaussian of standard deviation 16 samples (1 ms), truncated at four standard deviations with zero extension. Normalize this smoothed energy to sum to one, giving *p*. The diagonal weights *d* = 0.5 + 0.5 *L p* have mean one. Both the 50% uniform component and the 1 ms smoothing are fixed experimental choices.
+
+## Adapt once and test from rest
+
+[Normalized LMS](../../scripts/_echo_filter.py) updates one filter per path. At each of the first 4000 pilot samples, *u* contains the current playback sample followed by its *L* − 1 predecessors, initially zero. The target *y* is the current measured-path convolution. The product ⊙ acts elementwise.
+
+```text
+e = y − wᵀu
+v = d ⊙ u
+w ← w + 0.5 e v / (10⁻⁸ + uᵀv)
+```
+
+Discard the pilot history and freeze *w*. For the entire other utterance *x* and measured filter *h*, compute echo return loss enhancement (ERLE) including the final convolution tail. Here ∗ denotes linear convolution. Higher is better. Negative ERLE means cancellation increased energy.
+
+```text
+ERLE = 10 log₁₀ (‖x ∗ h‖² / ‖x ∗ (h − w)‖²) dB
+```
+
+## Results
+
+Each row gives the median ERLE and count of negative scores across 28 paths. Subtract Box on each path before taking the median change. A win requires a change above 10⁻¹⁰ dB. The command also prints the best and worst changes and their path labels.
+
+| Pilot → test | Prior | ERLE (dB) | Negative | Paired vs Box (dB) | Wins |
+| --- | --- | ---: | ---: | ---: | ---: |
+| LJ037 → LJ025 | Uniform | 0.408 | 0 | −1.763 | 0 |
+| | Free | 1.659 | 0 | −0.493 | 0 |
+| | Box | 2.171 | 0 | — | — |
+| | MPV | 2.102 | 0 | −0.049 | 10 |
+| LJ025 → LJ037 | Uniform | 1.209 | 0 | −0.245 | 10 |
+| | Free | 0.035 | 14 | −1.729 | 1 |
+| | Box | 1.456 | 4 | — | — |
+| | MPV | 1.211 | 8 | −0.650 | 5 |
+
+With the LJ037 pilot, the largest MPV loss against Box was 1.887 dB on LS5/M3, a uniform fallback. With the LJ025 pilot, it was 2.570 dB on LS6/M13, a modeled path. Keeping a control with no simulated delays exposes how a poor prior can hurt a short adaptation interval.
+
+The two clips share one reader. Both splits reuse the same 28 measured responses and assume a common digital clock. This checks a fixed linear system with far-end speech only. It leaves live recordings, near-end speech, clock drift, [playback distortion](../specs/playback.md), [driving noise](../specs/noise.md) and hybrid propagation for separate tests. The scores cannot establish generalization to new speakers or vehicles.
+
+## Sources
+
+- Kaspar Müller and Tobias Wolff (Cerence GmbH), [*In-Car McVAMPIRE V1.0*](https://doi.org/10.5281/zenodo.12806684), Zenodo (2024), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We translated the coordinates, resampled and filtered impulse responses, and used them for speech replay.
+- Keith Ito and Linda Johnson, [*The LJ Speech Dataset*](https://keithito.com/LJ-Speech-Dataset/) (2017). The authors describe the audio, texts and annotations as public domain in the US. Check local terms before downloading.

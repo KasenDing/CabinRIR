@@ -9,8 +9,9 @@ import pytest
 pytest.importorskip("pyroomacoustics", minversion="0.11.1")
 import numpy as np
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts/_shoebox.py"
-steering = runpy.run_path(str(SCRIPT))["steering"]
+SCRIPT = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/_shoebox.py"))
+steering = SCRIPT["steering"]
+impulses = SCRIPT["impulses"]
 LENGTHS = np.array([3.32, 1.60, 1.42])
 SOURCES = np.array([[1.027, -0.433, 0.976], [2.64, 0.264, 1.122]])
 MICS = np.array([[0.65, -0.31, 1.21], [1.7, 0, 1.18], [2.73, 0.399, 1.23]])
@@ -47,6 +48,35 @@ def test_steering_matches_unfolded_cells() -> None:
     np.testing.assert_array_equal(repeat, (direct, total))
     reverse = steering(LENGTHS, MICS, SOURCES, HZ, speed)
     np.testing.assert_allclose(reverse[1].transpose(1, 0, 2), total, rtol=0, atol=4e-6)
+
+
+def test_impulses_match_steering_with_common_latency() -> None:
+    pytest.importorskip("h5py")
+    speed = 341.75
+    direct, total = impulses(LENGTHS, SOURCES, MICS, speed)
+    assert direct.shape == total.shape == (2, 3, 1280)
+    assert direct.dtype == total.dtype == np.float64
+    flight = np.linalg.norm(SOURCES[:, None] - MICS, axis=-1) / speed
+    np.testing.assert_array_equal(direct.argmax(axis=-1), np.rint((flight + 0.015) * 16000))
+    before = np.arange(1280) < flight[..., None] * 16000
+    assert not direct[before].any() and not total[before].any()
+
+    hz = np.arange(400, 6001)
+    # At DC the analytical pressure is the sum of the positive path gains.
+    expected = steering(LENGTHS, SOURCES, MICS, np.r_[0, hz], speed)
+    for samples, target in zip((direct, total), expected, strict=True):
+        measured = np.fft.rfft(samples, 16000)[..., hz]
+        error = measured - target[..., 1:] * np.exp(-2j * np.pi * hz * 0.015)
+        assert np.all(abs(error) < 1e-4 * abs(target[..., :1]))
+
+    reordered = impulses(LENGTHS, SOURCES[::-1], MICS[[2, 0, 1]], speed)
+    np.testing.assert_array_equal(reordered, np.stack((direct, total))[:, ::-1, [2, 0, 1]])
+
+
+def test_impulses_reject_reflections_outside_record() -> None:
+    pytest.importorskip("h5py")
+    with pytest.raises(ValueError, match="80 ms"):
+        impulses(np.array([12.0, 1.60, 1.42]), SOURCES[:1], MICS[:1], 343.0)
 
 
 @pytest.mark.parametrize(

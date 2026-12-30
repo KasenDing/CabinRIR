@@ -2,6 +2,8 @@
 
 Use the [playback functions](../../src/cabinrir/augmentation/playback.py) after generating the linear RIRs and before [rendering microphone signals](rendering.md). Install `python -m pip install -e ".[rendering]"`. Both functions are optional and deterministic. They take finite real arrays of shape `[sources, samples]` and return new float64 arrays in the same source order. Integer samples keep their numerical scale.
 
+The [echo cancellation comparison](../context/ECHO_REPLAY.md) tests a linear, single-talk baseline. It uses the same dry signal for playback and as the adaptive filter reference.
+
 ## Signal chain
 
 Keep a copy of the original playback for the echo canceller. To model amplifier saturation followed by loudspeaker distortion, clip the playback tracks first, then apply a memory polynomial to each loudspeaker. Render the resulting tracks through the linear paths. Add [microphone noise](noise.md) after rendering.
