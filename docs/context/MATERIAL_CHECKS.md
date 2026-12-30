@@ -142,6 +142,36 @@ T. K. John (2008), [*Design & Analysis of Acoustically Improved Vehicle Floor Ca
 
 At 1 kHz the normal-incidence tube curves read roughly 0.10 for the production mat and 0.35 for the prototype. These are visual estimates from Figure 8.5. The separate in-car noise tests cannot establish installed surface impedance. The example uses 30 mm of polyurethane alone, with no facing or resistance layer. Neither mat supports treating that construction as a verified automotive floor.
 
+## Compressed carpets with and without a rear cavity
+
+Deborah Lupescu, Mathieu Robert and Said Elkoun (2025), [*Development of Acoustic Insulating Carpets from Milkweed Fibers Using Air-Laid Spike Process*](https://doi.org/10.3390/fib13010004), *Fibers* 13(1), 4, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We read approximate values from Figures 7 and 9 and computed the predictions below. The specimens are automotive carpet prototypes.
+
+**Inputs.** Table 1 reports four, five and six thermocompressed plies of milkweed and polylactic acid for C3, C4 and C5. All have the same mean total thickness of 8.65 mm, with standard deviations of 0.46, 0.42 and 0.51 mm. Figure 8 also gives 8.65 mm. The conclusion mentions 8.37 mm. Use the specimen table. Read the blue bars on the left scale of Figure 9(a) to the nearest 1000 Pa·s/m², giving 75,000, 99,000 and 121,000 Pa·s/m², respectively. Section 2.3.8 reports a separate airflow test on 99.8 mm specimens under ASTM C522-03.
+
+**Tube readings.** Section 2.3.7 describes a 44 mm tube at 21 °C and 52% relative humidity under ASTM E1050, from 250 to 4300 Hz. The red curves in Figure 7(d–f) use direct mounting and the green curves have a 30 mm rear cavity. Approximate normal absorption below is readable to about 0.01–0.02. This describes plot reading precision only.
+
+| Carpet | Gap (m) | 1500 Hz | 2 kHz | 3 kHz | 4 kHz |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| C3 | 0.000 | 0.25 | 0.37 | 0.60 | 0.79 |
+| C4 | 0.000 | 0.28 | 0.48 | 0.71 | 0.86 |
+| C5 | 0.000 | 0.36 | 0.54 | 0.78 | 0.91 |
+| C3 | 0.030 | 0.93 | 0.97 | 0.90 | 0.80 |
+| C4 | 0.030 | 0.92 | 0.92 | 0.87 | 0.81 |
+| C5 | 0.030 | 0.89 | 0.89 | 0.85 | 0.82 |
+
+**Predictions.** Run `python scripts/check_material_evidence.py` with the `materials` extra. Model each whole carpet as [one equivalent Miki layer](../specs/material_impedance_spec.md#ordered-porous-layers-and-rear-air-gap) with a rigid termination and default air at 343 m/s. Change only the air gap between runs. Limit the comparison to 1500–4000 Hz so all three inputs stay inside the Miki interval. The final column is the largest absolute change across the four frequencies when moving resistivity up or down by 1000 Pa·s/m². This tests rounding sensitivity at fixed thickness.
+
+| Carpet | Gap (m) | 1500 Hz | 2 kHz | 3 kHz | 4 kHz | Max change (σ ± 1000 Pa·s/m²) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| C3 | 0.000 | 0.2251 | 0.3403 | 0.5607 | 0.7358 | 0.00282 |
+| C4 | 0.000 | 0.2561 | 0.3846 | 0.6159 | 0.7830 | 0.00187 |
+| C5 | 0.000 | 0.2815 | 0.4174 | 0.6490 | 0.8040 | 0.00134 |
+| C3 | 0.030 | 0.9416 | 0.9734 | 0.8841 | 0.6638 | 0.00188 |
+| C4 | 0.030 | 0.8996 | 0.9212 | 0.8472 | 0.6700 | 0.00236 |
+| C5 | 0.030 | 0.8511 | 0.8688 | 0.8096 | 0.6677 | 0.00237 |
+
+For C5 at 2 kHz the cavity increases measured absorption by about 0.35 and predicted absorption by 0.45. At 4 kHz with the cavity all three predictions are low by about 0.14–0.15. The difference is large compared with the effect of rounding resistivity. These results do not establish the termination impedance, installed floor assembly, reflection phase or scattering. Keep the two mounting conditions separate in [sampling](../specs/material_impedance_spec.md#4-sampling-material-profiles).
+
 ## Automotive synthetic leather
 
 Hongfu Li, Ying Wu, Lingyan Wu, Changwei Cui and Kangmin Niu (2024), [*Innovative CF/PVC Foam Applicated for Automotive Synthetic Leather with High-Performance and Reduced VOC Emissions*](https://doi.org/10.3390/ma17051076), Sections 2.4 and 3.3.1, [Table 2](https://pmc.ncbi.nlm.nih.gov/articles/PMC10934881/#materials-17-01076-t002). The two average areal densities are 765 g/m² for the PVC foam construction and 773 g/m² for the carbon-fiber reinforced variant. The separate 800 ± 80 g/m² specification gives a manufacturing requirement. The two averages alone cannot define a sampling distribution.

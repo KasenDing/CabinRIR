@@ -11,6 +11,8 @@ import numpy as np
 from cabinrir.materials import (
     JCAModel,
     MaterialBounds,
+    MikiModel,
+    PorousStack,
     load_material_profile,
     sample_material_profile,
 )
@@ -41,6 +43,53 @@ def test_stack_predictions() -> None:
     assert "C5 P/A/Y | 0.2543 | 0.5359 | 0.8812 | 0.9679 | 0.9787" in table
     assert "C6 P/Y/A | 0.3397 | 0.6302 | 0.8016 | 0.7907 | 0.8114" in table
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
+
+
+def test_carpet_predictions_and_resistivity_sensitivity() -> None:
+    table = SCRIPT["carpet_comparison"]()
+    assert "C3 | 0.000 | 0.2251 | 0.3403 | 0.5607 | 0.7358 | 0.00282" in table
+    assert "C5 | 0.030 | 0.8511 | 0.8688 | 0.8096 | 0.6677 | 0.00237" in table
+    assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("gap_m", [0.0, 0.030])
+def test_carpet_sampling_keeps_mounting_and_sources(gap_m: float) -> None:
+    base = load_material_profile(SCRIPT["EXAMPLE"])
+    floor = base.surfaces["carpet"]
+    bounds = SCRIPT["carpet_bounds"](base, gap_m)
+    assert bounds.frequencies_hz == (1500, 2000, 3000, 4000)
+    expected = {75_000: "C3", 99_000: "C4", 121_000: "C5"}
+    assert len(bounds.profiles) == len(expected)
+    seen = set()
+    for seed in range(100):
+        draw = sample_material_profile(seed, bounds=bounds)
+        assert draw.to_dict() == sample_material_profile(seed, bounds=bounds).to_dict()
+        carpet = draw.surfaces["carpet"]
+        model = carpet.model
+        assert isinstance(model, PorousStack) and model.air_gap == gap_m
+        (layer,) = model.layers
+        assert isinstance(layer, MikiModel) and layer.thickness == 0.00865
+        label = expected[layer.flow_resistivity]
+        seen.add(label)
+        source = draw.sources[carpet.model_source]
+        assert label in source.reference and "10.3390/fib13010004" in source.reference
+        assert f"{gap_m:.3f} m" in source.conditions
+        assert source.frequency_range_hz == (1500, 4000)
+        assert carpet.scattering == floor.scattering
+        assert draw.sources[carpet.scattering_source] == base.sources[floor.scattering_source]
+        alpha = model.absorption(bounds.frequencies_hz)
+        assert np.all((0 <= alpha) & (alpha <= 1))
+    assert seen == set(expected.values())
+    for outside in (1499, 4001):
+        with pytest.raises(ValueError, match=f"carpet.*{outside} Hz"):
+            MaterialBounds(profiles=bounds.profiles, frequencies_hz=[outside])
+
+
+def test_carpet_rejects_other_mountings() -> None:
+    base = load_material_profile(SCRIPT["EXAMPLE"])
+    for gap in (False, -0.03, 0.015, 30, np.nan, "0.030"):
+        with pytest.raises(ValueError, match="gap_m"):
+            SCRIPT["carpet_bounds"](base, gap)
 
 
 def test_jute_columns_and_frequency_grid(tmp_path: Path) -> None:

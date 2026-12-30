@@ -314,6 +314,8 @@ payload = json.dumps(sample.to_dict(), allow_nan=False)
 
 ### What stays together
 
+For a [carpet example with published inputs](../context/MATERIAL_CHECKS.md#compressed-carpets-with-and-without-a-rear-cavity), the [evidence script](../../scripts/check_material_evidence.py) builds three candidates at a fixed rear gap of 0 or 0.030 m. `carpet_bounds(base, gap_m)` varies only the carpet model and its source. The illustrative scattering and other zones stay fixed. Use 1500, 2000, 3000 and 4000 Hz for this experiment. Equal draws over these specimens have no implied market prevalence.
+
 For each zone a local `random.Random(seed)` draws one uniform profile index with replacement. The order is glass (windshield and other glass together), seats (both trim options together), headliner, carpet, dashboard, doors and occupant. Each selected surface keeps the model, all its parameters, any membrane and backing, scattering and both source records. Prefixes such as `p1.` identify the zero-based candidate and prevent collisions between local source IDs. The result uses the existing [JSON format](#36-material-profiles). The geometry's `interior.seat_trim_type` selects which seat surface is exposed.
 
 Only supplied values can appear. Repeating an entry increases its probability. Different zones are sampled independently, so supply candidates whose zones can be combined. For a matched set of dependent zones, use a whole input profile directly. Keep the ordered inputs, nonnegative integer seed, air, frequencies and software versions with the experiment. The saved result allows replay without drawing again.
