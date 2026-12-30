@@ -30,7 +30,7 @@ For boundary models, install NumPy and run the [numerical reference checks](docs
 
 ```bash
 python -m pip install -e ".[dev,materials]"
-python -m pytest tests/test_materials.py
+python -m pytest tests/test_materials.py tests/test_material_profile.py
 ```
 
 For changes to the optional shell builder, run the geometry checks as well.
@@ -46,7 +46,7 @@ for file in configs/vehicles/*.json; do python -m cabinrir build-shell "$file"; 
 Small, focused pull requests are welcome without a prior issue.
 
 - **Test a boundary value.** Pick a supported dimension in the [envelope table](docs/specs/parametric_cabin_spec.md#21-cabin-envelope-9-parameters). Try its upper bound in a copy of the [sedan example](configs/vehicles/sedan.json), then try a value just above it. Add a case to [the validation tests](tests/test_cabin_spec.py) for a boundary that lacks coverage.
-- **Check a material reference.** Pick one row in the [material table](docs/specs/material_impedance_spec.md). Trace a value to a primary source and document the measurement conditions, units and citation. Flag uncertain provenance instead of guessing.
+- **Check a material reference.** Pick an illustrative input in the [example profile](configs/materials/illustrative_cabin.json). Trace one layer or scattering value to a primary source. Include the table number, measurement conditions, units and citation. The [profile notes](docs/specs/material_impedance_spec.md#36-material-profiles) explain how to distinguish model inputs from measured quantities.
 
 Maintainers continue the [current milestone](docs/ROADMAP.md) independently. When an issue requests a claim, comment on it before opening a draft PR. Include the scope you plan to cover and how you will verify it.
 

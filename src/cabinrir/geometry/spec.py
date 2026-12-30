@@ -6,6 +6,8 @@ from pathlib import Path
 from sys import float_info
 from typing import Any, Literal, get_args
 
+from .._config import unique_fields
+
 BodyClass = Literal["sedan", "hatchback", "suv", "mpv_3row", "pickup", "coupe"]
 SeatValues = float | tuple[float, ...]
 
@@ -286,17 +288,6 @@ _SECTIONS = {
 }
 
 
-def _unique_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result = {}
-    for name, value in pairs:
-        if not isinstance(name, str):
-            raise ValueError("field names must be strings")
-        if name in result:
-            raise ValueError(f"duplicate field: {name}")
-        result[name] = value
-    return result
-
-
 def _checked_fields(data: object, model: type) -> dict[str, Any]:
     if not isinstance(data, dict):
         raise ValueError(f"{model.__name__} must be a JSON object or YAML mapping")
@@ -322,7 +313,7 @@ def _read_yaml(source: str) -> object:
     class UniqueLoader(yaml.SafeLoader):
         def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[str, Any]:
             self.flatten_mapping(node)
-            return _unique_fields(self.construct_pairs(node, deep=deep))
+            return unique_fields(self.construct_pairs(node, deep=deep))
 
     try:
         return yaml.load(source, Loader=UniqueLoader)
@@ -337,7 +328,7 @@ def load_cabin_spec(path: str | Path) -> CabinSpec:
     if path.suffix.lower() in (".yaml", ".yml"):
         raw = _read_yaml(source)
     else:
-        raw = json.loads(source, object_pairs_hook=_unique_fields)
+        raw = json.loads(source, object_pairs_hook=unique_fields)
     data = _checked_fields(raw, CabinSpec)
     for name, model in _SECTIONS.items():
         if name not in data:
