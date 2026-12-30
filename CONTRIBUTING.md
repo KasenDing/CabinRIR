@@ -75,12 +75,13 @@ python -m cabinrir build-shell configs/vehicles/hatchback.json --seats
 python -m cabinrir build-shell configs/vehicles/hatchback.json --occupants
 ```
 
-The [early reflection checks](docs/specs/early_reflections.md) use the same cabin and placement checks as the wave solver. The [point adapter](docs/specs/pffdtd_scene.md#run-omnidirectional-point-batches) has offline tests for the handoff between environments. Only the optional [reference experiment](docs/specs/pffdtd_scene.md#run-the-cpu-reference) and [external tests](docs/specs/pffdtd_scene.md#reproduce-the-physical-checks) run PFFDTD.
+The [early reflection checks](docs/specs/early_reflections.md) use the same cabin and placement checks as the wave solver. The [point adapter](docs/specs/pffdtd_scene.md#run-omnidirectional-point-batches) has offline tests for the handoff between environments. The [three-monitor comparison](docs/specs/early_reflections.md#compare-three-monitors-with-both-wave-grids) runs offline by default. Its optional `--wave` flag, the [reference experiment](docs/specs/pffdtd_scene.md#run-the-cpu-reference) and the [external tests](docs/specs/pffdtd_scene.md#reproduce-the-physical-checks) use PFFDTD.
 
 ```bash
 python -m pip install -e ".[dev,geometry,calibration,rir]"
 python -m pytest tests/test_pffdtd_adapter.py tests/test_early_response.py
-python -m pytest tests/test_early_signal.py tests/test_early_band.py
+python -m pytest tests/test_early_signal.py tests/test_early_band.py tests/test_early_comparison.py
+python scripts/compare_early_paths.py
 ```
 
 For the [CPU adapter](docs/specs/cpu_ray_tracing.md), test the synthetic rooms first. Add geometry and calibration to exercise the generated hatchback.
