@@ -156,14 +156,14 @@ The [inward box](../../scripts/_rigid_box.py) spans [−*a*, *a*] along X and Y 
 
 On this Cartesian grid, mirroring each point also mirrors its interpolation corners. The rigid update replaces a missing neighbor by the boundary node itself. Hence the shadow waveform in air predicts the reflected waveform.
 
-On FCC, mirroring across a half-cell plane flips lattice parity. The free-air mirror uses different corners. Also, removing four downward links changes tangential coupling. Use the original front stencils and solve for [transverse Fourier modes](../../scripts/_fcc_floor.py) independently of the voxelizer. Write *m* = 0 for the first layer above the floor, *A* = (cos *q*ₓ + cos *q*ᵧ) / 2 and *B* = cos *q*ₓ cos *q*ᵧ. Summing the retained neighbor differences divided by four gives
+On FCC, mirroring across a half-cell plane flips lattice parity. The free-air mirror uses different corners. Also, removing four downward links changes tangential coupling. Use the original front stencils and solve for [transverse Fourier modes](../../scripts/_floor_modes.py) independently of the voxelizer. Write *m* = 0 for the first layer above the floor, *A* = (cos *q*ₓ + cos *q*ᵧ) / 2 and *B* = cos *q*ₓ cos *q*ᵧ. Summing the retained neighbor differences divided by four gives
 
 ```text
 L_m = A (U_{m+1} + U_{m−1}) + (B − 3) U_m    in air
 L_0 = A U_1 + (B − 2) U_0                    at the rigid floor
 ```
 
-Start from rest and read before each update. Advance by 2*U* − *U*previous + λ²*L* with source scale λ²/(2*h*). Subtract the air solution from the half-space solution. Average over an even transverse period longer than the record in steps plus the largest horizontal corner separation in cells. Each horizontal axis contributes cosine weights 1/*P* at zero and π and 2/*P* elsewhere for period *P*. Trilinear weights factor by axis. Extend depth more than half a record beyond the deepest corner so no artificial return reaches a probe. [Offline tests](../../tests/test_fcc_floor.py) compare against direct three-dimensional neighbor sums and count the paths for the first return.
+Start from rest and read before each update. Advance by 2*U* − *U*previous + λ²*L* with source scale λ²/(2*h*). Subtract the air solution from the half-space solution. Average over an even transverse period longer than the record in steps plus the largest horizontal corner separation in cells. Each horizontal axis contributes cosine weights 1/*P* at zero and π and 2/*P* elsewhere for period *P*. Trilinear weights factor by axis. Extend depth more than half a record beyond the deepest corner so no artificial return reaches a probe. [Offline tests](../../tests/test_floor_modes.py) compare against direct three-dimensional neighbor sums and count the paths for the first return.
 
 ### Rigid floor results
 
@@ -187,3 +187,64 @@ Start from rest and read before each update. Advance by 2*U* − *U*previous + �
 At 8 PPW the FCC mirror gap reaches 0.148 on R2 even though the independent discrete solution agrees with the recorded reflection to within 3 × 10⁻¹⁴ relative. The R1 mirror gap grows at 10 PPW while the analytical image error falls. These comparisons distinguish agreement with the update equations from accuracy in the continuum. The mirror gap alone cannot apportion the discrepancy between the boundary and the change in interpolation stencil.
 
 The [regression checks](../../tests/test_rigid_floor.py) require error below 0.30, phase below 0.20 rad, tail change below 0.005, discrete error below 10⁻¹¹ and reverse error below 0.01. The gap limits are 10⁻¹² on Cartesian and 0.16 on FCC. These limits describe these two paths only. The window comparison does not bound the missing tail. The experiment supplies no wall displacement, fitted channel correction or validation of impedance boundaries.
+
+## Check a resistive floor
+
+A point source near a resistive plane produces a return that continues after the specular image pulse. The same [two-probe experiment](#isolate-one-rigid-reflection) now uses a constant local normal resistance *Z* = 2ρ₀*c*₀ on the air side of the floor. Its normalized admittance β = ρ₀*c*₀ / *Z* is 0.5. This is a synthetic reference. It has no scattering term or fitted vehicle parameters.
+
+```bash
+OPENBLAS_NUM_THREADS=1 NUMBA_NUM_THREADS=1 PYTHONPATH="$trial/pffdtd/python:$PWD/src" \
+    "$trial/env/bin/python" -B scripts/check_rigid_floor.py --ppw 8 10 12 --resistive
+```
+
+### Discrete boundary
+
+Use the [one-branch resistor](pffdtd_boundary.md) with DEF = (0, 2, 0). Check the branch loaded into the pinned engine and the [reachable floor links](../../scripts/_rigid_box.py). The front layer must carry material 0, the shadow layer the rigid marker. Each reachable area factor is 1 on Cartesian and 4/√2 on FCC. The engine multiplies the latter by 1/(2√2), giving an effective factor of 1 on both grids. Require energy balance, positive cumulative dissipation, decay after the drive, silent shadow probes and relative reciprocal error below 0.01 on the full front records.
+
+For an independent [mode calculation](../../scripts/_floor_modes.py), use the FCC operator above or the six-neighbor Cartesian operator. At Cartesian depth *m* its two vertical neighbors have weight 1 and its center coefficient is 2 cos *q*ₓ + 2 cos *q*ᵧ − 6. Inject at scale λ²/*h* for Cartesian and λ²/(2*h*) for FCC. At the first air layer, the missing downward neighbors return one center value in either stencil. If *U*⁺ is the resulting rigid update, the resistor changes it to
+
+```text
+d = λβ/2
+U_next = (U⁺ + d U_previous) / (1 + d)
+```
+
+Apply this to the wall run only. The [offline tests](../../tests/test_floor_modes.py) compare both grids with direct three-dimensional updates for β = 0 and 0.5. In the external check, subtract matched free air and require relative waveform error below 10⁻¹¹ against the discrete reflection.
+
+### Finite-distance reference
+
+Let *a* be horizontal separation, *H* the sum of the source and receiver heights above the plane, *r* = √(*a*² + *H*²) and μ = *H* / *r*. For the same unit-sum Gaussian *x* on each native clock, the [continuum calculation](../../scripts/_resistive_floor.py) uses the following reflected pressure. The first term is the plane-wave approximation at the specular angle.
+
+```text
+P_plane(t) = (μ − β)/(μ + β) · x(t − r/c₀)/(4πr)
+W(D) = √((D + βH)² − (1 − β²)a²)
+P(t) = P_plane(t) + β/(2π) ∫[r,∞) x(t − D/c₀) (D + βH)/W(D)³ dD
+```
+
+To derive the integral, take the Laplace variable *s* and transverse spatial frequency vector *k*. Each mode decays vertically at *q* = √(|*k*|² + *s*²/*c*₀²) with positive real part. The local boundary condition gives reflection factor (*q* − β*s*/*c*₀)/(*q* + β*s*/*c*₀). Expand it as one minus 2β*s*/*c*₀ times the integral of exp(−(*q* + β*s*/*c*₀)*u*) over *u* ≥ 0. Each integrand represents an image displaced down by *u*, at distance *R* = √(*a*² + (*H* + *u*)²), with extra delay β*u*/*c*₀. Change variable to *D* = *R* + β*u*. Then *R* d*D*/d*u* = *H* + *u* + β*R* = *W*. Integrating the time derivative by parts yields the leading term above and a tail proportional to −d(1/*W*)/d*D*.
+
+For β = 0 the rigid image is exact. At β = μ the leading term vanishes while the tail remains. The integral of the kernel over all distances is 1/(*H* + β*r*), giving unit reflection relative to the rigid image at zero frequency for this finite geometry. The short record misses part of that tail.
+
+Use 48-point Gauss–Legendre quadrature over emission time from zero to the smaller of 1.92 ms and *t* − *r*/*c*₀. Return zero before arrival. Normalize once on the drive clock. The [reference tests](../../tests/test_resistive_floor.py) check normal and oblique incidence, integrate over displaced images independently and double the quadrature order.
+
+### Resistive results
+
+Sample all three returns over the same 3.5 ms record. **Wave** and **Plane** are the largest absolute complex differences from *P*, divided bin by bin by the magnitude of the unobstructed rigid image spectrum. Use the same 113 frequencies from 400 to 1800 Hz. **Tail** is the maximum change in the normalized wave residual when both the numerical and continuum returns are cut at 3.15 ms. **Discrete** and **Reverse** use the waveform norms defined above.
+
+| Grid | PPW | Probe | Wave | Plane | Tail | Discrete | Reverse |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| Cartesian | 8 | R1 | 0.119037 | 0.180472 | 4.737e-04 | 4.48e-14 | 5.26e-16 |
+| Cartesian | 8 | R2 | 0.101314 | 0.221862 | 5.760e-04 | 1.69e-14 | 7.22e-16 |
+| FCC | 8 | R1 | 0.061198 | 0.179165 | 1.513e-04 | 3.32e-14 | 1.81e-15 |
+| FCC | 8 | R2 | 0.098795 | 0.220387 | 2.590e-04 | 1.63e-14 | 1.80e-15 |
+| Cartesian | 10 | R1 | 0.086908 | 0.181556 | 3.982e-04 | 3.71e-14 | 8.06e-16 |
+| Cartesian | 10 | R2 | 0.077127 | 0.223090 | 4.817e-04 | 2.16e-14 | 1.03e-15 |
+| FCC | 10 | R1 | 0.070348 | 0.179794 | 1.510e-04 | 2.62e-14 | 2.88e-15 |
+| FCC | 10 | R2 | 0.088834 | 0.221095 | 2.383e-04 | 1.89e-14 | 2.48e-15 |
+| Cartesian | 12 | R1 | 0.073069 | 0.182275 | 3.475e-04 | 5.08e-14 | 7.28e-16 |
+| Cartesian | 12 | R2 | 0.062514 | 0.223911 | 4.125e-04 | 2.91e-14 | 8.23e-16 |
+| FCC | 12 | R1 | 0.055690 | 0.180212 | 1.243e-04 | 3.33e-14 | 1.50e-15 |
+| FCC | 12 | R2 | 0.093055 | 0.221567 | 2.205e-04 | 2.72e-14 | 3.22e-15 |
+
+In all twelve cases the numerical wave return is closer to the finite-distance reference than the plane-wave approximation by this maximum-error measure. The Cartesian errors decrease as the grid is refined. The FCC errors are nonmonotonic, for example R2 goes from 0.098795 to 0.088834 to 0.093055. Agreement with the discrete update to within 5.1 × 10⁻¹⁴ relative does not remove the physical error.
+
+The plane-wave result omits the causal tail even with exact image distance and angle. Its error varies slightly with sampling clock and record length. A small **Tail** value means the difference of the two matched returns is stable to the shorter gate. It cannot bound the missing energy of either return. These results apply to a nearby source, a flat resistive surface and this drive. They leave frequency-dependent linings and vehicle registration open.

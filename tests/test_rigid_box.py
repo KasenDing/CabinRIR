@@ -1,4 +1,4 @@
-"""Offline geometry and link checks for the rigid floor experiment."""
+"""Offline geometry, material and link checks for the isolated floor experiments."""
 
 import runpy
 from pathlib import Path
@@ -30,6 +30,24 @@ def test_closed_inward_rigid_box() -> None:
     assert np.sum(normal * a) / 6 == pytest.approx(-4 * A**3)
 
 
+def test_only_the_inward_floor_changes_material() -> None:
+    original = BOX["room_data"]()
+    data = BOX["room_data"](resistive=True)
+    assert data["sources"] == original["sources"] and data["receivers"] == original["receivers"]
+    materials = data["mats_hash"]
+    assert set(materials) == {"_RIGID", "floor"}
+
+    def triangles(material: dict) -> np.ndarray:
+        return np.array(material["pts"])[material["tris"]]
+
+    faces = triangles(original["mats_hash"]["_RIGID"])
+    bottom = (faces[:, :, 2] == 0).all(axis=1)
+    np.testing.assert_array_equal(triangles(materials["_RIGID"]), faces[~bottom])
+    np.testing.assert_array_equal(triangles(materials["floor"]), faces[bottom])
+    assert materials["_RIGID"]["sides"] == [0] * 10
+    assert materials["floor"]["sides"] == [2, 2]
+
+
 def _case(fcc: bool) -> tuple[SimpleNamespace, SimpleNamespace, SimpleNamespace]:
     h = A / 24
     v = (np.arange(56) - 27.5) * h
@@ -59,7 +77,8 @@ def _case(fcc: bool) -> tuple[SimpleNamespace, SimpleNamespace, SimpleNamespace]
         VV=directions,
         bn_ixyz=np.ravel_multi_index(xyz.T, shape),
         adj_bn=~blocked,
-        mat_bn=np.full(len(xyz), -1),
+        mat_bn=np.full(len(xyz), -1, dtype=np.int8),
+        saf_bn=blocked.sum(axis=1) / (np.sqrt(2) if fcc else 1),
     )
     return grid, scene, com
 
@@ -93,7 +112,7 @@ def test_symmetric_errors_survive_a_reciprocity_check(fcc: bool, hole: bool) -> 
     scene.adj_bn[p, j] = scene.adj_bn[q, j ^ 1] = hole
     # An open Cartesian link removes both boundary nodes entirely.
     keep = ~scene.adj_bn.all(axis=1)
-    for key in ("bn_ixyz", "mat_bn", "adj_bn"):
+    for key in ("bn_ixyz", "mat_bn", "saf_bn", "adj_bn"):
         setattr(scene, key, getattr(scene, key)[keep])
     with pytest.raises(ValueError, match="floor nodes|floor-crossing"):
         check_floor(grid, scene, com, 20, fcc)
@@ -112,3 +131,22 @@ def test_fcc_parity_stencil_order_and_material() -> None:
     scene.VV = scene.VV[::-1]
     with pytest.raises(ValueError, match="directions"):
         check_floor(grid, scene, com, 20, True)
+
+
+@pytest.mark.parametrize("fcc", [False, True])
+@pytest.mark.parametrize("above", [False, True])
+def test_resistive_floor_side_and_projected_area(fcc: bool, above: bool) -> None:
+    grid, scene, com = _case(fcc)
+    z = np.unravel_index(scene.bn_ixyz, grid.Nxyz)[2]
+    scene.mat_bn[z == 28] = 0
+    assert check_floor(grid, scene, com, 20, fcc, resistive=True) == 28
+    # Corrupt one central node on either side, respecting even FCC parity.
+    point = (28, 28, 28) if above else (28, 29, 27)
+    i = np.searchsorted(scene.bn_ixyz, np.ravel_multi_index(point, grid.Nxyz))
+    scene.mat_bn[i] = -1 if above else 0
+    with pytest.raises(ValueError, match="material"):
+        check_floor(grid, scene, com, 20, fcc, resistive=True)
+    scene.mat_bn[i] = 0 if above else -1
+    scene.saf_bn[i] *= 1.000001
+    with pytest.raises(ValueError, match="area factor"):
+        check_floor(grid, scene, com, 20, fcc, resistive=True)

@@ -1,4 +1,4 @@
-"""Isolate one rigid reflection in the pinned PFFDTD CPU engine."""
+"""Isolate one rigid or resistive reflection in the pinned PFFDTD CPU engine."""
 
 from __future__ import annotations
 
@@ -8,21 +8,17 @@ from pathlib import Path
 
 import check_free_field as free
 import numpy as np
-from _fcc_floor import reflected
+from _floor_modes import reflected
+from _resistive_floor import ADMITTANCE, errors
 from _rigid_box import A, check_floor, room_data
 
 from cabinrir.solvers import _pffdtd_cpu as cpu
 
 
-def compare(
-    t: np.ndarray,
-    distances: np.ndarray,
-    air: np.ndarray,
-    box: np.ndarray,
-    reverse: np.ndarray,
-    prediction: np.ndarray | None,
-) -> np.ndarray:
-    """Use the free-air mirror as the discrete reference only on Cartesian."""
+def verify(
+    t: np.ndarray, air: np.ndarray, box: np.ndarray, reverse: np.ndarray, prediction: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Guard the geometry, reflected waveform and reciprocal full record."""
     if air.shape != (4, len(t)) or box.shape != air.shape or reverse.shape != air[:2].shape:
         raise ValueError("expected two monitors, two shadow probes and two reverse records")
     if box[2:].any():
@@ -35,14 +31,30 @@ def compare(
         return np.linalg.norm(actual - reference, axis=1) / scale
 
     difference = box[:2] - air[:2]
-    mirror = air[2:]
-    discrete = residual(mirror if prediction is None else prediction, difference)
+    discrete = residual(prediction, difference)
     reciprocal = residual(box[:2], reverse)
     if not np.all(discrete < 1e-11):
         raise ValueError("reflection disagrees with the discrete solution")
     if not np.all(reciprocal < 0.01):
         raise ValueError("reciprocity error reached -40 dB")
 
+    return discrete, reciprocal
+
+
+def compare(
+    t: np.ndarray,
+    distances: np.ndarray,
+    air: np.ndarray,
+    box: np.ndarray,
+    reverse: np.ndarray,
+    prediction: np.ndarray | None,
+) -> np.ndarray:
+    """Use the free-air mirror as the discrete reference only on Cartesian."""
+    mirror = air[2:]
+    discrete, reciprocal = verify(
+        t, air, box, reverse, mirror if prediction is None else prediction
+    )
+    difference = box[:2] - air[:2]
     drive = free.pulse(t)
     d, tail = free.transfer(t, drive, difference, distances)
     m, _ = free.transfer(t, drive, mirror, distances)
@@ -56,7 +68,7 @@ def compare(
     return np.column_stack((error, phase, gap, tail, discrete, reciprocal))
 
 
-def probe(ppw: int, fcc: bool) -> str:
+def probe(ppw: int, fcc: bool, *, resistive: bool = False) -> str:
     """Run air and box on the same grid, then reverse both interior paths."""
     from common.room_geo import RoomGeo
     from fdtd.sim_consts import SimConsts
@@ -67,10 +79,10 @@ def probe(ppw: int, fcc: bool) -> str:
 
     root = Path.cwd()
     path = root / "box.json"
-    path.write_text(json.dumps(room_data()), encoding="utf-8")
+    path.write_text(json.dumps(room_data(resistive=resistive)), encoding="utf-8")
     room = RoomGeo(str(path), bmin=np.full(3, -A))
-    if room.Nmat != 0 or not np.isclose(room.vol, -4 * A**3):
-        raise ValueError("expected an inward rigid box")
+    if room.Nmat != int(resistive) or not np.isclose(room.vol, -4 * A**3):
+        raise ValueError("unexpected box volume or material count")
     sim = SimConsts(Tc=20, rh=50, fmax=cpu.FMAX, PPW=ppw, fcc=fcc)
     cpu.check_clock(sim, ppw, fcc)
     sim.save(root)
@@ -92,9 +104,9 @@ def probe(ppw: int, fcc: bool) -> str:
         # SimComms flattens receiver IDs on save.
         if not np.array_equal(getattr(com, field).ravel(), getattr(dry, field).ravel()):
             raise ValueError("point mapping changed between air and box")
-    k = check_floor(grid, scene, com, len(t), fcc)
+    k = check_floor(grid, scene, com, len(t), fcc, resistive=resistive)
     prediction = None
-    if fcc:
+    if fcc or resistive:
         prediction = reflected(
             tuple(grid.Nxyz),
             k,
@@ -105,17 +117,37 @@ def probe(ppw: int, fcc: bool) -> str:
             x,
             sim.h,
             sim.l,
+            fcc=fcc,
+            admittance=ADMITTANCE if resistive else 0.0,
         )
     scene.save(root)
-    SimMats(root).package({}, room.mat_str, root)
-    box = free.record(grid, com, x, ppw, fcc)
+    files = {}
+    materials = {}
+    if resistive:
+        import h5py
+
+        # One exact, positive resistor in the engine's normalized DEF convention.
+        files["floor"] = "floor.h5"
+        materials["floor"] = np.array([[0.0, 1 / ADMITTANCE, 0.0]])
+        with h5py.File(root / files["floor"], "x") as file:
+            file["DEF"] = materials["floor"]
+    SimMats(root).package(files, room.mat_str, root)
+    box = free.record(grid, com, x, ppw, fcc, materials=materials)
     reverse = np.empty_like(box[:2])
     for i, point in enumerate(r):
         back = cpu.prepare_points(grid, scene, point, s[None, :], fcc=fcc)
-        reverse[i] = free.record(grid, back, x, ppw, fcc)[0]
+        reverse[i] = free.record(grid, back, x, ppw, fcc, materials=materials)[0]
+    grid_name = "FCC" if fcc else "Cartesian"
+    if resistive:
+        discrete, reciprocal = verify(t, air, box, reverse, prediction)
+        values = errors(t, s, r, box[:2] - air[:2])
+        return "\n".join(
+            f"| {grid_name} | {ppw} | R{i + 1} | {wave:.6f} | {plane:.6f} | {tail:.3e} | "
+            f"{discrete[i]:.2e} | {reciprocal[i]:.2e} |"
+            for i, (wave, plane, tail) in enumerate(values)
+        )
     distances = np.linalg.norm(s - monitors[2:], axis=1)
     values = compare(t, distances, air, box, reverse, prediction)
-    grid_name = "FCC" if fcc else "Cartesian"
     return "\n".join(
         f"| {grid_name} | {ppw} | R{i} | {error:.6f} | {phase:.6f} | {gap:.3e} | "
         f"{tail:.2e} | {discrete:.2e} | {reciprocal:.2e} |"
@@ -126,10 +158,11 @@ def probe(ppw: int, fcc: bool) -> str:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ppw", type=int, nargs="+", choices=cpu.PPW_VALUES, default=[8])
+    parser.add_argument("--resistive", action="store_true", help="use Z = 2 rho c on the floor")
     args = parser.parse_args()
     if not __debug__:
         parser.error("PFFDTD requires Python assertions")
     for resolution in sorted(set(args.ppw)):
         for use_fcc in (False, True):
             with cpu.scratch_directory():
-                print(probe(resolution, use_fcc), flush=True)
+                print(probe(resolution, use_fcc, resistive=args.resistive), flush=True)

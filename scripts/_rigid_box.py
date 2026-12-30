@@ -1,4 +1,4 @@
-"""Closed rigid shoebox and an independent check of the isolated floor return."""
+"""Closed shoebox and an independent check of the isolated floor return."""
 
 from itertools import product
 from typing import Any
@@ -10,8 +10,8 @@ from cabinrir.solvers import _pffdtd_cpu as cpu
 A = 1.3728  # half-width and ceiling height in meters
 
 
-def room_data() -> dict[str, Any]:
-    """Build the inward triangles for the pinned engine's special rigid material."""
+def room_data(*, resistive: bool = False) -> dict[str, Any]:
+    """Build an inward rigid box with an optional one-sided resistive floor."""
     rigid = {
         "pts": [list(p) for p in product((-A, A), (-A, A), (0.0, A))],
         "tris": [
@@ -31,14 +31,28 @@ def room_data() -> dict[str, Any]:
         "color": [190, 190, 190],
         "sides": [0] * 12,
     }
+    materials = {"_RIGID": rigid}
+    if resistive:
+        # The vertex list alternates floor and ceiling. Give the floor local indices.
+        bottom = [tri for tri in rigid["tris"] if all(i % 2 == 0 for i in tri)]
+        rigid["tris"] = [tri for tri in rigid["tris"] if tri not in bottom]
+        rigid["sides"] = [0] * len(rigid["tris"])
+        materials["floor"] = {
+            "pts": rigid["pts"][::2],
+            "tris": [[i // 2 for i in tri] for tri in bottom],
+            "color": [160, 120, 80],
+            "sides": [2] * len(bottom),
+        }
     return {
-        "mats_hash": {"_RIGID": rigid},
+        "mats_hash": materials,
         "sources": [{"xyz": [0, 0, 0.12]}],
         "receivers": [{"xyz": [0, 0, 0.21]}, {"xyz": [0.16, 0, 0.13]}],
     }
 
 
-def check_floor(grid: Any, scene: Any, com: Any, steps: int, fcc: bool) -> int:
+def check_floor(
+    grid: Any, scene: Any, com: Any, steps: int, fcc: bool, *, resistive: bool = False
+) -> int:
     """Verify every link that can affect a monitor, returning the first Z index above zero."""
     # Match the CPU stencil column order independently of the voxelizer.
     x, y, z = np.eye(3, dtype=int)
@@ -46,7 +60,9 @@ def check_floor(grid: Any, scene: Any, com: Any, steps: int, fcc: bool) -> int:
     directions = np.array([v for pair in pairs for v in (pair, -pair)])
     if not np.array_equal(scene.VV, directions):
         raise ValueError("unexpected stencil directions")
-    if scene.mat_bn.shape != scene.bn_ixyz.shape or np.any(scene.mat_bn != -1):
+    if scene.mat_bn.shape != scene.bn_ixyz.shape or scene.saf_bn.shape != scene.bn_ixyz.shape:
+        raise ValueError("expected one material and area factor per boundary node")
+    if not resistive and np.any(scene.mat_bn != -1):
         raise ValueError("expected only rigid boundary nodes")
     shape = tuple(grid.Nxyz)
     cpu.check_links(shape, scene.bn_ixyz, scene.adj_bn, directions)
@@ -87,4 +103,13 @@ def check_floor(grid: Any, scene: Any, com: Any, steps: int, fcc: bool) -> int:
     same_side = (layer >= k) == (layer + directions[:, 2] >= k)
     if not np.array_equal(scene.adj_bn[inside], same_side):
         raise ValueError("only floor-crossing links must be blocked")
+    if resistive:
+        if not np.all((scene.mat_bn == -1) | ((scene.mat_bn == 0) & (xyz[:, 2] == k))):
+            raise ValueError("only the upper floor layer can have material 0")
+        if not np.all(scene.mat_bn[inside] == np.where(nodes[:, 2] == k, 0, -1)):
+            raise ValueError("incorrect floor material")
+    # Each crossing projects onto the floor normal. FCC has four diagonal crossings.
+    factor = 4 / np.sqrt(2) if fcc else 1.0
+    if not np.allclose(scene.saf_bn[inside], factor, atol=1e-12, rtol=0):
+        raise ValueError("incorrect floor area factor")
     return k

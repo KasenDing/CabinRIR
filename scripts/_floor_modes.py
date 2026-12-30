@@ -1,4 +1,4 @@
-"""Independent FCC half-space calculation for the rigid-floor experiment."""
+"""Transverse Fourier modes for the Cartesian and FCC half-space checks."""
 
 from __future__ import annotations
 
@@ -15,6 +15,9 @@ def reflected(
     drive: np.ndarray,
     h: float,
     courant: float,
+    *,
+    fcc: bool,
+    admittance: float = 0.0,
 ) -> np.ndarray:
     """Return wall minus air at the two front probes, using checked trilinear stencils."""
     ids = np.vstack((source_ids, receiver_ids))
@@ -46,9 +49,14 @@ def reflected(
     wz = np.sum(weights[:, None, :] * (depth[:, None, :] == z[:, :, None]), axis=2)
 
     c = np.cos(q)
-    cross = courant**2 * (c[:, None] + c) / 2
-    center = 2 + courant**2 * (c[:, None] * c - 3)
-    injection = courant**2 / (2 * h) * wz[0, :, None, None]
+    if fcc:
+        cross = courant**2 * (c[:, None] + c) / 2
+        center = 2 + courant**2 * (c[:, None] * c - 3)
+    else:
+        cross = courant**2
+        center = 2 + courant**2 * (2 * (c[:, None] + c) - 6)
+    injection = courant**2 / ((2 if fcc else 1) * h) * wz[0, :, None, None]
+    damping = 0.5 * courant * admittance
 
     def propagate(below: int) -> np.ndarray:
         field = np.zeros((below + layers, len(q), len(q)))
@@ -60,8 +68,10 @@ def reflected(
             updated[1:] += cross * field[:-1]
             updated[:-1] += cross * field[1:]
             if below == 0:
-                # Four missing downward links reduce the FCC degree from 12 to 8.
+                # One Cartesian or four quarter-weight FCC links are missing.
                 updated[0] += courant**2 * field[0]
+                if damping:
+                    updated[0] = (updated[0] + damping * previous[0]) / (1 + damping)
             updated[below + z[0]] += x * injection
             previous, field = field, updated
         return samples
