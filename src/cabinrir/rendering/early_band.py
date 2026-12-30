@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar
 
@@ -10,9 +11,11 @@ from numpy.typing import ArrayLike, NDArray
 
 from ..geometry import CabinSpec, DeviceSpec
 from ..materials import Air, MaterialProfile
+from ..solvers._arrays import xyz_rows
 from . import _early_signal as signal
 from .direct import DirectPath
-from .early import _check_settings, _evaluate_pair
+from .early import Gain, _check_settings, _evaluate_pair
+from .sofa import Role, SofaDirectivity
 
 if TYPE_CHECKING:
     from ..geometry.shell import CabinShell
@@ -52,23 +55,86 @@ def early_impulses(
     includes 15 ms of common latency. Each reflection requires its material
     model to cover 200–7000 Hz. Missing paths have zero weight and zero count.
     """
+
+    def points(positions: ArrayLike, name: str) -> list[DeviceSpec]:
+        return [
+            DeviceSpec(position_m=tuple(xyz.tolist()), orientation_deg=(0, 0, 0))
+            for xyz in xyz_rows(positions, name)
+        ]
+
+    return directional_impulses(
+        shell,
+        spec=spec,
+        profile=profile,
+        sources=points(source_positions, "source_positions"),
+        receivers=points(receiver_positions, "receiver_positions"),
+        sample_rate_hz=sample_rate_hz,
+        air=air,
+        max_order=max_order,
+    )
+
+
+def _gains(
+    devices: Sequence[DeviceSpec], patterns: Sequence[SofaDirectivity | None] | None, role: Role
+) -> list[Gain | None]:
+    if (
+        not isinstance(devices, Sequence)
+        or not devices
+        or any(not isinstance(d, DeviceSpec) for d in devices)
+    ):
+        raise ValueError(f"{role}s must be a nonempty sequence of DeviceSpec poses")
+    if patterns is None:
+        return [None] * len(devices)
+    if not isinstance(patterns, Sequence) or len(patterns) != len(devices):
+        raise ValueError(f"expected one {role}_patterns entry per {role}")
+    for i, pattern in enumerate(patterns):
+        if pattern is not None and (
+            not isinstance(pattern, SofaDirectivity) or pattern.role != role
+        ):
+            raise ValueError(f"{role}_patterns[{i}] must be a {role} SOFA pattern or None")
+    return [p.gain if p is not None else None for p in patterns]
+
+
+def directional_impulses(
+    shell: CabinShell,
+    *,
+    spec: CabinSpec,
+    profile: MaterialProfile,
+    sources: Sequence[DeviceSpec],
+    receivers: Sequence[DeviceSpec],
+    sample_rate_hz: int,
+    source_patterns: Sequence[SofaDirectivity | None] | None = None,
+    receiver_patterns: Sequence[SofaDirectivity | None] | None = None,
+    air: Air = Air(),
+    max_order: int = 1,
+) -> EarlyBandResponse:
+    """Render early sound forward from ordered source poses to receiver poses.
+
+    Supply one role-matched SOFA pattern per device in physical channel order.
+    None selects omnidirectional gain for a channel or a whole group. Each visible
+    path needs exact local bearings and every integer Hz from 200 through 7000.
+    The 80 ms result includes 15 ms of latency and covers 400–6000 Hz.
+    """
     from ..solvers._cavity import verify_points
 
     _check_settings(profile, air, max_order)
     if type(sample_rate_hz) is not int or sample_rate_hz not in (16000, 48000):
         raise ValueError("sample_rate_hz must be 16000 or 48000")
-    sources, receivers = verify_points(shell, spec, source_positions, receiver_positions, air.c0)
+    source_gains = _gains(sources, source_patterns, "source")
+    receiver_gains = _gains(receivers, receiver_patterns, "receiver")
+    verify_points(
+        shell, spec, [s.position_m for s in sources], [r.position_m for r in receivers], air.c0
+    )
     counts = np.zeros((len(sources), len(receivers), max_order + 1), dtype=np.int64)
     weights = np.zeros((*counts.shape, round(signal.OUTPUT_S * sample_rate_hz)))
     f = signal.frequencies_hz()
 
-    def point(xyz: NDArray[np.float64]) -> DeviceSpec:
-        return DeviceSpec(position_m=tuple(xyz.tolist()), orientation_deg=(0, 0, 0))
-
     for i, source in enumerate(sources):
         for j, receiver in enumerate(receivers):
-            pair = DirectPath(point(source), point(receiver), c0=air.c0)
-            response = _evaluate_pair(shell, pair, profile, air, max_order, f)
+            pair = DirectPath(source, receiver, c0=air.c0)
+            response = _evaluate_pair(
+                shell, pair, profile, air, max_order, f, source_gains[i], receiver_gains[j]
+            )
             for path in response.paths:
                 order = len(path.reflections)
                 weights[i, j, order] += signal.synthesize(

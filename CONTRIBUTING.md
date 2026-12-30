@@ -82,7 +82,7 @@ The [early reflection checks](docs/specs/early_reflections.md) use the same cabi
 ```bash
 python -m pip install -e ".[dev,geometry,calibration,rir]"
 python -m pytest tests/test_pffdtd_adapter.py tests/test_early_response.py
-python -m pytest tests/test_early_signal.py tests/test_early_band.py tests/test_early_comparison.py
+python -m pytest tests/test_early_signal.py tests/test_early_band.py tests/test_early_comparison.py tests/test_sofa.py
 python scripts/compare_early_paths.py
 ```
 

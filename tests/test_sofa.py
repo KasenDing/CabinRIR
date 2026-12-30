@@ -1,10 +1,11 @@
 """Synthetic SOFA TF subsets with netCDF dimension scales and no measured data."""
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from cabinrir.geometry import DeviceSpec
+from cabinrir.geometry import DeviceSpec, load_cabin_spec
 
 pytest.importorskip("numpy")
 pytest.importorskip("h5py")
@@ -12,17 +13,37 @@ pytest.importorskip("scipy")
 import h5py
 import numpy as np
 
-from cabinrir.rendering import DirectPath, load_sofa_directivity
+from cabinrir.materials import load_material_profile
+from cabinrir.rendering import (
+    DirectPath,
+    SofaDirectivity,
+    directional_impulses,
+    early_response,
+    load_sofa_directivity,
+)
 
 FREQ = np.array([500.0, 1000.0, 2000.0])
 DIRECTIONS = [[90, 0, 1], [0, 0, 1], [180, 0, 1], [270, 30, 1]]
 GAIN = np.array([[0.5j, 0.2, 0.3 - 0.1j], [1, 1, 1], [-0.1j, 0.3j, 0.4], [0, 0.7j, 0.6]])
 
 
+def test_pattern_rejects_mismatched_ratio_axes() -> None:
+    xyz = np.eye(3)
+    for wrong in (GAIN[:2], GAIN[:3, :-1], GAIN[:3, :, None]):
+        with pytest.raises(ValueError, match="direction and frequency"):
+            SofaDirectivity("source", FREQ, xyz, wrong)
+
+
 def _sofa(folder: Path, role: str) -> Path:
+    data = GAIN * [2 + 1j, -3j, -1 + 2j]  # Complex reference in the second direction.
+    return _write_sofa(folder, role, FREQ, np.asarray(DIRECTIONS), data)
+
+
+def _write_sofa(
+    folder: Path, role: str, frequencies: np.ndarray, directions: np.ndarray, data: np.ndarray
+) -> Path:
     source = role == "source"
     path = folder / f"{role}.sofa"
-    data = GAIN * [2 + 1j, -3j, -1 + 2j]  # Complex reference in the second direction.
     data = data[None, :, :] if source else data[:, None, :]
     with h5py.File(path, "w") as f:
         f.attrs.update(
@@ -34,14 +55,15 @@ def _sofa(folder: Path, role: str) -> Path:
             SOFAConventionsVersion="1.1" if source else "2.0",
         )
         for key, size in zip("ICEMRN", (1, 3, 1, *data.shape)):
-            f.create_dataset(key, data=FREQ if key == "N" else np.zeros(size)).make_scale(key)
+            values = frequencies if key == "N" else np.zeros(size)
+            f.create_dataset(key, data=values).make_scale(key)
         f["N"].attrs.update(LongName="frequency", Units=np.bytes_("hertz"))
 
         def field(name: str, dims: str, values: object) -> None:
             var = f.create_dataset(name, data=values, dtype="f8")
             for axis, dim in enumerate(dims):
                 var.dims[axis].attach_scale(f[dim])
-            if values is DIRECTIONS:
+            if values is directions:
                 var.attrs.update(Type="spherical", Units=np.bytes_("degree, degree, metre"))
             elif name.endswith(("Position", "View")):
                 var.attrs.update(Type="cartesian", Units="metre")
@@ -49,8 +71,8 @@ def _sofa(folder: Path, role: str) -> Path:
         origin = [[0, 0, 0]]
         field("ListenerPosition", "IC", origin)
         field("EmitterPosition", "EC", origin)
-        field("SourcePosition", "IC" if source else "MC", origin if source else DIRECTIONS)
-        field("ReceiverPosition", "RC" if source else "IC", DIRECTIONS if source else origin)
+        field("SourcePosition", "IC" if source else "MC", origin if source else directions)
+        field("ReceiverPosition", "RC" if source else "IC", directions if source else origin)
         if source:
             for label in ("Source", "Listener"):
                 field(label + "View", "IC", [[1, 0, 0]])
@@ -88,6 +110,121 @@ def test_direct_transfer_uses_local_bearings_and_one_propagation(tmp_path: Path)
     )
     expected = GAIN[0] * GAIN[2] * np.exp(-2j * np.pi * FREQ * 2 / 343) / (8 * np.pi)
     np.testing.assert_allclose(response, expected, atol=1e-14)
+
+
+@pytest.fixture(scope="module")
+def cabin() -> dict[str, Any]:
+    pytest.importorskip("cadquery")
+    from cabinrir.geometry.interior import build_cabin
+
+    configs = Path(__file__).resolve().parents[1] / "configs"
+    spec = load_cabin_spec(configs / "vehicles/hatchback.json")
+    return dict(
+        spec=spec,
+        shell=build_cabin(spec, seats=True, occupants=True),
+        profile=load_material_profile(configs / "materials/illustrative_cabin.json"),
+    )
+
+
+def _pose(x: float, yaw: float, y: float = -0.55) -> DeviceSpec:
+    return DeviceSpec(position_m=(x, y, 0.9), orientation_deg=(0, 0, yaw))
+
+
+@pytest.mark.parametrize("rate", [16000, 48000])
+def test_directional_batch_preserves_order_phase_and_nulls(
+    tmp_path: Path, cabin: dict[str, Any], rate: int
+) -> None:
+    f = np.arange(200.0, 7001.0)
+    angles = np.array([[0, 0, 1], [90, 0, 1], [180, 0, 1]])
+    one, zero = np.ones_like(f), np.zeros_like(f)
+    src = [one, 0.6 * np.exp(-2j * np.pi * f * 0.00011), zero]
+    mic = [one, 0.5 * np.exp(-2j * np.pi * f * 0.00005), zero]
+    mouth = _write_sofa(tmp_path, "source", f, angles, np.stack(src))
+    capsule = _write_sofa(tmp_path, "receiver", f, angles, np.stack(mic))
+    pattern = load_sofa_directivity(capsule, role="receiver")
+    result = directional_impulses(
+        **cabin,
+        sources=[_pose(0.785, -90), _pose(0.815, 0)],
+        receivers=[_pose(1.16, 0), _pose(1.28, 90), _pose(1.32, 0)],
+        source_patterns=[load_sofa_directivity(mouth, role="source"), None],
+        receiver_patterns=(None, pattern, pattern),
+        sample_rate_hz=rate,
+        max_order=0,
+    )
+    assert result.direction == "forward" and result.samples.shape == (2, 3, round(rate * 0.08))
+    np.testing.assert_array_equal(result.path_counts, np.ones((2, 3, 1)))
+    assert not result.samples[:, 2].any()  # A visible path can have zero pressure.
+    # Along +X, the rotated source and middle mic each see local +Y.
+    r = np.subtract.outer([1.16, 1.28, 1.32], [0.785, 0.815]).T[..., None]
+    gain = np.stack([src[1], one])[:, None, :] * np.stack([one, mic[1], zero])
+    expected = gain * np.exp(-2j * np.pi * f * (r / 343 + 0.015))
+    actual = np.fft.rfft(result.samples, rate)[..., 400:6001] * (4 * np.pi * r)
+    np.testing.assert_allclose(actual, expected[..., (400 <= f) & (f <= 6000)], atol=1e-4, rtol=0)
+
+
+def test_receiver_selects_one_of_two_occluded_paths(tmp_path: Path, cabin: dict[str, Any]) -> None:
+    source, receiver = _pose(0.785, 90), _pose(0.785, -90, 0.55)
+    ref = early_response(
+        **cabin, source=source, receiver=receiver, max_order=2, frequencies_hz=FREQ
+    )
+    # Give the second reflection sequence a null at its own local arrival bearing.
+    x, y, z = np.array([p.arrival_xyz for p in ref.paths]).T
+    angles = np.column_stack((np.arctan2(y, x), np.arcsin(z)))
+    directions = np.column_stack((np.vstack(([0, 0], np.rad2deg(angles))), np.ones(3)))
+    f = np.arange(200.0, 7001.0)
+    data = np.broadcast_to([[1.0], [0.5], [0.0]], (3, f.size))
+    path = _write_sofa(tmp_path, "receiver", f, directions, data)
+    result = directional_impulses(
+        **cabin,
+        sources=[source],
+        receivers=[receiver],
+        receiver_patterns=[load_sofa_directivity(path, role="receiver")],
+        sample_rate_hz=16000,
+        max_order=2,
+    )
+    assert result.path_counts.tolist() == [[[0, 0, 2]]]
+    actual = np.fft.rfft(result.samples[0, 0], 16000)[FREQ.astype(int)]
+    expected = 0.5 * ref.paths[0].transfer * np.exp(-2j * np.pi * FREQ * 0.015)
+    scale = 1 / (4 * np.pi * ref.paths[0].distance_m)
+    np.testing.assert_allclose(actual, expected, atol=1e-4 * scale, rtol=0)
+
+
+def test_batch_requires_matching_devices_roles_and_coverage(
+    tmp_path: Path, cabin: dict[str, Any]
+) -> None:
+    src = load_sofa_directivity(_sofa(tmp_path, "source"), role="source")
+    mic = load_sofa_directivity(_sofa(tmp_path, "receiver"), role="receiver")
+    settings = dict(
+        **cabin,
+        sources=[_pose(0.785, 90)],
+        receivers=[_pose(1.32, 0)],
+        sample_rate_hz=16000,
+        max_order=0,
+    )
+    for bad in (
+        {"sources": []},
+        {"receivers": [(1.32, -0.55, 0.9)]},
+        {"source_patterns": [None, src]},
+        {"receiver_patterns": []},
+        {"source_patterns": [mic]},
+        {"receiver_patterns": [src]},
+        {"receiver_patterns": [mic.gain]},
+    ):
+        with pytest.raises(ValueError):
+            directional_impulses(**{**settings, **bad})
+    with pytest.raises(ValueError, match="direction"):
+        directional_impulses(**settings, source_patterns=[src])
+    with pytest.raises(ValueError, match="frequency"):
+        directional_impulses(**settings, receiver_patterns=[mic])
+    # A 100 ms relative delay would push this response past the end of the record.
+    f = np.arange(200.0, 7001.0)
+    angles = np.array([[0, 0, 1], [180, 0, 1]])
+    data = np.stack([np.ones_like(f), np.exp(-2j * np.pi * f * 0.1)])
+    path = _write_sofa(tmp_path, "receiver", f, angles, data)
+    with pytest.raises(ValueError, match="passband"):
+        directional_impulses(
+            **settings, receiver_patterns=[load_sofa_directivity(path, role="receiver")]
+        )
 
 
 def test_requires_sampled_frequencies_and_unit_bearings(tmp_path: Path) -> None:

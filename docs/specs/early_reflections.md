@@ -103,6 +103,35 @@ The [synthesis](../../src/cabinrir/rendering/_early_signal.py) uses a 30 ms Kais
 
 Reject paths that cannot accommodate the full filter or fail the spectral check. For length *r*, require absolute complex error below 10⁻⁴ / (4π*r*) in the passband relative to the delayed analytical transfer, and magnitude below that same bound through 200 Hz and from 7000 Hz to Nyquist. The 1 Hz check grid includes bins withheld from synthesis. This is a sampled check. Narrow resonances between bins can escape detection. The result omits the reverberant tail and low modes. Use it for early-path comparisons only.
 
+## Apply SOFA patterns to an early batch
+
+Use `directional_impulses` with ordered [device poses](rendering.md) and [SOFA patterns](rendering.md#use-sofa-directivity-on-a-visible-path). Each list matches the corresponding channel order. Omit a pattern list for an omnidirectional group or use `None` for an individual channel.
+
+This example uses the occupied hatchback and illustrative profile above. Both devices need local +X as the reference. A source rotated −90° sees the rearward ray along local +Y. The second microphone rotated +90° also sees the source along local +Y. Use files with those bearings and every integer frequency from 200 through 7000 Hz, including the transition bands.
+
+```python
+from cabinrir.rendering import directional_impulses, load_sofa_directivity
+
+batch = directional_impulses(
+    cabin,
+    spec=spec,
+    profile=profile,
+    sources=[DeviceSpec(position_m=(0.785, -0.55, 0.9), orientation_deg=(0, 0, -90))],
+    receivers=[
+        DeviceSpec(position_m=(1.16, -0.55, 0.9), orientation_deg=(0, 0, 0)),
+        DeviceSpec(position_m=(1.28, -0.55, 0.9), orientation_deg=(0, 0, 90)),
+    ],
+    source_patterns=[load_sofa_directivity("source.sofa", role="source")],
+    receiver_patterns=[None, load_sofa_directivity("mic.sofa", role="receiver")],
+    sample_rate_hz=16000,
+    max_order=0,
+)
+assert batch.samples.shape == (1, 2, 1280)
+assert batch.path_counts.tolist() == [[[1], [1]]]
+```
+
+The calculation always runs forward. Each path uses its own local departure and arrival directions before synthesis and summation. Raising `max_order` to 1 or 2 requires coverage of **every visible reflection**. Missing bearings or frequencies stop the batch. A directional null leaves a visible path in the count with zero pressure. The [synthetic tests](../../tests/test_sofa.py) check a two-source, three-microphone array at both sample rates and separate two second-order paths around the driver by arrival direction. No measured pattern interpolation is assumed.
+
 ## Compare three monitors with both wave grids
 
 Run the [comparison](../../scripts/compare_early_paths.py) from the repository root with `geometry` and `rendering` installed. The first command runs locally using only the geometric paths. The second also runs four CPU excitations. First follow the [isolated PFFDTD setup](pffdtd_scene.md#run-omnidirectional-point-batches) and set `CABINRIR_PFFDTD_TRIAL` to that trusted directory. The script only launches the external checkout with `--wave`. Use `--rate 48000` to repeat at 48 kHz.
