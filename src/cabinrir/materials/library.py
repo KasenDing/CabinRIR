@@ -7,9 +7,13 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal
 
+import numpy as np
+from numpy.typing import ArrayLike, NDArray
+
 from .._config import unique_fields
 from ..surfaces import SURFACE_TAGS
 from .models import (
+    Air,
     JCALModel,
     JCAModel,
     LimpMembrane,
@@ -17,6 +21,7 @@ from .models import (
     PermeableFacing,
     PorousLayer,
     ResistiveMaterial,
+    _positive,
 )
 
 Facing = LimpMembrane | PermeableFacing
@@ -77,6 +82,21 @@ class MaterialSpec:
         """The model source covers the entire assembly unless a backing source is given."""
         ids = (self.model_source, self.scattering_source)
         return ids if self.backing_source is None else (*ids, self.backing_source)
+
+    def specular_gain(
+        self, f_hz: ArrayLike, *, incidence_cosine: float, air: Air = Air()
+    ) -> NDArray[np.complex128]:
+        """Complex specular pressure gain for one locally reacting plane-wave reflection."""
+        cosine = _positive("incidence_cosine", incidence_cosine)
+        if cosine > 1:
+            raise ValueError("incidence_cosine must be at most 1")
+        if not isinstance(air, Air):
+            raise ValueError("air must be an Air instance")
+        z0 = _positive("air.z0", air.z0)
+        z = self.model.surface_impedance(f_hz, air=air) * cosine
+        reflection = (z - z0) / (z + z0)
+        # Pressure scales with the square root of the retained specular energy fraction.
+        return np.sqrt(1 - self.scattering) * reflection
 
 
 @dataclass(frozen=True, kw_only=True)
