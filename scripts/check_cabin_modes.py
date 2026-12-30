@@ -1,17 +1,21 @@
-"""Check low-frequency spacing in the rigid Cartesian limit of the generated MPV."""
+"""Check rigid MPV frequencies, mode shapes and source-receiver coupling across grids."""
 
 from __future__ import annotations
 
 import argparse
+from itertools import combinations
 from pathlib import Path
 
 import numpy as np
+from _mode_shapes import ModePair, common_samples, overlap, participation
 from scipy.sparse import coo_matrix, csgraph, csr_matrix
 from scipy.sparse.linalg import eigsh
 
 from cabinrir.solvers import _pffdtd_cpu as cpu
 
 STATES = ("seats", "occupied")
+PPWS = (12, 16, 20)
+POINTS_M = np.array([[1.38, 0, 0.84], [2.3, 0, 0.9]])
 BAND_EDGE_HZ = 500
 DIRECTIONS = np.repeat(np.eye(3, dtype=int), 2, axis=0)
 DIRECTIONS[1::2] *= -1
@@ -22,8 +26,8 @@ def interior_operator(
     nodes: np.ndarray,
     adjacent: np.ndarray,
     directions: np.ndarray,
-) -> csr_matrix:
-    """Return the unscaled positive Neumann Laplacian on the single enclosed component."""
+) -> tuple[csr_matrix, np.ndarray]:
+    """Return the positive Neumann Laplacian and the enclosed nodes in C order."""
     if not np.array_equal(directions, DIRECTIONS):
         raise ValueError("expected Cartesian links in +X, -X, +Y, -Y, +Z, -Z order")
     if (
@@ -51,10 +55,12 @@ def interior_operator(
     inside = labels != labels[0]
     if count != 2 or any(inside[ids.take([0, -1], axis=i)].any() for i in range(3)):
         raise ValueError("expected one enclosed air region and one connected exterior")
-    return csgraph.laplacian(graph[inside, :][:, inside]).tocsr()
+    return csgraph.laplacian(graph[inside, :][:, inside]).tocsr(), inside.reshape(shape)
 
 
-def frequencies(operator: csr_matrix, h: float, dt: float, count: int) -> tuple[np.ndarray, float]:
+def eigenmodes(
+    operator: csr_matrix, h: float, dt: float, count: int
+) -> tuple[np.ndarray, np.ndarray, float]:
     """Solve for nonconstant modes with the discrete time step of the pressure update."""
     if not (0 < h < np.inf and 0 < dt < np.inf and cpu.C0 * dt / h <= 1 / np.sqrt(3)):
         raise ValueError("invalid spacing or unstable Cartesian time step")
@@ -67,11 +73,13 @@ def frequencies(operator: csr_matrix, h: float, dt: float, count: int) -> tuple[
         raise ValueError("expected a single constant mode and small eigenpair residuals")
     courant = cpu.C0 * dt / h
     freq = np.arcsin(courant * np.sqrt(values[1:]) / 2) / (np.pi * dt)
-    return freq, float(residual)
+    # The eigenvectors have unit Euclidean norm. Use unit mean square over all air cells.
+    fields = vectors[:, 1:] * np.sqrt(operator.shape[0])
+    return freq, fields, float(residual)
 
 
 def export(folder: Path) -> None:
-    """Run in the geometry environment. Only the surfaces enter the eigenproblem."""
+    """Run in the geometry environment. The points enter only the participation check."""
     from cabinrir.geometry import load_cabin_spec
     from cabinrir.geometry.interior import build_cabin
     from cabinrir.solvers.pffdtd_scene import export_scene
@@ -86,12 +94,12 @@ def export(folder: Path) -> None:
             shell,
             spec=spec,
             c0=cpu.C0,
-            source_positions=[[1.38, 0, 0.84]],
-            receiver_positions=[[2.3, 0, 0.9]],
+            source_positions=POINTS_M[:1].tolist(),
+            receiver_positions=POINTS_M[1:].tolist(),
         )
 
 
-def measure(path: Path, ppw: int) -> str:
+def measure(path: Path, ppw: int) -> tuple[str, str, ModePair]:
     """Use the pinned voxelizer in isolation. Ignore all material admittances."""
     from fdtd.sim_consts import SimConsts
     from voxelizer.cart_grid import CartGrid
@@ -101,6 +109,8 @@ def measure(path: Path, ppw: int) -> str:
     room = cpu.read_scene(path)
     if not (room.vol < 0 and np.all(room.mat_side == 2)):
         raise ValueError("expected inward, one-sided cabin surfaces")
+    if not np.array_equal(room.Sxyz, POINTS_M[:1]) or not np.array_equal(room.Rxyz, POINTS_M[1:]):
+        raise ValueError("expected the exported MPV source and receiver")
     sim = SimConsts(Tc=20, rh=50, fmax=BAND_EDGE_HZ, PPW=ppw, fcc=False)
     expected = [cpu.C0, cpu.C0 / (BAND_EDGE_HZ * ppw), 0.999 / np.sqrt(3)]
     if not np.allclose([sim.c, sim.h, cpu.C0 * sim.Ts / sim.h], expected, atol=0, rtol=1e-12):
@@ -110,14 +120,27 @@ def measure(path: Path, ppw: int) -> str:
     voxels.fill(Nprocs=1)
     scene = VoxScene(room, grid, voxels, fcc=False)
     scene.calc_adj(Nprocs=1)
-    operator = interior_operator(tuple(grid.Nxyz), scene.bn_ixyz, scene.adj_bn, scene.VV)
+    operator, inside = interior_operator(tuple(grid.Nxyz), scene.bn_ixyz, scene.adj_bn, scene.VV)
     volume = operator.shape[0] * grid.h**3
-    freq, residual = frequencies(operator, grid.h, sim.Ts, 12)
+    freq, fields, residual = eigenmodes(operator, grid.h, sim.Ts, 12)
     modes = ", ".join(f"{f:.2f}" for f in freq)
-    return (
+    spectrum = (
         f"| {path.stem} | {ppw} | {operator.shape[0]} | {-room.vol:.5f} | {volume:.5f} "
         f"| {residual:.2e} | {modes} | {np.min(np.diff(freq)):.3f} |"
     )
+
+    # Keep the original normalization, but exclude all wall nodes from interpolation.
+    data = np.full((*inside.shape, 2), np.nan)
+    data[inside] = fields[:, 6:8]
+    data.reshape(-1, 2)[scene.bn_ixyz] = np.nan
+    pair = ModePair((grid.xv, grid.yv, grid.zv), data)
+    sim.save(Path.cwd())
+    grid.save(Path.cwd())
+    s, r = participation(pair, grid, scene, POINTS_M)
+    products = s * r
+    entries = [*abs(s), *abs(r), *products, products.sum(), np.linalg.norm(s), np.linalg.norm(r)]
+    coupling = f"| {path.stem} | {ppw} | " + " | ".join(f"{v:.5f}" for v in entries) + " |"
+    return spectrum, coupling, pair
 
 
 def main() -> None:
@@ -133,10 +156,33 @@ def main() -> None:
         "| State | PPW | Cells | Mesh (m³) | Grid (m³) | Residual | Modes (Hz) | Min gap (Hz) |",
         "| --- | ---: | ---: | ---: | ---: | ---: | --- | ---: |",
     ]
-    for ppw in (12, 16, 20):
+    participation_rows = [
+        "| State | PPW | abs S7 | abs S8 | abs R7 | abs R8 | S7 R7 | S8 R8 | Sum | ‖S‖ | ‖R‖ |",
+        "| --- |" + " ---: |" * 10,
+    ]
+    pairs = {}
+    for ppw in PPWS:
         for state in STATES:
             with cpu.scratch_directory():
-                rows.append(measure(folder / f"{state}.json", ppw))
+                spectrum, coupling, pairs[state, ppw] = measure(folder / f"{state}.json", ppw)
+            rows.append(spectrum)
+            participation_rows.append(coupling)
+    common = common_samples(list(pairs.values()))
+    samples = dict(zip(pairs, common, strict=True))
+    rows += [
+        "",
+        *participation_rows,
+        "",
+        f"Shared air samples  {common.shape[1]}",
+        "",
+        "| State | PPW | MAC 77 | MAC 78 | MAC 87 | MAC 88 | σ₁ | σ₂ |",
+        "| --- | --- |" + " ---: |" * 6,
+    ]
+    for state in STATES:
+        for a, b in combinations(PPWS, 2):
+            mac, cosines = overlap(samples[state, a], samples[state, b])
+            values = " | ".join(f"{v:.6f}" for v in [*mac.ravel(), *cosines])
+            rows.append(f"| {state} | {a} vs {b} | {values} |")
     print("\n".join(rows))
 
 

@@ -1,7 +1,8 @@
 """Rigid Cartesian modes from synthetic voxel links, without a wave engine."""
 
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -35,7 +36,7 @@ def _box(split: bool = False) -> tuple[tuple[int, ...], np.ndarray, np.ndarray, 
 
 
 def test_rigid_box_cosine_modes_and_clock(modes: ModuleType) -> None:
-    operator = modes.interior_operator(*_box())
+    operator, inside = modes.interior_operator(*_box())
     n = np.prod(CELLS)
     assert operator.format == "csr" and operator.shape == (n, n)
     assert (operator - operator.T).nnz == 0
@@ -47,11 +48,27 @@ def test_rigid_box_cosine_modes_and_clock(modes: ModuleType) -> None:
     fields = np.cos((indices[:, None, :] + 0.5) * angles[selected]).prod(axis=-1)
     values = eigenvalues[selected]
     np.testing.assert_allclose(operator @ fields, fields * values, atol=1e-13, rtol=0)
-    hz, residual = modes.frequencies(operator, H, DT, 10)
+    hz, shapes, residual = modes.eigenmodes(operator, H, DT, 10)
     courant = 343.2 * DT / H
     expected = np.arccos(1 - 0.5 * courant**2 * values[1:]) / (2 * np.pi * DT)
     np.testing.assert_allclose(hz, expected, rtol=1e-9, atol=0)
     assert 0 <= residual < 1e-8
+    np.testing.assert_array_equal(np.argwhere(inside) - 3, indices)
+    np.testing.assert_allclose(shapes.T @ shapes / n, np.eye(10), atol=1e-12)
+    # The seventh and eighth shapes are (0,1,1) and (2,1,0), up to sign.
+    pair = shapes[:, 6:8]
+    pair *= np.sign((pair * fields[:, 7:9]).sum(axis=0))
+    coords = tuple((np.arange(n) + 0.5) * H for n in CELLS)
+    points = np.array([[1.7, 2.1, 2.4], [6.4, 3.6, 1.7]]) * H
+    actual = modes.ModePair(coords, pair.reshape(*CELLS, 2)).sample(points)
+
+    def cosine(axis: int, order: int) -> np.ndarray:
+        x = coords[axis]
+        values = np.cos(np.pi * order * x / (H * CELLS[axis]))
+        return np.interp(points[:, axis], x, values)
+
+    expected_pair = 2 * np.column_stack([cosine(1, 1) * cosine(2, 1), cosine(0, 2) * cosine(1, 1)])
+    np.testing.assert_allclose(actual, expected_pair, atol=1e-8, rtol=0)
 
 
 def test_reject_leak_or_partition(modes: ModuleType) -> None:
@@ -87,10 +104,81 @@ def test_reject_damaged_boundary_links(modes: ModuleType) -> None:
 
 
 def test_reject_bad_grid_clock_or_mode_count(modes: ModuleType) -> None:
-    operator = modes.interior_operator(*_box())
+    operator, _ = modes.interior_operator(*_box())
     for h, dt in ((0, DT), (np.inf, DT), (H, 0), (H, np.nan), (H, 2 * DT)):
         with pytest.raises(ValueError):
-            modes.frequencies(operator, h, dt, 5)
+            modes.eigenmodes(operator, h, dt, 5)
     for count in (0, True, operator.shape[0]):
         with pytest.raises(ValueError):
-            modes.frequencies(operator, H, DT, count)
+            modes.eigenmodes(operator, H, DT, count)
+
+
+def test_shared_physical_points_exclude_incomplete_cubes(modes: ModuleType) -> None:
+    def fields(h: float) -> Any:
+        axes = tuple(np.arange(start, start + 2 + h, h) for start in (-1, 2, 3))
+        x, y, z = np.meshgrid(*axes, indexing="ij")
+        return modes.ModePair(axes, np.stack([x * y * z, x + y * z], axis=-1))
+
+    coarse, fine = fields(1.0), fields(0.5)
+    # The first cube center lies exactly on a fine node. Its zero-weight lower
+    # corner must still be regular. Remove the last coarse cube separately.
+    fine.values[0, 0, 0] = np.nan
+    coarse.values[-1, -1, -1] = np.nan
+    samples = modes.common_samples([coarse, fine])
+    assert samples.shape == (2, 6, 2)
+    np.testing.assert_allclose(samples[0], samples[1])
+    with pytest.raises(ValueError, match="eight"):
+        modes.participation(fine, None, None, np.array([[-0.5, 2.5, 3.5], [0.5, 3.5, 4.5]]))
+    for point in ([2, 3, 4], [0, np.nan, 4], [0, 3]):
+        with pytest.raises(ValueError):
+            coarse.sample(np.array([point]))
+    fine.values[:] = np.nan
+    with pytest.raises(ValueError, match="common"):
+        modes.common_samples([coarse, fine])
+
+
+def test_rotations_and_swaps_preserve_the_subspace_and_pair_sum(modes: ModuleType) -> None:
+    x = np.array([[1.0, 1.0], [-1.0, 1.0], [1.0, -1.0], [-1.0, -1.0]])
+    for rotation in (np.array([[0.0, 1.0], [-1.0, 0.0]]), np.array([[0.6, -0.8], [0.8, 0.6]])):
+        y = x @ rotation
+        mac, cosines = modes.overlap(x, y)
+        np.testing.assert_allclose(mac, rotation**2, atol=1e-14)
+        np.testing.assert_allclose(cosines, [1, 1], atol=1e-14)
+        assert not np.allclose(x[0] * x[1], y[0] * y[1])
+        np.testing.assert_allclose(y @ y.T, x @ x.T, atol=1e-14)
+    different = np.column_stack([x[:, 1], [1, -1, -1, 1]])
+    np.testing.assert_allclose(modes.overlap(x, different)[1], [1, 0], atol=1e-14)
+    for invalid in (x[:2], x * np.nan, x * [0, 1], x[:, 0], x * 1j):
+        with pytest.raises(ValueError):
+            modes.overlap(x, invalid)
+
+
+def test_both_endpoint_roles_are_checked(
+    modes: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    axes = (np.arange(4), np.arange(2), np.arange(2))
+    x, y, z = np.meshgrid(*axes, indexing="ij")
+    pair = modes.ModePair(axes, np.stack([x - 1, y + 2 * z], axis=-1))
+    points = np.array([[0.5, 0.5, 0.5], [2.5, 0.5, 0.5]])
+    ids = np.arange(16).reshape(2, 8)
+    damage = False
+
+    def prepare(
+        grid: Any, scene: Any, source: np.ndarray, receivers: np.ndarray, *, fcc: bool
+    ) -> SimpleNamespace:
+        reverse = int(source[0] > 1)
+        assert not fcc and np.array_equal(receivers, points[[1 - reverse]])
+        return SimpleNamespace(
+            in_ixyz=ids[reverse],
+            in_alpha=np.full(8, 1 / 8),
+            out_ixyz=ids[[1 - reverse]],
+            out_alpha=np.full((1, 8), -1 / 8 if reverse and damage else 1 / 8),
+        )
+
+    monkeypatch.setattr(modes.cpu, "prepare_points", prepare)
+    values = modes.participation(pair, None, None, points)
+    np.testing.assert_allclose(values, [[-0.5, 1.5], [1.5, 1.5]])
+    np.testing.assert_allclose(values.prod(axis=0), [-0.75, 2.25])
+    damage = True
+    with pytest.raises(ValueError, match="disagree"):
+        modes.participation(pair, None, None, points)
