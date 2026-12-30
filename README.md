@@ -145,7 +145,7 @@ The following tools and datasets are candidates for future integration and valid
 
 ## Roadmap
 
-**Next milestone** — Generate a closed sedan shell from the validated example. Check inward normals, enclosed volume, minimum feature size and material tags before adding seats or other body styles. The [roadmap](docs/ROADMAP.md) tracks the full sequence through materials, simulation and rendering.
+See the [current milestone and acceptance checks](docs/ROADMAP.md#current-milestone) for the next deliverable. The roadmap tracks progress from cabin geometry through materials, simulation and rendering.
 
 <br />
 

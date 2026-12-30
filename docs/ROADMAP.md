@@ -1,8 +1,16 @@
 # CabinRIR Roadmap
 
-**Current focus — Cabin geometry.** The [sedan example](../configs/vehicles/sedan.json) loads and validates on a CPU. Next, generate its empty shell and verify that it encloses air with inward-facing, tagged surfaces.
+Our goal is to generate reproducible, physically grounded multi-channel cabin impulse responses on a single workstation and validate them against real vehicles.
 
-Phase numbers indicate delivery order here. Use capability names such as `geometry`, `materials` and `rendering` in code, issues and pull requests. Maintainers own the next milestone. [First contributions](../CONTRIBUTING.md#first-contributions) can proceed independently.
+## Current milestone
+
+**Build and verify an empty sedan shell.** The [quickstart](../README.md#quickstart) already validates the [synthetic sedan](../configs/vehicles/sedan.json) on a CPU. The next deliverable is a reproducible air cavity that a contributor can generate and inspect from that same file.
+
+- [ ] Document one CPU command that builds the shell with CadQuery and reports its enclosed volume and surface tags. Keep validation usable without CAD dependencies.
+- [ ] Test the [mesh requirements](specs/parametric_cabin_spec.md#5-automated-watertightness-verification-gate) on the generated triangles, including watertightness, inward normals, volume, one tag per triangle and the unrounded minimum feature size.
+- [ ] Verify that changing a supported dimension changes the shell and that repeating a build with the same inputs and seed reproduces the geometry and tags.
+
+Seats, occupants, additional body styles and acoustic solvers follow separately. Maintainers own this milestone. [First contributions](../CONTRIBUTING.md#first-contributions) can proceed independently.
 
 ## Phase 0 — Foundation, Context & Governance
 
@@ -23,7 +31,7 @@ Phase numbers indicate delivery order here. Use capability names such as `geomet
 
 - [x] Validate the JSON envelope subset of `CabinSpec` with units, cargo consistency and a configurable sound speed for the feature floor
 - [x] Configure a CPU-only [check workflow](../.github/workflows/checks.yml) for the synthetic sedan example, pytest and Ruff
-- [ ] Generate a closed `CadQuery` sedan shell (floor, firewall, windshield, roof, side and rear glass). Verify the [mesh requirements](specs/parametric_cabin_spec.md#5-automated-watertightness-verification-gate) on that example
+- [ ] Generate and verify a closed sedan shell with floor, firewall, windshield, roof, side and rear glass
 - [ ] Extend `CabinSpec` to cover interior, occupants and transducers, and support YAML inputs
 - [ ] Add coupled cargo geometry and verify closed and open cargo layouts
 - [ ] Add parametric interior blocks: independent front/rear/third-row seats (cushion, backrest, headrest), dashboard, center console, A/B/C pillars
