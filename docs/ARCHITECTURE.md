@@ -42,7 +42,7 @@ The full contract covers the following inputs.
 
 The [profile loader](specs/material_impedance_spec.md#36-material-profiles) maps each surface tag to a `MaterialSpec`. It records separate sources for the boundary model and scattering coefficient. A membrane can cite its facing mass and porous backing independently. Geometry and material profiles share the [same tags](../src/cabinrir/surfaces.py) without importing each other's optional dependencies.
 
-- **Wave-domain inputs** include Miki, JCA and JCAL layers, a limp membrane on a porous backing, and resistive surfaces. Measured complex impedance curves and passive pole-residue fitting for FDTD are planned.
+- **Wave-domain inputs** include Miki, JCA and JCAL layers, a limp membrane on a porous backing, and resistive surfaces. The [PFFDTD boundary fitter](specs/pffdtd_boundary.md) checks the complex reflection of each model at a given time step. Direct input of measured complex impedance curves remains planned.
 - **High-frequency inputs** include normal-incidence absorption α(*f*) derived from the same impedance, plus a scattering fraction 0.1 ≤ *s* ≤ 1. The current profile format uses one scattering value per surface.
 
 The [seeded sampler](specs/material_impedance_spec.md#4-sampling-material-profiles) selects complete zone constructions from an explicit collection. It checks each candidate on the requested frequency grid and returns an ordinary profile with both seat coverings. The geometry determines which covering appears on the mesh.
@@ -55,7 +55,7 @@ The [reader and writer](../src/cabinrir/solvers/rir_tensor.py) use the optional 
 
 ## 4. Hybrid Crossover & Reciprocity Strategy
 
-The [PFFDTD scene exporter](specs/pffdtd_scene.md) writes verified inward meshes and ordered source and receiver positions for the upstream geometry reader. The [CPU reference experiment](specs/pffdtd_scene.md#run-the-cpu-reference) runs the upstream voxelizer and wave engine separately on an occupied hatchback. It checks grid links, source interpolation, energy balance and reciprocal signals using synthetic resistive boundaries. GPU execution and fitted impedance files remain planned.
+The [PFFDTD scene exporter](specs/pffdtd_scene.md) writes verified inward meshes and ordered source and receiver positions for the upstream geometry reader. The [CPU reference experiment](specs/pffdtd_scene.md#run-the-cpu-reference) runs the upstream voxelizer and wave engine separately on an occupied hatchback. It checks grid links, source interpolation, energy balance and reciprocal signals using synthetic resistive boundaries. Automatic profile assignment and GPU execution remain planned.
 
 ### 4.1 Crossover Frequency Selection
 

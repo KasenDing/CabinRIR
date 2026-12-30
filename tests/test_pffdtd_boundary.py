@@ -1,0 +1,159 @@
+"""Check normalized boundary fits against the discrete branch states, without PFFDTD."""
+
+import json
+from dataclasses import FrozenInstanceError, replace
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("numpy")
+pytest.importorskip("scipy")
+pytest.importorskip("h5py")
+import h5py
+import numpy as np
+
+from cabinrir.materials import Air, JCALModel, JCAModel, LimpMembrane, MikiModel, ResistiveMaterial
+from cabinrir.solvers.pffdtd_boundary import fit_boundary
+
+AIR = Air(c0=343.2)
+DT = 0.999 / 16000
+MIKI = MikiModel(16000, 0.08)
+JCA = JCAModel(0.98, 15000, 1.2, 150e-6, 300e-6, 0.03)
+JCAL = JCALModel(0.96, 13000, 1.15, 110e-6, 220e-6, 0.04, 2.3e-9)
+SETTINGS = dict(air=AIR, time_step_s=DT, frequency_range_hz=(200, 2000), max_reflection_error=0.025)
+
+
+def _state_reflection(coefficients: np.ndarray, dt: float, f: np.ndarray) -> np.ndarray:
+    # For a unit harmonic drive, solve the two state updates (velocity and accumulated
+    # displacement) directly in z. The output is the sum of consecutive velocities.
+    z = np.exp(2j * np.pi * f * dt)
+    admittance = np.zeros_like(z)
+    for d, e, k in coefficients:
+        b = 1 / (2 * d / dt + e + k * dt / 2)
+        q = b * (2 * d / dt - e - k * dt / 2)
+        p = b * k * dt
+        state = np.array([[q, -2 * p], [(1 + q) / 2, 1 - p]])
+        if d > 0 and k > 0:
+            assert np.max(np.abs(np.linalg.eigvals(state))) < 1
+        rhs = np.broadcast_to([[b], [b / 2]], (f.size, 2, 1))
+        v = np.linalg.solve(z[:, None, None] * np.eye(2) - state, rhs)[:, 0, 0]
+        admittance += (1 + z) * v
+    return (1 - admittance) / (1 + admittance)
+
+
+def test_exact_resistor_and_supported_range() -> None:
+    fit = fit_boundary(ResistiveMaterial(2 * AIR.z0), **SETTINGS)
+    assert fit.coefficients == ((0.0, 2.0, 0.0),)
+    assert fit.max_error < 1e-14
+    np.testing.assert_allclose(fit.reflection([200, 1000, 2000]), 1 / 3, rtol=1e-14)
+    with pytest.raises(FrozenInstanceError):
+        fit.time_step_s = 0.001
+    for row in ((-1e-15, 2, 0), (0, 2, -1e-15), (0, 0, 0), (0, np.inf, 0)):
+        with pytest.raises(ValueError):
+            replace(fit, coefficients=(row,))
+    for frequencies in ([199, 1000], [2001], [np.nan], []):
+        with pytest.raises(ValueError):
+            fit.reflection(frequencies)
+
+
+@pytest.mark.parametrize(
+    ("model", "low", "dt"),
+    [
+        (MIKI, 200, DT),
+        (JCA, 20, DT / np.sqrt(3)),
+        (JCAL, 20, DT),
+        (LimpMembrane(0.765, MIKI), 200, DT),
+    ],
+)
+def test_layer_response_and_saved_states(
+    tmp_path: Path, model: MikiModel | JCAModel | JCALModel | LimpMembrane, low: int, dt: float
+) -> None:
+    band = (low, 2000)
+    fit = fit_boundary(
+        model, air=AIR, time_step_s=dt, frequency_range_hz=band, max_reflection_error=0.025
+    )
+    assert fit.time_step_s == dt and fit.frequency_range_hz == band
+    assert 1 <= len(fit.coefficients) <= 8
+    path = tmp_path / "material.h5"
+    fit.save(path)
+    with pytest.raises(FileExistsError):
+        fit.save(path)
+    with h5py.File(path, "r") as stream:
+        coefficients = stream["DEF"][()]
+        assert stream.attrs["time_step_s"] == dt
+        np.testing.assert_array_equal(stream.attrs["frequency_range_hz"], band)
+        assert stream.attrs["max_error"] == fit.max_error
+        assert stream.attrs["max_reflection_error"] == 0.025
+        assert json.loads(stream.attrs["air_json"])["c0"] == AIR.c0
+        if isinstance(model, LimpMembrane):
+            assert json.loads(stream.attrs["model_json"])["backing"]["type"] == "miki"
+    np.testing.assert_array_equal(coefficients, fit.coefficients)
+    assert coefficients.shape == (len(fit.coefficients), 3)
+    assert np.all(np.isfinite(coefficients) & (coefficients >= 0))
+    assert np.all(coefficients[:, 1] > 0)
+
+    f = np.linspace(*band, 2017)
+    z = model.surface_impedance(f, air=AIR)
+    target = (z - AIR.z0) / (z + AIR.z0)
+    measured = _state_reflection(coefficients, dt, f)
+    np.testing.assert_allclose(fit.reflection(f), measured, rtol=0, atol=1e-10)
+    error = np.max(np.abs(measured - target))
+    assert 0 < fit.max_error <= 0.025 and error <= 0.025
+    assert error == pytest.approx(fit.max_error, rel=0.01, abs=1e-10)
+    # Passivity must also hold outside the fitted interval, up to Nyquist.
+    wide = np.linspace(1, 0.5 / dt - 1, 2053)
+    assert np.max(np.abs(_state_reflection(coefficients, dt, wide))) <= 1 + 1e-12
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("time_step_s", True),
+        ("time_step_s", 0),
+        ("time_step_s", np.nan),
+        ("frequency_range_hz", (2000, 200)),
+        ("frequency_range_hz", (200, 0.5 / DT)),
+        ("max_reflection_error", -0.01),
+        ("max_reflection_error", np.inf),
+        ("max_branches", 0),
+        ("max_branches", 13),
+        ("max_branches", True),
+    ],
+)
+def test_reject_invalid_design(field: str, value: object) -> None:
+    with pytest.raises(ValueError):
+        fit_boundary(MIKI, **{**SETTINGS, field: value})
+
+
+@pytest.mark.parametrize("sigma", [20000, 2000])
+def test_miki_excludes_both_endpoints(sigma: int) -> None:
+    with pytest.raises(ValueError, match="Miki"):
+        fit_boundary(MikiModel(sigma, 0.08), **SETTINGS)
+
+
+def test_one_branch_cannot_meet_tight_budget() -> None:
+    with pytest.raises(ValueError, match="complex reflection error"):
+        fit_boundary(MIKI, **dict(SETTINGS, max_branches=1, max_reflection_error=1e-10))
+
+
+def test_reject_scalar_absorption_as_a_wave_boundary() -> None:
+    with pytest.raises(ValueError, match="physical boundary"):
+        fit_boundary(np.array([0.2, 0.3]), **SETTINGS)
+
+
+def test_changing_clock_invalidates_material_fit() -> None:
+    fit = fit_boundary(MIKI, **SETTINGS)
+    with pytest.raises(ValueError, match="complex reflection error"):
+        replace(fit, time_step_s=DT * 3)
+
+
+def test_refine_narrow_peak_between_log_samples() -> None:
+    # This thin Miki layer has a local error maximum near 3958 Hz.
+    settings = dict(SETTINGS, frequency_range_hz=(263, 4000))
+    fit = fit_boundary(MikiModel(26261, 0.006895963535108669), **settings)
+    f = np.linspace(3900, 4000, 20001)
+    z = fit.model.surface_impedance(f, air=AIR)
+    peak = np.max(np.abs(fit.reflection(f) - (z - AIR.z0) / (z + AIR.z0)))
+    assert peak <= fit.max_error + 1e-7
+    with pytest.raises(ValueError, match="complex reflection error"):
+        replace(fit, max_reflection_error=peak * 0.999)
