@@ -79,13 +79,14 @@ The command checks the mesh and reports the enclosed volume, triangle count, min
 
 By default, the builder creates an [empty shell](docs/specs/parametric_cabin_spec.md#empty-cabin-shells) with an open cargo bay in the hatchback, SUV and three-row MPV. Empty volumes can exceed the indicative ranges for trimmed vehicles. The sedan, for example, encloses about 3.54 m³.
 
-Add `--interior` to fit a [dashboard and center console](docs/specs/parametric_cabin_spec.md#dashboard-and-center-console). Five presets provide the required layout. The sedan example contains only the envelope.
+Use `--interior` for the [dashboard and center console](docs/specs/parametric_cabin_spec.md#dashboard-and-center-console) or `--seats` to include [individual seats](docs/specs/parametric_cabin_spec.md#individual-seats) as well. Five presets provide the required layout. The sedan example contains only the envelope.
 
 ```bash
 python -m cabinrir build-shell configs/vehicles/hatchback.json --interior
+python -m cabinrir build-shell configs/vehicles/hatchback.json --seats
 ```
 
-The synthetic hatchback's air volume drops from 3.315 to 2.784 m³. The dashboard extends to the floor, so this approximation omits footwells. Seats, pillars and occupants remain future work.
+The synthetic hatchback encloses 3.315 m³ empty, 2.784 m³ with the dashboard and console, and 2.552 m³ with all five seats installed. The dashboard extends to the floor. The mesh omits footwells, pillars and occupants.
 
 ### Evaluate a porous boundary
 

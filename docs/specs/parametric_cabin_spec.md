@@ -81,7 +81,7 @@ Seat order runs front to rear and from vehicle left (negative Y) to right within
 
 #### Dashboard and center console
 
-Use `build_cabin(spec, seed=0, c0=343.0)` from [`cabinrir.geometry.interior`](../../src/cabinrir/geometry/interior.py) or pass `--interior` to `build-shell`. Both require a validated `interior` section. The result has the same mesh, tag and report format as `build_shell`, with the space occupied by two rectangular blocks removed. These are synthetic assumptions for the first interior model. Seats, pillars, occupants and devices are omitted.
+Use `build_cabin(spec, seed=0, c0=343.0)` from [`cabinrir.geometry.interior`](../../src/cabinrir/geometry/interior.py) or pass `--interior` to `build-shell`. Both require a validated `interior` section. The result has the same mesh, tag and report format as `build_shell`, with the space occupied by two rectangular blocks removed. Seats are optional. Pillars, occupants and devices are omitted.
 
 - The dashboard fills the shoulder width from the firewall to X = `dash_depth` and from the floor to the sill at 55% of cabin height. This approximation omits under-dash footwells.
 - The center console starts at the dashboard and ends halfway between the first two row references. Seat slide offsets leave this fixed trim in place. The console is centered on Y = 0 and rises from the floor to `console_height` across the specified `console_width`.
@@ -95,6 +95,19 @@ dash_depth * cabin_width_shoulder * (0.55 * cabin_height)
 ```
 
 The builder divides the dashboard face at each console side before sewing the air boundary in CadQuery. This avoids thin triangles across the console opening. [Interior tests](../../tests/test_interior.py) compare the displaced volume with the formula for all five presets with layouts, check the hatchback against an independent Boolean cut and vary the three trim dimensions over 100 seeds.
+
+#### Individual seats
+
+Use `build_cabin(spec, seats=True)` or `build-shell --seats` to include the dashboard, console and every seat, even when the occupant mask is empty. The [seat builder](../../src/cabinrir/geometry/seats.py) uses synthetic dimensions in meters. Seat numbers start at 1 in the order defined above.
+
+- Add each slide offset to the row's X reference. A positive offset moves that seat rearward. Two seats have centers at Y = `±(console_width / 2 + 0.27)`. A single front seat uses the negative-Y position. A single rear seat is centered. Three seats use Y = `−0.44, 0, +0.44`. A front center seat that intersects the console fails the clearance check.
+- Each cushion spans X from −0.22 to +0.10 relative to its shifted reference. It is 0.36 wide and 0.11 thick, with the top at 22% of cabin height. A solid mount tapers from the cushion footprint to a 0.16 × 0.20 rectangle at the floor.
+- The backrest spans the cushion width and the rear 0.12 of its depth. Its top shifts rearward by `rise * tan(recline)`, with recline measured from vertical. A centered upright headrest measures 0.12 × 0.18 in plan and rises by `headrest_height` above the backrest.
+- The nominal backrest rise is 34% of cabin height. For low rear glass, limit the rise for the whole row to leave 0.08 normal clearance at zero slide, 25° recline and a 0.21 headrest. The rise stays fixed when adjusting a seat. A pose that leaves insufficient clearance fails the build.
+
+CadQuery checks the distance from each seat to the other seats and every cabin panel except the passenger floor. It subtracts the solids from the air cavity. The exposed seat surfaces use `seat_fabric` or `seat_leather` according to `seat_trim_type`. The floor under each mount is excluded. Matching subdivisions on the floor and adjacent panels limit thin triangles around these openings.
+
+[Seat tests](../../tests/test_seats.py) check individual seat motion, floor contact, exposed areas and displaced volume. The 100-seed sweep varies the trim type, slides (±0.015 m), reclines (±2°) and headrest height (±0.008 m) around the five example layouts. The builder itself makes no random draws.
 
 ### 2.3 Occupants & Arbitrary Acoustic Devices
 
@@ -155,4 +168,4 @@ Before any generated mesh enters a solver, the geometry test suite must assert:
 - Every triangle carries a valid tag from Section 4.
 - Resolved features, air gaps and minimum mesh edges meet the floor in Section 1.
 
-The [mesh checks](../../src/cabinrir/geometry/verify.py) apply to empty shells and cabins with dashboard and console. They require one connected closed surface, consistent winding and negative signed volume for inward normals. Reported air volume is its positive magnitude and must agree with the CadQuery solid. Both builders check the roof rise, shortest mesh edge and smallest triangle altitude against the unrounded floor. An envelope can pass input validation and still fail at the requested resolution.
+The [mesh checks](../../src/cabinrir/geometry/verify.py) require the six shell tags for both empty cabins and fixed trim. Pass `seats=True` to `verify_shell` for a mesh with seats. It also requires the configured seat tag and rejects other tags. All builds require one connected closed surface, consistent winding and negative signed volume for inward normals. Reported air volume is its positive magnitude and must agree with the CadQuery solid. Both builders check the roof rise, shortest mesh edge and smallest triangle altitude against the unrounded floor. An envelope can pass input validation and still fail at the requested resolution.

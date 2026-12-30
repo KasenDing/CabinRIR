@@ -92,10 +92,16 @@ def _trim(env: CabinEnvelope, layout: InteriorSpec) -> Iterator[tuple[str, list[
     )
 
 
-def build_cabin(spec: CabinSpec, *, seed: int = 0, c0: float = 343.0) -> CabinShell:
-    """Build a dashboard and center console. Seats, pillars and occupants are omitted."""
+def build_cabin(
+    spec: CabinSpec, *, seed: int = 0, c0: float = 343.0, seats: bool = False
+) -> CabinShell:
+    """Build fixed trim and optionally fit each seat. Pillars and occupants are omitted."""
     if spec.interior is None:
         raise ValueError("build_cabin requires an interior layout")
+    if type(seats) is not bool:
+        raise ValueError("seats must be a boolean")
     floor = spec.minimum_feature_size_m(c0=c0)
     shell = _panels(spec.envelope, floor, dash_depth=spec.interior.dash_depth)
-    return _assemble(spec, chain(shell, _trim(spec.envelope, spec.interior)), seed=seed, c0=c0)
+    return _assemble(
+        spec, chain(shell, _trim(spec.envelope, spec.interior)), seed=seed, c0=c0, seats=seats
+    )

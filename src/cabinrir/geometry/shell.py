@@ -8,6 +8,7 @@ from pathlib import Path
 import cadquery as cq
 import trimesh
 
+from .seats import cut_seats, split_floor_edges
 from .spec import CabinEnvelope, CabinSpec
 from .verify import ShellReport, verify_shell
 
@@ -117,30 +118,49 @@ def _panels(
 
 
 def _assemble(
-    spec: CabinSpec, surfaces: Iterator[tuple[str, list[Point]]], *, seed: int, c0: float
+    spec: CabinSpec,
+    surfaces: Iterator[tuple[str, list[Point]]],
+    *,
+    seed: int,
+    c0: float,
+    seats: bool = False,
 ) -> CabinShell:
     """Sew the tagged, inward-facing panels and check the mesh against the solid."""
     if type(seed) is not int:
         raise ValueError("seed must be an integer")
     panels = []
+    for tag, corners in surfaces:
+        if seats:
+            corners = split_floor_edges(corners)
+        panel = cq.Face.makeFromWires(cq.Wire.makePolygon(corners, close=True))
+        panels.append((tag, panel))
+    solid = cq.Solid.makeSolid(cq.Shell.makeShell([face for _, face in panels]))
+    if seats:
+        if spec.interior is None:
+            raise ValueError("seats require an interior layout")
+        solid, panels = cut_seats(
+            solid,
+            panels,
+            spec.envelope,
+            spec.interior,
+            spec.minimum_feature_size_m(c0=c0),
+            _sill_height(spec.envelope),
+        )
+    if not solid.isValid():
+        raise ValueError("CadQuery produced an invalid cabin solid")
     vertices: list[Point] = []
     triangles: list[tuple[int, int, int]] = []
     tags: list[str] = []
-    for tag, corners in surfaces:
-        panel = cq.Face.makeFromWires(cq.Wire.makePolygon(corners, close=True))
-        panels.append(panel)
+    for tag, panel in panels:
         points, faces = panel.tessellate(0.001)
         offset = len(vertices)
         vertices.extend(p.toTuple() for p in points)
         triangles.extend((a + offset, b + offset, c + offset) for a, b, c in faces)
         tags.extend([tag] * len(faces))
 
-    solid = cq.Solid.makeSolid(cq.Shell.makeShell(panels))
-    if not solid.isValid():
-        raise ValueError("CadQuery produced an invalid cabin solid")
     mesh = trimesh.Trimesh(vertices=vertices, faces=triangles, process=False)
     mesh.merge_vertices()
-    report = verify_shell(mesh, tags, spec, c0=c0)
+    report = verify_shell(mesh, tags, spec, c0=c0, seats=seats)
     if not isclose(report.volume_m3, solid.Volume(), rel_tol=1e-8):
         raise ValueError("mesh and CadQuery solid volumes disagree")
     return CabinShell(mesh, tuple(tags), report)
