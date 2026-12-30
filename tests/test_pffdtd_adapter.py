@@ -13,15 +13,18 @@ pytest.importorskip("numpy")
 pytest.importorskip("scipy")
 import numpy as np
 
-from cabinrir.geometry import load_cabin_spec
+from cabinrir.geometry import load_cabin_spec, resolve_transducers
 from cabinrir.materials import load_material_profile
 from cabinrir.solvers import _pffdtd_cpu as cpu
 from cabinrir.solvers._wave_signal import drive
 from cabinrir.solvers.pffdtd_adapter import (
+    PointClearance,
     WaveBandResponse,
     _read_response,
+    required_clearance_m,
     simulate_burst,
     simulate_wave_band,
+    wave_clearance,
 )
 
 if TYPE_CHECKING:
@@ -30,6 +33,56 @@ if TYPE_CHECKING:
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = np.array([[0.65, 0.1, 0.7], [1.1, -0.15, 0.5], [1.4, 0.3, 0.6]])
 RECEIVERS = np.array([[1.75, -0.2, 0.7], [1.8, 0.1, 0.5]])
+
+
+@pytest.mark.parametrize("fcc", [False, True])
+def test_clearance_excludes_each_grid_threshold(fcc: bool) -> None:
+    resolutions = (8, 10, 12)
+    for i, ppw in enumerate(resolutions):
+        h = 343.2 / (2000 * ppw)
+        cube = (2 if fcc else 1) * h
+        link = np.sqrt(2) * h if fcc else h
+        limit = required_clearance_m(ppw, fcc=fcc)
+        assert limit == pytest.approx(np.linalg.norm([cube] * 3) + link, rel=1e-14)
+        at = PointClearance("source", 0, limit)
+        above = PointClearance("source", 0, float(np.nextafter(limit, np.inf)))
+        assert at.supported_ppw(fcc=fcc) == resolutions[i + 1 :]
+        assert above.supported_ppw(fcc=fcc) == resolutions[i:]
+
+
+def test_invalid_clearance_grids() -> None:
+    for ppw, fcc in ((9, True), (8.0, False), (True, False), (10, 1)):
+        with pytest.raises(ValueError):
+            required_clearance_m(ppw, fcc=fcc)
+    with pytest.raises(ValueError):
+        PointClearance("receiver", 0, 0.2).supported_ppw(fcc=0)
+
+
+def test_offline_clearance_on_occupied_hatchback() -> None:
+    pytest.importorskip("cadquery")
+    from cabinrir.geometry.interior import build_cabin
+
+    spec = load_cabin_spec(ROOT / "configs/vehicles/hatchback.json")
+    shell = build_cabin(spec, occupants=True, seed=19, c0=343.2)
+    devices = resolve_transducers(spec)
+    sources = [p.position_m for p in devices.speaker_layout]
+    receivers = [p.position_m for p in devices.mic_array_layout]
+    points = wave_clearance(
+        shell, spec=spec, source_positions=sources, receiver_positions=receivers
+    )
+    assert isinstance(points, tuple)
+    for i, point in enumerate(points[:4]):
+        assert (point.role, point.index) == ("source", i)
+        assert point.supported_ppw(fcc=False) == (10, 12)
+        assert point.supported_ppw(fcc=True) == ()
+    for i, point in enumerate(points[4:]):
+        assert (point.role, point.index) == ("receiver", i)
+        assert point.supported_ppw(fcc=False) == (8, 10, 12)
+        assert point.supported_ppw(fcc=True) == (10, 12)
+    np.testing.assert_allclose([p.gap_m for p in points], [0.05] * 4 + [0.102759] * 2, atol=5e-7)
+    for bad in ([0.785, -0.355, 0.90], [0.85, 0, 0.10], sources[0]):  # Driver, console, overlap.
+        with pytest.raises(ValueError):
+            wave_clearance(shell, spec=spec, source_positions=sources, receiver_positions=[bad])
 
 
 def test_loaded_points_follow_the_output_permutation() -> None:
@@ -128,9 +181,35 @@ def test_batch(
     np.testing.assert_array_equal(result.samples, expected)
     np.testing.assert_array_equal(result.energy_fraction, np.full(nr if reverse else ns, 0.45))
     assert len(working) == 1 and not working[0].exists()
-    with pytest.raises(ValueError, match="clearance"):
-        simulate_burst(shell, source_positions=[[1.2, 0, 0.01]], **args)
-    assert len(working) == 1
+
+
+@pytest.mark.parametrize(("direction", "fcc"), [("forward", False), ("reciprocal", True)])
+def test_clearance_error_names_only_failing_physical_channels(
+    sedan: tuple["CabinShell", dict[str, object]],
+    monkeypatch: pytest.MonkeyPatch,
+    direction: str,
+    fcc: bool,
+) -> None:
+    shell, settings = sedan
+    limit = required_clearance_m(8, fcc=fcc)
+    sources, receivers = SOURCES.copy(), RECEIVERS.copy()
+    sources[0, 2] = limit  # Exactly at the minimum above the flat floor.
+    receivers[1, 2] = 0.025
+    monkeypatch.setattr(subprocess, "run", lambda *a, **kw: pytest.fail("worker started"))
+    for simulate in (simulate_burst, simulate_wave_band):
+        with pytest.raises(ValueError, match="insufficient wall clearance") as exc:
+            simulate(
+                shell,
+                **settings,
+                source_positions=sources,
+                receiver_positions=receivers,
+                direction=direction,
+                fcc=fcc,
+            )
+        header, source, receiver = str(exc.value).splitlines()
+        assert f"{limit} m" in header
+        assert f"source[0] gap {limit} m" in source and "(10, 12)" in source
+        assert "receiver[1] gap 0.025 m" in receiver and "none" in receiver
 
 
 def test_wave_band_handoff(

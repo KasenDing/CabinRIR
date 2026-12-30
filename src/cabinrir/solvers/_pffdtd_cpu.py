@@ -22,6 +22,7 @@ else:
 
 C0 = 343.2  # m/s, the one reference experiment at 20 °C
 FMAX = 2000
+PPW_VALUES = (8, 10, 12)
 BAND = (200, FMAX)
 ERROR_LIMIT = 0.02
 DRIVE = 0.006
@@ -345,7 +346,7 @@ def scratch_directory() -> Iterator[None]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--ppw", type=int, required=True, choices=[8, 10, 12])
+    parser.add_argument("--ppw", type=int, required=True, choices=PPW_VALUES)
     parser.add_argument("--fcc", action="store_true")
     parser.add_argument("--reciprocal", action="store_true")
     parser.add_argument("--wave-band", action="store_true")

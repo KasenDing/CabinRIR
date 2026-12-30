@@ -173,7 +173,7 @@ A count requires an interior. The envelope-only sedan has no transducers by defa
 | 7–8 roof, three rows | *x*₃ | 0.05 | *E* − 0.08 |
 | 7–8 roof, two rows | *x*₁ | 0.16 | *E* − 0.08 |
 
-The resolver checks the envelope. The [mesh tests](../../tests/test_occupants.py) also check every channel of the longest layouts in all five interiors with seats alone and with occupants. For a custom build, check actual points against the final air volume and any wave interpolation stencil. A point inside the air can still have an obstructed path to another device.
+The resolver checks the envelope. The [mesh tests](../../tests/test_occupants.py) also check every channel of the longest layouts in all five interiors with seats alone and with occupants. For a custom build, check actual points against the final air volume and [inspect wave-grid clearance](pffdtd_scene.md#check-point-clearance-offline). A point inside the air can still have an obstructed path to another device.
 
 ## 3. Six Canonical Vehicle Presets
 

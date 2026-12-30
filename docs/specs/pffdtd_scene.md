@@ -137,6 +137,54 @@ The same 24 excitations passed on the six grids. Across the 48 fits the largest 
 
 Every pair changed less in the last refinement. The largest change still reached 26.23%, compared with 13.52% for the synthetic resistors. This comparison includes refitting at each new time step and changes in the discretized geometry. It cannot isolate either contribution. Small boundary fit errors and excellent reciprocity alone do not establish grid convergence.
 
+## Check point clearance offline
+
+Checking that a point is inside the cabin is only the first step. The interpolation corners and their neighbors need space too. With the `geometry` extra, inspect the [configured array](parametric_cabin_spec.md#resolve-channel-counts) before installing the external engine or fitting any materials. Use the CPU experiment's sound speed when building the mesh.
+
+```python
+from cabinrir.geometry import load_cabin_spec, resolve_transducers
+from cabinrir.geometry.interior import build_cabin
+from cabinrir.solvers.pffdtd_adapter import required_clearance_m, wave_clearance
+
+spec = load_cabin_spec("configs/vehicles/mpv_3row.json")
+shell = build_cabin(spec, occupants=True, seed=19, c0=343.2)
+devices = resolve_transducers(spec)
+points = wave_clearance(
+    shell,
+    spec=spec,
+    source_positions=[s.position_m for s in devices.speaker_layout],
+    receiver_positions=[r.position_m for r in devices.mic_array_layout],
+)
+for point in points:
+    print(
+        point.role,
+        point.index,
+        round(point.gap_m, 5),
+        point.supported_ppw(fcc=False),
+        point.supported_ppw(fcc=True),
+    )
+for fcc in (False, True):
+    for ppw in (8, 10, 12):
+        threshold = required_clearance_m(ppw, fcc=fcc)
+        passed = sum(point.gap_m > threshold for point in points)
+        print(fcc, ppw, round(threshold, 6), passed)
+```
+
+[`wave_clearance`](../../src/cabinrir/solvers/pffdtd_adapter.py) rechecks the shell and points, then reports the shortest distance in meters to any surface, including occupants and seats. Results list physical sources first and receivers second. Each group starts at index zero. A reciprocal run retains those labels. The adapter reports all insufficient gaps for the requested grid before it launches the worker.
+
+For *h* = 343.2 / (2000 × PPW) m, each distance must **exceed** (√3 + 1) *h* on Cartesian or (2√3 + √2) *h* on FCC. The first term bounds the interpolation cube diagonal. The second bounds one neighbor step. Compare unrounded values. In the occupied MPV the source at index zero is 0.050 m from the door, passing the Cartesian wall check at 10 and 12 PPW. Its FCC tuple is empty.
+
+| Grid | PPW | Required gap (m, rounded) | Speakers passing | Microphones passing |
+| --- | ---: | ---: | ---: | ---: |
+| Cartesian | 8 | 0.058602 | 4 / 12 | 8 / 8 |
+| Cartesian | 10 | 0.046882 | 12 / 12 | 8 / 8 |
+| Cartesian | 12 | 0.039068 | 12 / 12 | 8 / 8 |
+| FCC | 8 | 0.104640 | 0 / 12 | 6 / 8 |
+| FCC | 10 | 0.083712 | 0 / 12 | 8 / 8 |
+| FCC | 12 | 0.069760 | 4 / 12 | 8 / 8 |
+
+A batch needs a common resolution across **all** devices. This check never moves points, drops channels or switches grids. The external worker still needs to check the actual voxelization, boundary nodes and any shared interpolation nodes. The [five-preset results](https://github.com/KasenDing/CabinRIR/issues/76) show why a layout that works for ray tracing can have no supported wave resolution.
+
 ## Run omnidirectional point batches
 
 Use [`simulate_burst`](../../src/cabinrir/solvers/pffdtd_adapter.py) to check a verified shell with arbitrary **omnidirectional** point sources and monitors. Install `python -m pip install -e ".[geometry,calibration,rir]"` in the CabinRIR environment. Prepare the external Python 3.10 environment and pinned checkout as in [the CPU reference](#run-the-cpu-reference), through the dependency installation. Run `export CABINRIR_PFFDTD_TRIAL="$trial"` in the same shell. Supply only an interpreter and checkout you trust. The adapter runs their code in a child process.
