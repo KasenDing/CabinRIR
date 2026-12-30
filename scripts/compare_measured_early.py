@@ -2,6 +2,7 @@
 
 import argparse
 from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
@@ -92,7 +93,18 @@ def summarize(
     return "\n".join(rows)
 
 
-def compare(responses: Iterable[MeasuredResponse]) -> str:
+@dataclass(frozen=True, eq=False)
+class Experiment:
+    """The same point layout and three translations for all MPV comparisons."""
+
+    sources: Array
+    microphones: Array
+    raw: Array
+    lengths: Array
+    runs: list[tuple[Array, float, EarlyBandResponse]]
+
+
+def experiment(responses: Iterable[MeasuredResponse]) -> Experiment:
     """Use the dataset's seat order and one shared translation for each trial."""
     mouths = [r for r in responses if r.mouth_angle_deg == 0]
     if len(mouths) != 8:
@@ -101,12 +113,6 @@ def compare(responses: Iterable[MeasuredResponse]) -> str:
     if mics.shape != (14, 3) or any(not np.array_equal(r.microphones_m, mics) for r in mouths):
         raise ValueError("expected the same 14 microphones in every sweep")
     sources = np.stack([r.source_m for r in mouths])
-    flight = np.linalg.norm(sources[:, None] - mics, axis=-1) / AIR.c0
-    raw = np.stack([r.rirs for r in mouths])
-    arrival = measured_arrivals(raw, flight)
-    converted = resample_poly(raw, RATE, SAMPLE_RATE_HZ, axis=-1)
-    measured = fftconvolve(converted, _bandpass(RATE)[None, None], axes=-1)
-
     spec = load_cabin_spec(CONFIGS / "vehicles/mpv_3row.json")
     profile = load_material_profile(CONFIGS / "materials/illustrative_cabin.json")
     shell = build_cabin(spec, seats=True, occupants=False, c0=AIR.c0)
@@ -133,7 +139,22 @@ def compare(responses: Iterable[MeasuredResponse]) -> str:
             max_order=2,
         )
         _, gaps, _ = closest_point_naive(shell.mesh, np.vstack([sources, mics]) + shift)
-        runs.append((z, float(gaps.min()), response))
+        runs.append((shift, float(gaps.min()), response))
+    env = spec.envelope
+    lengths = np.array([env.cabin_length, env.cabin_width_shoulder, env.cabin_height])
+    return Experiment(sources, mics, np.stack([r.rirs for r in mouths]), lengths, runs)
+
+
+def compare(responses: Iterable[MeasuredResponse]) -> str:
+    data = experiment(responses)
+    sources, mics, raw = data.sources, data.microphones, data.raw
+    flight = np.linalg.norm(sources[:, None] - mics, axis=-1) / AIR.c0
+    arrival = measured_arrivals(raw, flight)
+    converted = resample_poly(raw, RATE, SAMPLE_RATE_HZ, axis=-1)
+    measured = fftconvolve(converted, _bandpass(RATE)[None, None], axes=-1)
+
+    dx, dy, _ = data.runs[0][0]
+    runs = [(shift[2], gap, response) for shift, gap, response in data.runs]
     return (
         f"Assumed MPV placement with mic 1 at X {dx:.3f} m and Y {dy:.3f} m. "
         "Each Δ is model minus measurement.\n\n" + summarize(measured, arrival, flight, runs)
