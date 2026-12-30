@@ -4,6 +4,7 @@ import subprocess
 import sys
 from dataclasses import replace
 from pathlib import Path
+from random import Random
 
 import pytest
 
@@ -18,6 +19,7 @@ from cabinrir.geometry.verify import SHELL_TAGS, verify_shell
 
 VEHICLES = Path(__file__).resolve().parents[1] / "configs/vehicles"
 SEDAN = VEHICLES / "sedan.json"
+PRESETS = ("coupe", "hatchback", "mpv_3row", "pickup", "sedan", "suv")
 
 
 @pytest.fixture(scope="module")
@@ -30,7 +32,7 @@ def shell(spec: CabinSpec) -> CabinShell:
     return build_shell(spec, seed=42)
 
 
-@pytest.mark.parametrize("preset", ["sedan", "hatchback", "suv", "mpv_3row", "pickup", "coupe"])
+@pytest.mark.parametrize("preset", PRESETS)
 def test_verified_cavity(preset: str) -> None:
     spec = load_cabin_spec(VEHICLES / f"{preset}.json")
     shell = build_shell(spec)
@@ -83,6 +85,35 @@ def _check_semantics_and_rake(spec: CabinSpec, shell: CabinShell) -> None:
     roof = mesh.triangles[tags == "headliner", :, 2]
     assert roof.max() == pytest.approx(spec.envelope.cabin_height)
     assert np.ptp(roof) == pytest.approx(spec.envelope.roof_arch_height)
+
+
+def test_short_coupe_roof() -> None:
+    # Even with a sill vertex under the crown, a single unbroken pane
+    # produced a 17 mm high triangle across the top of this side window.
+    spec = load_cabin_spec(VEHICLES / "coupe.json")
+    short = replace(spec.envelope, cabin_length=2.10, rear_glass_rake_deg=23.8)
+    shell = build_shell(replace(spec, envelope=short))
+    assert shell.report.minimum_altitude_m >= spec.minimum_feature_size_m()
+
+
+@pytest.mark.parametrize("seed", range(100))
+def test_nearby_envelopes(seed: int) -> None:
+    # Exercise meshing around the six presets. Seeds 18 and 66 used to
+    # produce a sliver at the coupe crown with a uniformly spaced sill.
+    spec = load_cabin_spec(VEHICLES / f"{PRESETS[seed % len(PRESETS)]}.json")
+    env = spec.envelope
+    rng = Random(seed)
+    nearby = replace(
+        env,
+        cabin_length=env.cabin_length + rng.uniform(-0.020, 0.020),
+        cabin_height=env.cabin_height + rng.uniform(-0.004, 0.004),
+        windshield_rake_deg=env.windshield_rake_deg + rng.uniform(-0.2, 0.2),
+        rear_glass_rake_deg=env.rear_glass_rake_deg + rng.uniform(-0.2, 0.2),
+        cargo_length=env.cargo_length + rng.uniform(-0.020, 0.020) if env.cargo_coupled else 0,
+    )
+    shell = build_shell(replace(spec, envelope=nearby), seed=seed)
+    assert shell.mesh.is_watertight and set(shell.tags) == SHELL_TAGS
+    assert shell.report.minimum_altitude_m >= spec.minimum_feature_size_m()
 
 
 @pytest.mark.parametrize("preset", ["hatchback", "suv", "mpv_3row"])

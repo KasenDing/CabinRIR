@@ -37,7 +37,8 @@ Interior geometry ([#11](https://github.com/KasenDing/CabinRIR/issues/11)), real
 - [ ] Add independent seats, headrests, dashboard, center console and pillars ([#11](https://github.com/KasenDing/CabinRIR/issues/11)).
 - [ ] Add parametric seated occupant silhouettes (torso + head with yaw/pitch) for occlusion modeling
 - [x] Ship [six synthetic configurations](../configs/vehicles) and run both validation and mesh generation for each in CI.
-- [ ] Verify watertightness, inward normals, air volume, semantic tags and minimum feature and edge sizes across 100 randomized seeds
+- [x] Verify empty shells across [100 seeded variations](../tests/test_shell.py) near the six presets. The sweep varies length, height, both glass angles and coupled cargo depth.
+- [ ] Extend the 100-seed checks to cabins with interior blocks and occupants ([#11](https://github.com/KasenDing/CabinRIR/issues/11)).
 
 ## Phase 2 — Causal Acoustic Material Library & Calibration
 
