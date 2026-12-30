@@ -12,6 +12,7 @@ Our goal is to generate reproducible, physically grounded multi-channel cabin im
 - [x] Compare [two JCAL fits for the same panel, headliner and floor constructions and a measured jute felt spectrum](context/MATERIAL_CHECKS.md) with the illustrative assumptions.
 - [x] Trace [synthetic leather facing mass](context/MATERIAL_CHECKS.md#automotive-synthetic-leather) separately from the cushion and retain both sources through sampling.
 - [x] Check [a permeable textile over foam](context/MATERIAL_CHECKS.md#woven-fabric-on-recycled-foam) against two unperforated tube specimens. Record the discrepancies and limits on transferring those parameters to seats ([#40](https://github.com/KasenDing/CabinRIR/issues/40)).
+- [x] Compare the [synthetic occupant layer](context/MATERIAL_CHECKS.md#scarf-airflow-and-the-occupant-layer) with the thickness and airflow resistance of a single scarf. Record which measurements are still needed for a worn garment.
 - [ ] Verify the remaining trim, seat, clothing and scattering inputs against primary sources. Record which [illustrative layer assumptions](specs/material_impedance_spec.md#what-the-example-establishes) hold for an installed assembly.
 - [ ] Publish the sourced default profile and compare its impedance and absorption to reference data over the common valid bands.
 
