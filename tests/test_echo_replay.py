@@ -4,6 +4,7 @@ from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -14,6 +15,8 @@ import numpy as np
 from scipy.io import wavfile
 
 from cabinrir.calibration.mcvampire import MeasuredResponse
+from cabinrir.geometry import DeviceSpec
+from cabinrir.materials import Air
 
 
 @pytest.fixture
@@ -38,11 +41,7 @@ def test_verified_speech_clock_and_level(
         cli.read_speech(tmp_path, "sample")
 
 
-def test_channel_order_and_common_filter_delay(
-    cli: ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    mpv = cli.seated_mpv()
-    monkeypatch.setattr(cli, "seated_mpv", lambda: mpv)
+def _responses() -> tuple[list[MeasuredResponse], list[MeasuredResponse]]:
     mics = np.arange(14)[:, None] * [0.10, 0.03, 0.0]
     # Synthetic translation (0.70, -0.36, 1.27) m. Four speakers outside,
     # two beside the rear seats, all with distinct measured impulse delays.
@@ -59,6 +58,17 @@ def test_channel_order_and_common_filter_delay(
         rirs[np.arange(14), 3 * (i * 14 + np.arange(14))] = 1
         p = np.array([1.7, 0.36 + (-1) ** i * (1.1 if i < 4 else 0.7), -0.8])
         speakers.append(MeasuredResponse(f"ir/ir_ls{i + 1}.wav", p, np.zeros(3), mics, None, rirs))
+
+    return speakers, mouths
+
+
+def test_channel_order_and_common_filter_delay(
+    cli: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mpv = cli.seated_mpv()
+    monkeypatch.setattr(cli, "seated_mpv", lambda: mpv)
+    speakers, mouths = _responses()
+    mics = mouths[0].microphones_m
 
     def models(sources, receivers):
         np.testing.assert_allclose(sources, [[2.4, 0.7, 0.47], [2.4, -0.7, 0.47]])
@@ -91,6 +101,101 @@ def test_channel_order_and_common_filter_delay(
         cli.prepare(speakers + mouths)
 
 
+def test_hybrid_keeps_physical_order_and_one_common_latency(
+    cli: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    speakers, mouths = _responses()
+    mpv = cli.seated_mpv(Air(c0=343.2))
+    monkeypatch.setattr(cli, "seated_mpv", lambda air: replace(mpv, air=air))
+    sources = np.array([[2.4, 0.7, 0.41], [2.4, -0.7, 0.41]])
+    mics = mouths[0].microphones_m + [0.70, -0.36, 1.21]
+    paths = np.arange(28)
+    counts = np.zeros((2, 14, 3), dtype=int)
+    counts[..., 1] = 1
+    counts[1, 0] = 0  # LS6/M1 has no early path, but wave pressure reaches it.
+
+    def taps(start: int, n: int = 1280) -> np.ndarray:
+        samples = np.zeros((28, n))
+        samples[paths, start + paths] = 1
+        return samples.reshape(2, 14, n)
+
+    def box(lengths: np.ndarray, s: np.ndarray, r: np.ndarray, c0: float) -> tuple:
+        np.testing.assert_allclose(s, sources)
+        np.testing.assert_allclose(r, mics, atol=1e-12)
+        assert c0 == 343.2
+        return taps(300), taps(310)
+
+    def early(shell: Any, **kw: Any) -> SimpleNamespace:
+        assert shell is mpv.shell and kw["air"].c0 == 343.2 and kw["max_order"] == 2
+        np.testing.assert_allclose(kw["source_positions"], sources)
+        np.testing.assert_allclose(kw["receiver_positions"], mics, atol=1e-12)
+        samples = taps(320)
+        samples[1, 0] = 0
+        return SimpleNamespace(samples=samples, path_counts=counts, latency_s=0.015)
+
+    changes: dict[str, Any] = {}
+
+    def hybrid(spec: Any, **kw: Any) -> SimpleNamespace:
+        assert spec is mpv.spec and kw["profile"] is mpv.profile
+        assert kw["seats"] and kw["seed"] == 0 and kw["ppw"] == 10 and kw["sample_rate_hz"] == 16000
+        assert kw["python_executable"] == tmp_path / "env/bin/python"
+        assert kw["pffdtd_root"] == tmp_path / "pffdtd"
+        assert all(isinstance(d, DeviceSpec) for d in [*kw["sources"], *kw["receivers"]])
+        src = [list(d.position_m) for d in kw["sources"]]
+        rec = [list(d.position_m) for d in kw["receivers"]]
+        np.testing.assert_allclose(src, sources)
+        np.testing.assert_allclose(rec, mics, atol=1e-12)
+        metadata = dict(
+            source_positions=src,
+            receiver_positions=rec,
+            time_origin="digital_drive_start",
+            latency_samples=368,
+            direction="forward",
+            c0=343.2,
+            path_counts=counts.tolist(),
+        )
+        return SimpleNamespace(
+            rirs=taps(490, 1536).astype(np.float32),
+            sample_rate_hz=16000,
+            metadata=metadata | changes,
+        )
+
+    monkeypatch.setattr(cli, "impulses", box)
+    monkeypatch.setattr(cli, "early_impulses", early)
+    monkeypatch.setattr(cli, "hybrid_rir_tensor", hybrid)
+    plant, priors = cli.prepare(speakers + mouths, hybrid=(tmp_path, 10))
+    assert plant.shape == (28, 1968) and not plant[:, :128].any()
+    assert all(w.shape == plant.shape for w in priors.values())
+    np.testing.assert_array_equal(plant.argmax(axis=1), 368 + 2 * np.arange(56, 84))
+    for name, start in (("Free", 428), ("Box", 438), ("MPV", 448), ("Hybrid", 490)):
+        peaks = start + paths
+        if name == "MPV":
+            peaks[14] = 0
+        np.testing.assert_array_equal(priors[name].argmax(axis=1), peaks)
+    np.testing.assert_array_equal(priors["MPV"][14], np.ones(1968))
+    for changes in (
+        {"source_positions": sources[::-1].tolist()},
+        {"receiver_positions": mics[::-1].tolist()},
+        {"latency_samples": 240},
+        {"path_counts": counts[::-1].tolist()},
+        {"time_origin": "first_peak"},
+        {"direction": "reciprocal"},
+        {"c0": 343.0},
+    ):
+        with pytest.raises(ValueError, match="hybrid clock"):
+            cli._hybrid_prior(mpv, sources, mics, counts, tmp_path, 10)
+
+
+def test_hybrid_requires_supported_grid_and_trial(
+    cli: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("CABINRIR_PFFDTD_TRIAL", raising=False)
+    for ppw, reason in (("8", "invalid choice"), ("12", "CABINRIR_PFFDTD_TRIAL")):
+        with pytest.raises(SystemExit):
+            cli.main(["--hybrid-ppw", ppw])
+        assert reason in capsys.readouterr().err
+
+
 def test_frozen_replay_uses_only_first_quarter_second(cli: ModuleType) -> None:
     # A pilot impulse at sample 3999 gives exactly one update to the first
     # coefficient. The next sample and filter tail must never enter adaptation.
@@ -108,8 +213,9 @@ def test_frozen_replay_uses_only_first_quarter_second(cli: ModuleType) -> None:
         cli.replay(h, prior, train[:3999], test)
 
 
+@pytest.mark.parametrize("hybrid", [False, True])
 def test_report_reverses_split_and_pairs_before_taking_median(
-    cli: ModuleType, monkeypatch: pytest.MonkeyPatch
+    cli: ModuleType, monkeypatch: pytest.MonkeyPatch, hybrid: bool
 ) -> None:
     names = list(cli.SPEECH)
     tracks = {names[0]: np.array([1]), names[1]: np.array([2])}
@@ -119,7 +225,7 @@ def test_report_reverses_split_and_pairs_before_taking_median(
         splits.append((train[0], test[0]))
         box = np.repeat([0.0, 1.0, 10.0], [10, 9, 9])
         mpv = np.repeat([-1.0, 4.0, 2.0], [10, 9, 9])
-        return {"Box": box, "MPV": mpv}
+        return {"Box": box, "MPV": mpv, **({"Hybrid": box} if hybrid else {})}
 
     monkeypatch.setattr(cli, "replay", scores)
     weights = np.zeros((28, 2))
@@ -130,3 +236,6 @@ def test_report_reverses_split_and_pairs_before_taking_median(
     assert (
         report.count("| MPV | 2.000 | 10 | -1.000 | 9/28 | -8.000 LS6/M6 | +3.000 LS5/M11 |") == 2
     )
+    assert ("Hybrid minus MPV" in report) == hybrid
+    if hybrid:
+        assert report.count("| +1.000 | 19/28 | -3.000 LS5/M11 | +8.000 LS6/M6 |") == 2
