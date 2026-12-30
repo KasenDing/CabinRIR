@@ -27,7 +27,7 @@
 
 ## Quickstart
 
-Validate JSON configurations for six vehicle classes with Python 3.10+ and the standard library. Optional extras add YAML input and CPU generation of empty shells for all six classes. Acoustic simulation is planned.
+Validate JSON configurations for six vehicle classes with Python 3.10+ and the standard library. Optional extras add YAML input, CPU mesh generation and acoustic boundary models. Full cabin impulse response simulation is planned.
 
 From the repository root, create a virtual environment and run the [synthetic sedan example](configs/vehicles/sedan.json).
 
@@ -65,7 +65,7 @@ python -m cabinrir validate configs/vehicles/suv.json
 
 For `.yaml` or `.yml` files, install `python -m pip install -e ".[yaml]"`. The same command and Python loader accept either format.
 
-### Build an empty cabin
+### Build a cabin mesh
 
 Install the optional CAD tools in the same environment. The geometry CI job uses Python 3.12.
 
@@ -77,7 +77,15 @@ python -m cabinrir build-shell configs/vehicles/hatchback.json
 
 The command checks the mesh and reports the enclosed volume, triangle count, minimum edge and altitude, and area by surface tag. Add `--output sedan.obj` to inspect the grouped mesh locally. The export uses meters and inward normals and requires a new file.
 
-The [empty shells](docs/specs/parametric_cabin_spec.md#empty-cabin-shells) include an open cargo bay in the hatchback, SUV and three-row MPV. The builder leaves out seats, dashboard blocks and occupants even when the configuration describes them. These synthetic volumes can exceed the indicative ranges for trimmed vehicles. The sedan, for example, encloses about 3.54 m³.
+By default, the builder creates an [empty shell](docs/specs/parametric_cabin_spec.md#empty-cabin-shells) with an open cargo bay in the hatchback, SUV and three-row MPV. Empty volumes can exceed the indicative ranges for trimmed vehicles. The sedan, for example, encloses about 3.54 m³.
+
+Add `--interior` to fit a [dashboard and center console](docs/specs/parametric_cabin_spec.md#dashboard-and-center-console). Five presets provide the required layout. The sedan example contains only the envelope.
+
+```bash
+python -m cabinrir build-shell configs/vehicles/hatchback.json --interior
+```
+
+The synthetic hatchback's air volume drops from 3.315 to 2.784 m³. The dashboard extends to the floor, so this approximation omits footwells. Seats, pillars and occupants remain future work.
 
 ### Evaluate a porous boundary
 

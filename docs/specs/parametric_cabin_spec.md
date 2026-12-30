@@ -79,6 +79,23 @@ Seat order runs front to rear and from vehicle left (negative Y) to right within
 | `console_width` / `console_height` | `m` | `0.18–0.32` / `0.25–0.45` | Center console & armrest divider dimensions |
 | `pillar_width` | `m` | `0.08 – 0.14` | A/B-pillar structural recess width |
 
+#### Dashboard and center console
+
+Use `build_cabin(spec, seed=0, c0=343.0)` from [`cabinrir.geometry.interior`](../../src/cabinrir/geometry/interior.py) or pass `--interior` to `build-shell`. Both require a validated `interior` section. The result has the same mesh, tag and report format as `build_shell`, with the space occupied by two rectangular blocks removed. These are synthetic assumptions for the first interior model. Seats, pillars, occupants and devices are omitted.
+
+- The dashboard fills the shoulder width from the firewall to X = `dash_depth` and from the floor to the sill at 55% of cabin height. This approximation omits under-dash footwells.
+- The center console starts at the dashboard and ends halfway between the first two row references. Seat slide offsets leave this fixed trim in place. The console is centered on Y = 0 and rises from the floor to `console_height` across the specified `console_width`.
+- Both blocks expose only `dashboard_trim` faces to the air. The floor under the blocks and the shared contact face are excluded. The remaining floor and any coupled cargo surfaces keep their `carpet` tags.
+
+The air volume removed in m³ is
+
+```text
+dash_depth * cabin_width_shoulder * (0.55 * cabin_height)
++ ((row1_x + row2_x) / 2 - dash_depth) * console_width * console_height
+```
+
+The builder divides the dashboard face at each console side before sewing the air boundary in CadQuery. This avoids thin triangles across the console opening. [Interior tests](../../tests/test_interior.py) compare the displaced volume with the formula for all five presets with layouts, check the hatchback against an independent Boolean cut and vary the three trim dimensions over 100 seeds.
+
 ### 2.3 Occupants & Arbitrary Acoustic Devices
 
 `occupants` requires an interior and one boolean for every seat, including vacant seats. Stature, yaw and pitch take a shared value or an array in the same order as the mask. See the [SUV](../../configs/vehicles/suv.json).
@@ -138,4 +155,4 @@ Before any generated mesh enters a solver, the geometry test suite must assert:
 - Every triangle carries a valid tag from Section 4.
 - Resolved features, air gaps and minimum mesh edges meet the floor in Section 1.
 
-The [empty-shell checks](../../src/cabinrir/geometry/verify.py) require one connected closed surface, consistent winding and negative signed volume for inward normals. Reported air volume is its positive magnitude and must agree with the CadQuery solid. The builder checks the roof rise, shortest mesh edge and smallest triangle altitude against the unrounded floor. An envelope can pass input validation and still fail at the requested resolution.
+The [mesh checks](../../src/cabinrir/geometry/verify.py) apply to empty shells and cabins with dashboard and console. They require one connected closed surface, consistent winding and negative signed volume for inward normals. Reported air volume is its positive magnitude and must agree with the CadQuery solid. Both builders check the roof rise, shortest mesh edge and smallest triangle altitude against the unrounded floor. An envelope can pass input validation and still fail at the requested resolution.

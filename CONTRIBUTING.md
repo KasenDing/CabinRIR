@@ -37,8 +37,9 @@ For changes to the optional shell builder, run the geometry checks as well.
 
 ```bash
 python -m pip install -e ".[dev,geometry]"
-python -m pytest tests/test_shell.py
+python -m pytest tests/test_shell.py tests/test_interior.py
 for file in configs/vehicles/*.json; do python -m cabinrir build-shell "$file"; done
+python -m cabinrir build-shell configs/vehicles/hatchback.json --interior
 ```
 
 ## First contributions

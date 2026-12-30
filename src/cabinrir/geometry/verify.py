@@ -1,4 +1,4 @@
-"""Mesh checks for a single empty cabin air cavity."""
+"""Mesh checks for a single cabin air cavity."""
 
 from collections import defaultdict
 from collections.abc import Sequence
@@ -36,7 +36,7 @@ def verify_shell(
     if not 1.5 <= volume <= 7.0:
         raise ValueError(f"enclosed volume {volume:g} m³ is outside [1.5, 7.0] m³")
     if len(tags) != len(mesh.faces) or set(tags) != SHELL_TAGS:
-        raise ValueError("expected one tag per triangle and all six empty-shell surface tags")
+        raise ValueError("expected one tag per triangle and all six shell surface tags")
 
     # A long, thin triangle can have three long edges but a tiny altitude.
     edge = float(mesh.edges_unique_length.min())
