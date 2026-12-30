@@ -37,7 +37,7 @@ For boundary models, install NumPy and run the [numerical reference checks](docs
 
 ```bash
 python -m pip install -e ".[dev,materials]"
-python -m pytest tests/test_materials.py tests/test_material_profile.py tests/test_energy_bands.py
+python -m pytest tests/test_materials.py tests/test_material_profile.py tests/test_energy_bands.py tests/test_specular_gain.py
 python -m pytest tests/test_material_evidence.py tests/test_material_randomizer.py tests/test_permeable_facing.py
 python scripts/check_material_evidence.py
 ```
@@ -67,18 +67,18 @@ For changes to the optional shell builder, run the geometry checks as well.
 
 ```bash
 python -m pip install -e ".[dev,geometry]"
-python -m pytest tests/test_shell.py tests/test_interior.py tests/test_seats.py tests/test_occupants.py tests/test_pffdtd_scene.py
+python -m pytest tests/test_shell.py tests/test_interior.py tests/test_seats.py tests/test_occupants.py tests/test_pffdtd_scene.py tests/test_specular.py
 for file in configs/vehicles/*.json; do python -m cabinrir build-shell "$file"; done
 python -m cabinrir build-shell configs/vehicles/hatchback.json --interior
 python -m cabinrir build-shell configs/vehicles/hatchback.json --seats
 python -m cabinrir build-shell configs/vehicles/hatchback.json --occupants
 ```
 
-The [point adapter](docs/specs/pffdtd_scene.md#run-omnidirectional-point-batches) has offline tests for the handoff between environments. Only the optional [reference experiment](docs/specs/pffdtd_scene.md#run-the-cpu-reference) and [external tests](docs/specs/pffdtd_scene.md#reproduce-the-physical-checks) run PFFDTD.
+The [first-order reflection checks](docs/specs/early_reflections.md) use the same cabin and placement checks as the wave solver. The [point adapter](docs/specs/pffdtd_scene.md#run-omnidirectional-point-batches) has offline tests for the handoff between environments. Only the optional [reference experiment](docs/specs/pffdtd_scene.md#run-the-cpu-reference) and [external tests](docs/specs/pffdtd_scene.md#reproduce-the-physical-checks) run PFFDTD.
 
 ```bash
 python -m pip install -e ".[dev,geometry,calibration,rir]"
-python -m pytest tests/test_pffdtd_adapter.py
+python -m pytest tests/test_pffdtd_adapter.py tests/test_early_response.py
 ```
 
 For the [CPU adapter](docs/specs/cpu_ray_tracing.md), test the synthetic rooms first. Add geometry and calibration to exercise the generated hatchback.

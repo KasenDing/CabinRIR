@@ -134,6 +134,8 @@ print(mics.shape)  # (2, 17919), including the complete response tail
 
 Supply one synchronized track per source. The [renderer](docs/specs/rendering.md) sums all paths to each microphone and preserves relative gains and arrival times. For echo cancellation experiments, [apply playback distortion](docs/specs/playback.md) before convolution. To simulate driving conditions, [mix a synchronized noise recording](docs/specs/noise.md) at a specified SNR after rendering.
 
+To see which surfaces still reflect sound to a microphone when the driver blocks the direct path, run the [first-order reflection example](docs/specs/early_reflections.md). It applies microphone and source gains separately on each path, including [SOFA transfer functions](docs/specs/rendering.md#use-sofa-directivity-on-a-visible-path) at sampled bearings.
+
 ### Evaluate a porous boundary
 
 Install `python -m pip install -e ".[materials]"` to try a rigid-backed layer without CAD. This illustrative seat uses a flow resistivity of 16,000 Pa·s/m² and a thickness of 80 mm.
@@ -267,7 +269,9 @@ See the [current milestone and acceptance checks](docs/ROADMAP.md#current-milest
 ```text
 src/cabinrir/geometry/   Cabin inputs, shell generation and mesh checks
 src/cabinrir/materials/  Boundary models and surface material profiles
-src/cabinrir/solvers/    RIRTensor storage and CPU ray tracing
+src/cabinrir/solvers/    RIRTensor storage, wave and geometric acoustics
+src/cabinrir/rendering/  Device poses, directional paths and microphone signals
+src/cabinrir/augmentation/  Playback distortion and microphone noise
 src/cabinrir/calibration/  Decay, clarity and inter-microphone metrics
 configs/vehicles/        Example JSON configurations
 configs/materials/       Illustrative profiles with sources and conditions
