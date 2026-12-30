@@ -248,6 +248,28 @@ Use `profile.check_source_bands(tag, frequencies_hz)` to check a grid before eva
 
 An error identifies the surface, source, offending frequency and supported interval. No extrapolation or clipping is applied. A band alone cannot describe mounting, measurement uncertainty or holes within a spectrum.
 
+#### Check a profile before simulation
+
+Run these checks with only the `materials` extra. The first command checks the schema and lists the source IDs for each surface, including any separate backing. Match those IDs to the source kinds and declared bands in the second table. The next command also checks the six listed frequencies.
+
+```bash
+python -m cabinrir check-materials configs/materials/illustrative_cabin.json
+python -m cabinrir check-materials configs/materials/illustrative_cabin.json --frequencies 250 500 1000 2000 4000 8000
+```
+
+All nine surfaces pass at these six frequencies in default air. All six sources show `unknown` because none declares a continuous frequency range. Read each source’s `conditions` before using the construction. A successful calculation alone cannot establish that an installed panel matches a specimen.
+
+To reproduce a failure, replace `--frequencies` and its list with `--ray-rate 16000` or `--ray-rate 48000`. The command uses the [native octave centers](cpu_ray_tracing.md#using-a-material-profile) and exits with status 2 on incompatibility. It reports each model failure separately from any declared source limits. A source may exclude a frequency where the equations still give a finite answer.
+
+| CPU sample rate | At 125 Hz | At 16,000 Hz |
+| --- | --- | --- |
+| 16 kHz | Headliner and both seat trims fail | Outside the grid |
+| 48 kHz | Headliner and both seat trims fail | Headliner, both seat trims and occupant fail |
+
+The strict Miki interval explains both ends. For a single layer, admitting 125 Hz requires σ < 12,500 Pa·s/m² while admitting 16,000 Hz requires σ > 16,000 Pa·s/m². No choice of σ satisfies both. Use a model with appropriate supporting data for the required band. Do not clamp the input frequencies.
+
+The command checks the entire library, including both seat trims and scattering, so its scope matches the [sampler](#4-sampling-material-profiles). A particular mesh may expose fewer tags. The wave boundary fit checks its own interval and ignores scattering.
+
 #### What the example establishes
 
 The [A1 and B1 automotive trim fits](../context/MATERIAL_CHECKS.md#two-commercial-automotive-trims) provide two additional rigid-backed JCA checks. A separate chamber measurement tests the A1 diffuse-field estimate. Keep the mounting and frequency limits with each specimen.

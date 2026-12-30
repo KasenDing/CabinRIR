@@ -69,3 +69,138 @@ def test_cli_reports_bad_files(tmp_path: Path, content: str | None) -> None:
     assert "bad.json" in result.stderr
     assert "Traceback" not in result.stderr
     assert not result.stdout
+
+
+def test_optional_materials_install_hint() -> None:
+    # Suppress site packages while keeping the source checkout importable.
+    profile = SEDAN.parents[1] / "materials/illustrative_cabin.json"
+    result = subprocess.run(
+        [sys.executable, "-S", "-m", "cabinrir", "check-materials", str(profile)],
+        cwd=SEDAN.parents[2] / "src",
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert ".[materials]" in result.stderr and "Traceback" not in result.stderr
+
+
+@pytest.fixture
+def materials(tmp_path: Path) -> Path:
+    pytest.importorskip("numpy")
+    from cabinrir.surfaces import SURFACE_TAGS
+
+    source = dict(kind="illustrative", reference="Synthetic example", conditions="Test only")
+    limited = dict(source, frequency_range_hz=[125, 8000])
+    foam = dict(type="miki", flow_resistivity=10000, thickness=0.08)
+    row = dict(model=foam, model_source="base", scattering=0.2, scattering_source="base")
+    surfaces = dict.fromkeys(SURFACE_TAGS, row)
+    surfaces["seat_leather"] = dict(
+        row,
+        model=dict(type="limp_membrane", surface_mass=0.5, backing=foam),
+        backing_source="cushion",
+        scattering_source="scatter",
+    )
+    path = tmp_path / "synthetic.json"
+    sources = dict(base=source, cushion=limited, scatter=limited)
+    path.write_text(json.dumps(dict(sources=sources, surfaces=surfaces)), encoding="utf-8")
+    return path
+
+
+def test_check_materials_lists_sources_without_a_grid(materials: Path) -> None:
+    result = subprocess.run(
+        [sys.executable, "-m", "cabinrir", "check-materials", str(materials)],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "seat_leather | base | cushion | scatter" in result.stdout
+    assert "base | illustrative | unknown" in result.stdout
+    for key in ("cushion", "scatter"):
+        assert f"{key} | illustrative | [125, 8000]" in result.stdout
+
+
+def _check_materials(monkeypatch: pytest.MonkeyPatch, path: Path, *args: str) -> None:
+    from cabinrir.__main__ import main
+
+    monkeypatch.setattr(sys, "argv", ["cabinrir", "check-materials", str(path), *args])
+    main()
+
+
+def test_material_grid_coverage(
+    materials: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from cabinrir.surfaces import SURFACE_TAGS
+
+    # Declared ranges include both endpoints. Omitted ranges impose no constraint.
+    _check_materials(monkeypatch, materials, "--frequencies", "125", "8000")
+    _check_materials(monkeypatch, materials, "--ray-rate", "16000")
+    assert "125, 250, 500, 1000, 2000, 4000, 8000 Hz" in capsys.readouterr().out
+    # Both declarations can fail even when every Miki layer is in range.
+    with pytest.raises(SystemExit):
+        _check_materials(monkeypatch, materials, "--frequencies", "124.5", "8000.5")
+    err = capsys.readouterr().err
+    assert "Miki" not in err and err.count("124.5, 8000.5 Hz") == 2
+    for args, excluded in [
+        (("--frequencies", "100", "10000"), ("100", "10000")),
+        (("--ray-rate", "48000"), ("16000",)),
+    ]:
+        with pytest.raises(SystemExit) as error:
+            _check_materials(monkeypatch, materials, *args)
+        assert error.value.code != 0
+        err = capsys.readouterr().err
+        assert "Traceback" not in err
+        for tag in SURFACE_TAGS:
+            for hz in excluded:
+                assert f"{tag} model at {hz} Hz (Miki" in err
+        for key in ("cushion", "scatter"):
+            assert f"seat_leather source '{key}' excludes {', '.join(excluded)} Hz" in err
+
+
+def test_material_schema_checked_without_frequencies(
+    materials: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    data = json.loads(materials.read_text(encoding="utf-8"))
+    del data["sources"]["cushion"]
+    materials.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(SystemExit):
+        _check_materials(monkeypatch, materials)
+    assert "unknown source 'cushion'" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--frequencies"],
+        ["--frequencies", "nan"],
+        ["--frequencies", "0"],
+        ["--ray-rate", "44100"],
+        ["--frequencies", "500", "--ray-rate", "16000"],
+    ],
+)
+def test_invalid_material_grid(
+    materials: Path, monkeypatch: pytest.MonkeyPatch, args: list[str]
+) -> None:
+    with pytest.raises(SystemExit) as error:
+        _check_materials(monkeypatch, materials, *args)
+    assert error.value.code == 2
+
+
+def test_material_evaluation_overflow_keeps_other_failures(
+    materials: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    data = json.loads(materials.read_text(encoding="utf-8"))
+    data["surfaces"]["carpet"]["model"] = dict(
+        type="jca",
+        porosity=0.98,
+        flow_resistivity=15000,
+        tortuosity=1.2,
+        viscous_length=0.00015,
+        thermal_length=1e160,
+        thickness=0.03,
+    )
+    materials.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(SystemExit) as error:
+        _check_materials(monkeypatch, materials, "--frequencies", "100")
+    assert error.value.code == 2
+    message = capsys.readouterr().err
+    assert "carpet model at 100 Hz" in message and "headliner model at 100 Hz" in message
