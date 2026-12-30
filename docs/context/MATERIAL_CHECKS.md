@@ -2,6 +2,8 @@
 
 The [material example](../../configs/materials/illustrative_cabin.json) uses published inputs for individual layers. These checks cover roof and floor constructions, [two commercial trims](#two-commercial-automotive-trims), [layer order](#layer-order-in-automotive-absorbers), [woven covers](#woven-fabric-on-recycled-foam), [seat facing mass](#automotive-synthetic-leather), a jute felt spectrum and [airflow through clothing](#scarf-airflow-and-the-occupant-layer).
 
+The [complex impedance checks](TUBE_IMPEDANCE.md) use separate foam and fiber samples to test mounting and phase. One stack is algebraically linked to other columns. Its close agreement cannot establish independent validation.
+
 ## How seat trim changes the hatchback estimate
 
 Run `python scripts/check_material_evidence.py --cabin` with the `geometry` extra. Rebuild the [hatchback](../../configs/vehicles/hatchback.json) with seats, seed 37 and the indicated driver state. At 1 kHz, start with the [illustrative profile](../../configs/materials/illustrative_cabin.json) and default air. **Surface** is the total area facing the air. **A** is the [equivalent absorption area](../specs/material_impedance_spec.md#diffuse-absorption-area) for the indicated surfaces. Total A includes all exposed tags. Divide it by Surface to obtain Mean α.

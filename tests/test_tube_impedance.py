@@ -1,0 +1,119 @@
+"""Check the local tube experiment with synthetic data only."""
+
+import hashlib
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+pytest.importorskip("numpy")
+pytest.importorskip("scipy")
+import numpy as np
+
+from cabinrir.materials import Air, MikiModel, PorousStack
+
+
+@pytest.fixture
+def tube(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    import check_tube_impedance
+
+    return check_tube_impedance
+
+
+def test_recover_stack_by_independent_transfer_matrices(tube: ModuleType) -> None:
+    air = Air()
+    f = np.linspace(320, 1900, 61)
+    layers = (MikiModel(12000, 0.025), MikiModel(27000, 0.050))
+    for first, second in (layers, layers[::-1]):
+        rigid = first.surface_impedance(f)
+        gap = PorousStack((first,), air_gap=0.020).surface_impedance(f)
+        back = second.surface_impedance(f)
+        expected = PorousStack((first, second)).surface_impedance(f)
+        actual, sigma = tube.predict(f, rigid, gap, back, 0.020)
+        np.testing.assert_allclose(
+            actual, (expected - air.z0) / (expected + air.z0), rtol=0, atol=1e-13
+        )
+        assert np.all(sigma < 1)
+        rho = tube.implied_density(f, rigid, gap, back, expected, 0.020)
+        np.testing.assert_allclose(rho, air.rho0, rtol=0, atol=1e-12)
+        changed = tube.implied_density(f, rigid, gap, back, expected + 10, 0.020)
+        assert abs(changed - air.rho0).max() > 0.01
+        with pytest.raises(ValueError, match="indistinguishable"):
+            tube.predict(f, rigid, gap, back, 0.0)
+
+
+def test_report_flags_dependent_targets(
+    tube: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    f = np.linspace(320, 1900, 61)
+    layers = {"1": MikiModel(12000, 0.025), "4": MikiModel(27000, 0.050)}
+    sweeps = {}
+    for name, layer in layers.items():
+        sweeps[name] = layer.surface_impedance(f)
+        sweeps[f"{name} gap"] = PorousStack((layer,), air_gap=0.020).surface_impedance(f)
+    for name in ("14", "41"):
+        sweeps[name] = PorousStack(tuple(layers[n] for n in name)).surface_impedance(f)
+    monkeypatch.setattr(tube, "read_sweeps", lambda path: (f, sweeps))
+    assert tube.report(tmp_path).count("Algebraically redundant") == 2
+
+
+def test_largest_singular_value_can_exceed_one(tube: ModuleType) -> None:
+    f = np.array([340.0, 560.0, 780.0])
+    r, t = 0.5j, -0.6j
+    air = Air()
+
+    def impedance(load: np.ndarray) -> np.ndarray:
+        reflected = r + t**2 * load / (1 - r * load)
+        assert np.all(abs(reflected) < 1)
+        return air.z0 * (1 + reflected) / (1 - reflected)
+
+    rigid = impedance(np.ones_like(f))
+    gap = impedance(np.exp(-4j * np.pi * f * 0.020 / air.c0))
+    matched = np.full_like(f, air.z0)
+    predicted, sigma = tube.predict(f, rigid, gap, matched, 0.020)
+    expected = np.linalg.svd([[r, t], [t, r]], compute_uv=False)[0]
+    np.testing.assert_allclose(predicted, r, rtol=0, atol=1e-13)
+    np.testing.assert_allclose(sigma, expected, rtol=0, atol=1e-13)
+    assert np.all(sigma > 1)
+
+
+def test_local_files_and_full_report(
+    tube: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Constant resistances give exact one-branch fits. Different load measurements
+    # need not be consistent with one passive two-port.
+    z0 = Air().z0
+    f = np.array([400, 600, 800, 1000, 1200])
+    files = {}
+    for sample, multipliers in {"1": [2, 0.5], "4": [1, 1], "14": [1], "41": [3]}.items():
+        kind = "sample" if len(sample) == 1 else "samples"
+        path = tmp_path / f"surface_impedance_{kind}_{sample}.csv"
+        values = ",".join(f"{v * z0}+0i" for v in multipliers)
+        path.write_text("Hz,Z\n" + "".join(f"{hz},{values}\n" for hz in f), encoding="ascii")
+        monkeypatch.setitem(tube.SHA256, sample, hashlib.sha256(path.read_bytes()).hexdigest())
+        files[sample] = path
+
+    report = tube.report(tmp_path)
+    assert report.count("| 1 | 0.000000 | 0.000000 |") == 6
+    # In units of Z0 the front transfer matrix has A/C=2 and B/C=1−1.5g
+    # with rigid-backed air gap impedance g. The rear sample is matched.
+    g = -1j / np.tan(2 * np.pi * f * 0.020 / Air().c0)
+    z = (2 + 1 - 1.5 * g) / 3
+    error = abs((z - 1) / (z + 1))
+    rms = np.sqrt(np.mean(error**2))
+    assert f"| Raw | 20 | 14 | 14 | {rms:.6f} | {error.max():.6f} | 400.000 |" in report
+    assert "| Raw | 20 | 14 | 41 |" in report and "| Raw | 25 | 41 | 41 |" in report
+    assert f"| Fit | 20 | 14 | 14 | {rms:.6f} |" in report
+    assert "Raw, 20 mm, front 1, 400.000 Hz" in report
+
+    assert "41 has indistinguishable front impedances" in report
+    assert "Algebraically redundant" not in report
+
+    modified = files["41"]
+    modified.write_bytes(modified.read_bytes().replace(b"400,", b"401,"))
+    with pytest.raises(ValueError, match="SHA-256"):
+        tube.read_sweeps(tmp_path)
+    monkeypatch.setitem(tube.SHA256, "41", hashlib.sha256(modified.read_bytes()).hexdigest())
+    with pytest.raises(ValueError, match="identical frequencies"):
+        tube.read_sweeps(tmp_path)

@@ -219,6 +219,8 @@ Each triple gives effective mass per area *M* (kg/m²), specific resistance *R* 
 
 Use `fit.model` on the measured assembly only. Keep the specimen ID, mounting, source, band, air, raw file checksum and fit settings with the experiment. Preserve the evidence in the [material source](#36-material-profiles) and supply scattering separately. The fitted impedance stays in SI units when simulation air changes. This does not model environmental changes to the specimen. The model rejects frequencies outside the input interval. Withheld rows test interpolation within one sweep. They cannot verify gaps, narrow features between observations, another specimen or a different mounting.
 
+For a worked example with six public spectra, see [complex impedance of porous layers in a tube](../context/TUBE_IMPEDANCE.md). Test for shared or derived data before counting a stack as an independent check of the constituent layers.
+
 ### 3.6 Material profiles
 
 `load_material_profile(path)` reads a UTF-8 JSON object with two required keys. See the [complete example and bibliography](../../configs/materials/illustrative_cabin.json).
