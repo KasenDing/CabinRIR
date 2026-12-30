@@ -21,20 +21,28 @@ Use `c0 / (4 * target_transition_hz)` as the minimum size of a resolved feature 
 
 ## 2. Core Parameter Schema (~30 Parameters)
 
-All lengths are in meters (`m`) and angles in degrees (`deg`).
+The current [Python implementation](../../src/cabinrir/geometry/spec.py) reads a UTF-8 JSON object with three required fields. See [sedan.json](../../configs/vehicles/sedan.json) for a synthetic example.
+
+- `body_class` takes one of the six identifiers in Section 3. It does not supply missing dimensions or enforce the typical preset angles.
+- `target_transition_hz` is a positive, finite frequency in Hz. Call `spec.minimum_feature_size_m(c0=343.0)` to calculate the feature floor for a given sound speed in m/s.
+- `envelope` contains all nine fields in Section 2.1. Use finite JSON numbers in meters or degrees and a JSON boolean for `cargo_coupled`.
+
+Missing, duplicate and unknown fields are errors. Sections 2.2 and 2.3 describe planned extensions. Validation covers input parameters only. Mesh checks are defined separately in Section 5.
 
 ### 2.1 Cabin Envelope (9 parameters)
 
-| Parameter | Unit | Typical Range | Description |
+The validator supports the inclusive ranges below to catch unit errors such as a length of `2450` instead of `2.45` m. These bounds describe current coverage and can be extended with a documented example. Roof width cannot exceed shoulder width. Coupled cargo is part of `cabin_length` and has positive depth. A sealed cabin requires zero cargo depth.
+
+| Parameter | Unit | Supported Range | Description |
 | :--- | :--- | :--- | :--- |
 | `cabin_length` | `m` | `1.70 – 3.40` | Longitudinal interior length (firewall to rear glass / cargo wall) |
 | `cabin_width_shoulder` | `m` | `1.30 – 1.65` | Interior width at shoulder height |
 | `cabin_width_roof` | `m` | `1.05 – 1.40` | Interior width at headliner (controls tumblehome / side glass tilt) |
 | `cabin_height` | `m` | `1.08 – 1.45` | Floor pan (`Z=0`) to central headliner apex |
 | `windshield_rake_deg` | `deg` | `25 – 42` | Angle of windshield from horizontal (critical for dash tweeter reflection) |
-| `rear_glass_rake_deg` | `deg` | `20 – 85` | Steep (`70–85°`) for SUV/MPV/Pickup; shallow (`20–35°`) for Sedan/Coupe |
+| `rear_glass_rake_deg` | `deg` | `20 – 88` | Rear glass angle from horizontal, including the steep pickup range |
 | `roof_arch_height` | `m` | `0.02 – 0.08` | Longitudinal dome height of roof panel |
-| `cargo_coupled` | `bool` | `true` / `false` | `false` for sealed 3-box sedan/pickup; `true` for hatchback/SUV/MPV |
+| `cargo_coupled` | `bool` | `true` / `false` | Whether cargo air volume communicates with the passenger space |
 | `cargo_length` | `m` | `0.00 – 1.10` | Acoustically coupled rear cargo depth when `cargo_coupled=true` |
 
 ### 2.2 Seats & Interior Architecture (11 parameters)
@@ -65,6 +73,8 @@ All lengths are in meters (`m`) and angles in degrees (`deg`).
 | `arbitrary_devices` | `list[DeviceSpec]` | `0–N` devices | Unspecified devices (dash mount phone, handheld, console/lap) with 6DoF pose |
 
 ## 3. Six Canonical Vehicle Presets
+
+These are design targets. Only the sedan envelope currently ships as an example. The volumes below are estimates and have not been verified against generated meshes.
 
 | Preset ID | Cabin Vol (approx.) | `num_rows` | `cargo_coupled` | `rear_glass_rake_deg` | Typical Use Case |
 | :--- | :--- | :--- | :--- | :--- | :--- |

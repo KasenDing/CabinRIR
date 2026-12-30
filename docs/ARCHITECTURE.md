@@ -25,7 +25,9 @@ All modules strictly enforce **SI units** (`m`, `Hz`, `s`, `Pa·s/m²`, `kg/m³`
 
 ### 3.1 `CabinSpec` (Geometry & Occupancy)
 
-Validated configuration schema (YAML/JSON) defining:
+The current [JSON loader](../src/cabinrir/geometry/spec.py) validates `body_class`, `envelope` and `target_transition_hz`. The [geometry specification](specs/parametric_cabin_spec.md) lists supported inputs. YAML, interior geometry, occupants and transducers are planned.
+
+The full contract covers the following inputs.
 
 - `body_class`: `sedan`, `hatchback`, `suv`, `mpv_3row`, `pickup`, or `coupe`.
 - `envelope`: cabin length/width/height, windshield rake, rear glass rake, roof curvature, and cargo coupling flag.
