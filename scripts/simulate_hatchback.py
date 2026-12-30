@@ -8,6 +8,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True, help="New HDF5 output file")
     parser.add_argument("--driver", action="store_true", help="Seat the configured driver")
+    parser.add_argument(
+        "--device-mics",
+        action="store_true",
+        help="Place the two microphones on the first configured device",
+    )
     parser.add_argument("--seed", type=int, default=37, help="Ray tracing seed (default 37)")
     args = parser.parse_args()
 
@@ -15,6 +20,7 @@ def main() -> None:
         from cabinrir.calibration.metrics import evaluate_rirs
         from cabinrir.geometry import load_cabin_spec
         from cabinrir.geometry.interior import build_cabin
+        from cabinrir.rendering import device_positions
         from cabinrir.solvers.pra_adapter import simulate_rir
         from cabinrir.solvers.rir_tensor import save_hdf5
     except ImportError as exc:
@@ -28,18 +34,30 @@ def main() -> None:
         cabin = build_cabin(spec, seats=True, occupants=args.driver, seed=args.seed)
         # Hold energy coefficients fixed to isolate the geometry change.
         materials = {tag: {"absorption": [0.3] * 7, "scattering": 0.2} for tag in set(cabin.tags)}
+        if args.device_mics:
+            if spec.transducers is None or not spec.transducers.arbitrary_devices:
+                raise ValueError("the example needs a configured device for --device-mics")
+            offsets = [[-0.06, 0, 0], [0.06, 0, 0]]
+            receivers = device_positions(spec.transducers.arbitrary_devices[0], offsets)
+        else:
+            receivers = [[0.785, 0.0, 0.90], [1.32, -0.55, 0.90]]
         result = simulate_rir(
             cabin.mesh.vertices,
             cabin.mesh.faces,
             cabin.tags,
             materials,
             source_positions=[[0.785, -0.55, 0.90]],
-            receiver_positions=[[0.785, 0.0, 0.90], [1.32, -0.55, 0.90]],
+            receiver_positions=receivers,
             seed=args.seed,
         )
         result.metadata["cabin_spec"].update(
             configuration=spec.to_dict(), seats=True, occupants=args.driver
         )
+        if args.device_mics:
+            result.metadata["cabin_spec"]["receiver_device"] = {
+                "arbitrary_device_index": 0,
+                "offsets_m": offsets,
+            }
         result.metadata["material_spec"]["description"] = "Uniform synthetic energy coefficients"
         result.metadata["descriptors"] = evaluate_rirs(result.rirs[0], result.sample_rate_hz)
         save_hdf5(args.output, result)

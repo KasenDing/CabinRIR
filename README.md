@@ -101,6 +101,8 @@ python scripts/simulate_hatchback.py --output vacant.h5
 python scripts/simulate_hatchback.py --driver --output driver.h5
 ```
 
+For a [two-microphone device](docs/specs/rendering.md#place-microphones-on-a-device) at the configured pose, run `python scripts/simulate_hatchback.py --driver --device-mics --output device.h5`.
+
 Each [HDF5 file](docs/specs/rir_tensor.md) contains one source, two receivers and 1,920 samples per channel (120 ms at 16 kHz), plus the mesh, simulation settings and [acoustic descriptors](docs/specs/rir_metrics.md).
 
 ```python
