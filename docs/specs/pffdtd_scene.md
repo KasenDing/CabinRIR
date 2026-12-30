@@ -1,6 +1,6 @@
 # Cabin geometry for PFFDTD
 
-[`export_scene`](../../src/cabinrir/solvers/pffdtd_scene.py) writes a JSON scene for the [PFFDTD RoomGeo reader](https://github.com/bsxfun/pffdtd/blob/aa319f6c86517cb95aabfae8656277da62c3ead5/python/common/room_geo.py#L66-L152). It needs only the `geometry` extra. A separate [CPU reference experiment](#run-the-cpu-reference) checks one occupied hatchback with synthetic resistors. The [boundary fitter](pffdtd_boundary.md) and [crossover](crossover.md) can be tested independently. Integrating them into a wave adapter remains open in [#12](https://github.com/KasenDing/CabinRIR/issues/12).
+[`export_scene`](../../src/cabinrir/solvers/pffdtd_scene.py) writes a JSON scene for the [PFFDTD RoomGeo reader](https://github.com/bsxfun/pffdtd/blob/aa319f6c86517cb95aabfae8656277da62c3ead5/python/common/room_geo.py#L66-L152). It needs only the `geometry` extra. A separate [CPU reference experiment](#run-the-cpu-reference) checks one occupied hatchback with synthetic resistors or a [fitted material profile](#run-with-a-fitted-profile). GPU execution and integration with the [crossover](crossover.md) remain open in [#12](https://github.com/KasenDing/CabinRIR/issues/12).
 
 ## Write a scene
 
@@ -105,3 +105,32 @@ In a local run of the pinned CPU engine, all 24 excitations passed the energy ch
 | FCC, 10 to 12 PPW | 0.13437 | 0.04587 | 0.08607 | 0.08660 |
 
 Differences decreased for all four pairs within both grid families. The largest remaining difference exceeds 13%. This single burst and fixture cannot establish convergence, broadband accuracy or agreement with a vehicle. The experiment produces no full-band RIR or GPU benchmark.
+
+## Run with a fitted profile
+
+Use the same freshly exported scene and separate PFFDTD environment as above. Keep `$trial` set in the shell. The first command installs the fitting dependencies into the **CabinRIR** environment. The second fits only the eight surfaces exposed in the occupied hatchback. The last runs the pinned CPU engine.
+
+```bash
+python -m pip install -e ".[calibration,rir]"
+python scripts/check_pffdtd.py outputs/hatchback.json --fit configs/materials/illustrative_cabin.json outputs/fits --ppw 8 10 12
+PYTHONPATH="$trial/pffdtd/python" "$trial/env/bin/python" -B scripts/check_pffdtd.py outputs/hatchback.json --materials outputs/fits --ppw 8 10 12
+```
+
+Omit both `--ppw` lists to check just 8 PPW. Each fit needs a new directory. A run without `--materials` retains the synthetic resistor experiment. An explicit but missing or incompatible fit fails.
+
+- The [boundary fitter](pffdtd_boundary.md#exposed-surfaces) uses 343.2 m/s, 1.204 kg/m³, the time step for each grid and a 0.02 absolute complex reflection error budget over 200–2000 Hz. The lower limit respects the exposed Miki layers. The band limits refer to the fit. The finite burst has spectral tails outside it.
+- Each grid gets its own HDF5 files. The last file written, `manifest.json`, records the original profile with sources, air parameters and file checksums. Keep this working directory together for the experiment. Use a fresh export if the scene or profile changes.
+- The reader checks the exposed tags, file contents, air, time step, model, fitted interval, error budget and passive coefficients before calling upstream SimMats. For each excitation it checks the branch counts and coefficients loaded into the engine in RoomGeo order. The same interpolation, energy and reciprocity checks apply to both experiments.
+
+### Grid sensitivity with fitted surfaces
+
+The same 24 excitations passed on the six grids. Across the 48 fits the largest sampled reflection error was 0.00675, for fabric on the 12 PPW Cartesian grid. The worst reciprocal error in binary64 was −276.14 dB. The table uses the same 1 kHz octave comparison and channel order as the [resistor experiment](#grid-sensitivity).
+
+| Grid and refinement | S1 → R1 | S1 → R2 | S2 → R1 | S2 → R2 |
+| --- | ---: | ---: | ---: | ---: |
+| Cartesian, 8 to 10 PPW | 0.32359 | 0.14717 | 0.31899 | 0.11908 |
+| Cartesian, 10 to 12 PPW | 0.26228 | 0.10385 | 0.21624 | 0.08782 |
+| FCC, 8 to 10 PPW | 0.41410 | 0.21375 | 0.35867 | 0.13064 |
+| FCC, 10 to 12 PPW | 0.23664 | 0.12302 | 0.22196 | 0.10680 |
+
+Every pair changed less in the last refinement. The largest change still reached 26.23%, compared with 13.52% for the synthetic resistors. This comparison includes refitting at each new time step and changes in the discretized geometry. It cannot isolate either contribution. Small boundary fit errors and excellent reciprocity alone do not establish grid convergence.

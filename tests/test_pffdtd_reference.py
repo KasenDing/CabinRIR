@@ -142,7 +142,8 @@ def test_upstream_failure_is_isolated(tmp_path: Path, monkeypatch: pytest.Monkey
     sentinel = previous / "keep"
     sentinel.write_text("keep", encoding="utf-8")
 
-    def fail(path: Path, ppw: int, fcc: bool) -> None:
+    def fail(path: Path, ppw: int, fcc: bool, materials: Path | None) -> None:
+        assert materials is None
         assert path == scene and Path.cwd() != tmp_path
         assert not Path("mmap_dat").exists()
         Path("sim_consts.h5").touch()
@@ -155,3 +156,79 @@ def test_upstream_failure_is_isolated(tmp_path: Path, monkeypatch: pytest.Monkey
     assert Path.cwd() == tmp_path
     assert sentinel.read_text(encoding="utf-8") == "keep"
     assert not (tmp_path / "sim_consts.h5").exists()
+
+
+def test_engine_materials_follow_room_order_and_active_branch_counts() -> None:
+    check = SCRIPT["check_loaded_materials"]
+    tags = ["door_panel", "seat_fabric"]
+    rows = np.zeros((2, 12, 3))
+    rows[0, 0] = [0, 3, 0]
+    rows[1, :2] = [[0.01, 3, 0.05], [0.02, 4, 0.06]]
+    expected = {tags[0]: rows[0, :1].copy(), tags[1]: rows[1, :2].copy()}
+    eng = SimpleNamespace(Nm=2, Mb=np.array([1, 2]), DEF=rows)
+    check(eng, tags, expected)
+    with pytest.raises(ValueError, match="order"):
+        check(eng, tags[::-1], expected)
+    eng.Mb[1] = 1
+    with pytest.raises(ValueError, match="seat_fabric"):
+        check(eng, tags, expected)
+    eng.Mb[1] = 2
+    eng.DEF[0, 0, 1] += 1e-10
+    with pytest.raises(ValueError, match="door_panel"):
+        check(eng, tags, expected)
+
+
+def test_fitted_material_handoff(tmp_path: Path) -> None:
+    import json
+
+    pytest.importorskip("scipy")
+    h5py = pytest.importorskip("h5py")
+    profile = Path(__file__).resolve().parents[1] / "configs/materials/illustrative_cabin.json"
+    root = tmp_path / "fits"
+    scene = tmp_path / "scene.json"
+    tags = ["dashboard_trim", "glass_windshield"]
+    scene.write_text(json.dumps({"mats_hash": dict.fromkeys(reversed(tags), {})}), encoding="utf-8")
+    prepare = SCRIPT["prepare_materials"]
+    read = SCRIPT["read_materials"]
+    prepare(scene, profile, root, [8])
+    with pytest.raises(FileExistsError):
+        prepare(scene, profile, root, [8])
+    manifest = root / "manifest.json"
+    original = manifest.read_text(encoding="utf-8")
+    saved = json.loads(original)
+    assert saved["profile"] == json.loads(profile.read_text(encoding="utf-8"))
+    assert len(saved["sha256"]) == 4
+    for fcc in (True, False):
+        dt = 0.999 / (16000 * (1 if fcc else np.sqrt(3)))
+        sim = SimpleNamespace(fcc=fcc, c=343.2, Ts=dt)
+        fits = read(root, 8, sim, tags)
+        assert list(fits) == tags
+        for tag, resistance in zip(tags, [30000, 41000]):
+            assert fits[tag].tolist() == [[0.0, resistance / (1.204 * sim.c), 0.0]]
+        for field, value in (("Ts", dt * 1.001), ("c", 343.0)):
+            wrong = SimpleNamespace(**{**vars(sim), field: value})
+            with pytest.raises(ValueError, match="dashboard_trim"):
+                read(root, 8, wrong, tags)
+    with pytest.raises(ValueError, match="tags"):
+        read(root, 8, sim, tags[:1])
+    with pytest.raises(ValueError, match="tags"):
+        read(root, 10, sim, tags)
+    saved["profile"]["surfaces"][tags[0]]["model"]["resistance"] += 1
+    manifest.write_text(json.dumps(saved), encoding="utf-8")
+    with pytest.raises(ValueError, match="dashboard_trim"):
+        read(root, 8, sim, tags)
+    manifest.write_text(original, encoding="utf-8")
+    with h5py.File(root / "8-cartesian/dashboard_trim.h5", "r+") as file:
+        file["DEF"][0, 1] += 1
+    with pytest.raises(ValueError, match="file changed"):
+        read(root, 8, sim, tags)
+
+
+def test_prepare_refuses_unsupported_tag_before_creating_files(tmp_path: Path) -> None:
+    pytest.importorskip("scipy")
+    profile = Path(__file__).resolve().parents[1] / "configs/materials/illustrative_cabin.json"
+    scene = tmp_path / "scene.json"
+    scene.write_text('{"mats_hash":{"carpet":{},"not_a_surface":{}}}', encoding="utf-8")
+    with pytest.raises(ValueError, match="not_a_surface"):
+        SCRIPT["prepare_materials"](scene, profile, tmp_path / "fits", [8])
+    assert not (tmp_path / "fits").exists()
