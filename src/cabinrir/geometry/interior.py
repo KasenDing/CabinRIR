@@ -1,4 +1,4 @@
-"""Cabin air remaining around a dashboard and center console."""
+"""Cabin air around the dashboard, center console and optional B-pillar trim."""
 
 from collections.abc import Iterator
 from itertools import chain
@@ -110,7 +110,7 @@ def build_cabin(
     if occupants and spec.occupants is None:
         raise ValueError("occupants require an occupants section")
     floor = spec.minimum_feature_size_m(c0=c0)
-    shell = _panels(spec.envelope, floor, dash_depth=spec.interior.dash_depth)
+    shell = _panels(spec.envelope, floor, layout=spec.interior)
     return _assemble(
         spec,
         chain(shell, _trim(spec.envelope, spec.interior)),
@@ -118,4 +118,6 @@ def build_cabin(
         c0=c0,
         seats=seats or occupants,
         occupants=occupants,
+        # Match the floor to the short sill edges even without seat cutouts.
+        split_floor=spec.interior.b_pillar_depth is not None,
     )

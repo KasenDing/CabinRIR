@@ -126,3 +126,37 @@ def test_recheck_inputs_before_writing(
     with pytest.raises(FileExistsError):
         export_scene(path, shell, spec=spec, **channels)
     assert path.read_bytes() == b"existing"
+
+
+def test_b_pillar_excludes_receivers_on_both_sides(tmp_path: Path) -> None:
+    spec = load_cabin_spec(VEHICLES / "hatchback.json")
+    assert spec.interior is not None
+    trimmed = replace(spec, interior=replace(spec.interior, b_pillar_depth=0.09))
+    source = [[1.26, 0, 0.74]]
+    # The nominal half-width at this height is about 0.70 m. The new inner
+    # face lies near |Y| = 0.61 m, on both sides of the fixed sill midpoint.
+    mics = [[1.26, -0.655, 0.74], [1.26, 0.655, 0.74]]
+    export_scene(
+        tmp_path / "original.json",
+        build_cabin(spec),
+        spec=spec,
+        source_positions=source,
+        receiver_positions=mics,
+    )
+    cabin = build_cabin(trimmed)
+    for mic in mics:
+        with pytest.raises(ValueError, match="receiver 0 must lie strictly inside"):
+            export_scene(
+                tmp_path / "blocked.json",
+                cabin,
+                spec=trimmed,
+                source_positions=source,
+                receiver_positions=[mic],
+            )
+    export_scene(
+        tmp_path / "inside.json",
+        cabin,
+        spec=trimmed,
+        source_positions=source,
+        receiver_positions=[[1.26, -0.55, 0.74], [1.26, 0.55, 0.74]],
+    )

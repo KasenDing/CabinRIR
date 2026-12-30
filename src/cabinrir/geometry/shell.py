@@ -2,14 +2,15 @@
 
 from collections.abc import Iterator
 from dataclasses import dataclass
-from math import isclose, radians, tan
+from itertools import pairwise
+from math import hypot, isclose, radians, tan
 from pathlib import Path
 
 import cadquery as cq
 import trimesh
 
 from .seats import cut_seats, split_floor_edges
-from .spec import CabinEnvelope, CabinSpec
+from .spec import CabinEnvelope, CabinSpec, InteriorSpec
 from .verify import ShellReport, verify_shell
 
 Point = tuple[float, float, float]
@@ -39,10 +40,35 @@ class CabinShell:
                 output.write(f"f {a + 1} {b + 1} {c + 1}\n")
 
 
+def _pillar_top(roof: list[Section], center: float, width: float) -> tuple[Section, Section]:
+    """Attach to one chord, inserting at most one new station in the roof."""
+
+    def midpoint(i: int) -> float:
+        return (roof[i][1][0] + roof[i + 1][1][0]) / 2
+
+    i = min(range(len(roof) - 1), key=lambda j: abs(midpoint(j) - center))
+    a, b = roof[i : i + 2]
+    x0, y0, z0 = a[1]
+    x1, y1, z1 = b[1]
+    if x1 - x0 < 2 * width:
+        return a, b
+    # Keep the end nearest the row midpoint. Interpolate on the chord so
+    # inserting the new station leaves the faceted roof profile unchanged.
+    rear = center > midpoint(i)
+    t = width / (x1 - x0)
+    if rear:
+        t = 1 - t
+    x, y, z = x0 + t * (x1 - x0), y0 + t * (y1 - y0), z0 + t * (z1 - z0)
+    split = ((x, -y, z), (x, y, z))
+    roof.insert(i + 1, split)
+    return (split, b) if rear else (a, split)
+
+
 def _panels(
-    env: CabinEnvelope, floor: float, *, dash_depth: float = 0.0
+    env: CabinEnvelope, floor: float, *, layout: InteriorSpec | None = None
 ) -> Iterator[tuple[str, list[Point]]]:
     """With a dashboard, leave the firewall and passenger floor to the trim builder."""
+    dash_depth = layout.dash_depth if layout is not None else 0.0
     length, height = env.cabin_length, env.cabin_height
     belt = env.sill_height
     eave = height - env.roof_arch_height
@@ -70,9 +96,32 @@ def _panels(
     # Keep the sill independent of the steep rear glass projection.
     # Match the side glass to the dashboard edge without a second, nearby vertex.
     station = dash_depth or crown / 2
-    if dash_depth and crown - station < floor:
-        raise ValueError("insufficient space between the front sill station and roof crown")
-    sill = [section(x, belt) for x in (0, station, crown, (crown + length) / 2, length)]
+    inset: dict[Section, Section] = {}
+    trim: list[list[Section]] = []
+    if layout is not None and layout.b_pillar_depth is not None:
+        center = (layout.row1_x + layout.row2_x) / 2
+        width, depth = layout.pillar_width, layout.b_pillar_depth
+        # The smallest altitude on the rectangular sill cap is to its diagonal.
+        if width * depth / hypot(width, depth) < floor:
+            raise ValueError(f"B-pillar sill cap below minimum feature size {floor:g} m")
+        footprint = (center - width / 2, center + width / 2)
+        stations = (0, station, *footprint, (center + length) / 2, length)
+        sill = [section(x, belt) for x in stations]
+        top_front, top_rear = _pillar_top(roof, center, width)
+        # Move the side patch inward along Y. Expose both returns and the
+        # sill cap. Its fourth edge meets the shortened headliner directly.
+        outer = [sill[2], sill[3], top_rear, top_front]
+        inner = [((x, -y + depth, z), (x, y - depth, z)) for _, (x, y, z) in outer]
+        if min(2 * right[1] for _, right in inner) < floor:
+            raise ValueError(f"B-pillar separation below minimum feature size {floor:g} m")
+        inset = {top_rear: inner[2], top_front: inner[3]}
+        trim.append(inner)
+        for i, j in ((3, 0), (0, 1), (1, 2)):
+            trim.append([outer[i], outer[j], inner[j], inner[i]])
+    else:
+        if dash_depth and crown - station < floor:
+            raise ValueError("insufficient space between the front sill station and roof crown")
+        sill = [section(x, belt) for x in (0, station, crown, (crown + length) / 2, length)]
     upper = [sill[0], *roof, sill[-1]]
     for i, (a, b) in enumerate(zip(upper, upper[1:])):
         tag = "headliner"
@@ -80,7 +129,10 @@ def _panels(
             tag = "glass_windshield"
         elif i == len(upper) - 2:
             tag = "glass_side_rear"
-        yield tag, [a[1], b[1], b[0], a[0]]
+        if a in inset and b in inset:
+            a, b = inset[a], inset[b]
+        # Split the transverse edges of adjoining panels at both pillar tops.
+        yield tag, [a[1], b[1], *reversed(inset.get(b, ())), b[0], a[0], *inset.get(a, ())]
 
     # Cargo is inside the envelope. Only the step up to the load floor closes
     # part of the cross section, so the air above it remains connected.
@@ -100,10 +152,15 @@ def _panels(
     if not dash_depth:
         yield "dashboard_trim", [*lower[0], *reversed(sill[0])]
     yield "door_panel", [*sill[-1], *reversed(lower[-1])]
-    # Fan from the sill under the crown so each side triangle touches just
-    # one roof edge. Three adjacent roof vertices can form a sliver.
-    panes = [[*sill[:3], roof[0]], [*sill[2:], roof[-1]]]
-    panes.extend([sill[2], b, a] for a, b in zip(roof, roof[1:]))
+    # Fan from the sill so each side triangle touches just one roof edge.
+    # Switch the fan origin across the gap occupied by the pillar.
+    panes = [[*sill[:3], roof[0]], [*sill[-3:], roof[-1]]]
+    anchor = sill[2]
+    for a, b in pairwise(roof):
+        if a in inset and b in inset:
+            anchor = sill[-3]
+        else:
+            panes.append([anchor, b, a])
     wall_top = sill[1:] if dash_depth else sill
     for side in (0, 1):
         wall = [s[side] for s in lower + wall_top[::-1]]
@@ -111,6 +168,9 @@ def _panels(
         for pane in panes:
             glass = [s[side] for s in pane]
             yield "glass_side_rear", glass if side else glass[::-1]
+        for patch in trim:
+            panel = [s[side] for s in patch]
+            yield "door_panel", panel if side else panel[::-1]
 
 
 def _assemble(
@@ -121,13 +181,14 @@ def _assemble(
     c0: float,
     seats: bool = False,
     occupants: bool = False,
+    split_floor: bool = False,
 ) -> CabinShell:
     """Sew the tagged, inward-facing panels and check the mesh against the solid."""
     if type(seed) is not int:
         raise ValueError("seed must be an integer")
     panels = []
     for tag, corners in surfaces:
-        if seats:
+        if seats or split_floor:
             corners = split_floor_edges(corners)
         panel = cq.Face.makeFromWires(cq.Wire.makePolygon(corners, close=True))
         panels.append((tag, panel))

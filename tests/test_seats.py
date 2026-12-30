@@ -207,6 +207,14 @@ def test_seat_tag_validation_and_repeatability() -> None:
         ("hatchback", {"seats_per_row": (3, 3)}, "dashboard_trim"),
         ("hatchback", {"seat_fore_aft_offset": 0.08}, "carpet"),
         ("coupe", {"headrest_height": 0.28}, "glass_side_rear"),
+        # An inward projection of 120 mm leaves only 52 mm to the first seat.
+        ("coupe", {"b_pillar_depth": 0.12}, "door_panel"),
+        # Slide the first seat 90 mm toward the pillar for actual contact.
+        (
+            "coupe",
+            {"b_pillar_depth": 0.14, "seat_fore_aft_offset": (0.09, 0.02, 0, 0)},
+            "door_panel",
+        ),
         (
             "pickup",
             {
