@@ -69,6 +69,21 @@ R  = (Zₙ − Z₀) / (Zₙ + Z₀)
 
 Both methods accept `air=Air(...)`. The illustrative room-air assumptions are density ρ₀ = 1.204 kg/m³, sound speed c₀ = 343 m/s, dynamic viscosity η = 1.81 × 10⁻⁵ Pa·s, Prandtl number Pr = 0.71 and heat capacity ratio γ = 1.4. For a purely resistive surface, `ResistiveMaterial(resistance=...)` takes a positive real *Z*ₙ in Pa·s/m and uses the same reflection law.
 
+#### Specular pressure gain at oblique incidence
+
+`MaterialSpec.specular_gain(f_hz, incidence_cosine=μ, air=Air())` returns one complex pressure gain per frequency for a single reflection. For an incoming unit propagation direction **d** and the unit mesh normal **n** pointing into the cabin, μ = −**d** · **n** = cos θ. Normal incidence gives μ = 1. The method requires 0 < μ ≤ 1 and rejects exact grazing. The model's frequency and passivity checks still apply.
+
+Under **local reaction**, the surface retains its normal-incidence impedance *Z*ₙ at every angle. The incident plane wave has normal velocity μ times its pressure divided by *Z*₀. The reflected wave has the opposite normal velocity sign. Combining the pressures and velocities at the boundary gives
+
+```text
+Rθ = (μ Zₙ − Z₀) / (μ Zₙ + Z₀)
+G  = sqrt(1 − s) Rθ
+```
+
+The method returns *G*, retaining reflection phase. The scattering coefficient *s* diverts a fraction of **reflected energy**. The incident energy splits into absorption 1 − |Rθ|², diffuse reflection *s*|Rθ|² and specular reflection |G|². For example, a resistance equal to *Z*₀ gives zero reflection at normal incidence and *R*θ = −1/3 at μ = 0.5.
+
+This approximation omits propagation along the surface and angle-dependent wave motion inside the layer. It supplies no diffuse field, propagation delay or spreading loss. The [analytical tests](../../tests/test_specular_gain.py) check phase and energy partition on synthetic boundaries.
+
 ### 3.3 Equivalent fluids
 
 **Miki.** With *X* = 1000 *f* / σ, the [APMR transcription](https://apmr.matelys.com/PropagationModels/MotionlessSkeleton/DelanyBazleyMikiModel.html) of Y. Miki (1990), [Acoustical properties of porous materials – Modifications of Delany-Bazley models](https://doi.org/10.1250/ast.11.19), gives

@@ -59,6 +59,11 @@ class _Boundary(_PositiveParameters, ABC):
 
     def surface_impedance(self, f_hz: ArrayLike, *, air: Air = Air()) -> NDArray[np.complex128]:
         """Return pressure divided by particle velocity into the material (Pa·s/m)."""
+        # NumPy would promote True to 1 Hz in a mixed sequence.
+        if isinstance(f_hz, (list, tuple)) and any(isinstance(f, (bool, np.bool_)) for f in f_hz):
+            raise ValueError("f_hz must contain real frequencies, excluding booleans")
+        if np.ma.isMaskedArray(f_hz):
+            raise ValueError("f_hz must contain unmasked frequencies")
         f = np.asarray(f_hz)
         if f.ndim != 1 or not f.size or f.dtype.kind not in "iuf":
             raise ValueError("f_hz must be a nonempty vector of real frequencies in Hz")
