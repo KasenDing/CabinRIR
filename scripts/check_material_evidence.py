@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from cabinrir.materials import JCALModel, JCAModel, load_material_profile
+from cabinrir.materials import JCALModel, JCAModel, LimpMembrane, load_material_profile
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "configs/materials/illustrative_cabin.json"
 
@@ -26,6 +26,24 @@ def panel_comparison() -> str:
     ):
         alpha = model.absorption([1000, 2000, 4000])
         rows.append(f"| {label} | " + " | ".join(f"{x:.4f}" for x in alpha) + " |")
+    return "\n".join(rows)
+
+
+def facing_comparison() -> str:
+    """Compare Table 2 of Li et al. with the synthetic mass in the model checks."""
+    seat = load_material_profile(EXAMPLE).surfaces["seat_leather"].model
+    rows = [
+        "| Facing | Mass (kg/m²) | 250 Hz | 500 Hz | 1 kHz |",
+        "| --- | ---: | ---: | ---: | ---: |",
+    ]
+    for label, model in (
+        ("Synthetic check", LimpMembrane(0.5, seat.backing)),
+        ("PVC foam", seat),
+        ("CF/PVC foam", LimpMembrane(773 / 1000, seat.backing)),
+    ):
+        alpha = model.absorption([250, 500, 1000])
+        values = " | ".join(f"{x:.4f}" for x in alpha)
+        rows.append(f"| {label} | {model.surface_mass:.3f} | {values} |")
     return "\n".join(rows)
 
 
@@ -56,6 +74,7 @@ if __name__ == "__main__":
     parser.add_argument("--jute-csv", type=Path, help="numeric S1 Data cells A3:D2878, no headers")
     args = parser.parse_args()
     print(panel_comparison())
+    print("\n" + facing_comparison())
     if args.jute_csv:
         try:
             print("\n" + jute_comparison(args.jute_csv))

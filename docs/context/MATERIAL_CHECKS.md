@@ -1,6 +1,6 @@
-# Porous layers and headliner assemblies
+# Material evidence for cabin surfaces
 
-The [material example](../../configs/materials/illustrative_cabin.json) treats the roof lining as a single rigid-backed polyester panel. The checks below compare the layer assumptions with roof and floor constructions, and our JCA calculation with a published jute felt spectrum.
+The [material example](../../configs/materials/illustrative_cabin.json) uses published inputs for individual layers. These checks compare the model assumptions with roof and floor constructions, isolate the effect of [seat facing mass](#automotive-synthetic-leather) and compare a JCA calculation with a published jute felt spectrum.
 
 ## One polyester panel, two orientations
 
@@ -41,6 +41,22 @@ The ASTM E1050 / ISO 10534-2 tube results for HL1, HL2 and HL3 at 1 kHz were 0.3
 T. K. John (2008), [*Design & Analysis of Acoustically Improved Vehicle Floor Carpets*](https://doi.org/10.25439/rmt.27351066), Chapter 8, Sections 2–4, Table 8.1 and Figure 8.5. The production mat measured 8.71 mm thick. Prototype C3 (Model 1) combined polyethylene-backed tufting, a P830N airflow resistance layer and nominal 7 mm PT1 open-cell foam with scrim. The laminated mat measured 11.94 mm after shrinkage.
 
 At 1 kHz the normal-incidence tube curves read roughly 0.10 for the production mat and 0.35 for the prototype. These are visual estimates from Figure 8.5. The separate in-car noise tests cannot establish installed surface impedance. The example uses 30 mm of polyurethane alone, with no facing or resistance layer. Neither mat supports treating that construction as a verified automotive floor.
+
+## Automotive synthetic leather
+
+Hongfu Li, Ying Wu, Lingyan Wu, Changwei Cui and Kangmin Niu (2024), [*Innovative CF/PVC Foam Applicated for Automotive Synthetic Leather with High-Performance and Reduced VOC Emissions*](https://doi.org/10.3390/ma17051076), Sections 2.4 and 3.3.1, [Table 2](https://pmc.ncbi.nlm.nih.gov/articles/PMC10934881/#materials-17-01076-t002). The two average areal densities are 765 g/m² for the PVC foam construction and 773 g/m² for the carbon-fiber reinforced variant. The separate 800 ± 80 g/m² specification gives a manufacturing requirement. The two averages alone cannot define a sampling distribution.
+
+Each mass covers the **complete facing**. The construction includes surface film, foamed PVC, base fabric and a polyurethane finish. The 0.3 mm sheet thickness precedes foaming. The seat cushion is a separate layer.
+
+The [example profile](../../configs/materials/illustrative_cabin.json) uses the first column's mass, divided by 1000 to obtain kg/m². To isolate the effect of mass, the [comparison script](../../scripts/check_material_evidence.py) holds the synthetic 80 mm Miki cushion (σ = 16,000 Pa·s/m²) fixed. It predicts normal-incidence absorption under the [impervious limp sheet assumption](../specs/material_impedance_spec.md#35-impervious-limp-membrane-over-a-porous-layer). The first row reproduces the earlier synthetic check.
+
+| Facing | Mass (kg/m²) | 250 Hz | 500 Hz | 1 kHz |
+| --- | ---: | ---: | ---: | ---: |
+| Synthetic check | 0.500 | 0.9966 | 0.3498 | 0.1019 |
+| PVC foam | 0.765 | 0.8333 | 0.1604 | 0.0447 |
+| CF/PVC foam | 0.773 | 0.8243 | 0.1571 | 0.0438 |
+
+The study reports no installed-seat acoustic impedance or permeability test. Sealing, tension, stiffness, perforations and cushion properties remain unverified. Use the table for **model sensitivity** only. An installed seat or natural leather needs its own evidence.
 
 ## Jute felt against a measured spectrum
 

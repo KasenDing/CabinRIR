@@ -10,10 +10,15 @@
       "reference": "Chi Cai, Yasi Duan, Tianjin Wang, An Wang, Xiao Wang, Yuanyuan Shi, Xikang Xiao and Yizhe Huang (2026). Design and Validation of a PU–Six-Cavity Helmholtz Metamaterial Composite Acoustic Package for Broadband Noise Reduction in Commercial Vehicle Cabs. Table 1 and Section 2.3. https://doi.org/10.3390/ma19163490",
       "conditions": "Commercial cab PU acoustic package inputs. This example uses the foam alone over a rigid floor, without the resonator or a separate carpet facing."
     },
+    "pvc_facing": {
+      "kind": "literature",
+      "reference": "Hongfu Li, Ying Wu, Lingyan Wu, Changwei Cui and Kangmin Niu (2024). Innovative CF/PVC Foam Applicated for Automotive Synthetic Leather with High-Performance and Reduced VOC Emissions. Section 2.4 and Table 2, PVC foam column. https://doi.org/10.3390/ma17051076",
+      "conditions": "Average areal mass of the complete synthetic leather facing, including base fabric. An impervious limp sheet in contact with seat foam is an illustrative assumption. Installed acoustic impedance and leakage were not measured."
+    },
     "trim": {
       "kind": "illustrative",
       "reference": "CabinRIR material specification, Sections 3.1 and 3.5 and the profile example",
-      "conditions": "Synthetic normal-incidence examples for seat foam, impervious facing, resistive surfaces and a clothing layer on a rigid body."
+      "conditions": "Synthetic normal-incidence examples for seat foam, resistive surfaces and a clothing layer on a rigid body."
     },
     "car_simulation": {
       "kind": "literature",
@@ -48,10 +53,11 @@
     "seat_leather": {
       "model": {
         "type": "limp_membrane",
-        "surface_mass": 0.5,
+        "surface_mass": 0.765,
         "backing": {"type": "miki", "flow_resistivity": 16000, "thickness": 0.08}
       },
-      "model_source": "trim",
+      "model_source": "pvc_facing",
+      "backing_source": "trim",
       "scattering": 0.1,
       "scattering_source": "car_simulation"
     },

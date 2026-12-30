@@ -41,3 +41,11 @@ def test_jute_columns_and_frequency_grid(tmp_path: Path) -> None:
         np.savetxt(path, data, delimiter=",")
         with pytest.raises(ValueError, match="absorption"):
             SCRIPT["jute_comparison"](path)
+
+
+def test_facing_mass_sensitivity() -> None:
+    table = SCRIPT["facing_comparison"]()
+    assert "0.500 | 0.9966 | 0.3498 | 0.1019" in table
+    assert "0.765 | 0.8333 | 0.1604 | 0.0447" in table
+    assert "0.773 | 0.8243 | 0.1571 | 0.0438" in table
+    assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
