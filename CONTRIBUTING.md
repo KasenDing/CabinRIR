@@ -99,7 +99,7 @@ python -m pip install -e ".[dev,solvers-cpu]"
 python -m pytest tests/test_pra_adapter.py
 python -m pip install -e ".[dev,geometry,solvers-cpu,calibration]"
 python -m pytest tests/test_echo_filter.py tests/test_echo_replay.py
-python -m pytest tests/test_cpu_cabin.py tests/test_beamforming.py tests/test_shoebox.py tests/test_driving_noise.py tests/test_wave_steering.py
+python -m pytest tests/test_cpu_cabin.py tests/test_beamforming.py tests/test_shoebox.py tests/test_driving_noise.py tests/test_wave_steering.py tests/test_steering_overlap.py
 ```
 
 The [echo comparison](docs/context/ECHO_REPLAY.md) uses local speech files and measured impulse responses. Its tests use synthetic data only.

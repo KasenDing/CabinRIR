@@ -24,6 +24,7 @@ from download_mcvampire import ARCHIVE, CREDIT, verify_archive
 from cabinrir.calibration.mcvampire import SAMPLE_RATE_HZ, iter_responses
 
 if TYPE_CHECKING:
+    from _steering_overlap import Overlap
     from compare_measured_early import Experiment, SeatedMPV
 
     from cabinrir.solvers.pffdtd_adapter import WaveBandResponse
@@ -87,7 +88,60 @@ def run_grid(
     return forward, reverse
 
 
-def compare(archive: ZipFile, trial: Path, grids: list[int]) -> str:
+def early_pairs(mpv: SeatedMPV, data: Experiment) -> dict[int, tuple[Real, Real]]:
+    """Render both rates and independently exchange source and microphone one."""
+    from cabinrir.rendering import early_impulses
+
+    shift, _, original = data.runs[0]
+    sources = data.sources + shift
+    mics = data.microphones + shift
+    pairs = {}
+    for rate in (16_000, 48_000):
+        settings = dict(
+            spec=mpv.spec, profile=mpv.profile, air=mpv.air, sample_rate_hz=rate, max_order=2
+        )
+        forward = (
+            original
+            if rate == original.sample_rate_hz
+            else early_impulses(
+                mpv.shell, source_positions=sources, receiver_positions=mics, **settings
+            )
+        )
+        reverse = early_impulses(
+            mpv.shell, source_positions=mics[:1], receiver_positions=sources, **settings
+        )
+        for response in (forward, reverse):
+            lo, hi = response.passband_hz
+            if response.latency_s != 0.015 or lo > 1200 or hi < 4000:
+                raise ValueError("early paths need 15 ms latency and 1200–4000 Hz coverage")
+        a, b = forward.samples, reverse.samples.swapaxes(0, 1)
+        reciprocity(a, b)
+        pairs[rate] = a, b
+    return pairs
+
+
+def cross(
+    wave: Real, back: Real, early: tuple[Real, Real], rate: int
+) -> tuple[Real, float, Overlap]:
+    """Cross the forward pressure and the M1 check on their shared emission clock."""
+    from _steering_overlap import overlap
+
+    from cabinrir.solvers.crossover import combine_bands
+
+    def combine(low: Real, high: Real) -> Real:
+        samples, latency = combine_bands(
+            low, high, sample_rate_hz=rate, crossover_hz=1500, wave_delay_samples=0
+        )
+        if latency != round(0.008 * rate) or samples.shape[-1] != round(0.096 * rate):
+            raise ValueError("expected the full 96 ms record with 8 ms crossover latency")
+        return samples
+
+    samples = combine(wave, early[0])
+    error = reciprocity(samples, combine(back, early[1]))
+    return samples, error, overlap(wave, early[0], samples, rate)
+
+
+def compare(archive: ZipFile, trial: Path, grids: list[int], *, hybrid: bool = False) -> str:
     from compare_measured_early import experiment, seated_mpv
 
     from cabinrir.materials import Air
@@ -95,32 +149,54 @@ def compare(archive: ZipFile, trial: Path, grids: list[int]) -> str:
 
     mpv = seated_mpv(Air(c0=C0))
     data = experiment(iter_responses(archive), drops_m=(0.06,), mpv=mpv)
-    measured = band(data.raw, SAMPLE_RATE_HZ)
+    method = "Hybrid" if hybrid else "Wave"
+    transform = spectrum if hybrid else band
+    measured = transform(data.raw, SAMPLE_RATE_HZ)
+    pairs = early_pairs(mpv, data) if hybrid else {}
     controls = steering_models(data, placement=0)
-    scores = {name: evaluate(a[..., COMMON], measured) for name, a in controls.items()}
+    scores = {
+        name: evaluate(a if hybrid else a[..., COMMON], measured) for name, a in controls.items()
+    }
     references = {name: scores[name][1] for name in ("Nearest", "Free", "Box", "MPV")}
     lines = [
-        f"Mic 1 height {data.runs[0][0][2]:.2f} m, {C0} m/s, 500–1800 Hz.",
+        f"Mic 1 height {data.runs[0][0][2]:.2f} m, {C0} m/s, 500–{4000 if hybrid else 1800} Hz.",
         "",
         "| Cartesian PPW | Max final energy fraction | Max relative M1 L2 error "
         "(native, 16, 48 kHz) | Max absolute ΔSIR change across clocks (dB) |",
         "| ---: | ---: | --- | ---: |",
     ]
     paired = [
-        "| PPW | Wave at 16 kHz minus | Median (dB) | Max absolute (dB) "
+        f"| PPW | {method} at 16 kHz minus | Median (dB) | Max absolute (dB) "
         "| Better | By target seat (dB) |",
         "| ---: | --- | ---: | ---: | ---: | --- |",
     ]
+    diagnostics = [
+        "| PPW | Rate (Hz) | Hybrid M1 error | Channel min (dB) | Array min (dB) "
+        "| Array step (dB) | Steering step (°) | Worst channel |",
+        "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
+    ]
     for ppw in grids:
         forward, reverse = run_grid(mpv, data, trial, ppw)
+        if hybrid and (
+            any(r.latency_s != 0.015 for r in (forward, reverse))
+            or forward.passband_hz != reverse.passband_hz
+        ):
+            raise ValueError("need matching wave passbands and 15 ms latency")
         energy = max(forward.energy_fraction.max(), reverse.energy_fraction.max())
         errors = [reciprocity(forward.native_samples, reverse.native_samples)]
         changes = {}
         for rate in (16_000, 48_000):
             samples = forward.at_rate(rate)
-            errors.append(reciprocity(samples, reverse.at_rate(rate)))
-            target, changes[rate] = evaluate(band(samples, rate), measured)
-            scores[f"Wave {ppw} at {rate // 1000} kHz"] = (target, changes[rate])
+            back = reverse.at_rate(rate)
+            errors.append(reciprocity(samples, back))
+            if hybrid:
+                samples, error, check = cross(samples, back, pairs[rate], rate)
+                levels = " | ".join(f"{v:.4f}" for v in check[:4])
+                diagnostics.append(
+                    f"| {ppw} | {rate} | {error:.3e} | {levels} | {check.worst_channel} |"
+                )
+            target, changes[rate] = evaluate(transform(samples, rate), measured)
+            scores[f"{method} {ppw} at {rate // 1000} kHz"] = (target, changes[rate])
         delta = changes[16_000]
         clock = np.max(abs(delta - changes[48_000]))
         residuals = ", ".join(f"{e:.2e}" for e in errors)
@@ -132,8 +208,10 @@ def compare(archive: ZipFile, trial: Path, grids: list[int]) -> str:
                 f"| {ppw} | {name} | {np.median(diff):+.2f} | {abs(diff).max():.2f} "
                 f"| {improvements(diff)}/{diff.size} | {seats} |"
             )
-        references[f"Wave {ppw} at 16 kHz"] = delta
+        references[f"{method} {ppw} at 16 kHz"] = delta
 
+    if hybrid:
+        lines.extend(["", *diagnostics])
     lines.extend(
         [
             "",
@@ -160,6 +238,11 @@ def main(argv: list[str] | None = None) -> None:
         default=[10],
         help="Cartesian resolutions, nine excitations per grid (default 10)",
     )
+    parser.add_argument(
+        "--hybrid",
+        action="store_true",
+        help="cross wave and early pressure at 1500 Hz and score 500–4000 Hz",
+    )
     args = parser.parse_args(argv)
     trial = os.environ.get("CABINRIR_PFFDTD_TRIAL")
     if not trial:
@@ -167,7 +250,7 @@ def main(argv: list[str] | None = None) -> None:
     try:
         verify_archive(args.archive)
         with ZipFile(args.archive) as archive:
-            report = compare(archive, Path(trial), sorted(set(args.ppw)))
+            report = compare(archive, Path(trial), sorted(set(args.ppw)), hybrid=args.hybrid)
     except (OSError, ValueError, BadZipFile, RuntimeError) as exc:
         parser.error(str(exc))
     print(f"Derived from In-Car McVAMPIRE V1.0 by {CREDIT}")

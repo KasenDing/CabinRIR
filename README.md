@@ -27,7 +27,7 @@
 
 ## Quickstart
 
-Validate JSON configurations for six vehicle classes with Python 3.10+ and the standard library. Optional extras add YAML input, cabin meshes, acoustic boundary models and a [CPU ray-tracing example](#simulate-two-microphones-on-cpu). Hybrid wave and ray simulation remains planned.
+Validate JSON configurations for six vehicle classes with Python 3.10+ and the standard library. Optional extras add YAML input, cabin meshes, acoustic boundary models and a [CPU ray-tracing example](#simulate-two-microphones-on-cpu). An [experimental crossover](docs/context/BEAMFORMING.md#wave-and-early-steering-through-the-crossover) combines wave and early reflection models for a steering comparison. Full-band hybrid simulation remains planned.
 
 From the repository root, create a virtual environment and run the [minimal sedan example](configs/examples/sedan_envelope.json).
 

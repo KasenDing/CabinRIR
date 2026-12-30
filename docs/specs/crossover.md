@@ -105,6 +105,10 @@ The [script](../../scripts/_floor_crossover.py) also prints each rate, method, d
 
 For these two probes the regression limits are 0.25 for complex error, 2.1 dB and 0.18 rad for absolute errors, 0.2 dB and 0.015 rad for steps, and 0.01 for the full reverse waveform error. The [offline tests](../../tests/test_floor_crossover.py) recover injected ±6 µs clock offsets on exact rigid images. None of these checks establishes a vehicle tolerance or reconstructs the unrecorded resistive tail.
 
+## Apply the crossover to an array
+
+The [measured steering comparison](../context/BEAMFORMING.md#wave-and-early-steering-through-the-crossover) combines wave pressure with early paths through two reflections. It keeps all 96 ms of the result at each output rate and checks cancellation on each microphone and across the array. On the seated MPV, microphone 4 shows over 20 dB of cancellation near 1443 Hz on both grids. The array norm alone misses that reduction. The experiment leaves full-band calibration and emission-aligned export open.
+
 ## Estimate a common delay
 
 Supply two isolated 1-D broadband references of equal length with the same time origin. A positive result means the wave reference arrives later. The estimator evaluates the cross-spectrum `W · conj(R)` in 0.8–1.2 times the crossover frequency. For a pure delay *d* samples the unwrapped phase has slope −*d* against angular frequency in radians per sample. A least-squares line gives the estimate. Scaling each reference to unit peak before the FFT protects the phase calculation at extreme input levels.
