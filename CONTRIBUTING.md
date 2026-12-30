@@ -53,7 +53,7 @@ For [passive wave boundaries](docs/specs/pffdtd_boundary.md), check the discrete
 
 ```bash
 python -m pip install -e ".[dev,calibration,rir]"
-python -m pytest tests/test_pffdtd_boundary.py tests/test_pffdtd_profile.py tests/test_pffdtd_reference.py
+python -m pytest tests/test_pffdtd_boundary.py tests/test_pffdtd_profile.py tests/test_pffdtd_reference.py tests/test_wave_signal.py
 ```
 
 For [microphone rendering](docs/specs/rendering.md), run the synthetic multi-source checks.

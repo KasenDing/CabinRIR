@@ -17,7 +17,8 @@ from cabinrir.geometry import load_cabin_spec
 from cabinrir.geometry.interior import build_cabin
 from cabinrir.geometry.shell import build_shell
 from cabinrir.materials import load_material_profile
-from cabinrir.solvers.pffdtd_adapter import simulate_burst
+from cabinrir.solvers import _wave_signal as wave
+from cabinrir.solvers.pffdtd_adapter import simulate_burst, simulate_wave_band
 
 ROOT = Path(__file__).resolve().parents[1]
 TRIAL = Path(os.environ["CABINRIR_PFFDTD_TRIAL"])
@@ -92,3 +93,46 @@ def test_direct_burst_before_reflections(ppw: int, fcc: bool, expected: list[flo
         errors.append(np.linalg.norm(trace[gate] - reference) / np.linalg.norm(reference))
     # Regression values on these grids, not an acoustic accuracy requirement.
     np.testing.assert_allclose(errors, expected, rtol=0, atol=1e-4)
+
+
+@pytest.mark.parametrize("fcc", [False, True])
+def test_wave_band(fcc: bool) -> None:
+    spec = load_cabin_spec(ROOT / "configs/vehicles/hatchback.json")
+    shell = build_cabin(spec, occupants=True, c0=343.2)
+    settings = dict(
+        **SETTINGS,
+        spec=spec,
+        fcc=fcc,
+        source_positions=[[0.81, -0.05, 0.77]],
+        receiver_positions=[[1.24, 0.045, 0.86], [1.15, -0.035, 0.70]],
+    )
+    forward = simulate_wave_band(shell, **settings)
+    reverse = simulate_wave_band(shell, direction="reciprocal", **settings)
+    assert forward.direction == "forward" and reverse.direction == "reciprocal"
+    assert forward.native_time_step_s == reverse.native_time_step_s
+    assert forward.energy_fraction.shape == (1,) and reverse.energy_fraction.shape == (2,)
+    print(f"Post-drive fractions {forward.energy_fraction}, {reverse.energy_fraction}")
+    for rate in (16000, 48000):
+        traces = forward.at_rate(rate)
+        assert traces.shape == (1, 2, round(0.080 * rate))
+        error = np.linalg.norm(traces - reverse.at_rate(rate), axis=-1)
+        relative = error / np.linalg.norm(traces, axis=-1)
+        print(f"{rate} Hz maximum relative error {relative.max():.6g}")
+        assert relative.max() < 0.01
+    # At common instants, digital impulse weights scale with the sample interval.
+    np.testing.assert_allclose(forward.at_rate(16000), 3 * traces[..., ::3], atol=1e-13, rtol=0)
+
+    # Check timing and absolute scaling against the earlier burst on the same grid.
+    # For a causal linear system (H * band) * burst == (H * burst) * band.
+    burst = simulate_burst(shell, **settings)
+    dt = burst.time_step_s
+    assert dt == forward.native_time_step_s
+    count = burst.samples.shape[-1]
+    t = np.arange(count) * dt
+    drive = np.where(t < 0.006, np.sin(np.pi * t / 0.006) ** 4, 0) * np.sin(2000 * np.pi * t)
+    for x, y in zip(forward.native_samples[0], burst.samples[0], strict=True):
+        a = np.convolve(x, drive)[:count]
+        b = np.convolve(y, wave.drive(dt))[:count]
+        difference = np.linalg.norm(a - b) / np.linalg.norm(b)
+        print(f"Burst consistency {difference:.6g}")
+        assert difference < 1e-9

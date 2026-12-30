@@ -171,6 +171,36 @@ print(result.time_step_s, result.energy_fraction)  # one energy ratio per excita
 - Each point must be farther from the mesh than (√3 + 1) *h* on Cartesian or (2√3 + √2) *h* on FCC. A source and receiver may not share a nonzero interpolation node. The worker checks for nonzero exterior boundary values in the final two states in addition to checking global energy. This can detect some leaks. It cannot prove closure.
 - Each trace begins at time zero, with native sample period `time_step_s` in seconds. It includes a 6 ms drive and stops after approximately 26 ms. The amplitude follows the solver's scalar source convention. Do not label this burst an impulse response, use it as calibrated pressure in Pa or pass it to the full-band crossover.
 
+### Run a band-limited impulse
+
+Use [`simulate_wave_band`](../../src/cabinrir/solvers/pffdtd_adapter.py) with the same shell, trial directory, positions and optional grid controls as `simulate_burst`. One native simulation supplies both output rates. This example uses the first source and both receivers from the point batch.
+
+```python
+from cabinrir.solvers.pffdtd_adapter import simulate_wave_band
+
+band = simulate_wave_band(
+    shell,
+    spec=spec,
+    profile=load_material_profile("configs/materials/illustrative_cabin.json"),
+    source_positions=[[0.81, -0.05, 0.77]],
+    receiver_positions=[[1.24, 0.045, 0.86], [1.15, -0.035, 0.70]],
+    python_executable=trial / "env/bin/python",
+    pffdtd_root=trial / "pffdtd",
+)
+assert band.direction == "forward"
+assert band.passband_hz == (400, 1800) and band.latency_s == 0.015
+assert band.at_rate(16000).shape == (1, 2, 1280)
+assert band.at_rate(48000).shape == (1, 2, 3840)
+```
+
+**Time and level.** The [drive](../../src/cabinrir/solvers/_wave_signal.py) is a 30 ms digital filter with a 15 ms delay. Subtract two unit-DC low-pass filters at 1900 and 300 Hz, both Kaiser-windowed with β = 8.6. Evaluate the center at exactly 15 ms even when it falls between native ticks. The resulting impulse has approximately unit magnitude from 400 to 1800 Hz and suppresses excitation outside the 200–2000 Hz boundary fit. Preserve the [upstream source weights](https://github.com/bsxfun/pffdtd/blob/aa319f6c86517cb95aabfae8656277da62c3ead5/python/fdtd/sim_comms.py#L63-L104), including interpolation and cell volume. For a free path of length *r* the target in that band is the [point transfer](rendering.md#check-a-direct-path) in 1/m multiplied by exp(−2πi *f* × 0.015). There is no microphone sensitivity or Pa calibration.
+
+**Output clock.** `native_samples` includes 1.5 ms of extra simulation after 80 ms. `native_time_step_s` gives the native sample spacing. A symmetric 4 kHz windowed sinc uses that lookahead and zero field before launch. Each output phase has unit interpolation gain. Digital impulse weights also include their sampling interval, so multiply interpolated values by Δ*t*<sub>out</sub> / Δ*t*<sub>native</sub>. The 16 kHz samples equal three times the 48 kHz weights at common instants. A unit peak normalization would change relative levels across paths.
+
+**Limits.** Each 80 ms result includes the drive latency (240 or 720 samples), physical travel time and part of the decay. `energy_fraction` compares final grid energy including the lookahead with the first post-drive value. A short capture can truncate late energy. This passband covers the 1200–1800 Hz alignment interval of a [1500 Hz crossover](crossover.md). It does not resolve low cabin modes below 400 Hz. Keep the latency explicit and the samples separate from emission-aligned, full-band HDF5 output.
+
+The [offline tests](../../tests/test_wave_signal.py) use all six native clocks. They compare the complex drive with a pure delay and check rejection outside the fit on a 131072-point FFT grid. Six synthetic direct paths per clock preserve gain and fractional output delay to within 10⁻⁴ relative complex error at the passband bins. A separate synthetic impulse pair exercises alignment and coherent reconstruction in the crossover interval at both rates. These checks isolate the filters from grid dispersion.
+
 ### Reproduce the physical checks
 
 With the same environment variable set and the `dev` extra installed, run `python -m pytest -qs tests/test_pffdtd_external.py`. By default the [external checks](../../tests/test_pffdtd_external.py) are skipped. The [offline tests](../../tests/test_pffdtd_adapter.py) use a synthetic worker output to exercise direction selection and reject malformed responses.
@@ -189,3 +219,12 @@ To check the propagation independently of reciprocity, the second test uses one 
 | FCC, 12 PPW | 4.03% | 5.63% |
 
 These errors describe only the leading part of this burst at these points. They include source and monitor interpolation as well as propagation. The regression values track the pinned implementation. Both paths improved from 8 to 12 PPW on both grids. The shorter Cartesian path worsened at 10 PPW, and the longer FCC path worsened from 10 to 12 PPW. These checks do not establish convergence or phase accuracy for a hybrid crossover.
+
+For the band-limited impulse, run just `python -m pytest -qs tests/test_pffdtd_external.py -k wave_band` with the external environment configured. The occupied hatchback example above uses 8 PPW. For each grid, drive the source once and the receivers separately, then repeat the forward run with the 1 kHz burst. Use the first 26 ms of both convolutions to check that changing the drive preserves the same linear system. Convolve the band response with the burst drive, and the burst response with the band drive. Compare without a scale or time fit.
+
+| Grid | Largest relative reciprocal error at 16 and 48 kHz | Largest relative convolution difference | Largest post-drive energy fraction for the band |
+| --- | ---: | ---: | ---: |
+| Cartesian | 1.93 × 10⁻¹⁴ | 8.34 × 10⁻¹⁶ | 5.18 × 10⁻⁵ |
+| FCC | 1.60 × 10⁻¹⁴ | 1.20 × 10⁻¹⁵ | 1.35 × 10⁻⁴ |
+
+These binary64 results test numerical symmetry and agreement with the burst on the same grid. A shared level error or grid dispersion can survive both checks. The [grid sensitivity](#grid-sensitivity) and direct-arrival comparisons still apply.

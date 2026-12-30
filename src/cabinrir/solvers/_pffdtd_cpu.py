@@ -14,6 +14,12 @@ from typing import Any
 
 import numpy as np
 
+if __package__:
+    from . import _wave_signal as wave
+else:
+    # The isolated interpreter executes this file directly, without CabinRIR installed.
+    import _wave_signal as wave
+
 C0 = 343.2  # m/s, the one reference experiment at 20 °C
 FMAX = 2000
 BAND = (200, FMAX)
@@ -177,6 +183,7 @@ def simulate(
     materials: dict[str, np.ndarray],
     *,
     reciprocal: bool,
+    wave_band: bool = False,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Run one excitation per row and retain the raw monitor order."""
     import numba
@@ -198,11 +205,16 @@ def simulate(
         ids = np.concatenate((com.in_ixyz, com.out_ixyz.ravel()))
         if np.intersect1d(ids, scene.bn_ixyz).size:
             raise ValueError("interpolation stencil touches a boundary node")
-        com.prepare_source_signals(DURATION, sig_type="impulse")
-        t = com.Ts * np.arange(com.in_sigs.shape[1])
-        pulse = np.where(t < DRIVE, np.sin(np.pi * t / DRIVE) ** 4, 0) * np.sin(2000 * np.pi * t)
+        duration = wave.OUTPUT_S + wave.LOOKAHEAD_S if wave_band else DURATION
+        com.prepare_source_signals(duration, sig_type="impulse")
+        if wave_band:
+            pulse = wave.drive(com.Ts)
+        else:
+            t = com.Ts * np.arange(com.in_sigs.shape[1])
+            t = t[t < DRIVE]
+            pulse = np.sin(np.pi * t / DRIVE) ** 4 * np.sin(2000 * np.pi * t)
         # Preserve the solver's cell volume and source interpolation factors.
-        com.in_sigs = com.in_sigs[:, :1] * pulse[None, :]
+        com.in_sigs[:, : pulse.size] = com.in_sigs[:, :1] * pulse[None, :]
         com.save()
         eng = SimEngine(Path.cwd(), energy_on=True, nthreads=min(2, numba.config.NUMBA_NUM_THREADS))
         eng.load_h5_data()
@@ -216,7 +228,7 @@ def simulate(
         eng.run_all(nsteps=1)
         if np.any(eng.u0.flat[eng.bna_ixyz]) or np.any(eng.u1.flat[eng.bna_ixyz]):
             raise ValueError("nonzero field on the exterior grid boundary at the end of the run")
-        fractions.append(check_energy(eng.H_tot, eng.E_lost, eng.E_in, np.count_nonzero(t < DRIVE)))
+        fractions.append(check_energy(eng.H_tot, eng.E_lost, eng.E_in, pulse.size))
         samples = eng.u_out[eng.out_reorder].reshape(len(receivers), 8, -1)
         signals.append(np.einsum("ri,rit->rt", eng.out_alpha, samples))
     return np.stack(signals), np.array(fractions)
@@ -306,6 +318,7 @@ def main() -> None:
     parser.add_argument("--ppw", type=int, required=True, choices=[8, 10, 12])
     parser.add_argument("--fcc", action="store_true")
     parser.add_argument("--reciprocal", action="store_true")
+    parser.add_argument("--wave-band", action="store_true")
     args = parser.parse_args()
     if not __debug__:
         parser.error("PFFDTD requires Python assertions")
@@ -314,7 +327,14 @@ def main() -> None:
         room = read_scene(path)
         grid, scene, matrices, dt = voxelize(room, args.ppw, args.fcc, fits)
         samples, fractions = simulate(
-            room, grid, scene, args.ppw, args.fcc, matrices, reciprocal=args.reciprocal
+            room,
+            grid,
+            scene,
+            args.ppw,
+            args.fcc,
+            matrices,
+            reciprocal=args.reciprocal,
+            wave_band=args.wave_band,
         )
     with Path("response.npz").open("xb") as stream:
         np.savez(
