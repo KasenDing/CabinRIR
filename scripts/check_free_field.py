@@ -13,13 +13,19 @@ from cabinrir.solvers import _pffdtd_cpu as cpu
 
 DURATION = 0.0035
 FREQUENCIES = np.arange(400, 1801, 12.5)
+SIGMA_S = 0.00016
+SUPPORT_S = 12 * SIGMA_S
+
+
+def gaussian(t: np.ndarray) -> np.ndarray:
+    """Evaluate the causal pulse before normalizing on the excitation clock."""
+    x = np.exp(-0.5 * (t / SIGMA_S - 6) ** 2)
+    return np.where((0 <= t) & (t <= SUPPORT_S), x, 0.0)
 
 
 def pulse(t: np.ndarray) -> np.ndarray:
     """A unit-sum Gaussian of finite support on the native clock."""
-    sigma = 0.00016
-    x = np.exp(-0.5 * (t / sigma - 6) ** 2)
-    x[t > 12 * sigma] = 0
+    x = gaussian(t)
     return x / x.sum()
 
 
@@ -89,17 +95,32 @@ def write_air(grid: Any, fcc: bool) -> SimpleNamespace:
     return SimpleNamespace(bn_ixyz=ids)
 
 
-def record(grid: Any, com: Any, x: np.ndarray, ppw: int, fcc: bool) -> np.ndarray:
-    """Run one Gaussian excitation with no dissipative interior materials."""
+def record(
+    grid: Any,
+    com: Any,
+    x: np.ndarray,
+    ppw: int,
+    fcc: bool,
+    *,
+    materials: dict[str, np.ndarray] | None = None,
+) -> np.ndarray:
+    """Run one Gaussian excitation with the specified boundary branches."""
     check_support(grid.Nxyz, com.in_ixyz, com.out_ixyz, len(x))
     com.prepare_source_signals(DURATION, sig_type="impulse")
     # Retain the engine's source volume and corner weights.
     com.in_sigs[:] = com.in_sigs[:, :1] * x
-    eng = cpu.load_engine(com, ppw, fcc, [], {}, energy_on=True)
+    branches = materials or {}
+    eng = cpu.load_engine(com, ppw, fcc, list(branches), branches, energy_on=True)
     # The pinned energy diagnostic needs the previous field rebound on each step.
     for n in range(len(x)):
         eng.run_steps(n, 1)
-    cpu.check_balance(eng.H_tot, eng.E_lost, eng.E_in, int(np.flatnonzero(x)[-1]) + 1)
+    first = int(np.flatnonzero(x)[-1]) + 1
+    if branches:
+        cpu.check_energy(eng.H_tot, eng.E_lost, eng.E_in, first)
+        if eng.E_lost[-1] <= 0:
+            raise ValueError("expected a dissipative boundary")
+    else:
+        cpu.check_balance(eng.H_tot, eng.E_lost, eng.E_in, first)
     return cpu.receiver_signals(eng)
 
 
