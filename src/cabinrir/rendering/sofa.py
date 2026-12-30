@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import BinaryIO, Literal
 
 import h5py
 import numpy as np
@@ -126,7 +126,7 @@ def _positions(file: h5py.File, source: bool) -> NDArray[np.float64]:
     return directions
 
 
-def load_sofa_directivity(path: str | Path, *, role: Role) -> SofaDirectivity:
+def load_sofa_directivity(path: str | Path | BinaryIO, *, role: Role) -> SofaDirectivity:
     """Read a canonical FreeFieldDirectivityTF source or GeneralTF microphone.
 
     The caller confirms a common free-field reference at all bearings and

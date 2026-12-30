@@ -30,6 +30,7 @@ class EarlyBandResponse:
     sample_rate_hz: int
     latency_s: ClassVar[float] = signal.LATENCY_S
     passband_hz: ClassVar[tuple[int, int]] = signal.PASSBAND_HZ
+    design_band_hz: ClassVar[tuple[int, int]] = signal.DESIGN_BAND_HZ
     direction: ClassVar[str] = "forward"
 
     @property

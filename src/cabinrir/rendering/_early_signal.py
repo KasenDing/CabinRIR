@@ -8,7 +8,8 @@ from numpy.typing import NDArray
 LATENCY_S = 0.015
 OUTPUT_S = 0.080
 PASSBAND_HZ = (400, 6000)
-_LOW, _HIGH = 200, 7000
+DESIGN_BAND_HZ = (200, 7000)
+_LOW, _HIGH = DESIGN_BAND_HZ
 
 
 def frequencies_hz() -> NDArray[np.float64]:

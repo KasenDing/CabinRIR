@@ -1,0 +1,122 @@
+"""Build a reproducible, filtered early response for HDF5 and microphone rendering."""
+
+from collections.abc import Sequence
+from dataclasses import asdict
+from hashlib import sha256
+from pathlib import Path
+
+import numpy as np
+
+from ..geometry import CabinSpec, DeviceSpec
+from ..materials import Air, MaterialProfile
+from ..solvers.rir_tensor import RIRTensor
+from .early import _check_settings
+from .early_band import directional_impulses
+from .sofa import Role, SofaDirectivity, load_sofa_directivity
+
+PatternFiles = Sequence[str | Path | None]
+
+
+def _patterns(
+    paths: PatternFiles | None, count: int, role: Role
+) -> tuple[list[SofaDirectivity | None], list[str | None]]:
+    """Load each pattern once per role and retain its checksum without local paths."""
+    if paths is None:
+        return [None] * count, [None] * count
+    if (
+        isinstance(paths, str)
+        or not isinstance(paths, Sequence)
+        or len(paths) != count
+        or any(p is not None and not isinstance(p, (str, Path)) for p in paths)
+    ):
+        raise ValueError(f"expected one SOFA path or None per {role}")
+    cache: dict[Path, tuple[SofaDirectivity, str]] = {}
+    patterns, digests = [], []
+    for entry in paths:
+        if entry is None:
+            patterns.append(None)
+            digests.append(None)
+            continue
+        path = Path(entry)
+        if path not in cache:
+            digest = sha256()
+            with path.open("rb") as stream:
+                for block in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(block)
+                stream.seek(0)
+                pattern = load_sofa_directivity(stream, role=role)
+            cache[path] = pattern, digest.hexdigest()
+        pattern, checksum = cache[path]
+        patterns.append(pattern)
+        digests.append(checksum)
+    return patterns, digests
+
+
+def early_rir_tensor(
+    spec: CabinSpec,
+    *,
+    profile: MaterialProfile,
+    sources: Sequence[DeviceSpec],
+    receivers: Sequence[DeviceSpec],
+    sample_rate_hz: int,
+    seed: int,
+    source_sofa: PatternFiles | None = None,
+    receiver_sofa: PatternFiles | None = None,
+    seats: bool = False,
+    occupants: bool = False,
+    max_order: int = 1,
+    air: Air = Air(),
+) -> RIRTensor:
+    """Build a trimmed cabin and return its forward, early-only digital responses.
+
+    Provide ordered SOFA files or None for omnidirectional channels. The
+    returned float32 weights include the 15 ms filter delay. Sample zero is
+    the start of the digital drive. No diffuse tail or low modes are present.
+    """
+    from ..geometry.interior import build_cabin
+
+    if not isinstance(spec, CabinSpec):
+        raise ValueError("expected a CabinSpec")
+    _check_settings(profile, air, max_order)
+    if not isinstance(sources, Sequence) or not isinstance(receivers, Sequence):
+        raise ValueError("sources and receivers must be sequences of DeviceSpec poses")
+    src, src_ids = _patterns(source_sofa, len(sources), "source")
+    mic, mic_ids = _patterns(receiver_sofa, len(receivers), "receiver")
+    shell = build_cabin(spec, seed=seed, c0=air.c0, seats=seats, occupants=occupants)
+    response = directional_impulses(
+        shell,
+        spec=spec,
+        profile=profile,
+        sources=sources,
+        receivers=receivers,
+        source_patterns=src,
+        receiver_patterns=mic,
+        sample_rate_hz=sample_rate_hz,
+        air=air,
+        max_order=max_order,
+    )
+    metadata = {
+        "solver_version": "cabinrir.early.v1",
+        "direction": response.direction,
+        "cabin_spec": spec.to_dict(),
+        "build": {"seats": seats or occupants, "occupants": occupants},
+        "material_spec": profile.to_dict(),
+        "air": asdict(air),
+        "c0": air.c0,
+        "seed": seed,
+        "crossover_hz": None,
+        "source_positions": [list(s.position_m) for s in sources],
+        "receiver_positions": [list(r.position_m) for r in receivers],
+        "source_orientations_deg": [list(s.orientation_deg) for s in sources],
+        "receiver_orientations_deg": [list(r.orientation_deg) for r in receivers],
+        "source_sofa_sha256": src_ids,
+        "receiver_sofa_sha256": mic_ids,
+        "directivity": "applied_per_path_relative_to_local_+X",
+        "max_order": max_order,
+        "path_counts": response.path_counts.tolist(),
+        "time_origin": "digital_drive_start",
+        "latency_samples": round(response.latency_s * sample_rate_hz),
+        "passband_hz": list(response.passband_hz),
+        "design_band_hz": list(response.design_band_hz),
+    }
+    return RIRTensor(response.samples.astype(np.float32), sample_rate_hz, metadata)
