@@ -127,6 +127,38 @@ K. Jagatheesan (2026), [*Development of Hemp/PLA based sustainable headliner for
 
 The ASTM E1050 / ISO 10534-2 tube results for HL1, HL2 and HL3 at 1 kHz were 0.30, 0.23 and 0.40 respectively. At 2 kHz they were 0.40, 0.70 and 0.80. These measurements describe different specimens from the single panel above. The study does not establish the installed roof gap, complex impedance or scattering. Its fabric air permeability measured under pressure cannot directly supply the static flow resistivity of the assembly. The example therefore remains illustrative.
 
+### A PET board under a double roof
+
+E. Ishida and M. Shinohara (2002), [*Development of Sound-Absorbing Inner-Roof for Tractor Cabin*](https://doi.org/10.1299/kikaic.68.774), pp. 774–779. This study connects a controlled rear cavity to a roof installed in an agricultural vehicle. It provides two different checks.
+
+**Board and bench.** Sections 3.1 and 3.2.3 and Figure 4 describe a 1.3 kg/m² PET base, initially 20 mm thick, a 50 µm adhesive film and a 0.2 kg/m² PET facing. The authors also report a surface treatment of 0.007 kg/m². Forming compresses the assembly. Use the **finished 9 mm** board in Figures 9 and 10. The standalone comparison uses normal incidence, six rear air depths and a rigid wall in the calculation. The paper gives no independently measured flow resistivity or scattering coefficient.
+
+Run `python scripts/check_material_evidence.py` with the `materials` extra. The [roof calculation](../../scripts/_pet_roof.py) treats the entire board as one homogeneous layer. Both models use the authors' inputs *σ* = 50,000 Pa·s/m², *ρ*₀ = 1.205 kg/m³ and *c*₀ = 340 m/s. There is no fitted sheet or added resistance. Compare 630–4000 Hz in 1 Hz steps. At 500 Hz the strict Miki lower limit excludes the sample.
+
+- **Eqs. 3–9** uses the paper's characteristic impedance and propagation constant, with pressure and velocity continuous at the interfaces. For exp(+*jωt*) a forward wave decays as exp(−*γx*). Use α = 1 − |*P*ᵣ / *P*ᵢ|² following the incident and reflected arrows in Figure 8. Equation 2 appears to reverse the ratio. The [tests](../../tests/test_pet_roof.py) reconstruct the complex input impedance independently by reflecting waves from the wall.
+- **Miki** uses CabinRIR's [porous stack](../specs/material_impedance_spec.md#ordered-porous-layers-and-rear-air-gap). For both models, search for the first cavity dip from 0.75 to 1.10 times *c*₀ / (2 *g*) for gap *g* > 0, clipped to the comparison band. Reject extrema at the search edges.
+
+| Gap (m) | Model | α at 630 Hz | α at 1 kHz | First cavity dip (Hz / α) |
+| ---: | --- | ---: | ---: | ---: |
+| 0.000 | Eqs. 3–9 | 0.027 | 0.090 | — |
+| 0.000 | Miki | 0.055 | 0.113 | — |
+| 0.040 | Eqs. 3–9 | 0.646 | 0.901 | 3664 / 0.406 |
+| 0.040 | Miki | 0.604 | 0.878 | 3684 / 0.362 |
+| 0.080 | Eqs. 3–9 | 0.944 | 0.989 | 1974 / 0.180 |
+| 0.080 | Miki | 0.918 | 0.996 | 1976 / 0.176 |
+| 0.120 | Eqs. 3–9 | 0.997 | 0.773 | 1349 / 0.093 |
+| 0.120 | Miki | 0.999 | 0.790 | 1349 / 0.109 |
+| 0.160 | Eqs. 3–9 | 0.941 | 0.072 | 1025 / 0.051 |
+| 0.160 | Miki | 0.958 | 0.093 | 1024 / 0.075 |
+| 0.200 | Eqs. 3–9 | 0.747 | 0.786 | 826 / 0.028 |
+| 0.200 | Miki | 0.762 | 0.759 | 825 / 0.055 |
+
+Both rows for each gap are **predictions**. Read the experimental points in Figure 9 separately from the thin calculated curves. At 1 kHz the points give approximately 0.18 flush, 0.98 at 40 mm and 0.68 at 120 mm. Allow about ±0.03 for reading the plots. The Miki errors change sign across those cases. At 40 mm the first dip is noisy, around 3.8 kHz and 0.24, deeper than either prediction. At 120 and 200 mm the dips are near 1.35 kHz and 0.82 kHz, close to both predictions. Figure 10 shows real and imaginary impedance only at 200 mm and lacks explicit ordinate units. Do not infer a dimensional phase reference from the absorption curves.
+
+**Installed roof.** Sections 2.1 and 4.4 and Figures 1, 2 and 14 describe a nonuniform 100–190 mm void partly occupied by air conditioning hardware. The authors infer an equivalent 120 mm cavity from acoustic behavior. At maximum no-load engine speed they report 2–2.4 dB(A) less overall noise at the operator's ears than with a polypropylene inner roof, with a 5–6 dB reduction in the 500 Hz band. The level change includes the excitation, structure and cabin. Even the comparison at 500 Hz is outside the model interval above.
+
+The controlled gap helps locate a dip. It does not fix the peak or the facing response. The authors associate a lower experimental peak frequency with partial disruption of the adhesive film during forming. Transferring this board to a passenger car still requires its installed mounting, a verified frequency band and a complex pressure reference. Keep the [illustrative headliner](../specs/material_impedance_spec.md#what-the-example-establishes) separate.
+
 ## Two commercial automotive trims
 
 [Zhengqing Liu, RMIT PhD thesis (2018)](https://doi.org/10.25439/rmt.27599475) identifies A1 and B1 as commercial vehicle interior treatments in §6.2.2. [Table 6.1, p. 95](https://ndownloader.figshare.com/files/50766393#page=119) combines measured depths with the five parameters fitted to tube absorption in §3.3. Keep each row together. B1 already includes the double scrim.
