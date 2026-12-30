@@ -68,6 +68,11 @@ class CabinEnvelope:
         if self.cargo_coupled != (self.cargo_length > 0):
             raise ValueError("envelope.cargo_length must be positive if coupled and 0 m otherwise")
 
+    @property
+    def sill_height(self) -> float:
+        """Height of the glass base and dashboard top in meters."""
+        return 0.55 * self.cabin_height
+
 
 @dataclass(frozen=True, kw_only=True)
 class InteriorSpec:

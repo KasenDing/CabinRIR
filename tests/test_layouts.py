@@ -12,6 +12,7 @@ from cabinrir.geometry import (
     OccupantSpec,
     TransducerSpec,
     load_cabin_spec,
+    resolve_transducers,
 )
 
 VEHICLES = Path(__file__).resolve().parents[1] / "configs" / "vehicles"
@@ -64,6 +65,85 @@ def test_explicit_channel_layout() -> None:
     left, right = spec.transducers.mic_array_layout
     assert isinstance(left, DeviceSpec) and isinstance(right, DeviceSpec)
     assert left.position_m[1] < 0 < right.position_m[1]
+
+
+def test_resolve_hatchback_poses_and_roundtrip(tmp_path: Path) -> None:
+    spec = load_cabin_spec(VEHICLES / "hatchback.json")
+    before = spec.to_dict()
+    devices = resolve_transducers(spec)
+    assert spec.transducers and spec.to_dict() == before
+    assert devices.arbitrary_devices == spec.transducers.arbitrary_devices
+    assert isinstance(devices.speaker_layout, tuple) and len(devices.speaker_layout) == 4
+    assert isinstance(devices.mic_array_layout, tuple) and len(devices.mic_array_layout) == 2
+    for i, speaker in enumerate(devices.speaker_layout):
+        side = -1 if i % 2 == 0 else 1
+        assert speaker.position_m == pytest.approx((0.675 if i < 2 else 1.46, side * 0.66, 0.36))
+        assert speaker.orientation_deg == (0, 0, -side * 90)
+    for mic, y in zip(devices.mic_array_layout, (-0.05, 0.05), strict=True):
+        assert mic.position_m == pytest.approx((0.84, y, 1.085))
+        assert mic.orientation_deg == (0, 90, 0)
+    path = tmp_path / "resolved.json"
+    resolved = replace(spec, transducers=devices)
+    path.write_text(json.dumps(resolved.to_dict()), encoding="utf-8")
+    assert load_cabin_spec(path) == resolved
+
+
+@pytest.mark.parametrize("name", ["hatchback", "mpv_3row"])
+def test_larger_layouts_append_mirrored_pairs(name: str) -> None:
+    spec = load_cabin_spec(VEHICLES / f"{name}.json")
+    assert spec.interior and spec.transducers
+    full = replace(spec.transducers, speaker_layout="12ch", mic_array_layout="8ch")
+    expanded = replace(spec, transducers=full)
+    devices = resolve_transducers(expanded)
+    speakers, mics = devices.speaker_layout, devices.mic_array_layout
+    assert isinstance(speakers, tuple) and isinstance(mics, tuple)
+    assert len(speakers) == 12 and len(mics) == 8
+    for group in (speakers, mics):
+        for left, right in zip(group[::2], group[1::2], strict=True):
+            x, y, z = left.position_m
+            assert y < 0 and right.position_m == (x, -y, z)
+    for ns, nm in ((4, 2), (6, 4), (8, 6)):
+        counts = replace(full, speaker_layout=f"{ns}ch", mic_array_layout=f"{nm}ch")
+        subset = resolve_transducers(replace(spec, transducers=counts))
+        assert subset.speaker_layout == speakers[:ns]
+        assert subset.mic_array_layout == mics[:nm]
+    # Upper doors share the lower door stations. The last dash pair sits inboard.
+    for lower, upper in ((speakers[0], speakers[6]), (speakers[2], speakers[8])):
+        assert upper.position_m[:2] == lower.position_m[:2]
+        assert upper.position_m[2] > lower.position_m[2]
+    assert speakers[4].position_m[0] == speakers[10].position_m[0] < spec.interior.dash_depth
+    assert speakers[4].position_m[1] < speakers[10].position_m[1]
+    # Moving seats must not move body-mounted channels.
+    moved = replace(spec.interior, seat_fore_aft_offset=0.04)
+    assert resolve_transducers(replace(expanded, interior=moved)) == devices
+    assert (
+        mics[4].position_m[0] < spec.interior.row1_x < mics[2].position_m[0] < spec.interior.row2_x
+    )
+    if spec.interior.row3_x is None:
+        assert mics[6].position_m[1] < mics[0].position_m[1]
+    else:
+        assert mics[6].position_m[0] > spec.interior.row2_x
+
+
+def test_explicit_groups_preserve_order_without_interior() -> None:
+    coupe = load_cabin_spec(VEHICLES / "coupe.json")
+    assert coupe.transducers
+    microphones = coupe.transducers.mic_array_layout
+    assert isinstance(microphones, tuple)
+    assert resolve_transducers(coupe).mic_array_layout == microphones
+    speakers = tuple(
+        DeviceSpec(position_m=(1.1, y, 0.6), orientation_deg=(5, 10, 30)) for y in (0.4, -0.4)
+    )
+    explicit = replace(coupe.transducers, speaker_layout=speakers)
+    mixed = replace(explicit, mic_array_layout="2ch")
+    assert resolve_transducers(replace(coupe, transducers=mixed)).speaker_layout == speakers
+    bare = load_cabin_spec(VEHICLES / "sedan.json")
+    assert resolve_transducers(replace(bare, transducers=explicit)) == explicit
+    with pytest.raises(ValueError, match="transducers"):
+        resolve_transducers(bare)
+    for layout in (mixed, coupe.transducers):
+        with pytest.raises(ValueError, match="interior"):
+            resolve_transducers(replace(bare, transducers=layout))
 
 
 @pytest.mark.parametrize(

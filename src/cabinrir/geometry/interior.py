@@ -3,7 +3,7 @@
 from collections.abc import Iterator
 from itertools import chain
 
-from .shell import CabinShell, Point, _assemble, _panels, _sill_height
+from .shell import CabinShell, Point, _assemble, _panels
 from .spec import CabinEnvelope, CabinSpec, InteriorSpec
 
 
@@ -15,7 +15,7 @@ def _trim(env: CabinEnvelope, layout: InteriorSpec) -> Iterator[tuple[str, list[
     cabin_y = env.cabin_width_shoulder / 2
     console_y = layout.console_width / 2
     console_z = layout.console_height
-    sill = _sill_height(env)
+    sill = env.sill_height
 
     # Cut the console footprint out of the passenger floor.
     yield (

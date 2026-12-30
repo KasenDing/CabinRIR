@@ -8,7 +8,7 @@ from random import Random
 
 import pytest
 
-from cabinrir.geometry import CabinSpec, load_cabin_spec
+from cabinrir.geometry import CabinSpec, load_cabin_spec, resolve_transducers
 
 pytest.importorskip("cadquery")
 pytest.importorskip("trimesh")
@@ -73,11 +73,18 @@ def test_occupied_presets(preset: str) -> None:
     cabin = build_cabin(spec, occupants=True)
     _people(cabin, spec)
     # The schema checks the envelope only. Explicit devices must also clear the solids.
-    devices = spec.transducers
-    assert devices is not None
-    for group in (devices.speaker_layout, devices.mic_array_layout, devices.arbitrary_devices):
-        if isinstance(group, str):
-            continue
+    devices = resolve_transducers(spec)
+    # The longest count presets include every shorter layout as a prefix.
+    counts = replace(devices, speaker_layout="12ch", mic_array_layout="8ch")
+    full = resolve_transducers(replace(spec, transducers=counts))
+    for group in (
+        devices.speaker_layout,
+        devices.mic_array_layout,
+        devices.arbitrary_devices,
+        full.speaker_layout,
+        full.mic_array_layout,
+    ):
+        assert isinstance(group, tuple)
         for pose in group:
             for shell in (seats, cabin):
                 assert _inside(shell.mesh, np.asarray(pose.position_m)), (preset, pose)

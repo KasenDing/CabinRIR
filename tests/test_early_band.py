@@ -9,7 +9,7 @@ pytest.importorskip("cadquery")
 pytest.importorskip("h5py")
 import numpy as np
 
-from cabinrir.geometry import DeviceSpec, load_cabin_spec
+from cabinrir.geometry import DeviceSpec, load_cabin_spec, resolve_transducers
 from cabinrir.geometry.interior import build_cabin
 from cabinrir.geometry.shell import CabinShell
 from cabinrir.materials import Air, load_material_profile
@@ -18,7 +18,9 @@ from cabinrir.rendering import (
     directional_impulses,
     early_impulses,
     early_response,
+    early_rir_tensor,
 )
+from cabinrir.solvers.rir_tensor import load_hdf5, save_hdf5
 
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
 SPEC = load_cabin_spec(CONFIGS / "vehicles/hatchback.json")
@@ -145,3 +147,41 @@ def test_pickup_device_clearance(occupied: bool) -> None:
             early_impulses(cabin, receiver_positions=original, **args)
     else:
         early_impulses(cabin, receiver_positions=original, **args)
+
+
+@pytest.mark.parametrize(
+    "name, ns, nr, visible",
+    [
+        ("hatchback", 4, 2, 4),
+        ("coupe", 4, 2, 2),
+        ("pickup", 6, 4, 16),
+        ("suv", 8, 6, 26),
+        ("mpv_3row", 12, 8, 48),
+    ],
+)
+def test_occupied_channel_layouts(
+    name: str, ns: int, nr: int, visible: int, tmp_path: Path
+) -> None:
+    spec = load_cabin_spec(CONFIGS / f"vehicles/{name}.json")
+    devices = resolve_transducers(spec)
+    src, mic = devices.speaker_layout, devices.mic_array_layout
+    assert isinstance(src, tuple) and isinstance(mic, tuple)
+    result = early_rir_tensor(
+        spec,
+        profile=PROFILE,
+        sources=src,
+        receivers=mic,
+        sample_rate_hz=16000,
+        max_order=0,
+        occupants=True,
+        seed=19,
+    )
+    path = tmp_path / "array.h5"
+    save_hdf5(path, result)
+    tensor = load_hdf5(path)
+    assert tensor.rirs.shape == (ns, nr, 1280)
+    assert tensor.metadata["source_positions"] == [list(p.position_m) for p in src]
+    assert tensor.metadata["receiver_positions"] == [list(p.position_m) for p in mic]
+    direct = np.asarray(tensor.metadata["path_counts"])[:, :, 0]
+    assert direct.sum() == visible
+    np.testing.assert_array_equal(np.any(tensor.rirs, axis=2), direct)

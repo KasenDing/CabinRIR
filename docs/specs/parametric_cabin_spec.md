@@ -113,7 +113,7 @@ CadQuery checks the distance from each seat to the other seats and every cabin p
 
 `occupants` requires an interior and one boolean for every seat, including vacant seats. Stature, yaw and pitch take a shared value or an array in the same order as the mask. See the [SUV](../../configs/vehicles/suv.json).
 
-`transducers` requires speaker and microphone layouts. Choose a channel preset below or provide a nonempty list of device poses, as in the [coupe](../../configs/vehicles/coupe.json). `arbitrary_devices` defaults to an empty list. Preset names describe channel counts. They do not yet resolve to fixed positions.
+`transducers` requires speaker and microphone layouts. Choose a channel preset below or provide a nonempty list of device poses, as in the [coupe](../../configs/vehicles/coupe.json). `arbitrary_devices` defaults to an empty list. Use [`resolve_transducers`](#resolve-channel-counts) to expand the channel counts when needed.
 
 | Parameter | Unit | Supported Range | Description |
 | :--- | :--- | :--- | :--- |
@@ -147,6 +147,33 @@ Each `DeviceSpec` contains two three-component arrays. For explicit layouts, val
 Position follows the XYZ cabin frame. The loader checks the bounding box from the firewall to the back wall, within half the shoulder width on either side and between floor and roof height. Exact clearance from sloped glass and interior objects requires geometry. Orientation is roll, pitch, yaw in degrees with rotation `Rz(yaw) Ry(pitch) Rx(roll)` acting on column vectors. Roll and yaw accept ±180°, pitch ±90°. The example rotates a local +X direction toward vehicle right. [Resolve local microphone or loudspeaker positions](rendering.md#place-microphones-on-a-device) before simulating their paths.
 
 The [pickup](../../configs/vehicles/pickup.json) places its synthetic device at (0.86, 0.18, 0.69) m, on the console side of the right front passenger. At 180° yaw the [example offsets](rendering.md#place-microphones-on-a-device) of −0.06 and +0.06 m along local X give cabin X coordinates of 0.92 and 0.80 m respectively. Both points and the origin clear the configured passenger by about 0.07 m. Recheck each point against the built mesh after changing the pose or occupants. The [preset tests](../../tests/test_occupants.py) cover explicit device origins with seats alone and with the supplied occupant masks.
+
+#### Resolve channel counts
+
+[`resolve_transducers(spec)`](../../src/cabinrir/geometry/layouts.py) returns a `TransducerSpec` with ordered pose tuples. It needs only the base installation. It expands each named group independently, keeps any explicit group in the supplied order and leaves `arbitrary_devices` separate. The original configuration is unchanged. To save explicit poses instead of counts, call `dataclasses.replace(spec, transducers=devices).to_dict()` with the returned object as `devices`.
+
+A count requires an interior. The envelope-only sedan has no transducers by default. The [synthetic layouts](rendering.md#render-a-configured-array) describe point locations fixed to the body. They use nominal row references even if seats move. They do not describe measured hardware, grilles or driver bandwidths.
+
+**Coordinates in meters.** Let *H* and *W* be cabin height and shoulder width, *D* the dashboard depth, *S* the sill height (0.55 *H*), *E* the eave height (*H* minus roof arch height), and *x*₁, *x*₂, *x*₃ the row references. Each row below contributes a pair, negative Y first. Take the first *N* channels for an *N*ch preset. The local +X axis faces inward on the doors (yaw +90° on the left and −90° on the right), downward on the roof (pitch +90°) and rearward on the dash and mirror. All other angles are zero.
+
+| Speakers | X | Absolute Y | Z |
+| --- | --- | --- | --- |
+| 1–2 front doors | (*D* + *x*₁) / 2 | *W* / 2 − 0.05 | 0.36 |
+| 3–4 rear doors | *x*₂ − 0.22 | *W* / 2 − 0.05 | 0.36 |
+| 5–6 outer dash | *D* − 0.10 | *W* / 4 | *S* + 0.08 |
+| 7–8 upper front doors | Same as 1–2 | Same as 1–2 | *S* − 0.07 |
+| 9–10 upper rear doors | Same as 3–4 | Same as 3–4 | *S* − 0.07 |
+| 11–12 inner dash | *D* − 0.10 | 0.10 | *S* + 0.08 |
+
+| Microphones | X | Absolute Y | Z |
+| --- | --- | --- | --- |
+| 1–2 front roof | *x*₁ | 0.05 | *E* − 0.08 |
+| 3–4 roof between rows | (*x*₁ + *x*₂) / 2 | 0.05 | *E* − 0.10 |
+| 5–6 mirror area | *D* + 0.06 | 0.05 | 0.76 *H* |
+| 7–8 roof, three rows | *x*₃ | 0.05 | *E* − 0.08 |
+| 7–8 roof, two rows | *x*₁ | 0.16 | *E* − 0.08 |
+
+The resolver checks the envelope. The [mesh tests](../../tests/test_occupants.py) also check every channel of the longest layouts in all five interiors with seats alone and with occupants. For a custom build, check actual points against the final air volume and any wave interpolation stencil. A point inside the air can still have an obstructed path to another device.
 
 ## 3. Six Canonical Vehicle Presets
 
