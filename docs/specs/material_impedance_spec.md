@@ -96,6 +96,29 @@ k  = ω sqrt(ρ/K)
 
 The [tests](../../tests/test_materials.py) compare complex impedance and absorption at the four frequencies above with a separate 70-decimal calculation. It sums the forward and reflected pressure waves at the surface using the round-trip factor *q* = exp(−2*jkh*) and *Z*ₙ = *Z*<sub>c</sub> (1 + *q*) / (1 − *q*). The JCA example uses the same σ and thickness, plus ϕ = 0.96, α∞ = 1.1, Λ = 100 µm and Λ′ = 200 µm. These synthetic values serve only as a numerical check. A sweep of 4,097 frequencies across the open Miki interval checks Re(*Z*ₙ) ≥ 0 and 0 ≤ α ≤ 1 without clipping.
 
+### 3.5 Impervious limp membrane over a porous layer
+
+`LimpMembrane(surface_mass=..., backing=...)` represents an idealized leather facing in direct contact with a rigid-backed `MikiModel` or `JCAModel`. Supply a finite positive mass per unit area *m′* in kg/m². The backing retains its frequency limits. The sheet has no perforations, tension, bending stiffness or internal damping.
+
+The sheet and backing share the same normal velocity *v* into the layer. Newton's second law per unit area gives the pressure difference across the sheet. Under the phase convention in Section 3.2,
+
+```text
+p_front − p_back = m′ dv/dt = jω m′ v
+Zₙ = p_front / v = Z_back + jω m′
+```
+
+The sheet leaves the real part of the impedance unchanged. Its positive reactance can cancel the backing's negative reactance near resonance. All dissipation comes from the porous layer.
+
+For an independent check, the tests use a synthetic 0.5 kg/m² sheet over the Section 3.1 layer. The reference calculation solves for reflection *R*, forward pressure *P* in the layer and sheet displacement *u* under unit incident pressure. With *s* = *jω* and the round-trip factor *q* from Section 3.4, the three equations are
+
+```text
+1 + R − (1 + q)P = m′ s² u
+1 − R = Z₀ s u
+(1 − q)P = Zc s u
+```
+
+At 250 Hz this gives *Z*ₙ ≈ (452.82 − 31.46*j*) Pa·s/m and α ≈ 0.997. This example checks the mass and phase convention. Actual upholstery requires construction-specific input data.
+
 ## 4. Domain Randomization & In-Situ Calibration Without an Impedance Tube
 
 1. **Physically Bounded Domain Randomization (ML Training)**:

@@ -9,21 +9,25 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 
+def _positive(name: str, value: float) -> float:
+    """Promote NumPy scalars before computing frequency bounds or squaring c0."""
+    error = f"{name} must be a finite positive number"
+    if not isinstance(value, Real) or isinstance(value, bool):
+        raise ValueError(error)
+    try:
+        value = float(value)
+    except OverflowError as exc:
+        raise ValueError(error) from exc
+    if not isfinite(value) or value <= 0:
+        raise ValueError(error)
+    return value
+
+
 @dataclass(frozen=True)
 class _PositiveParameters:
     def __post_init__(self) -> None:
-        # Promote NumPy scalars before computing frequency bounds or squaring c0.
         for field in fields(self):
-            value = getattr(self, field.name)
-            error = f"{field.name} must be a finite positive number"
-            if not isinstance(value, Real) or isinstance(value, bool):
-                raise ValueError(error)
-            try:
-                value = float(value)
-            except OverflowError as exc:
-                raise ValueError(error) from exc
-            if not isfinite(value) or value <= 0:
-                raise ValueError(error)
+            value = _positive(field.name, getattr(self, field.name))
             object.__setattr__(self, field.name, value)
 
 
@@ -130,6 +134,23 @@ class JCAModel(_Boundary):
         zc = np.sqrt(rho * bulk)
         k = omega * np.sqrt(rho / bulk)
         return -1j * zc / np.tan(k * self.thickness)
+
+
+@dataclass(frozen=True)
+class LimpMembrane(_Boundary):
+    """Impervious, tension-free sheet over a rigid-backed porous layer."""
+
+    surface_mass: float  # kg/m²
+    backing: JCAModel | MikiModel
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "surface_mass", _positive("surface_mass", self.surface_mass))
+        if not isinstance(self.backing, (JCAModel, MikiModel)):
+            raise ValueError("backing must be a JCAModel or MikiModel")
+
+    def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
+        # The same normal velocity drives the sheet and the porous layer.
+        return self.backing.surface_impedance(f, air=air) + 2j * np.pi * f * self.surface_mass
 
 
 @dataclass(frozen=True)

@@ -7,7 +7,7 @@ import pytest
 pytest.importorskip("numpy")
 import numpy as np
 
-from cabinrir.materials import Air, JCAModel, MikiModel, ResistiveMaterial
+from cabinrir.materials import Air, JCAModel, LimpMembrane, MikiModel, ResistiveMaterial
 
 MIKI = MikiModel(16_000, 0.08)
 JCA = JCAModel(0.96, 16_000, 1.1, 100e-6, 200e-6, 0.08)
@@ -36,10 +36,20 @@ JCA = JCAModel(0.96, 16_000, 1.1, 100e-6, 200e-6, 0.08)
             ],
             [0.542809767658365, 0.947901852609309, 0.977777808063275, 0.992388014887055],
         ),
+        (
+            LimpMembrane(surface_mass=0.5, backing=MIKI),
+            [
+                452.820270167577 - 31.464717546638j,
+                610.473815324464 + 2975.254364596256j,
+                473.466735924206 + 12452.108324089866j,
+                443.250759449009 + 47078.371965995846j,
+            ],
+            [0.996565467365715, 0.101866380492316, 0.00501867382094835, 0.000330250577294124],
+        ),
     ],
 )
 def test_rigid_backing_reference(
-    model: MikiModel | JCAModel, impedance: list[complex], alpha: list[float]
+    model: MikiModel | JCAModel | LimpMembrane, impedance: list[complex], alpha: list[float]
 ) -> None:
     # Independent 70-decimal reflected-wave calculation, see material_impedance_spec.md §3.
     f = [250, 1000, 4000, 15_000]
@@ -70,6 +80,39 @@ def test_passivity(model: MikiModel | JCAModel) -> None:
     assert np.all((alpha >= 0) & (alpha <= 1))
     reflection = (z - Air().z0) / (z + Air().z0)
     np.testing.assert_allclose(alpha, 1 - abs(reflection) ** 2, atol=1e-14)
+
+
+@pytest.mark.parametrize("backing", [MIKI, JCA])
+def test_membrane_adds_only_mass_reactance(backing: MikiModel | JCAModel) -> None:
+    air = Air(rho0=1.18, c0=350)
+    model = LimpMembrane(surface_mass=0.3, backing=backing)
+    f = np.geomspace(161, 15_999, 4097)
+    bare = backing.surface_impedance(f, air=air)
+    z = model.surface_impedance(f, air=air)
+    np.testing.assert_array_equal(z.real, bare.real)
+    np.testing.assert_allclose(z.imag - bare.imag, 2 * np.pi * f * model.surface_mass)
+    assert np.all(z.real >= 0)
+    alpha = model.absorption(f, air=air)
+    assert np.all((alpha >= 0) & (alpha <= 1))
+
+
+def test_membrane_respects_backing_band() -> None:
+    for endpoint in (160, 16_000):
+        with pytest.raises(ValueError, match="Miki"):
+            LimpMembrane(0.5, MIKI).absorption([250, endpoint])
+    assert np.all(np.isfinite(LimpMembrane(0.5, JCA).surface_impedance([125, 20_000])))
+
+
+@pytest.mark.parametrize("mass", [0, -1, np.nan, np.inf, True, 10**400])
+def test_invalid_membrane_mass(mass: float) -> None:
+    with pytest.raises(ValueError, match="surface_mass"):
+        LimpMembrane(mass, MIKI)
+
+
+@pytest.mark.parametrize("backing", [None, ResistiveMaterial(500), LimpMembrane(0.5, JCA)])
+def test_invalid_membrane_backing(backing: object) -> None:
+    with pytest.raises(ValueError, match="backing"):
+        LimpMembrane(0.5, backing)
 
 
 def test_miki_similarity() -> None:
