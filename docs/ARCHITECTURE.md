@@ -51,7 +51,9 @@ The [seeded sampler](specs/material_impedance_spec.md#4-sampling-material-profil
 
 The [HDF5 v1 format](specs/rir_tensor.md) stores one `float32` array per file at 16 or 48 kHz. Its axes are always physical source, physical receiver and sample time. Metadata records the solver's execution direction, positions in meters, configuration snapshots, seed, solver version, crossover, sound speed and any computed acoustic descriptors.
 
-The [reader and writer](../src/cabinrir/solvers/rir_tensor.py) use the optional `rir` extra. [ADR-0003](adr/0003-rir-tensor-hdf5.md) explains why a reciprocal pass keeps the same channel order as a forward pass. The [CPU forward adapter](specs/cpu_ray_tracing.md) records the mesh and octave energy table. The [hatchback example](../scripts/simulate_hatchback.py) adds configuration, build flags and [metrics](specs/rir_metrics.md). Wave simulation and SOFA export remain planned.
+The [reader and writer](../src/cabinrir/solvers/rir_tensor.py) use the optional `rir` extra. [ADR-0003](adr/0003-rir-tensor-hdf5.md) explains why a reciprocal pass keeps the same channel order as a forward pass. The [CPU forward adapter](specs/cpu_ray_tracing.md) records the mesh and octave energy table. The [hatchback example](../scripts/simulate_hatchback.py) adds configuration, build flags and [metrics](specs/rir_metrics.md). Exporting wave solver responses to this format and writing SOFA files remain planned.
+
+The [linear renderer](specs/rendering.md) convolves synchronous source tracks with the physical channels stored in the tensor. It preserves the full tail and receiver order for both forward and reciprocal simulations. Nonlinear processing and noise remain separate from the linear response.
 
 ## 4. Hybrid Crossover & Reciprocity Strategy
 

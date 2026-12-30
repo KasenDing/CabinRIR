@@ -56,6 +56,13 @@ python -m pip install -e ".[dev,calibration,rir]"
 python -m pytest tests/test_pffdtd_boundary.py tests/test_pffdtd_profile.py tests/test_pffdtd_reference.py
 ```
 
+For [microphone rendering](docs/specs/rendering.md), run the synthetic multi-source checks.
+
+```bash
+python -m pip install -e ".[dev,rendering]"
+python -m pytest tests/test_rendering.py tests/test_rir_tensor.py
+```
+
 For changes to the optional shell builder, run the geometry checks as well.
 
 ```bash

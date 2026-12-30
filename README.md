@@ -114,6 +114,24 @@ for path in ("vacant.h5", "driver.h5"):
 
 The [CPU baseline](docs/specs/cpu_ray_tracing.md) uses uniform synthetic energy coefficients to isolate the geometry change. It omits wave diffraction and low-frequency modes. Real-vehicle validation remains open.
 
+### Render microphone signals
+
+Use the `driver.h5` file above with one second of synthetic input. To render existing [HDF5 responses](docs/specs/rir_tensor.md) in a fresh environment, install `python -m pip install -e ".[rendering]"`. Rendering needs no CAD software or simulation backend.
+
+```python
+import numpy as np
+
+from cabinrir.rendering import render_microphones
+from cabinrir.solvers.rir_tensor import load_hdf5
+
+tensor = load_hdf5("driver.h5")
+dry = np.random.default_rng(37).standard_normal((1, 16000))
+mics = render_microphones(tensor, dry, sample_rate_hz=16000)
+print(mics.shape)  # (2, 17919), including the complete response tail
+```
+
+Supply one synchronized track per source. The [renderer](docs/specs/rendering.md) sums all paths to each microphone and preserves relative gains and arrival times.
+
 ### Evaluate a porous boundary
 
 Install `python -m pip install -e ".[materials]"` to try a rigid-backed layer without CAD. This illustrative seat uses a flow resistivity of 16,000 Pa·s/m² and a thickness of 80 mm.
