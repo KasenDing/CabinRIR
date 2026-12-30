@@ -77,7 +77,7 @@ The [CPU example](specs/cpu_ray_tracing.md) connects cabin geometry, multichanne
 **Goal**: End-to-end automated generation of full-band (16 kHz / 48 kHz) multi-channel cabin RIRs on a single GPU.
 
 - [x] Define the [RIRTensor HDF5 format](specs/rir_tensor.md) and verify [lossless storage](../tests/test_rir_tensor.py) at 16 and 48 kHz ([#6](https://github.com/KasenDing/CabinRIR/issues/6)).
-- [x] Export [PFFDTD scenes](specs/pffdtd_scene.md) with per-material triangles and ordered point locations. Check the upstream reader on all 21 available builds ([#12](https://github.com/KasenDing/CabinRIR/issues/12)).
+- [x] Export [PFFDTD scenes](specs/pffdtd_scene.md) with per-material triangles and ordered point locations. Check the upstream reader at all four build steps for every preset ([#12](https://github.com/KasenDing/CabinRIR/issues/12)).
 - [x] Check [reciprocity, energy and grid sensitivity](specs/pffdtd_scene.md#run-the-cpu-reference) in the external CPU engine with synthetic resistors and a 1 kHz burst on the occupied hatchback.
 - [x] Fit and export [one passive boundary](specs/pffdtd_boundary.md) at the actual time step. Check the complex reflection against the physical model and the discrete state updates ([#37](https://github.com/KasenDing/CabinRIR/issues/37)).
 - [x] Assign [fitted profile boundaries](specs/pffdtd_scene.md#run-with-a-fitted-profile) by exposed tag and verify the loaded coefficients, reciprocal paths and energy on the occupied hatchback in the external CPU engine.
