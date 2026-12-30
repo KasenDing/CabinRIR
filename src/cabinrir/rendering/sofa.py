@@ -34,6 +34,21 @@ class SofaDirectivity:
     directions_xyz: NDArray[np.float64]
     _ratios: NDArray[np.complex128]
 
+    def __post_init__(self) -> None:
+        # Check the lookup axes even for a pattern assembled outside the file reader.
+        f, xyz = self.frequencies_hz, self.directions_xyz
+        if (
+            self.role not in ("source", "receiver")
+            or not all(isinstance(a, np.ndarray) for a in (f, xyz, self._ratios))
+            or f.ndim != 1
+            or not f.size
+            or xyz.ndim != 2
+            or not xyz.size
+            or xyz.shape[1] != 3
+            or self._ratios.shape != (len(xyz), len(f))
+        ):
+            raise ValueError("expected SOFA ratios indexed by direction and frequency")
+
     def gain(self, bearing_xyz: ArrayLike, frequencies_hz: ArrayLike) -> NDArray[np.complex128]:
         """Look up one measured local bearing and exact bins in the requested order."""
         row = _row(self.directions_xyz, bearing_xyz)

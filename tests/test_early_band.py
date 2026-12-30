@@ -13,7 +13,7 @@ from cabinrir.geometry import DeviceSpec, load_cabin_spec
 from cabinrir.geometry.interior import build_cabin
 from cabinrir.geometry.shell import CabinShell
 from cabinrir.materials import Air, load_material_profile
-from cabinrir.rendering import early_impulses, early_response
+from cabinrir.rendering import directional_impulses, early_impulses, early_response
 
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
 SPEC = load_cabin_spec(CONFIGS / "vehicles/hatchback.json")
@@ -82,6 +82,17 @@ def test_default_order_and_silent_channels(shell: CabinShell) -> None:
     np.testing.assert_array_equal(direct.path_counts, first.path_counts[:, :, :1])
     np.testing.assert_array_equal(direct.samples, first.by_order[:, :, 0])
     assert not first.samples[0, 2].any() and first.samples[0, 0].any()
+    poses = directional_impulses(
+        shell,
+        spec=SPEC,
+        profile=PROFILE,
+        air=AIR,
+        sources=[DeviceSpec(position_m=SOURCE, orientation_deg=(0, 0, 90))],
+        receivers=[DeviceSpec(position_m=xyz, orientation_deg=(0, 0, -90)) for xyz in MICS],
+        sample_rate_hz=16000,
+    )
+    np.testing.assert_array_equal(poses.by_order, first.by_order)
+    np.testing.assert_array_equal(poses.path_counts, first.path_counts)
 
 
 def test_invalid_batch_and_material_coverage(shell: CabinShell) -> None:

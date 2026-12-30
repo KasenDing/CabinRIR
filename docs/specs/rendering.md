@@ -88,6 +88,8 @@ response = front.transfer(
 np.testing.assert_allclose(response, front.transfer(bins))
 ```
 
+For several devices, [apply patterns to early paths](early_reflections.md#apply-sofa-patterns-to-an-early-batch) before summation. Each reflection has its own bearings. A stored scalar channel does not retain them.
+
 Run `python -m pytest tests/test_sofa.py` for [synthetic file and propagation checks](../../tests/test_sofa.py). For the optional writer round trips install `sofar==1.3.1` on Python 3.12 with the `dev` and `rendering` extras. The tests generate and validate both conventions in temporary files. They establish format compatibility only. No measured speech pattern or microphone recording is included.
 
 ## Channel and time conventions
