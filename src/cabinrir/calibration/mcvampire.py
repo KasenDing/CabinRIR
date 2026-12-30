@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 from dataclasses import dataclass
 from io import BytesIO
+from struct import pack
 from zipfile import ZipFile
 
 import numpy as np
@@ -10,6 +11,8 @@ from numpy.typing import NDArray
 from scipy.io import loadmat, wavfile
 
 SAMPLE_RATE_HZ = 24_000
+DRIVING_SPEEDS_KPH = (0, *range(30, 151, 10))
+_NOISE_FRAMES = 30 * SAMPLE_RATE_HZ
 _ANGLES = (90, 60, 45, 30, 15, 0, -15, -30, -45, -60, -90)
 _AXES = np.array([-1.0, -1.0, 1.0])
 _Array = NDArray[np.float64]
@@ -97,3 +100,38 @@ def iter_responses(archive: ZipFile) -> Iterator[MeasuredResponse]:
         # SciPy left-justifies PCM, including 24-bit samples in int32.
         rirs = pcm.T.astype(np.float64) / -int(np.iinfo(pcm.dtype).min)
         yield MeasuredResponse(member, center - origin, direction, microphones, angle, rirs)
+
+
+def read_driving_noise(archive: ZipFile, speed_kph: int) -> _Array:
+    """Read one synchronized 30 s noise recording from a verified V1.0 ZIP.
+
+    Return 14 microphones by 720000 samples in WAV channel order, scaled to
+    PCM full scale. Call the downloader's verify_archive before opening the ZIP.
+    """
+    if type(speed_kph) is not int or speed_kph not in DRIVING_SPEEDS_KPH:
+        raise ValueError(f"speed_kph must be an integer in {DRIVING_SPEEDS_KPH}")
+    member = f"driving_noise/{speed_kph}kph.wav"
+    if archive.namelist().count(member) != 1:
+        raise ValueError(f"expected exactly one {member}")
+
+    # All V1.0 noise files have a 44-byte PCM header. SciPy returns int32 for
+    # both 24-bit and 32-bit WAVs, so verify the exact format before decoding.
+    block = 14 * 3
+    size = _NOISE_FRAMES * block
+    header = (
+        b"RIFF"
+        + pack("<I", 36 + size)
+        + b"WAVEfmt "
+        + pack("<IHHIIHH", 16, 1, 14, SAMPLE_RATE_HZ, SAMPLE_RATE_HZ * block, block, 24)
+        + b"data"
+        + pack("<I", size)
+    )
+    info = archive.getinfo(member)
+    with archive.open(info) as stream:
+        if info.file_size != len(header) + size or stream.read(len(header)) != header:
+            raise ValueError(f"{member} must be 30 s of 14-channel 24-bit PCM at 24000 Hz")
+        stream.seek(0)
+        _, pcm = wavfile.read(stream)
+    if pcm.shape != (_NOISE_FRAMES, 14) or pcm.dtype != np.int32:
+        raise ValueError(f"unexpected decoded PCM in {member}")
+    return np.divide(pcm.T, 2**31, dtype=np.float64)

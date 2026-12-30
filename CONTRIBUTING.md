@@ -93,7 +93,7 @@ For the [CPU adapter](docs/specs/cpu_ray_tracing.md), test the synthetic rooms f
 python -m pip install -e ".[dev,solvers-cpu]"
 python -m pytest tests/test_pra_adapter.py
 python -m pip install -e ".[dev,geometry,solvers-cpu,calibration]"
-python -m pytest tests/test_cpu_cabin.py tests/test_beamforming.py tests/test_shoebox.py
+python -m pytest tests/test_cpu_cabin.py tests/test_beamforming.py tests/test_shoebox.py tests/test_driving_noise.py
 ```
 
 ## First contributions

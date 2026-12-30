@@ -237,7 +237,7 @@ The [profile notes](docs/specs/material_impedance_spec.md#36-material-profiles) 
 
 ## Open-Source Building Blocks
 
-The shell builder uses CadQuery, NumPy, SciPy and Trimesh. Boundary models require only NumPy. JSON validation uses the Python standard library. The optional YAML reader uses PyYAML. Solver and dataset integrations below are planned.
+The shell builder uses CadQuery, NumPy, SciPy and Trimesh. Boundary models require only NumPy. JSON validation uses the Python standard library. The optional YAML reader uses PyYAML. The [CPU baseline](docs/specs/cpu_ray_tracing.md), [isolated PFFDTD experiments](docs/specs/pffdtd_scene.md) and [McVAMPIRE readers](docs/context/IN_CAR_MCVAMPIRE.md) are available now. Other tools in the table are candidates for future work.
 
 | Layer | Open-Source Foundation | License | Role in CabinRIR |
 | :--- | :--- | :--- | :--- |
@@ -258,7 +258,7 @@ The shell builder uses CadQuery, NumPy, SciPy and Trimesh. Boundary models requi
 
 [Inspect the In-Car McVAMPIRE archive](docs/context/IN_CAR_MCVAMPIRE.md) with `python scripts/download_mcvampire.py --dry-run`. This works offline. The recordings are distributed separately under CC BY 4.0. The guide explains how to download and verify them locally. With the calibration extra, run `python scripts/measure_mcvampire.py` to reproduce [measured results and fit coverage](docs/context/IN_CAR_MCVAMPIRE.md#measured-results) for all 1,316 paths at 24 kHz. The [MPV comparison](docs/context/EARLY_WINDOWS.md) checks how closely the first two reflection orders reproduce the measured early energy on a common set of 90 paths.
 
-The [beamforming comparison](docs/context/BEAMFORMING.md) uses all 14 measured microphones to check how well the nearest microphone, free-space steering, shoebox images and seated MPV simulations separate two passengers. It covers all 56 ordered seat pairs.
+The [beamforming comparison](docs/context/BEAMFORMING.md) uses all 14 measured microphones to check how well the nearest microphone, free-space steering, shoebox images and seated MPV simulations separate two passengers. It covers all 56 ordered seat pairs. You can also [mix measured driving noise](docs/specs/noise.md#replay-a-measured-driving-condition) with the matching microphone array or [compare steering at 14 speeds](docs/context/BEAMFORMING.md#driving-noise), from engine idle to 150 km/h.
 
 To evaluate synchronized impulse responses from a single source, install `python -m pip install -e ".[calibration]"` and try the [100 ms synthetic decay](docs/specs/rir_metrics.md#reproduce-a-short-decay). The report includes octave-band decay times, clarity, direct-to-reverberant ratio and inter-microphone coherence.
 

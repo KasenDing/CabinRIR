@@ -61,7 +61,7 @@ This comparison preserves relative microphone phase. A common delay, including t
 | 1.21 | MPV through one | +6.67 | +5.90 | 56/56 |
 | 1.21 | MPV | +6.55 | +5.64 | 56/56 |
 
-**Median** below uses paired differences in ΔSIR for the same two seats. **Better** counts strictly positive differences. The last column gives each target’s median over its seven interferers, in [seat order](IN_CAR_MCVAMPIRE.md#channel-order-and-coordinates).
+**Median** below uses paired differences in ΔSIR for the same two seats. **Better** counts improvements. For both tables, changes within 10⁻¹⁰ dB of zero count as ties to exclude numerical roundoff. The last column gives each target’s median over its seven interferers, in [seat order](IN_CAR_MCVAMPIRE.md#channel-order-and-coordinates).
 
 | Mic 1 Z (m) | MPV minus | Median (dB) | Better | By target seat (dB) |
 | --- | --- | ---: | ---: | --- |
@@ -79,6 +79,37 @@ At 1.21 m, comparing the two medians alone suggests a 0.01 dB advantage for MPV.
 
 Adding second reflections brought the [early energy ratios](EARLY_WINDOWS.md) closer to the measurements on most visible paths. Here the median ΔSIR falls at all three placements when adding the second order. The energy and spatial tests answer different questions and use different path selections. The spatial test depends on relative phase and level across every microphone. It cannot identify which reflections are inaccurate, establish causal beamformer performance, or predict speech recognition or training gains. The true registration, directivity and installed materials remain uncertain. No calibrated hybrid response enters this calculation.
 
+## Driving noise
+
+The ranking changes with the interfering signal. For example, at 100 km/h free-space steering improves the signal-to-noise ratio (SNR) by a median **5.99 dB** against the mean microphone power. Selecting the nearest microphone gives **5.58 dB**. The order of these two methods reverses for competition between passengers in the previous test.
+
+Use the same environment and verified V1.0 archive. Run `python scripts/compare_driving_noise.py` or pass the local ZIP as its sole argument. The [script](../../scripts/compare_driving_noise.py) uses the **same six steering rules** at the nominal 1.27 m placement. All eight target seats use the same noise recording for a given speed. The filters use no measured noise statistics.
+
+1. Read each speed separately at 24 kHz. The 0 km/h case has the combustion engine running. The authors removed strong transients and sometimes repeated shorter clips with crossfades to reach 30 seconds (Section 1.2). Treat the blocks as parts of one edited recording.
+2. Divide each recording into 300 non-overlapping 100 ms blocks. Apply the same symmetric 2400-sample Hann window to all microphones. Evaluate the same 351 bins from 500 through 4000 Hz. Preserve phase, channel levels and relative block energies.
+3. For each target weight vector, sum squared output magnitudes over blocks and frequencies. Divide by the mean of the 14 microphone powers summed over the same samples and convert to dB. Subtract this noise gain from the measured target gain *G*ₜₜ above to obtain ΔSNR. Any constant scaling of the entire noise file cancels. The target retains the flat source spectrum assumed above.
+
+Entries are median ΔSNR over the eight seats in dB. **MPV − Box** uses within-seat differences. **Better** counts seats where MPV improves more than Box.
+
+| km/h | Nearest | Free | Box | MPV direct | MPV through one | MPV | MPV − Box | Better |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | +5.94 | +5.85 | +4.41 | +5.85 | +4.06 | +3.44 | -1.48 | 2/8 |
+| 30 | +5.79 | +5.43 | +3.83 | +5.47 | +4.04 | +3.34 | -1.10 | 2/8 |
+| 40 | +5.82 | +5.59 | +4.03 | +5.63 | +4.33 | +3.51 | -0.83 | 2/8 |
+| 50 | +5.83 | +5.77 | +4.05 | +5.77 | +4.18 | +3.58 | -0.41 | 3/8 |
+| 60 | +5.90 | +5.64 | +3.91 | +5.64 | +4.36 | +3.48 | -0.43 | 2/8 |
+| 70 | +5.82 | +5.73 | +4.03 | +5.73 | +4.50 | +3.60 | -0.38 | 3/8 |
+| 80 | +5.63 | +5.92 | +4.23 | +5.92 | +4.39 | +3.68 | -0.16 | 3/8 |
+| 90 | +5.49 | +5.88 | +4.12 | +5.88 | +4.34 | +3.58 | -0.22 | 3/8 |
+| 100 | +5.58 | +5.99 | +4.26 | +5.99 | +4.31 | +3.67 | -0.32 | 2/8 |
+| 110 | +5.66 | +5.72 | +4.10 | +5.72 | +4.19 | +3.61 | -0.43 | 2/8 |
+| 120 | +5.72 | +6.02 | +4.13 | +6.02 | +4.37 | +3.82 | -0.15 | 3/8 |
+| 130 | +5.67 | +5.98 | +4.06 | +5.98 | +4.42 | +3.62 | -0.23 | 3/8 |
+| 140 | +5.66 | +6.05 | +4.05 | +6.05 | +4.44 | +3.65 | -0.31 | 3/8 |
+| 150 | +5.68 | +6.04 | +4.18 | +6.04 | +4.50 | +3.78 | -0.15 | 4/8 |
+
+The paired MPV difference stays negative at every speed. Each row describes the spatial filtering of that particular recording. The normalization removes absolute noise level, so comparing rows cannot estimate how loud the vehicle gets. These calculations neither mix speech nor model adaptation. A [separate example](../specs/noise.md#replay-a-measured-driving-condition) applies a gain and a seeded offset to an actual time-domain mix.
+
 ## Data credit
 
-Kaspar Müller and Tobias Wolff (Cerence GmbH), 2024. [In-Car McVAMPIRE V1.0](https://doi.org/10.5281/zenodo.12806684), Zenodo, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We transformed coordinates, selected the 0° mouth sweeps, evaluated spectra and calculated aggregate gains using simulated steering weights. See the [reuse notes](IN_CAR_MCVAMPIRE.md#attribution-and-reuse).
+Kaspar Müller and Tobias Wolff (Cerence GmbH), 2024. [In-Car McVAMPIRE V1.0](https://doi.org/10.5281/zenodo.12806684), Zenodo, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We transformed coordinates, selected the 0° mouth sweeps, evaluated spectra and calculated aggregate gains using simulated steering weights. We also windowed the 14 driving-noise files and compared their spatially filtered powers. See the [reuse notes](IN_CAR_MCVAMPIRE.md#attribution-and-reuse).

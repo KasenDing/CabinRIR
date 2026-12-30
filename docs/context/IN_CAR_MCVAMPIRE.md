@@ -89,6 +89,10 @@ The [early energy comparison](EARLY_WINDOWS.md) selects the eight 0° mouth swee
 
 The [beamforming check](BEAMFORMING.md) uses the same three placements and retains all channels, including modeled obstructions. It measures how well simulated steering separates two seats using the measured responses.
 
+## Driving noise
+
+After verification, [read one speed and mix a synchronized segment](../specs/noise.md#replay-a-measured-driving-condition) on the measured array. A separate [array comparison](BEAMFORMING.md#driving-noise) covers all 14 speeds. The original 30-second recordings may contain repeated excerpts. Keep these distinct from independent trials.
+
 ## Attribution and reuse
 
 Kaspar Müller and Tobias Wolff (Cerence GmbH), 2024. *In-Car McVAMPIRE – In-Car Multichannel Varying Mouth Position Impulse Response Dataset*, V1.0. Zenodo. [doi:10.5281/zenodo.12806684](https://doi.org/10.5281/zenodo.12806684).

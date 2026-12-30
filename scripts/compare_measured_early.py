@@ -95,7 +95,7 @@ def summarize(
 
 @dataclass(frozen=True, eq=False)
 class Experiment:
-    """The same point layout and three translations for all MPV comparisons."""
+    """The same point layout and translations for all MPV comparisons."""
 
     sources: Array
     microphones: Array
@@ -104,7 +104,9 @@ class Experiment:
     runs: list[tuple[Array, float, EarlyBandResponse]]
 
 
-def experiment(responses: Iterable[MeasuredResponse]) -> Experiment:
+def experiment(
+    responses: Iterable[MeasuredResponse], *, drops_m: tuple[float, ...] = (0.0, 0.03, 0.06)
+) -> Experiment:
     """Use the dataset's seat order and one shared translation for each trial."""
     mouths = [r for r in responses if r.mouth_angle_deg == 0]
     if len(mouths) != 8:
@@ -125,7 +127,7 @@ def experiment(responses: Iterable[MeasuredResponse]) -> Experiment:
     dx = np.median(row_x - [r.center_m[0] for r in mouths])
     dy = -mics[12, 1]  # Microphone 13 on the centerline.
     runs = []
-    for drop in (0.0, 0.03, 0.06):
+    for drop in drops_m:
         z = overhead[0].position_m[2] - drop
         shift = np.array([dx, dy, z])
         response = early_impulses(
