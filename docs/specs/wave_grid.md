@@ -76,6 +76,40 @@ Use lengths *L* = (2.145, 1.4586, 1.1154) m and *c*₀ = 343.2 m/s. For 8 and 16
 
 Both directions agree at the precision shown. Every mode moves toward the continuum, with the worst relative error falling from 0.162621% to 0.040611%. The largest discrepancy from the discrete solution was 1.66 × 10⁻¹¹ Hz (limit 10⁻⁸ Hz). The relative recurrence residual and energy drift after the drive stayed below 2.2 × 10⁻¹⁴ (limit 10⁻¹⁰). Rigid walls dissipated no energy. The worst relative microphone error on reversal was −279.61 dB (limit −40 dB). These checks use the simulated full field. The [vehicle check](../context/IN_CAR_MCVAMPIRE.md#which-low-frequency-peaks-recur) shows how a short microphone record can yield recurrent spectral peaks even with a single echo. It cannot identify adjacent modes on its own.
 
+## Check the rigid MPV spectrum
+
+The [MPV experiment](../../scripts/check_cabin_modes.py) asks how close adjacent modes can be on a generated cabin mesh. Compare the [eight-seat preset](../../configs/vehicles/mpv_3row.json) with its five configured occupants absent and present. Treat **every surface as rigid**, including the seats, occupants and glass. This isolates the shape of the air region. It provides no damping or microphone levels.
+
+From the repository root, create the scenes in the [geometry environment](pffdtd_scene.md#write-a-scene). Run the second command in the [pinned CPU environment](pffdtd_scene.md#run-the-cpu-reference) using its `trial` path.
+
+```sh
+python scripts/check_cabin_modes.py --export "$trial/mpv-scenes"
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 NUMBA_NUM_THREADS=1 PYTHONPATH="$trial/pffdtd/python:$PWD/src" \
+    "$trial/env/bin/python" -B scripts/check_cabin_modes.py "$trial/mpv-scenes"
+```
+
+The export creates a new folder. Use seed 19 and *c*₀ = 343.2 m/s. The source and receiver in the scene file are required by the exporter. The spectrum depends only on the voxel links. The calculation never drives the time-domain engine.
+
+1. Check the inward triangles and construct Cartesian grids at 12, 16 and 20 points per wavelength (PPW) at 500 Hz. The spacings are 57.20, 42.90 and 34.32 mm. Use the same 3.5-cell exterior padding at each resolution. Verify that each blocked link has a blocked reverse.
+2. Build the undirected graph of open links without wrapping across rows. Require exactly two connected components. The exterior must contain every outermost grid node. Restrict the calculation to the enclosed component. Compare the number of enclosed nodes times *h*³ with the mesh volume.
+3. Form the unscaled positive graph Laplacian *L* on the interior. Each row counts open neighbors on the diagonal and subtracts each neighbor once. A missing link contributes zero normal flux. Use a symmetric sparse solve initialized with seed 19. Require one constant mode within 10⁻¹⁰ of zero and ‖*L v* − μ*v*‖₂ below 10⁻⁸ for every unit eigenvector *v*.
+4. For the first twelve nonconstant modes, the Cartesian update gives 4 sin²(π *f* Δ*t*) = λ² μ, where λ = *c*₀ Δ*t* / *h* = 0.999 / √3. Use the lower frequency branch. The [offline tests](../../tests/test_cabin_modes.py) compare against independent cosine products and a discrete rectangular spectrum. They also open a leak, split the interior and damage individual links.
+
+The script prints the full sorted lists. The smallest gap in each run falls between entries seven and eight, counting from the first nonconstant mode.
+
+| State | PPW | Air cells | Mesh (m³) | Grid (m³) | Modes 7 and 8 (Hz) | Min gap (Hz) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Seats | 12 | 29,138 | 5.40410 | 5.45315 | 152.99, 154.16 | 1.169 |
+| Occupied | 12 | 27,982 | 5.19361 | 5.23681 | 151.05, 151.97 | 0.917 |
+| Seats | 16 | 68,143 | 5.40410 | 5.38013 | 151.95, 152.54 | 0.593 |
+| Occupied | 16 | 65,398 | 5.19361 | 5.16341 | 149.92, 150.29 | 0.376 |
+| Seats | 20 | 133,827 | 5.40410 | 5.40985 | 152.12, 152.90 | 0.779 |
+| Occupied | 20 | 128,626 | 5.19361 | 5.19961 | 150.22, 150.94 | 0.720 |
+
+Gaps use the unrounded frequencies. The largest residual was 3.63 × 10⁻¹¹. That checks the discrete eigenproblem. The minimum spacing among the first twelve modes changes nonmonotonically with resolution in both states. Grid volume comes within 0.12% of mesh volume at 20 PPW, but even a close volume match can hide errors in individual wall positions. Sorting by frequency does not track mode shapes across grids or seat states.
+
+For comparison, the [85 ms minivan records](../context/IN_CAR_MCVAMPIRE.md#which-low-frequency-peaks-recur) have a reciprocal duration of 11.76 Hz. Both members of the close pair fit well within that interval. The measured 149 Hz and 144 Hz peaks come from separate source averages in a different vehicle. A frequency coincidence cannot identify an eigenmode. A vehicle comparison still needs registered boundaries, losses and the contribution of each mode to a given source and receiver.
+
 ## Verify the CPU updates
 
 To check the analytical result against the external engine, export a fresh empty sedan in the CabinRIR `geometry` environment. These are the [burst test](../../tests/test_pffdtd_external.py) points in meters.

@@ -60,7 +60,7 @@ For [passive wave boundaries](docs/specs/pffdtd_boundary.md), check the discrete
 python -m pip install -e ".[dev,calibration,rir]"
 python -m pytest tests/test_impedance_fit.py tests/test_impedance_profile.py tests/test_tube_impedance.py
 python -m pytest tests/test_pffdtd_boundary.py tests/test_pffdtd_profile.py tests/test_pffdtd_reference.py tests/test_compiled_wave.py tests/test_wave_signal.py
-python -m pytest tests/test_wave_grid.py tests/test_grid_updates.py tests/test_free_field.py tests/test_room_modes.py
+python -m pytest tests/test_wave_grid.py tests/test_grid_updates.py tests/test_free_field.py tests/test_room_modes.py tests/test_cabin_modes.py
 python -m pytest tests/test_rigid_box.py tests/test_floor_modes.py tests/test_rigid_floor.py tests/test_resistive_floor.py tests/test_floor_crossover.py
 python scripts/check_wave_grid.py
 ```
