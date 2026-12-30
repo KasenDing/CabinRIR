@@ -51,7 +51,7 @@ Interior geometry ([#11](https://github.com/KasenDing/CabinRIR/issues/11)), real
 - [ ] Publish `configs/materials/default_automotive_materials.json` covering glass, fabric seats, leather seats, headliner, carpet, plastic/soft trim, and seated occupants
 - [ ] Implement physically bounded domain randomizer (sampling causal porous parameters rather than independent per-band α)
 - [x] Provide an [opt-in In-Car McVAMPIRE downloader](context/IN_CAR_MCVAMPIRE.md) with resume, checksum verification and [offline tests](../tests/test_download_mcvampire.py) ([#5](https://github.com/KasenDing/CabinRIR/issues/5)).
-- [ ] Evaluate multi-channel RIRs on controlled fixtures (octave-band *T*<sub>60</sub>, EDT, DRR, C50, inter-mic MSC)
+- [x] Evaluate [multi-channel RIR metrics](specs/rir_metrics.md) on [synthetic fixtures](../tests/test_calibration_metrics.py) at 16 and 48 kHz. Vehicle measurements remain a separate validation step ([#5](https://github.com/KasenDing/CabinRIR/issues/5)).
 - [ ] Prototype inverse material fitting (GA/PSO or differentiable ray-tracing calibration) from sparse measured cabin RIRs
 
 ## Phase 3 — Hybrid Wave + Ray-Tracing Solver Pipeline

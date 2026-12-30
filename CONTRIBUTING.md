@@ -26,6 +26,13 @@ python -m pytest tests/test_layouts.py tests/test_yaml.py
 for file in configs/vehicles/*.json; do python -m cabinrir validate "$file"; done
 ```
 
+For [RIR metrics](docs/specs/rir_metrics.md), run the synthetic tests offline.
+
+```bash
+python -m pip install -e ".[dev,calibration]"
+python -m pytest tests/test_calibration_metrics.py
+```
+
 For boundary models, install NumPy and run the [numerical reference checks](docs/specs/material_impedance_spec.md#34-independent-numerical-checks). These work without CAD or measurements.
 
 ```bash
