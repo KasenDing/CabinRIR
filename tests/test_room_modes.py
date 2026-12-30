@@ -103,3 +103,73 @@ def test_lossless_requires_more_than_balance(modes: ModuleType) -> None:
     engine.E_lost[-2:] = 0.25
     with pytest.raises(ValueError, match="lossless"):
         modes.check_lossless(engine)
+
+
+def test_pressure_trace_against_explicit_time_steps(modes: ModuleType) -> None:
+    cells = np.array([6, 5, 4])
+    points = np.array([[0.61, 1.73, 2.49], [4.21, 3.38, 0.93]])
+    h, courant, count = 0.047, 0.57, 75
+    # Evaluate each point's tent weights at every node, independently of the expansion.
+    xyz = np.moveaxis(np.indices(cells), 0, -1) + 0.5
+    src, mic = [np.maximum(1 - np.abs(xyz - p), 0).prod(axis=-1) for p in points]
+    old, field = np.zeros(cells), np.zeros(cells)
+    record = np.zeros(count)
+    for n, drive in enumerate([1, -1] + [0] * (count - 2)):
+        record[n] = np.sum(field * mic)
+        lap = np.zeros_like(field)
+        for axis in range(3):
+            pad = [(0, 0)] * 3
+            pad[axis] = (1, 1)
+            lap += np.diff(np.pad(field, pad, mode="edge"), n=2, axis=axis)
+        old, field = field, 2 * field - old + courant**2 * (lap + drive * src / h)
+
+    full, mean, kept = modes.bipolar_response(cells, points, h, courant, count, 0.01)
+    assert kept == 1 and mean[0] == 0
+    np.testing.assert_allclose(mean[1:], courant**2 / (h * cells.prod()))
+    reverse, all_modes, kept = modes.bipolar_response(cells, points[::-1], h, courant, count, np.pi)
+    assert kept == cells.prod()
+    for trace in (full, reverse, all_modes):
+        assert modes.check_trace(record, trace) < 1e-12
+    for corrupt in (np.roll(record, 1), record * 1.01, record * np.nan, record[1:]):
+        with pytest.raises(ValueError):
+            modes.check_trace(full, corrupt)
+    with pytest.raises(ValueError, match="nonzero"):
+        modes.check_trace(record * 0, record)
+
+
+def test_window_error_preserves_phase_and_excludes_end_point(modes: ModuleType) -> None:
+    full, delayed = np.eye(40)[[0, 15]]
+    assert modes.window_error(full, delayed, 0.001, 0.015) == pytest.approx(1)
+    f = np.arange(40, 401, 10)
+    expected = np.sqrt(np.mean(4 * np.sin(np.pi * f * 0.015) ** 2))
+    assert modes.window_error(full, delayed, 0.001, 0.030) == pytest.approx(expected)
+    for dt, duration in [(0.002, 0.030), (0.001, 0.05), (0.001, 0.0)]:
+        with pytest.raises(ValueError):
+            modes.window_error(full, delayed, dt, duration)
+
+
+@pytest.mark.parametrize(
+    ("key", "bad"),
+    [
+        ("cells", np.array([3, 1, 4])),
+        ("points_cells", np.ones((2, 2))),
+        ("points_cells", np.full((2, 3), 0.49)),
+        ("points_cells", np.full((2, 3), np.nan)),
+        ("h", 0.0),
+        ("courant", 0.58),
+        ("samples", 2),
+        ("cutoff_rad", np.inf),
+    ],
+)
+def test_invalid_pressure_reference(modes: ModuleType, key: str, bad: object) -> None:
+    args = dict(
+        cells=np.array([3, 4, 5]),
+        points_cells=np.ones((2, 3)),
+        h=0.05,
+        courant=0.57,
+        samples=10,
+        cutoff_rad=np.pi,
+    )
+    args[key] = bad
+    with pytest.raises(ValueError):
+        modes.bipolar_response(**args)
