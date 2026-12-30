@@ -1,5 +1,7 @@
 """Synthetic SOFA TF subsets with netCDF dimension scales and no measured data."""
 
+import runpy
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -13,14 +15,17 @@ pytest.importorskip("scipy")
 import h5py
 import numpy as np
 
-from cabinrir.materials import load_material_profile
+from cabinrir.materials import Air, load_material_profile
 from cabinrir.rendering import (
     DirectPath,
     SofaDirectivity,
     directional_impulses,
     early_response,
+    early_rir_tensor,
     load_sofa_directivity,
+    render_microphones,
 )
+from cabinrir.solvers.rir_tensor import load_hdf5, save_hdf5
 
 FREQ = np.array([500.0, 1000.0, 2000.0])
 DIRECTIONS = [[90, 0, 1], [0, 0, 1], [180, 0, 1], [270, 30, 1]]
@@ -141,11 +146,13 @@ def test_directional_batch_preserves_order_phase_and_nulls(
     mic = [one, 0.5 * np.exp(-2j * np.pi * f * 0.00005), zero]
     mouth = _write_sofa(tmp_path, "source", f, angles, np.stack(src))
     capsule = _write_sofa(tmp_path, "receiver", f, angles, np.stack(mic))
+    sources = [_pose(0.785, -90), _pose(0.815, 0)]
+    receivers = [_pose(1.16, 0), _pose(1.28, 90), _pose(1.32, 0)]
     pattern = load_sofa_directivity(capsule, role="receiver")
     result = directional_impulses(
         **cabin,
-        sources=[_pose(0.785, -90), _pose(0.815, 0)],
-        receivers=[_pose(1.16, 0), _pose(1.28, 90), _pose(1.32, 0)],
+        sources=sources,
+        receivers=receivers,
         source_patterns=[load_sofa_directivity(mouth, role="source"), None],
         receiver_patterns=(None, pattern, pattern),
         sample_rate_hz=rate,
@@ -160,6 +167,80 @@ def test_directional_batch_preserves_order_phase_and_nulls(
     expected = gain * np.exp(-2j * np.pi * f * (r / 343 + 0.015))
     actual = np.fft.rfft(result.samples, rate)[..., 400:6001] * (4 * np.pi * r)
     np.testing.assert_allclose(actual, expected[..., (400 <= f) & (f <= 6000)], atol=1e-4, rtol=0)
+
+    # Retain phase, channel order and the common filter delay through HDF5.
+    args = dict(
+        spec=cabin["spec"],
+        profile=cabin["profile"],
+        sources=sources,
+        receivers=receivers,
+        source_sofa=[mouth, None],
+        receiver_sofa=[None, capsule, str(capsule)],
+        sample_rate_hz=rate,
+        max_order=0,
+        seed=19,
+        occupants=True,
+    )
+    path = tmp_path / "early.h5"
+    save_hdf5(path, early_rir_tensor(**args))
+    stored = load_hdf5(path)
+    np.testing.assert_array_equal(stored.rirs, result.samples.astype(np.float32))
+    meta = stored.metadata
+    assert meta["direction"] == "forward" and meta["crossover_hz"] is None
+    assert meta["build"] == {"seats": True, "occupants": True}
+    assert meta["latency_samples"] == round(0.015 * rate)
+    assert meta["passband_hz"] == [400, 6000]
+    assert meta["design_band_hz"] == [200, 7000]
+    assert meta["time_origin"] == "digital_drive_start"
+    assert meta["seed"] == 19 and meta["max_order"] == 0
+    assert meta["material_spec"] == cabin["profile"].to_dict()
+    assert meta["source_positions"] == [list(s.position_m) for s in args["sources"]]
+    assert meta["receiver_orientations_deg"] == [[0, 0, yaw] for yaw in (0, 90, 0)]
+    assert meta["source_sofa_sha256"] == [sha256(mouth.read_bytes()).hexdigest(), None]
+    checksum = sha256(capsule.read_bytes()).hexdigest()
+    assert meta["receiver_sofa_sha256"] == [None, checksum, checksum]
+    np.testing.assert_array_equal(meta["path_counts"], np.ones((2, 3, 1)))
+    actual = np.fft.rfft(stored.rirs.astype(float), rate)[..., 400:6001] * (4 * np.pi * r)
+    np.testing.assert_allclose(actual, expected[..., (400 <= f) & (f <= 6000)], atol=1e-4, rtol=0)
+
+    tracks = np.random.default_rng(37).standard_normal((2, 80))
+    mixed = render_microphones(stored, tracks, sample_rate_hz=rate)
+    reference = np.stack(
+        [
+            sum(np.convolve(track, h) for track, h in zip(tracks, paths, strict=True))
+            for paths in stored.rirs.transpose(1, 0, 2)
+        ]
+    )
+    np.testing.assert_allclose(mixed, reference, atol=1e-14, rtol=0)
+    replay = early_rir_tensor(**args)
+    assert meta == replay.metadata
+    np.testing.assert_array_equal(stored.rirs, replay.rirs)
+
+
+def test_tensor_requires_one_file_per_device(tmp_path: Path, cabin: dict[str, Any]) -> None:
+    args = dict(
+        spec=cabin["spec"],
+        profile=cabin["profile"],
+        sources=[_pose(0.785, 0)],
+        receivers=[_pose(1.32, 0)],
+        seed=19,
+        sample_rate_hz=16000,
+        max_order=0,
+    )
+    for invalid in ("a", [], [None, None], [1]):
+        with pytest.raises(ValueError, match="one SOFA path"):
+            early_rir_tensor(**args, source_sofa=invalid)
+    with pytest.raises(ValueError, match="SOFAConventions"):
+        early_rir_tensor(**args, source_sofa=[_sofa(tmp_path, "receiver")])
+    result = early_rir_tensor(**args, air=Air(c0=343.2, rho0=1.20))
+    assert result.metadata["c0"] == result.metadata["air"]["c0"] == 343.2
+    assert result.metadata["air"]["rho0"] == 1.20
+    distance = 1.32 - 0.785
+    direct = np.fft.rfft(result.rirs[0, 0].astype(float), 16000)[1000]
+    expected = np.exp(-2j * np.pi * 1000 * (distance / 343.2 + 0.015))
+    assert 4 * np.pi * distance * direct == pytest.approx(expected, abs=1e-4)
+    assert result.metadata["source_sofa_sha256"] == [None]
+    assert result.metadata["receiver_sofa_sha256"] == [None]
 
 
 def test_receiver_selects_one_of_two_occluded_paths(tmp_path: Path, cabin: dict[str, Any]) -> None:
@@ -183,6 +264,19 @@ def test_receiver_selects_one_of_two_occluded_paths(tmp_path: Path, cabin: dict[
         max_order=2,
     )
     assert result.path_counts.tolist() == [[[0, 0, 2]]]
+    tensor = early_rir_tensor(
+        cabin["spec"],
+        profile=cabin["profile"],
+        sources=[source],
+        receivers=[receiver],
+        receiver_sofa=[path],
+        sample_rate_hz=16000,
+        occupants=True,
+        max_order=2,
+        seed=0,
+    )
+    assert tensor.metadata["path_counts"] == [[[0, 0, 2]]]
+    np.testing.assert_array_equal(tensor.rirs, result.samples.astype(np.float32))
     actual = np.fft.rfft(result.samples[0, 0], 16000)[FREQ.astype(int)]
     expected = 0.5 * ref.paths[0].transfer * np.exp(-2j * np.pi * FREQ * 0.015)
     scale = 1 / (4 * np.pi * ref.paths[0].distance_m)
@@ -293,29 +387,19 @@ def test_rejects_wrong_scale_with_matching_length(tmp_path: Path) -> None:
         load_sofa_directivity(path, role="source")
 
 
-@pytest.mark.parametrize("role", ["source", "receiver"])
-def test_sofar_interoperability(tmp_path: Path, role: str) -> None:
+def test_sofar_interoperability(tmp_path: Path) -> None:
     """Optional round trip with an independent SOFA writer and validator."""
-    sf = pytest.importorskip("sofar", minversion="1.3.1")
-    path = tmp_path / "synthetic.sofa"
-    if role == "source":
-        sofa = sf.Sofa("FreeFieldDirectivityTF", version="1.1", mandatory=True)
-        sofa.GLOBAL_DatabaseName = "Synthetic"
-        sofa.GLOBAL_SourceType = "Synthetic point source"
-        sofa.GLOBAL_SourceManufacturer = "None"
-        sofa.SourcePosition_Reference = "Acoustic center at the emitter"
-        sofa.SourceView_Reference = "Forward acoustic axis (+X)"
-        sofa.SourceUp_Reference = "Top of source (+Z)"
-        sofa.ReceiverPosition = np.asarray(DIRECTIONS, dtype=float)
-        response = GAIN[None, :, :]
-    else:
-        sofa = sf.Sofa("GeneralTF", version="2.0", mandatory=True)
-        sofa.SourcePosition = np.asarray(DIRECTIONS, dtype=float)
-        response = GAIN[:, None, :]
-    sofa.GLOBAL_Title = "Synthetic free-field response"
-    sofa.N = FREQ
-    sofa.Data_Real, sofa.Data_Imag = response.real, response.imag
-    sf.write_sofa(str(path), sofa)
-    sf.read_sofa(str(path), verify=True)
-    pattern = load_sofa_directivity(path, role=role)
-    np.testing.assert_allclose(pattern.gain([0, 1, 0], FREQ), GAIN[0])
+    pytest.importorskip("sofar", minversion="1.3.1")
+    script = Path(__file__).resolve().parents[1] / "scripts/make_example_patterns.py"
+    write = runpy.run_path(str(script))["write_examples"]
+    folder = tmp_path / "patterns"
+    write(folder)
+    with pytest.raises(FileExistsError):
+        write(folder)
+    source = load_sofa_directivity(folder / "source.sofa", role="source")
+    mic = load_sofa_directivity(folder / "mic.sofa", role="receiver")
+    f = np.arange(200, 7001)
+    for pattern, gain, delay in ((source, 0.6, 0.00011), (mic, 0.5, 0.00005)):
+        side = gain * np.exp(-2j * np.pi * f * delay)
+        np.testing.assert_allclose(pattern.gain([0, 1, 0], f), side)
+        np.testing.assert_array_equal(pattern.gain([-1, 0, 0], f), 0.0)

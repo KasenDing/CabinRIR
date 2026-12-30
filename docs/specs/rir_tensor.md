@@ -46,6 +46,15 @@ An optional `descriptors` object can hold computed values such as T60 and EDT
 in seconds or DRR and C50 in dB. Additional JSON fields are preserved. Include
 the settings and conventions needed to reproduce the specific solver pass.
 
+## Filtered early responses
+
+[Directional early rendering](rendering.md#render-an-array-through-directional-hdf5) uses the existing v1 layout. For `solver_version="cabinrir.early.v1"`, sample zero is `digital_drive_start`. The stored weights include the causal filter and a common `latency_samples` of 240 at 16 kHz or 720 at 48 kHz. Retain every sample during convolution. Account for this delay when comparing physical arrivals. A single-band early response lacks the low modes and late diffuse field needed for a calibrated hybrid response.
+
+- `build` records effective seat and occupant flags. The dashboard and console are present. `air` and `material_spec` hold the air parameters and complete material profile.
+- `source_orientations_deg` and `receiver_orientations_deg` follow the physical channel axes. The corresponding `source_sofa_sha256` and `receiver_sofa_sha256` lists contain file checksums or `null` for omnidirectional points. Keep the original files externally to reproduce a run. A newly written file can have a different header and checksum for the same numerical pattern.
+- `directivity` records local +X normalization and application per path. Do not apply the patterns again. `path_counts` holds visible counts by source, receiver and order from zero through `max_order`, including directional nulls.
+- `passband_hz` and `design_band_hz` distinguish the usable band from the wider grid required to synthesize the transitions. The stored samples are digital pressure weights in 1/m.
+
 ## Python example
 
 This storage example runs from the project root and places synthetic impulses

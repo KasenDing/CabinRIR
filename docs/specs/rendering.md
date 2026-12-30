@@ -92,6 +92,59 @@ For several devices, [apply patterns to early paths](early_reflections.md#apply-
 
 Run `python -m pytest tests/test_sofa.py` for [synthetic file and propagation checks](../../tests/test_sofa.py). For the optional writer round trips install `sofar==1.3.1` on Python 3.12 with the `dev` and `rendering` extras. The tests generate and validate both conventions in temporary files. They establish format compatibility only. No measured speech pattern or microphone recording is included.
 
+## Render an array through directional HDF5
+
+Use [`early_rir_tensor`](../../src/cabinrir/rendering/early_tensor.py) to build the trimmed cabin, evaluate [each path with its own SOFA bearings](early_reflections.md#apply-sofa-patterns-to-an-early-batch), and package the summed pressure weights in [RIRTensor v1](rir_tensor.md#filtered-early-responses). The response is **early sound only**, with a 400–6000 Hz passband, 80 ms record and 15 ms filter delay measured from the start of the digital drive.
+
+For a self-contained example, run these commands from the repository root on Python 3.12. The [optional writer](../../scripts/make_example_patterns.py) needs a new folder and creates two synthetic patterns. Skip the writer and its `sofar` dependency when supplying your own compatible files.
+
+```bash
+python -m pip install -e ".[geometry,rendering]" sofar==1.3.1
+python scripts/make_example_patterns.py outputs/patterns
+```
+
+Use a fresh HDF5 path. Each pose is in cabin coordinates. The SOFA paths follow the device order. A `None` entry selects an omnidirectional point. Omitting a file list makes the whole group omnidirectional.
+
+```python
+import numpy as np
+
+from cabinrir.geometry import DeviceSpec, load_cabin_spec
+from cabinrir.materials import load_material_profile
+from cabinrir.rendering import early_rir_tensor, render_microphones
+from cabinrir.solvers.rir_tensor import load_hdf5, save_hdf5
+
+
+def pose(x, yaw):
+    return DeviceSpec(position_m=(x, -0.55, 0.90), orientation_deg=(0, 0, yaw))
+
+
+rate = 16000
+tensor = early_rir_tensor(
+    load_cabin_spec("configs/vehicles/hatchback.json"),
+    profile=load_material_profile("configs/materials/illustrative_cabin.json"),
+    sources=[pose(0.785, -90), pose(0.815, 0)],
+    receivers=[pose(1.16, 0), pose(1.28, 90), pose(1.32, 0)],
+    source_sofa=["outputs/patterns/source.sofa", None],
+    receiver_sofa=[None, "outputs/patterns/mic.sofa", "outputs/patterns/mic.sofa"],
+    sample_rate_hz=rate,
+    occupants=True,
+    max_order=0,
+    seed=19,
+)
+save_hdf5("outputs/early.h5", tensor)
+
+stored = load_hdf5("outputs/early.h5")
+tracks = np.random.default_rng(37).standard_normal((2, rate))
+mixed = render_microphones(stored, tracks, sample_rate_hz=rate)
+assert stored.rirs.shape == (2, 3, round(0.08 * rate))
+assert mixed.shape == (3, rate + stored.rirs.shape[-1] - 1)
+assert stored.metadata["latency_samples"] == round(0.015 * rate)
+```
+
+All six direct paths are visible. The first source has a local +Y pressure gain of 0.6 with 110 µs of extra delay. The middle microphone adds a gain of 0.5 and 50 µs, giving 0.3 and 160 µs together on that path. The last microphone faces away from both sources and has a rear null. Its output is silent. The example returns three tracks of 17,279 samples at 16 kHz or 51,839 at 48 kHz.
+
+The [regression tests](../../tests/test_sofa.py) check gains and phase after float32 storage, compare the mix with direct convolution and repeat the build with the same seed. To include specular reflections set `max_order=1` or `2` and provide files covering all required bearings. The generated three-angle files cover this direct example. The renderer needs only the stored tensor and dry tracks once the patterns have been applied.
+
 ## Channel and time conventions
 
 | Array | Shape | Meaning |
@@ -144,6 +197,6 @@ np.testing.assert_allclose(
 
 ## Scope
 
-As specified in [ADR-0003](../adr/0003-rir-tensor-hdf5.md), reciprocal files already have physical source and receiver axes. Do not transpose them again. The renderer uses each supplied path as stored. A scalar response alone lacks the arrival and departure directions needed to apply arbitrary directional patterns. To add road, wind or HVAC recordings after convolution, [mix synchronized microphone noise](noise.md). For [amplifier clipping or loudspeaker distortion](playback.md), process the playback tracks before convolution. Use the [early reflection reference](early_reflections.md) to apply directional gains to individual paths. Full directional RIR synthesis remains open in [#13](https://github.com/KasenDing/CabinRIR/issues/13).
+As specified in [ADR-0003](../adr/0003-rir-tensor-hdf5.md), reciprocal files already have physical source and receiver axes. Do not transpose them again. The renderer uses each supplied path as stored. A scalar response alone lacks the arrival and departure directions needed to apply arbitrary directional patterns. To add road, wind or HVAC recordings after convolution, [mix synchronized microphone noise](noise.md). For [amplifier clipping or loudspeaker distortion](playback.md), process the playback tracks before convolution. Use the [early reflection reference](early_reflections.md) to apply directional gains to individual paths. Calibrated full-band directional synthesis remains open in [#13](https://github.com/KasenDing/CabinRIR/issues/13).
 
 Run the [offline tests](../../tests/test_rendering.py) with `python -m pytest tests/test_rendering.py` after installing the development and rendering extras.
