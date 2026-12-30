@@ -46,17 +46,17 @@ The [CPU example](specs/cpu_ray_tracing.md) connects cabin geometry, multichanne
 - [x] Generate and verify the empty sedan shell ([#2](https://github.com/KasenDing/CabinRIR/issues/2)). [Tests](../tests/test_shell.py) check the mesh, tag coverage, parameter changes and repeat builds.
 - [x] Validate interior, occupant and transducer layouts in JSON and optional YAML ([#3](https://github.com/KasenDing/CabinRIR/issues/3)). [Layout tests](../tests/test_layouts.py) and [YAML tests](../tests/test_yaml.py) cover round trips and invalid inputs.
 - [x] Build [empty shells](specs/parametric_cabin_spec.md#empty-cabin-shells) for all six presets and check sealed and coupled cargo volumes ([#10](https://github.com/KasenDing/CabinRIR/issues/10)).
-- [x] Build a dashboard and center console for all five layouts. [Interior tests](../tests/test_interior.py) check displaced air, tagged surface areas, a separate Boolean cut and 100 seeded variations in trim dimensions.
-- [x] Fit individual cushions, reclining backrests and headrests ([#11](https://github.com/KasenDing/CabinRIR/issues/11)). [Seat tests](../tests/test_seats.py) check clearance, displacement, tags and 100 seeded variations across five layouts.
+- [x] Build a dashboard and center console for all six layouts. [Interior tests](../tests/test_interior.py) check displaced air, tagged surface areas, a separate Boolean cut and 100 seeded variations in trim dimensions.
+- [x] Fit individual cushions, reclining backrests and headrests ([#11](https://github.com/KasenDing/CabinRIR/issues/11)). [Seat tests](../tests/test_seats.py) check clearance, displacement, tags and 100 seeded variations across six layouts.
 - [x] Compare [published dimensions, channel counts and synthetic volumes](context/VEHICLE_CHECKS.md) with a reproducible offline command. The measurement and simulation channel counts differ.
 - [x] Screen [measured point spans](context/VEHICLE_CHECKS.md#check-point-spans-before-registration) before registration. LS3 and LS4 span 1.65 m across the cabin, exceeding the MPV box width by 0.05 m ([#15](https://github.com/KasenDing/CabinRIR/issues/15)).
 - [x] Check all [88 measured mouth positions and 14 microphones](context/VEHICLE_CHECKS.md#check-all-mouth-positions-against-the-wave-grid) in the seated MPV. Report the channels failing wave clearance at three heights and six grids ([#97](https://github.com/KasenDing/CabinRIR/issues/97)).
 - [ ] Verify the FE model terms, global frame and acoustic closure before comparing equivalent air volumes ([#15](https://github.com/KasenDing/CabinRIR/issues/15)).
 - [ ] Add pillar recesses and check their clearance to the seats.
 - [x] Fit [seated torsos and heads](specs/parametric_cabin_spec.md#seated-occupants) by seat mask, stature, yaw and pitch for geometric occlusion ([#11](https://github.com/KasenDing/CabinRIR/issues/11)).
-- [x] Ship [six synthetic configurations](../configs/vehicles) and run both validation and mesh generation for each in CI.
+- [x] Ship [six complete layouts](../configs/vehicles) and retain the [minimal sedan](../configs/examples/sedan_envelope.json) with an identical empty mesh ([#104](https://github.com/KasenDing/CabinRIR/issues/104)). Run validation and mesh generation in CI.
 - [x] Verify empty shells across [100 seeded variations](../tests/test_shell.py) near the six presets. The sweep varies length, height, both glass angles and coupled cargo depth.
-- [x] Check [100 occupied configurations](../tests/test_occupants.py) across five layouts, including masks spanning three rows, head rotation, exposed tags and mesh quality.
+- [x] Check [100 occupied configurations](../tests/test_occupants.py) across six layouts, including masks spanning three rows, head rotation, exposed tags and mesh quality.
 
 ## Phase 2 — Causal Acoustic Material Library & Calibration
 
@@ -77,7 +77,7 @@ The [CPU example](specs/cpu_ray_tracing.md) connects cabin geometry, multichanne
 **Goal**: End-to-end automated generation of full-band (16 kHz / 48 kHz) multi-channel cabin RIRs on a single GPU.
 
 - [x] Define the [RIRTensor HDF5 format](specs/rir_tensor.md) and verify [lossless storage](../tests/test_rir_tensor.py) at 16 and 48 kHz ([#6](https://github.com/KasenDing/CabinRIR/issues/6)).
-- [x] Export [PFFDTD scenes](specs/pffdtd_scene.md) with per-material triangles and ordered point locations. Check the upstream reader on all 21 available builds ([#12](https://github.com/KasenDing/CabinRIR/issues/12)).
+- [x] Export [PFFDTD scenes](specs/pffdtd_scene.md) with per-material triangles and ordered point locations. Check the upstream reader at all four build steps for every preset ([#12](https://github.com/KasenDing/CabinRIR/issues/12)).
 - [x] Check [reciprocity, energy and grid sensitivity](specs/pffdtd_scene.md#run-the-cpu-reference) in the external CPU engine with synthetic resistors and a 1 kHz burst on the occupied hatchback.
 - [x] Fit and export [one passive boundary](specs/pffdtd_boundary.md) at the actual time step. Check the complex reflection against the physical model and the discrete state updates ([#37](https://github.com/KasenDing/CabinRIR/issues/37)).
 - [x] Assign [fitted profile boundaries](specs/pffdtd_scene.md#run-with-a-fitted-profile) by exposed tag and verify the loaded coefficients, reciprocal paths and energy on the occupied hatchback in the external CPU engine.
@@ -106,7 +106,7 @@ The [CPU example](specs/cpu_ray_tracing.md) connects cabin geometry, multichanne
 - [x] Render [linear microphone mixtures](specs/rendering.md) from HDF5 responses and synchronized source tracks. Check direct convolution, gain, delay and physical channel order at 16 and 48 kHz ([#13](https://github.com/KasenDing/CabinRIR/issues/13)).
 - [x] Resolve [device-local microphone and loudspeaker positions](specs/rendering.md#place-microphones-on-a-device) from explicit poses. Simulate the configured two-microphone device, preserve channel order in HDF5 and reject placement inside a driver ([#13](https://github.com/KasenDing/CabinRIR/issues/13)).
 - [x] Check [explicit device positions](specs/parametric_cabin_spec.md#device-poses) against the air volume with seats alone and with occupants. Verify that both example microphone offsets on the pickup clear the front passenger ([#72](https://github.com/KasenDing/CabinRIR/issues/72)).
-- [x] Resolve [door and dash speakers, roof and mirror microphones](specs/parametric_cabin_spec.md#resolve-channel-counts) from all named counts. Check [direct paths and channel order through HDF5](specs/rendering.md#render-a-configured-array) on the five occupied interiors ([#74](https://github.com/KasenDing/CabinRIR/issues/74)).
+- [x] Resolve [door and dash speakers, roof and mirror microphones](specs/parametric_cabin_spec.md#resolve-channel-counts) from all named counts. Check [direct paths and channel order through HDF5](specs/rendering.md#render-a-configured-array) on all six occupied interiors ([#74](https://github.com/KasenDing/CabinRIR/issues/74)).
 - [ ] Define reproducible A-pillar arrays, headrest speakers and mounted, handheld and lap device placements.
 - [x] Verify [local departure and arrival bearings](specs/rendering.md#check-a-direct-path) and complex pressure gains for an unobstructed pair. Test opposite microphone orientations, phase and distance scaling ([#13](https://github.com/KasenDing/CabinRIR/issues/13)).
 - [x] Read [single-radius SOFA transfer functions](specs/rendering.md#use-sofa-directivity-on-a-visible-path) for a source and microphone. Check complex ratios at measured bearings on a direct path ([#13](https://github.com/KasenDing/CabinRIR/issues/13)).

@@ -68,7 +68,7 @@ from cabinrir.materials import load_material_profile
 from cabinrir.solvers.rir_tensor import RIRTensor, load_hdf5, save_hdf5
 
 metadata = {
-    "cabin_spec": load_cabin_spec("configs/vehicles/sedan.json").to_dict(),
+    "cabin_spec": load_cabin_spec("configs/examples/sedan_envelope.json").to_dict(),
     "material_spec": load_material_profile("configs/materials/illustrative_cabin.json").to_dict(),
     "source_positions": [[0.7, -0.4, 0.5]],
     "receiver_positions": [[1.2, -0.2, 1.0], [1.2, 0.2, 1.0]],

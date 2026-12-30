@@ -45,7 +45,7 @@ Supply the same specification and sound speed used to build the shell. The expor
 
 Run `python -m pytest tests/test_pffdtd_scene.py` with the development and geometry extras. These [offline tests](../../tests/test_pffdtd_scene.py) reconstruct the triangles by material and check orientation, volume and channel order.
 
-For an optional upstream check use the [MIT-licensed PFFDTD revision aa319f6](https://github.com/bsxfun/pffdtd/tree/aa319f6c86517cb95aabfae8656277da62c3ead5) in a **separate environment**. The [upstream helper](https://github.com/bsxfun/pffdtd/blob/aa319f6c86517cb95aabfae8656277da62c3ead5/python/common/myfuncs.py#L29) uses `np.float`, which NumPy removed in 1.24. We checked the reader with Python 3.10, NumPy 1.23.5 and SciPy 1.10.1. Keep CabinRIR on its supported NumPy versions. Set `PYTHONPATH` to that checkout's `python` directory for the reader process only, and run this from the same working directory.
+For an optional upstream check use the [MIT-licensed PFFDTD revision aa319f6](https://github.com/bsxfun/pffdtd/tree/aa319f6c86517cb95aabfae8656277da62c3ead5) in a **separate environment**. The [upstream helper](https://github.com/bsxfun/pffdtd/blob/aa319f6c86517cb95aabfae8656277da62c3ead5/python/common/myfuncs.py#L29) uses `np.float`, which NumPy removed in 1.24. We checked the reader with Python 3.10, NumPy 1.21.6 and SciPy 1.10.1. Keep CabinRIR on its supported NumPy versions. Set `PYTHONPATH` to that checkout's `python` directory for the reader process only, and run this from the same working directory.
 
 ```python
 import numpy as np
@@ -59,7 +59,7 @@ np.testing.assert_array_equal(room.Sxyz[0], [0.81, -0.05, 0.77])
 np.testing.assert_array_equal(room.Rxyz[1], [1.15, -0.035, 0.70])
 ```
 
-The reader reports a negative signed volume for inward triangles. Compare its magnitude with the enclosed air volume. In a local check the reader retained the triangle counts, tagged areas, volumes and channel coordinates of all six empty presets and all five available layouts with fixed trim, seats and occupants (21 scenes in total).
+The reader reports a negative signed volume for inward triangles. Compare its magnitude with the enclosed air volume. In a local check the reader retained the triangle counts, tagged areas, volumes and channel coordinates for all six presets at each [build step](../context/VEHICLE_CHECKS.md#synthetic-air-volumes) (24 scenes in total).
 
 ## Sound speed and grid spacing
 

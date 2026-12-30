@@ -127,6 +127,7 @@ The [occupied preset checks](../../tests/test_early_band.py) give these visibili
 | Hatchback | 4 × 2 | 4 / 8 |
 | Coupe | 4 × 2 | 2 / 8 |
 | Pickup | 6 × 4 | 16 / 24 |
+| Sedan | 6 × 4 | 17 / 24 |
 | SUV | 8 × 6 | 26 / 48 |
 | Three-row MPV | 12 × 8 | 48 / 96 |
 

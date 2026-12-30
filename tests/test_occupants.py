@@ -22,7 +22,7 @@ from cabinrir.solvers._cavity import _inside
 from cabinrir.surfaces import SHELL_TAGS
 
 VEHICLES = Path(__file__).resolve().parents[1] / "configs/vehicles"
-PRESETS = ("hatchback", "coupe", "mpv_3row", "suv", "pickup")
+PRESETS = ("coupe", "hatchback", "mpv_3row", "pickup", "sedan", "suv")
 
 
 def _people(cabin: CabinShell, spec: CabinSpec) -> list[trimesh.Trimesh]:

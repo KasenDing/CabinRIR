@@ -10,7 +10,7 @@ From the repository root, use Python 3.10+ in a virtual environment. On Windows 
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install -e ".[dev]"
-python -m cabinrir validate configs/vehicles/sedan.json
+python -m cabinrir validate configs/examples/sedan_envelope.json
 python -m pytest
 python -m ruff check .
 python -m ruff format --check .
@@ -80,6 +80,7 @@ for file in configs/vehicles/*.json; do python -m cabinrir build-shell "$file"; 
 python -m cabinrir build-shell configs/vehicles/hatchback.json --interior
 python -m cabinrir build-shell configs/vehicles/hatchback.json --seats
 python -m cabinrir build-shell configs/vehicles/hatchback.json --occupants
+python -m cabinrir build-shell configs/vehicles/sedan.json --occupants
 ```
 
 The [early reflection checks](docs/specs/early_reflections.md) use the same cabin and placement checks as the wave solver. The [point adapter](docs/specs/pffdtd_scene.md#run-omnidirectional-point-batches) has offline tests for the handoff between environments. The [three-monitor comparison](docs/specs/early_reflections.md#compare-three-monitors-with-both-wave-grids) runs offline by default. Its optional `--wave` flag, the [grid update probe](docs/specs/wave_grid.md#verify-the-cpu-updates), the [rigid floor check](docs/specs/wave_grid.md#isolate-one-rigid-reflection), the [direct-path crossover](docs/specs/crossover.md#cross-an-isolated-direct-path), the [reference experiment](docs/specs/pffdtd_scene.md#run-the-cpu-reference) and the [external tests](docs/specs/pffdtd_scene.md#reproduce-the-physical-checks) use PFFDTD.
@@ -104,7 +105,7 @@ python -m pytest tests/test_cpu_cabin.py tests/test_beamforming.py tests/test_sh
 
 Small, focused pull requests are welcome without a prior issue.
 
-- **Test a boundary value.** Pick a supported dimension in the [envelope table](docs/specs/parametric_cabin_spec.md#21-cabin-envelope-9-parameters). Try its upper bound in a copy of the [sedan example](configs/vehicles/sedan.json), then try a value just above it. Add a case to [the validation tests](tests/test_cabin_spec.py) for a boundary that lacks coverage.
+- **Test a boundary value.** Pick a supported dimension in the [envelope table](docs/specs/parametric_cabin_spec.md#21-cabin-envelope-9-parameters). Try its upper bound in a copy of the [minimal sedan](configs/examples/sedan_envelope.json), then try a value just above it. Add a case to [the validation tests](tests/test_cabin_spec.py) for a boundary that lacks coverage.
 - **Check a material reference.** Pick an illustrative input in the [example profile](configs/materials/illustrative_cabin.json). Trace one layer or scattering value to a primary source. Include the table number, measurement conditions, units and citation. The [profile notes](docs/specs/material_impedance_spec.md#36-material-profiles) explain how to distinguish model inputs from measured quantities.
 
 Maintainers continue the [current milestone](docs/ROADMAP.md) independently. When an issue requests a claim, comment on it before opening a draft PR. Include the scope you plan to cover and how you will verify it.

@@ -27,9 +27,9 @@ jobs:
       - run: python -m ruff check .
       - run: python -m ruff format --check .
       - run: python -m pytest
-      - name: Validate all vehicle examples
+      - name: Validate the minimal envelope and all vehicle presets
         run: |
-          for file in configs/vehicles/*.json; do
+          for file in configs/examples/sedan_envelope.json configs/vehicles/*.json; do
             python -m cabinrir validate "$file"
           done
 

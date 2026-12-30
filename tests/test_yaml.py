@@ -10,7 +10,11 @@ yaml = pytest.importorskip("yaml")
 VEHICLES = Path(__file__).resolve().parents[1] / "configs" / "vehicles"
 
 
-@pytest.mark.parametrize("path", sorted(VEHICLES.glob("*.json")), ids=lambda p: p.stem)
+@pytest.mark.parametrize(
+    "path",
+    [*sorted(VEHICLES.glob("*.json")), VEHICLES.parent / "examples/sedan_envelope.json"],
+    ids=lambda p: p.stem,
+)
 def test_yaml_matches_json(tmp_path: Path, path: Path) -> None:
     spec = load_cabin_spec(path)
     for suffix in (".yaml", ".yml"):

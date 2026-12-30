@@ -21,7 +21,7 @@ VEHICLES = Path(__file__).resolve().parents[1] / "configs" / "vehicles"
 @pytest.mark.parametrize(
     "name, rows, cargo, rake",
     [
-        ("sedan", None, False, (25, 32)),
+        ("sedan", (2, 3), False, (25, 32)),
         ("hatchback", (2, 3), True, (45, 60)),
         ("suv", (2, 3), True, (60, 75)),
         ("mpv_3row", (2, 3, 3), True, (75, 85)),
@@ -30,20 +30,17 @@ VEHICLES = Path(__file__).resolve().parents[1] / "configs" / "vehicles"
     ],
 )
 def test_presets(
-    name: str, rows: tuple[int, ...] | None, cargo: bool, rake: tuple[int, int], tmp_path: Path
+    name: str, rows: tuple[int, ...], cargo: bool, rake: tuple[int, int], tmp_path: Path
 ) -> None:
     spec = load_cabin_spec(VEHICLES / f"{name}.json")
     assert spec.body_class == name
     assert spec.envelope.cargo_coupled is cargo
     assert rake[0] <= spec.envelope.rear_glass_rake_deg <= rake[1]
-    if rows is None:
-        assert set(spec.to_dict()) == {"body_class", "target_transition_hz", "envelope"}
-    else:
-        assert isinstance(spec.interior, InteriorSpec)
-        assert spec.interior.row_sizes == rows
-        assert isinstance(spec.occupants, OccupantSpec)
-        assert len(spec.occupants.occupant_mask) == sum(rows)
-        assert isinstance(spec.transducers, TransducerSpec)
+    assert isinstance(spec.interior, InteriorSpec)
+    assert spec.interior.row_sizes == rows
+    assert isinstance(spec.occupants, OccupantSpec)
+    assert len(spec.occupants.occupant_mask) == sum(rows)
+    assert isinstance(spec.transducers, TransducerSpec)
     path = tmp_path / "roundtrip.json"
     path.write_text(json.dumps(spec.to_dict()), encoding="utf-8")
     assert load_cabin_spec(path) == spec
@@ -88,7 +85,7 @@ def test_resolve_hatchback_poses_and_roundtrip(tmp_path: Path) -> None:
     assert load_cabin_spec(path) == resolved
 
 
-@pytest.mark.parametrize("name", ["hatchback", "mpv_3row"])
+@pytest.mark.parametrize("name", ["hatchback", "mpv_3row", "sedan"])
 def test_larger_layouts_append_mirrored_pairs(name: str) -> None:
     spec = load_cabin_spec(VEHICLES / f"{name}.json")
     assert spec.interior and spec.transducers
@@ -137,7 +134,7 @@ def test_explicit_groups_preserve_order_without_interior() -> None:
     explicit = replace(coupe.transducers, speaker_layout=speakers)
     mixed = replace(explicit, mic_array_layout="2ch")
     assert resolve_transducers(replace(coupe, transducers=mixed)).speaker_layout == speakers
-    bare = load_cabin_spec(VEHICLES / "sedan.json")
+    bare = load_cabin_spec(VEHICLES.parent / "examples/sedan_envelope.json")
     assert resolve_transducers(replace(bare, transducers=explicit)) == explicit
     with pytest.raises(ValueError, match="transducers"):
         resolve_transducers(bare)

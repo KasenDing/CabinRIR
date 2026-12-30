@@ -21,7 +21,8 @@ from cabinrir.geometry.verify import SHELL_TAGS
 from cabinrir.materials import load_material_profile
 
 VEHICLES = Path(__file__).resolve().parents[1] / "configs/vehicles"
-PRESETS = ("coupe", "hatchback", "mpv_3row", "pickup", "suv")
+MINIMAL = VEHICLES.parent / "examples/sedan_envelope.json"
+PRESETS = ("coupe", "hatchback", "mpv_3row", "pickup", "sedan", "suv")
 
 
 @pytest.mark.parametrize("preset", PRESETS)
@@ -139,7 +140,7 @@ def test_narrow_tall_console_and_repeatability() -> None:
 
 def test_invalid_inputs() -> None:
     with pytest.raises(ValueError, match="interior"):
-        build_cabin(load_cabin_spec(VEHICLES / "sedan.json"))
+        build_cabin(load_cabin_spec(MINIMAL))
     spec = load_cabin_spec(VEHICLES / "coupe.json")
     with pytest.raises(ValueError, match="seed"):
         build_cabin(spec, seed=True)
@@ -158,9 +159,7 @@ def test_interior_cli(tmp_path: Path) -> None:
     assert "hatchback with dashboard and console" in result.stdout
     assert f"{cabin.report.volume_m3:.6f} m³" in result.stdout
     assert "g dashboard_trim" in obj.read_text(encoding="utf-8").splitlines()
-    missing = subprocess.run(
-        [*command, str(VEHICLES / "sedan.json")], text=True, capture_output=True, check=False
-    )
+    missing = subprocess.run([*command, str(MINIMAL)], text=True, capture_output=True, check=False)
     assert missing.returncode != 0
     assert "requires an interior" in missing.stderr
     assert "Traceback" not in missing.stderr
