@@ -25,6 +25,16 @@ def _positive(name: str, value: float, *, allow_zero: bool = False) -> float:
     return value
 
 
+def _frequency_band(value: ArrayLike) -> tuple[float, float]:
+    band = np.asarray(value, dtype=object)
+    if np.ma.isMaskedArray(value) or band.shape != (2,):
+        raise ValueError("frequency_range_hz must contain two endpoints")
+    low, high = (_positive("frequency_range_hz", x) for x in band)
+    if low >= high:
+        raise ValueError("frequency_range_hz endpoints must be increasing")
+    return low, high
+
+
 @dataclass(frozen=True)
 class _PositiveParameters:
     def __post_init__(self) -> None:
@@ -283,6 +293,43 @@ class PermeableFacing(_Boundary):
         mass = 2j * np.pi * f * self.surface_mass
         sheet = 1 / (1 / mass + 1 / self.specific_resistance)
         return self.backing.surface_impedance(f, air=air) + sheet
+
+
+@dataclass(frozen=True, kw_only=True)
+class PassiveImpedance(_Boundary):
+    """Parallel mass, resistance and stiffness branches in SI units on a closed band."""
+
+    branches: tuple[tuple[float, float, float], ...]
+    frequency_range_hz: tuple[float, float]
+
+    def __post_init__(self) -> None:
+        band = _frequency_band(self.frequency_range_hz)
+        values = np.asarray(self.branches, dtype=object)
+        if (
+            np.ma.isMaskedArray(self.branches)
+            or values.ndim != 2
+            or not len(values)
+            or values.shape[1] != 3
+        ):
+            raise ValueError("expected one or more mass, resistance, stiffness triples")
+        rows = tuple(
+            (
+                _positive("mass", m, allow_zero=True),
+                _positive("resistance", r),
+                _positive("stiffness", k, allow_zero=True),
+            )
+            for m, r, k in values
+        )
+        object.__setattr__(self, "frequency_range_hz", band)
+        object.__setattr__(self, "branches", rows)
+
+    def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
+        low, high = self.frequency_range_hz
+        if not np.all((low <= f) & (f <= high)):
+            raise ValueError(f"impedance requires frequencies in [{low}, {high}] Hz")
+        s = 2j * np.pi * f[:, None]
+        m, r, k = np.asarray(self.branches).T
+        return 1 / np.sum(1 / (s * m + r + k / s), axis=1)
 
 
 @dataclass(frozen=True)

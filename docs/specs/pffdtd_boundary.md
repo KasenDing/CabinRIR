@@ -2,6 +2,8 @@
 
 [`fit_boundary`](../../src/cabinrir/solvers/pffdtd_boundary.py) fits one [physical model](material_impedance_spec.md#3-causal-impedance-requirement) at a specified time step. Supply the air, frequency interval in Hz and acceptable absolute error in complex normal-incidence pressure reflection. The error includes phase. Scalar absorption cannot supply that phase.
 
+A [fitted impedance sweep](material_impedance_spec.md#fit-a-complex-impedance-sweep) uses continuous SI coefficients. Pass its model to `fit_boundary` to obtain normalized, time-step-specific rows. Check the combined error against the original samples as well as the discrete fit error.
+
 ## Check a material
 
 From the repository root, install `python -m pip install -e ".[dev,calibration,rir]"`. The [offline tests](../../tests/test_pffdtd_boundary.py) solve the discrete velocity and displacement equations independently, compare against resistive, porous and impervious boundaries and check passivity beyond the fitted interval. The [woven facing tests](../../tests/test_permeable_facing.py) also check the fit with a permeable sheet. Run `python -m pytest tests/test_pffdtd_boundary.py tests/test_permeable_facing.py`.

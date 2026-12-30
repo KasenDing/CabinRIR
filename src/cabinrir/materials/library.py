@@ -18,22 +18,25 @@ from .models import (
     JCAModel,
     LimpMembrane,
     MikiModel,
+    PassiveImpedance,
     PermeableFacing,
     PorousBacking,
     PorousLayer,
     PorousStack,
     ResistiveMaterial,
+    _frequency_band,
     _positive,
 )
 
 Facing = LimpMembrane | PermeableFacing
-Boundary = PorousBacking | Facing | ResistiveMaterial
+Boundary = PorousBacking | Facing | ResistiveMaterial | PassiveImpedance
 _MODELS = {
     "miki": MikiModel,
     "jca": JCAModel,
     "jcal": JCALModel,
     "porous_stack": PorousStack,
     "resistive": ResistiveMaterial,
+    "passive_impedance": PassiveImpedance,
     "limp_membrane": LimpMembrane,
     "permeable_facing": PermeableFacing,
 }
@@ -80,13 +83,7 @@ class MaterialSource:
         _text(self.reference, "reference")
         _text(self.conditions, "conditions")
         if self.frequency_range_hz is not None:
-            bounds = np.asarray(self.frequency_range_hz, dtype=object)
-            if bounds.shape != (2,) or np.ma.isMaskedArray(self.frequency_range_hz):
-                raise ValueError("frequency_range_hz must contain two endpoints")
-            low, high = (_positive("frequency_range_hz", x) for x in bounds)
-            if low >= high:
-                raise ValueError("frequency_range_hz endpoints must be increasing")
-            object.__setattr__(self, "frequency_range_hz", (low, high))
+            object.__setattr__(self, "frequency_range_hz", _frequency_band(self.frequency_range_hz))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -255,6 +252,9 @@ def _model_dict(model: Boundary) -> dict[str, Any]:
         values["backing"] = _model_dict(model.backing)
     elif isinstance(model, PorousStack):
         values["layers"] = [_model_dict(layer) for layer in model.layers]
+    elif isinstance(model, PassiveImpedance):
+        values["branches"] = [list(row) for row in model.branches]
+        values["frequency_range_hz"] = list(model.frequency_range_hz)
     return {"type": kind, **values}
 
 
