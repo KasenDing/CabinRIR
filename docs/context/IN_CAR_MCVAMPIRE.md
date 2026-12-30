@@ -22,6 +22,67 @@ python scripts/download_mcvampire.py --list-members
 python scripts/download_mcvampire.py --list-members "*.wav"
 ```
 
+## Evaluate the measurements
+
+Install the optional calibration dependencies. With the verified archive in the default directory, run the following command from the repository root.
+
+```bash
+python -m pip install -e ".[calibration]"
+python scripts/measure_mcvampire.py
+```
+
+An optional positional argument selects a different local ZIP. The [script](../../scripts/measure_mcvampire.py) checks the pinned checksum before reading the geometry and 94 IR files in memory. It never downloads, extracts or reads driving noise. [Offline tests](../../tests/test_mcvampire.py) use invented microphone positions and PCM impulses.
+
+### Channel order and coordinates
+
+The source is Müller and Wolff's V1.0 archive cited below, especially `In-Car_McVAMPIRE docu.pdf` (Figure 1, Table 1, Sections 1–2), `geometry.mat` and the WAV headers. The experiment used a Mercedes V-Class. The authors band-limited the responses to 40 Hz–12 kHz and downsampled from 48 to 24 kHz. Each published file has 2,040 frames (85 ms) and 14 synchronized microphone channels. Section 1.1 mentions 32 microphones once. The released WAVs, MAT entries, Table 1 and Section 2 agree on 14.
+
+The [reader](../../src/cabinrir/calibration/mcvampire.py) yields one `MeasuredResponse` per source condition, with a `float64` array of shape `(14, 2040)` in PCM full-scale units. It preserves the original timing and microphone order. File and MAT indices below start at 1.
+
+- Built-in speakers 1–6 form three left/right pairs from front to rear. Read `ir/ir_ls{index}.wav` with the corresponding `ls.pos` and `ls.orientation_XYZ`.
+- Mouth positions 1–2 are driver and passenger, 3–5 the second row and 6–8 the third, ordered left to right within a row. Match `ir/ir_mouth_pos{index}_{angle}.wav` by signed azimuth in `mouth.orientations_AzEl`. Check the corresponding unit vector in `orientations_XYZ`. Positive angles turn left from forward. Each seat has 0° and both signs of 15°, 30°, 45°, 60° and 90°. ZIP order differs from the MAT order.
+- Microphones 1–4 form two lateral pairs in front. Pairs 5–6 and 7–8 lie over row two, 9–10 and 11–12 over row three. Microphones 13 and 14 lie on the centerline. WAV column *i* maps to `mic.pos` entry *i*.
+
+Figure 1 uses +X forward and +Y left in meters. The microphone and mouth heights in the MAT file are consistent with +Z up. Rotate vectors with Q = diag(−1, −1, 1) to obtain [cabin axes](../adr/0002-cabin-coordinate-frame.md). For each position *p* we return `Q @ (p - mic1)`. The windshield and floor origin is unknown. These relative coordinates require a separate translation before use in a registered cabin.
+
+The mouth reference point is approximately 0.07 m ahead of the center along each direction. `source_m` includes this correction for mouth files only. The measurement angles remain available in the authors' convention as `mouth_angle_deg`. Built-in speakers use the supplied positions and have no mouth angle.
+
+### Measured results
+
+The following medians are calculated from the released responses using the [metric conventions](../specs/rir_metrics.md) at 24 kHz. Each parenthesis gives the number of usable results and the total in that group. A dash denotes no estimate. The four decimals facilitate reproduction. They do not express measurement precision.
+
+| Metric | Mouth (valid/total) | Built-in (valid/total) |
+| --- | ---: | ---: |
+| Broadband EDT (ms) | 102.7520 (1129/1232) | 111.3307 (83/84) |
+| Broadband T60 (ms) | 84.0704 (464/1232) | 89.9678 (9/84) |
+| Broadband T30 (ms) | 75.6022 (6/1232) | — (0/84) |
+| DRR (dB) | -1.9843 (1232/1232) | -3.0558 (84/84) |
+| C50 (dB) | 32.4508 (1232/1232) | 29.8311 (84/84) |
+| T60 at 125 Hz (ms) | 100.7009 (8/1232) | — (0/84) |
+| T60 at 250 Hz (ms) | 76.8932 (130/1232) | 67.9972 (1/84) |
+| T60 at 500 Hz (ms) | 80.0305 (767/1232) | 79.2449 (26/84) |
+| T60 at 1000 Hz (ms) | 90.0216 (656/1232) | 93.2619 (16/84) |
+| T60 at 2000 Hz (ms) | 88.7744 (400/1232) | 99.5505 (6/84) |
+| T60 at 4000 Hz (ms) | 84.8942 (340/1232) | 93.0729 (6/84) |
+| T60 at 8000 Hz (ms) | 82.3055 (609/1232) | 89.4803 (18/84) |
+| DRR, broadband T60 resolved (dB) | 2.3360 (464/464) | 1.2000 (9/9) |
+| DRR, broadband T60 unresolved (dB) | -3.7935 (768/768) | -3.2237 (75/75) |
+| MSC at 1000 Hz | 0.3426 (8008/8008) | 0.2782 (546/546) |
+| MSC at 1000 Hz, under 5 cm | 0.9599 (528/528) | 0.9534 (36/36) |
+| MSC at 1000 Hz, at least 5 cm | 0.3199 (7480/7480) | 0.2516 (510/510) |
+| Acoustic reference timing error (ms) | 0.0377 (1232/1232) | 0.0751 (84/84) |
+| Mouth center timing error (ms) | 0.0889 (1232/1232) | — |
+
+**Interpreting the checks**
+
+- Each group pools microphone paths across the 88 mouth conditions or six built-in speakers. The authors compensated the mouth simulator response. The two source types can have different spectra and directivity.
+- The first −20 dB crossing sets the onset on each channel. DRR uses a 2.5 ms gate. C50 includes late energy only up to the end of the short file. A longer simulation needs comparable bandwidth, timing and truncation before these values can be compared.
+- T60 uses T30 where resolved and T20 otherwise. Both are extrapolations. Only 464 of 1,232 mouth paths and 9 of 84 built-in paths support a broadband estimate. The mouth paths retained for T60 have a much higher median DRR than those excluded. Treat these medians as conditional on the fit checks. The approximate 90 ms in Table 1 gives context only.
+- MSC pools all 91 microphone pairs per file at the 1 kHz bin. The 5 cm split separates the six close pairs (3–4 cm) from the other 85. Compare like spacings and keep the original common clock.
+- For timing, subtract source-to-microphone distance divided by 343 m/s from each onset time, then subtract the median residual of that file to remove its common delay. Report the pooled median absolute residual. Skip incomplete sweeps. Using the mouth reference point reduces this statistic from 0.0889 to 0.0377 ms. The check supports the relative geometry and offset convention. It cannot determine a global translation, verify absolute latency or prove the order of every closely spaced pair.
+
+The results describe these measurements only. The [generic MPV comparison](VEHICLE_CHECKS.md#in-car-mcvampire-channel-mapping) explains the remaining registration work.
+
 ## Attribution and reuse
 
 Kaspar Müller and Tobias Wolff (Cerence GmbH), 2024. *In-Car McVAMPIRE – In-Car Multichannel Varying Mouth Position Impulse Response Dataset*, V1.0. Zenodo. [doi:10.5281/zenodo.12806684](https://doi.org/10.5281/zenodo.12806684).

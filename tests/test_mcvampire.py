@@ -1,0 +1,157 @@
+"""Offline checks with invented coordinates and PCM impulses only."""
+
+from io import BytesIO
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
+
+import pytest
+
+pytest.importorskip("numpy")
+pytest.importorskip("scipy")
+import numpy as np
+from scipy.io import savemat, wavfile
+
+from cabinrir.calibration.mcvampire import iter_responses
+
+ANGLES = (90, 60, 45, 30, 15, 0, -15, -30, -45, -60, -90)
+MEMBERS = [f"ir/ir_ls{i}.wav" for i in range(1, 7)] + [
+    f"ir/ir_mouth_pos{i}_{a}.wav" for i in range(1, 9) for a in ANGLES
+]
+
+
+def _geometry(fault: str) -> bytes:
+    mic = np.empty((14, 1), dtype=[("pos", object)])
+    ls = np.empty((6, 1), dtype=[("pos", object), ("orientation_XYZ", object)])
+    fields = ("centerpos", "orientations_XYZ", "orientations_AzEl")
+    mouth = np.empty((8, 1), dtype=[(name, object) for name in fields])
+    for i in range(14):
+        mic[i, 0] = ([0.25 - i / 10, 0.25 + i / 100, 1.0],)
+    if fault == "nonfinite position":
+        mic[3, 0] = ([0.1, np.nan, 1.0],)
+    for i in range(6):
+        ls[i, 0] = ([0.5 - i / 10, -0.25, 0.0], [0, 1, 0])
+    for i in range(8):
+        # Vary row order by seat, independently of the archive member order.
+        angles = np.roll(ANGLES, i + 1)
+        if i == 7 and fault == "duplicate angle":
+            angles[0] = angles[1]
+        radians = np.deg2rad(angles)
+        xyz = np.column_stack((np.cos(radians), np.sin(radians), np.zeros_like(angles)))
+        if i == 7 and fault == "mismatched direction":
+            xyz[[0, 1]] = xyz[[1, 0]]
+        azel = np.column_stack((angles, np.zeros_like(angles)))
+        mouth[i, 0] = ([0.25 - i / 10, -0.25, 0.75], xyz, azel)
+    mat = BytesIO()
+    savemat(mat, {"mic": mic, "ls": ls, "mouth": mouth})
+    return mat.getvalue()
+
+
+def _archive(fault: str = "") -> ZipFile:
+    buf = BytesIO()
+    with ZipFile(buf, "w", compression=ZIP_DEFLATED, compresslevel=1) as archive:
+        archive.writestr("geometry.mat", _geometry(fault))
+        archive.writestr("driving_noise/0kph.wav", b"ignored")
+        for index, member in reversed(list(enumerate(MEMBERS))):
+            if index == 0 and fault == "missing member":
+                continue
+            pcm = np.zeros((2040, 14), dtype=np.int32)
+            pcm[0] = np.arange(14) + index
+            pcm[-1, :2] = -(2**31), 2**31 - 1
+            if index == 0 and fault == "samples":
+                pcm = pcm[:-1]
+            if index == 0 and fault == "channels":
+                pcm = pcm[:, :-1]
+            if index == 0 and fault == "float WAV":
+                pcm = pcm.astype(np.float32) / 2.0**31
+            wav = BytesIO()
+            wavfile.write(wav, 48000 if index == 0 and fault == "rate" else 24000, pcm)
+            archive.writestr(member, wav.getvalue())
+            if index == 0 and fault == "duplicate member":
+                with pytest.warns(UserWarning, match="Duplicate name"):
+                    archive.writestr(member, wav.getvalue())
+    return ZipFile(buf)
+
+
+def test_responses_follow_member_names_and_native_angles() -> None:
+    with _archive() as archive:
+        responses = list(iter_responses(archive))
+    assert len(responses) == 94
+    by_name = {r.member: r for r in responses}
+    assert set(by_name) == set(MEMBERS)
+    for index, member in enumerate(MEMBERS):
+        r = by_name[member]
+        assert r.rirs.shape == (14, 2040) and r.rirs.dtype == np.float64
+        np.testing.assert_array_equal(r.rirs[:, 0], (np.arange(14) + index) / 2**31)
+        np.testing.assert_array_equal(r.rirs[:2, -1], [-1, 1 - 2**-31])
+        assert r.center_m.shape == r.source_m.shape == r.direction.shape == (3,)
+        assert r.microphones_m.shape == (14, 3)
+        np.testing.assert_array_equal(r.microphones_m[0], [0, 0, 0])
+        np.testing.assert_allclose(r.microphones_m[-1], [1.3, -0.13, 0])
+
+    ls = by_name["ir/ir_ls6.wav"]
+    assert ls.mouth_angle_deg is None
+    np.testing.assert_allclose(ls.center_m, [0.25, 0.5, -1])
+    np.testing.assert_array_equal(ls.source_m, ls.center_m)
+    np.testing.assert_array_equal(ls.direction, [0, -1, 0])
+
+    for angle, direction in [(90, [0, -1, 0]), (0, [-1, 0, 0]), (-90, [0, 1, 0])]:
+        mouth = by_name[f"ir/ir_mouth_pos8_{angle}.wav"]
+        assert mouth.mouth_angle_deg == angle
+        np.testing.assert_allclose(mouth.center_m, [0.7, 0.5, -0.25])
+        np.testing.assert_allclose(mouth.direction, direction, atol=1e-12)
+        np.testing.assert_allclose(mouth.source_m, mouth.center_m + 0.07 * np.array(direction))
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "missing member",
+        "duplicate member",
+        "rate",
+        "samples",
+        "channels",
+        "float WAV",
+        "nonfinite position",
+        "duplicate angle",
+        "mismatched direction",
+    ],
+)
+def test_inconsistent_archive(fault: str) -> None:
+    with _archive(fault) as archive, pytest.raises(ValueError):
+        list(iter_responses(archive))
+
+
+def test_offline_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    import measure_mcvampire as cli
+
+    missing = tmp_path / "missing.zip"
+    with pytest.raises(SystemExit) as error:
+        cli.main([str(missing)])
+    assert error.value.code == 2 and not missing.exists()
+
+    # Two sources with synthetic pulses. Leave one mic silent to invalidate a sweep's timing.
+    with _archive() as archive:
+        records = iter_responses(archive)
+        speaker = next(records)
+        mouth = next(r for r in records if r.mouth_angle_deg == 0)
+    for r in (speaker, mouth):
+        r.rirs[:] = 0
+        r.rirs[:, 100] = 1
+    speaker.rirs[0] = 0
+    table = cli.summarize([speaker, mouth])
+    assert "Broadband T60 (ms) | — (0/14) | — (0/14)" in table
+    assert "MSC at 1000 Hz | — (0/91) | — (0/91)" in table
+    distances = np.linalg.norm(mouth.source_m - mouth.microphones_m, axis=1)
+    error_ms = np.median(abs(distances - np.median(distances))) * 1000 / 343
+    assert f"Acoustic reference timing error (ms) | {error_ms:.4f} (14/14) | — (0/14)" in table
+    assert "Mouth center timing error (ms)" in table
+    assert cli._cell([None, 1.0, 12.0, 3.0]) == "3.0000 (3/4)"
+
+    bad = tmp_path / "bad.zip"
+    bad.write_bytes(b"wrong archive")
+    with pytest.raises(SystemExit):
+        cli.main([str(bad)])
+    assert "wrong size" in capsys.readouterr().err

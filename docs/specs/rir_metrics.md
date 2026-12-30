@@ -1,6 +1,6 @@
 # Impulse response metrics
 
-[`evaluate_rirs`](../../src/cabinrir/calibration/metrics.py) compares synchronized responses from one source to one or more microphones. Pass one source slice of the [RIR tensor](../ARCHITECTURE.md#33-rirtensor-simulation-output). The input shape is `(channels, samples)` and the sample rate `fs` is 16000 or 48000 Hz. Samples must be finite real numbers. The function copies them into float64 and preserves channel order.
+[`evaluate_rirs`](../../src/cabinrir/calibration/metrics.py) compares synchronized responses from one source to one or more microphones. Use one source slice of the [RIR tensor](../ARCHITECTURE.md#33-rirtensor-simulation-output) at 16 or 48 kHz or the [McVAMPIRE measurements](../context/IN_CAR_MCVAMPIRE.md#evaluate-the-measurements) at their published 24 kHz. The input shape is `(channels, samples)`. The additional analysis rate leaves the solver and HDF5 format unchanged. Samples must be finite real numbers. The function copies them into float64 and preserves channel order.
 
 ## Reproduce a short decay
 
@@ -48,7 +48,7 @@ For each channel and band, form the Schroeder curve by summing squared samples b
 | `t30_s` | 5 to 35 dB | 45 dB |
 | `t60_s` | Prefer T30, then T20 | Same as the chosen fit |
 
-Each full octave from 125 Hz through 4 kHz at 16 kHz sampling, or through 16 kHz at 48 kHz sampling, uses cutoffs at the center divided and multiplied by √2. The symmetric FIR uses a Kaiser window (β = 8) and extends four center periods on each side. Centered convolution with zero extension removes group delay. The analysis retains the original interval from onset through the last nonzero input sample. No filter tail is appended.
+Each full octave from 125 Hz through 4 kHz at 16 kHz sampling, 8 kHz at 24 kHz sampling or 16 kHz at 48 kHz sampling, uses cutoffs at the center divided and multiplied by √2. The symmetric FIR uses a Kaiser window (β = 8) and extends four center periods on each side. Centered convolution with zero extension removes group delay. The analysis retains the original interval from onset through the last nonzero input sample. No filter tail is appended.
 
 The following conservative checks are specific to this estimator.
 
@@ -56,7 +56,7 @@ The following conservative checks are specific to this estimator.
 - Require a span of at least eight sample intervals and, in bands, at least one FIR half-width. For example, the 125 Hz half-width is 32 ms, longer than a 25 ms T30 fit on a 50 ms decay. Such a fit is unresolved.
 - Both crossings must be present with no more than 1 dB overshoot. Require a positive slope and R² ≥ 0.90. Steps, sparse echoes and curved decays may lack a usable estimate.
 
-These checks protect against filter ringing and poor dynamic range. They cannot guarantee a diffuse field, detect every form of noise or separate overlapping modes. The [tests](../../tests/test_calibration_metrics.py) use analytical signals and seeded noise. Validation on vehicle measurements remains separate.
+These checks protect against filter ringing and poor dynamic range. They cannot guarantee a diffuse field, detect every form of noise or separate overlapping modes. The [tests](../../tests/test_calibration_metrics.py) use analytical signals and seeded noise. See the [measured results](../context/IN_CAR_MCVAMPIRE.md#measured-results) for examples of selection bias in short recordings.
 
 ## Inter-microphone coherence
 

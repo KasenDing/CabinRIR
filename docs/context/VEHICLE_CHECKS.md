@@ -38,7 +38,7 @@ The [synthetic MPV](../../configs/vehicles/mpv_3row.json) has a 2/3/3 row layout
 
 K. Müller, M. Buck, S. Doclo, J. Østergaard and T. Wolff (2025), [*A Steered Response Power Method for Sound Source Localization with Generic Acoustic Models*](https://doi.org/10.1109/TASLPRO.2025.3611789), [Section V-A1 and Figure 6](https://arxiv.org/html/2509.15702v1#S5.SS1.SSS1), use six roof microphones, two per row, 0.30 m above mouth height and five frontal talker positions. This subset cannot identify all 14 channels.
 
-Before making per-channel comparisons, verify the measured row split, seat identifiers, microphone and loudspeaker order, XYZ coordinates, axes and orientation angles from the measurement files or author documentation. Preserve the mapping with a separate measurement configuration. The generic preset stays independent.
+The [V1.0 geometry and WAV checks](IN_CAR_MCVAMPIRE.md#channel-order-and-coordinates) now confirm a 2/3/3 seat layout, 14 microphone channels and six loudspeakers. The reader maps all 94 source conditions into cabin axes relative to microphone 1. [Arrival times](IN_CAR_MCVAMPIRE.md#measured-results) support the authors' 7 cm mouth offset. Register the measurement frame to a known floor origin and match source directivity and cabin boundaries before comparing individual paths with simulation. The generic MPV stays independent.
 
 ## Synthetic air volumes
 
