@@ -45,6 +45,10 @@ and `cabin.tags` directly. These faces already point into the air.
 
 Follow the [quickstart](../../README.md#simulate-two-microphones-on-cpu) to run the [two-microphone example](../../scripts/simulate_hatchback.py). A source at (0.785, −0.55, 0.90) m has two different paths. The first microphone lies on the centerline at the same X and Z. The second lies farther back on the same side. The driver blocks only the first direct path. Reflections still reach both microphones.
 
+To simulate a device instead, run `python scripts/simulate_hatchback.py --driver --device-mics --output device.h5`. This uses the first entry in `transducers.arbitrary_devices` with [local offsets](rendering.md#place-microphones-on-a-device) of −0.06 and +0.06 m along its X axis. The preset has zero rotation, so the two receivers lie at (0.46, −0.22, 0.85) and (0.58, −0.22, 0.85) m. This spacing is synthetic. The microphones are omnidirectional.
+
+The HDF5 metadata retains the resolved positions in `receiver_positions` and the device pose in `cabin_spec.configuration`. The optional `cabin_spec.receiver_device` records the zero-based `arbitrary_device_index` and ordered local `offsets_m` for this example. The [v1 reader](rir_tensor.md) needs no device model to use the stored channels.
+
 The [integration test](../../tests/test_cpu_cabin.py) isolates line of sight with fully absorbing surfaces, then checks the example with reflections. The example uses absorption 0.3 and scattering 0.2 at every surface and octave, including the driver. These are illustrative coefficients. The reported C50 and decay estimates depend on the finite capture length and stochastic energy tail. The detected onset on a blocked path need not be a direct arrival.
 
 ## Inputs and conventions

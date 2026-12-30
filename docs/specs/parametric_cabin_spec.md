@@ -144,7 +144,7 @@ Each `DeviceSpec` contains two three-component arrays.
 {"position_m": [0.52, -0.22, 0.85], "orientation_deg": [0, 0, 90]}
 ```
 
-Position follows the XYZ cabin frame. The loader checks the bounding box from the firewall to the back wall, within half the shoulder width on either side and between floor and roof height. Exact clearance from sloped glass and interior objects requires geometry. Orientation is roll, pitch, yaw in degrees with rotation `Rz(yaw) Ry(pitch) Rx(roll)` acting on column vectors. Roll and yaw accept ±180°, pitch ±90°. The example rotates a local +X direction toward vehicle right.
+Position follows the XYZ cabin frame. The loader checks the bounding box from the firewall to the back wall, within half the shoulder width on either side and between floor and roof height. Exact clearance from sloped glass and interior objects requires geometry. Orientation is roll, pitch, yaw in degrees with rotation `Rz(yaw) Ry(pitch) Rx(roll)` acting on column vectors. Roll and yaw accept ±180°, pitch ±90°. The example rotates a local +X direction toward vehicle right. [Resolve local microphone or loudspeaker positions](rendering.md#place-microphones-on-a-device) before simulating their paths.
 
 ## 3. Six Canonical Vehicle Presets
 

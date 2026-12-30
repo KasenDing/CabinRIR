@@ -2,6 +2,26 @@
 
 Use [`render_microphones`](../../src/cabinrir/rendering/linear.py) to generate one signal per receiver from synchronized source tracks and a [stored impulse response](rir_tensor.md). Install `python -m pip install -e ".[rendering]"` for NumPy, SciPy and h5py. The [quickstart](../../README.md#render-microphone-signals) uses the two-microphone hatchback.
 
+## Place microphones on a device
+
+[`device_positions`](../../src/cabinrir/rendering/devices.py) transforms one row per acoustic point from a device's local frame to the [cabin frame](../adr/0002-cabin-coordinate-frame.md). Both arrays have shape `[channels, 3]` in meters. Supply offsets in physical channel order. A row of zeros selects the device origin. The same transform works for loudspeaker locations.
+
+```python
+import numpy as np
+
+from cabinrir.geometry import DeviceSpec
+from cabinrir.rendering import device_positions
+
+pose = DeviceSpec(position_m=(0.52, -0.22, 0.85), orientation_deg=(0, 0, 90))
+offsets = [[-0.06, 0, 0], [0.06, 0, 0]]
+points = device_positions(pose, offsets)
+np.testing.assert_allclose(points, [[0.52, -0.28, 0.85], [0.52, -0.16, 0.85]])
+```
+
+The device axes coincide with the cabin axes at zero rotation. Apply [roll, pitch and yaw](parametric_cabin_spec.md#device-poses) in degrees about fixed X, Y and Z, then add the device position. Here a 90° yaw turns local +X toward vehicle right. The two microphones stay 0.12 m apart.
+
+Pass these points as `receiver_positions` **before** running a [ray](cpu_ray_tracing.md) or [wave](pffdtd_scene.md#run-omnidirectional-point-batches) simulation. Concatenate rows from multiple devices in the desired channel order. The transform needs no mesh. The solver checks each point against cabin air and its own clearance requirements. A valid device origin can still place a microphone inside an occupant. Changing pose requires new paths. Rotating the array only moves the acoustic points and supplies no directional gain.
+
 ## Channel and time conventions
 
 | Array | Shape | Meaning |
@@ -54,6 +74,6 @@ np.testing.assert_allclose(
 
 ## Scope
 
-As specified in [ADR-0003](../adr/0003-rir-tensor-hdf5.md), reciprocal files already have physical source and receiver axes. Do not transpose them again. The renderer uses each supplied path as stored. A scalar response alone lacks the arrival and departure directions needed to apply arbitrary directional patterns. To add road, wind or HVAC recordings after convolution, [mix synchronized microphone noise](noise.md). For [amplifier clipping or loudspeaker distortion](playback.md), process the playback tracks before convolution. Device poses and SOFA directivity remain separate work in [#13](https://github.com/KasenDing/CabinRIR/issues/13).
+As specified in [ADR-0003](../adr/0003-rir-tensor-hdf5.md), reciprocal files already have physical source and receiver axes. Do not transpose them again. The renderer uses each supplied path as stored. A scalar response alone lacks the arrival and departure directions needed to apply arbitrary directional patterns. To add road, wind or HVAC recordings after convolution, [mix synchronized microphone noise](noise.md). For [amplifier clipping or loudspeaker distortion](playback.md), process the playback tracks before convolution. SOFA directivity remains open in [#13](https://github.com/KasenDing/CabinRIR/issues/13).
 
 Run the [offline tests](../../tests/test_rendering.py) with `python -m pytest tests/test_rendering.py` after installing the development and rendering extras.
