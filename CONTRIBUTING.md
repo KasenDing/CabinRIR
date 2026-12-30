@@ -42,11 +42,11 @@ python -m pytest tests/test_material_evidence.py tests/test_material_randomizer.
 python scripts/check_material_evidence.py
 ```
 
-For [RIRTensor storage](docs/specs/rir_tensor.md), run the HDF5 checks without a solver.
+For [RIRTensor storage](docs/specs/rir_tensor.md) and [crossover alignment](docs/specs/crossover.md), run the offline checks without a solver.
 
 ```bash
 python -m pip install -e ".[dev,rir]"
-python -m pytest tests/test_rir_tensor.py
+python -m pytest tests/test_rir_tensor.py tests/test_crossover.py
 ```
 
 For changes to the optional shell builder, run the geometry checks as well.

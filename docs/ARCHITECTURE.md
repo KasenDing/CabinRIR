@@ -60,7 +60,7 @@ The [PFFDTD scene exporter](specs/pffdtd_scene.md) writes verified inward meshes
 ### 4.1 Crossover Frequency Selection
 
 - **Default target crossover**: *f*<sub>c</sub> ∈ [1.5 kHz, 4.0 kHz], comfortably above the 300–600 Hz cabin Schroeder frequency so all modal resonances and major seat/headrest diffraction stay inside the wave solver.
-- **Crossover filter**: Linear-phase FIR or phase-matched Linkwitz–Riley filter pair, accompanied by a **group-delay alignment check** correcting any sub-voxel staircasing offset between the FDTD grid and the continuous ray-tracing mesh.
+- The [offline crossover](specs/crossover.md) uses a complementary FIR pair with one estimated timing offset for the whole array. [ADR-0004](adr/0004-coherent-crossover.md) records the reference requirements and latency convention. Solver integration must still check dispersion, phase and gain for every physical path.
 
 ### 4.2 Reciprocity Batching for Multi-Device Scenarios
 
