@@ -175,7 +175,7 @@ Standard room RIR simulators fail to transfer cleanly to real vehicles for four 
    The Schroeder frequency marks the threshold below which sound behaves as discrete standing waves rather than bouncing rays. In a compact 2–4 m³ cabin (*T*<sub>60</sub> ≈ 0.05–0.15 s), wavelengths at 300–600 Hz reach **0.57–1.14 m**—matching the size of seats, headrests, passenger torsos, and the cabin itself. Pure ray tracing omits modal resonances, edge diffraction, and coherent inter-microphone phase, degrading beamforming and linear AEC echo-path fidelity.
 
 2. **Complex surface impedance vs. scalar absorption**  
-   Seats account for roughly **47%** of total cabin absorption, followed by the headliner (~17%), floor carpet (~9%), and door panels (~9%). Fabric seats behave as porous absorbers, whereas leather/vinyl seats introduce mass-spring resonances with strong reflection phase shifts that real-valued absorption coefficients (α) discard.
+   At 1 kHz the seats contribute about 66% of the estimated equivalent absorption area in our [unoccupied hatchback with illustrative fabric seats](docs/context/MATERIAL_CHECKS.md#how-seat-trim-changes-the-hatchback-estimate). That share drops to 14% with the illustrative sealed covering. A moving cover and its foam backing can introduce a resonance. Scalar absorption alone cannot encode the phase of the reflection.
 
 3. **No open, watertight, multi-vehicle interior 3D assets**  
    Public 3D car datasets (e.g., `DrivAerNet++`, `ShapeNetCore`) are exterior-only, non-watertight, or non-commercial (`CC-BY-NC`); commercial 3D marketplaces prohibit AI/ML training; and raw crash FE models contain structural gaps that leak acoustic energy in wave solvers.
@@ -197,10 +197,10 @@ CabinRIR turns the small size of a car cabin from a modeling headache into a com
 <br />
 
 <p align="center">
-  <img src="docs/assets/architecture.svg" alt="CabinRIR hybrid parametric architecture, frequency-domain partition, and cabin absorption budget" width="100%" />
+  <img src="docs/assets/architecture.svg" alt="CabinRIR hybrid parametric architecture, frequency-domain partition, and modeled seat contribution in the unoccupied hatchback" width="100%" />
 </p>
 <p align="center">
-  <em><strong>Figure 1.</strong> CabinRIR end-to-end hybrid pipeline (<strong>a</strong>), frequency-domain crossover partition between GPU FDTD wave acoustics and high-frequency ray tracing (<strong>b</strong>), and interior sound-absorption budget by semantic cabin zone (<strong>c</strong>).</em>
+  <em><strong>Figure 1.</strong> Planned CabinRIR hybrid pipeline (<strong>a</strong>), frequency-domain crossover partition between GPU FDTD wave acoustics and high-frequency ray tracing (<strong>b</strong>), and estimated seat share of equivalent absorption at 1 kHz for the illustrative and cutout-based models in the unoccupied hatchback (<strong>c</strong>).</em>
 </p>
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the coordinate frame, data contracts (`CabinSpec`, `MaterialSpec`, `RIRTensor`), and a [two-microphone crossover example](docs/specs/crossover.md#reproduce-a-known-offset) with a known timing offset.

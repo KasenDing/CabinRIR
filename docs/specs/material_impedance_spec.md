@@ -1,19 +1,14 @@
 # Specification: Automotive Acoustic Material Impedance & Calibration
 
-Section 3 documents the boundary models and [profile format](#36-material-profiles). Sections 1 and 2 collect design estimates. Section 4 covers seeded sampling. Section 5 outlines future calibration work.
+Section 3 documents the boundary models and [profile format](#36-material-profiles). Section 1 explains the area calculation. Section 2 collects design estimates. Section 4 covers seeded sampling. Section 5 outlines future calibration work.
 
 ## 1. Acoustic Absorption Balance in Passenger Cabins
 
-Published automotive sound-package breakdowns indicate that interior absorption is dominated by seats and porous trim rather than hard surfaces:
+Keep material volume (m³), exposed surface area (m²) and equivalent absorption area (m²) separate. The paragraph above Figure 2 in P. Shravage, [*Practical Difficulties in Simulation of Vehicle Sound Package Materials*](https://alfaacoustics.com/downloads/Practical-Difficulties-in-Simulation-of-Vehicle-Sound-Package-Materials.pdf#page=2), identifies material volume as the quantity in that breakdown. It gives no acoustic energy shares.
 
-- **Seats**: ~47%
-- **Headliner**: ~17%
-- **Floor carpet**: ~9%
-- **Door panels**: ~9%
-- **Rear package tray**: ~7%
-- **Glass & hard trim**: remainder (~11%)
+For [diffuse incidence](#diffuse-absorption-area), multiply each tag's exposed area by its angle-averaged absorption coefficient at the frequency of interest. Divide the resulting equivalent absorption area by the sum over all exposed tags. For example, at 1 kHz in the [unoccupied hatchback](../context/MATERIAL_CHECKS.md#how-seat-trim-changes-the-hatchback-estimate), the illustrative fabric calculation gives 4.679 / 7.091 ≈ 66% for the seats. The two [automotive cutout models](../context/MATERIAL_CHECKS.md#automotive-seat-cutouts) give 4.299 / 6.711 ≈ 64% for fabric and 3.295 / 5.707 ≈ 58% for leather.
 
-For a typical European wagon cabin (21.68 m² interior surface area), switching from fabric seats to leather seats lowers average 1 kHz absorption from ᾱ ≈ 0.41 (*T*<sub>60</sub> ≈ 58 ms) to ᾱ ≈ 0.35 (*T*<sub>60</sub> ≈ 68 ms), increasing the reverberant sound pressure level by ~1.1 dB.
+These shares describe specific modeled boundaries and the assumed field. They cannot determine a microphone level or a measured reverberation time. Run `python scripts/check_material_evidence.py --cabin` with the `geometry` extra to reproduce the inputs to [Figure 1c](../assets/architecture.svg).
 
 ## 2. Seven-Zone Reference Material Table
 
