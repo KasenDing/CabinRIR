@@ -77,7 +77,7 @@ python -m cabinrir build-shell configs/vehicles/hatchback.json --seats
 python -m cabinrir build-shell configs/vehicles/hatchback.json --occupants
 ```
 
-The [early reflection checks](docs/specs/early_reflections.md) use the same cabin and placement checks as the wave solver. The [point adapter](docs/specs/pffdtd_scene.md#run-omnidirectional-point-batches) has offline tests for the handoff between environments. The [three-monitor comparison](docs/specs/early_reflections.md#compare-three-monitors-with-both-wave-grids) runs offline by default. Its optional `--wave` flag, the [grid update probe](docs/specs/wave_grid.md#verify-the-cpu-updates), the [reference experiment](docs/specs/pffdtd_scene.md#run-the-cpu-reference) and the [external tests](docs/specs/pffdtd_scene.md#reproduce-the-physical-checks) use PFFDTD.
+The [early reflection checks](docs/specs/early_reflections.md) use the same cabin and placement checks as the wave solver. The [point adapter](docs/specs/pffdtd_scene.md#run-omnidirectional-point-batches) has offline tests for the handoff between environments. The [three-monitor comparison](docs/specs/early_reflections.md#compare-three-monitors-with-both-wave-grids) runs offline by default. Its optional `--wave` flag, the [grid update probe](docs/specs/wave_grid.md#verify-the-cpu-updates), the [direct-path crossover](docs/specs/crossover.md#cross-an-isolated-direct-path), the [reference experiment](docs/specs/pffdtd_scene.md#run-the-cpu-reference) and the [external tests](docs/specs/pffdtd_scene.md#reproduce-the-physical-checks) use PFFDTD.
 
 ```bash
 python -m pip install -e ".[dev,geometry,calibration,rir]"

@@ -25,6 +25,41 @@ assert latency == 130
 assert (samples.argmax(axis=-1) - latency).tolist() == [[800, 808]]
 ```
 
+## Cross an isolated direct path
+
+Use the [free-field setup](wave_grid.md#check-spherical-spreading) and its isolated PFFDTD interpreter. This diagnostic checks the clocks and the 1500 Hz split on 12 paths without cabin surfaces. Add `--crossover` to print two output rows after each native row.
+
+```bash
+OPENBLAS_NUM_THREADS=1 NUMBA_NUM_THREADS=2 PYTHONPATH="$trial/pffdtd/python:$PWD/src" \
+    "$trial/env/bin/python" -B scripts/check_free_field.py --ppw 8 10 12 --crossover
+```
+
+1. Capture both propagation directions using the short Gaussian. Convolve each 3.5 ms capture with the [30 ms wave drive](pffdtd_scene.md#run-a-band-limited-impulse) on the native clock. Right-pad with zeros through the interpolation lookahead and convert the digital weights to 16 and 48 kHz. Keep the Gaussian in the output.
+2. For the high branch, render the omnidirectional direct transfer with the [early-path filter](early_reflections.md#render-finite-early-impulses) on each output clock. Convolve with the same continuous Gaussian sampled and normalized on that clock. Pad the low branch on the right to match lengths. Neither branch is advanced or peak-normalized.
+3. Both filters carry 15 ms of latency. Use the known zero relative offset for every channel. The complementary filters add 128 or 384 samples (8 ms) and retain the complete linear convolution. The common filter latency is 23 ms, separate from the Gaussian center at 0.96 ms and the flight time.
+4. Evaluate the full spectra by zero-padding to 160 ms and taking every other bin. For frequency *f* and path length *r* divide each branch by the reference below. *X* is the DTFT of the actual unit-sum Gaussian on the native clock. Use *L* = 0.015 s for either input and 0.023 s for the combined signal.
+
+```text
+reference = X(f) × exp(−j2πf (r/c₀ + L)) / (4πr)
+```
+
+From 400 to 1800 Hz the largest absolute complex change from the native wave ratio was **5.15e-05** after the drive and clock conversion. Dropping samples after 3.15 ms before filtering changed the ratio by at most **7.00e-07**. The geometric ratio differed from unity by at most **4.65e-05**. Limits for those three checks are 10⁻⁴, 10⁻⁵ and 10⁻⁴, respectively.
+
+The table summarizes the **combined** transfer at the 49 overlap frequencies from 1200 to 1800 Hz. For the ratio *Q* to the reference, report the largest |*Q* − 1| and largest absolute phase. Step columns give the largest absolute change in level or phase between adjacent samples of *Q* spaced 12.5 Hz apart. Each maximum covers all 12 paths at both output rates.
+
+| Grid | PPW | Error | Phase (rad) | Level step (dB) | Phase step (rad) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cartesian | 8 | 0.069427 | 0.065788 | 0.0385 | 0.00626 |
+| FCC | 8 | 0.174697 | 0.045667 | 0.1515 | 0.00422 |
+| Cartesian | 10 | 0.044371 | 0.041450 | 0.0245 | 0.00394 |
+| FCC | 10 | 0.113154 | 0.034133 | 0.0957 | 0.00309 |
+| Cartesian | 12 | 0.030769 | 0.028544 | 0.0195 | 0.00271 |
+| FCC | 12 | 0.069649 | 0.012566 | 0.0575 | 0.00120 |
+
+The [script](../../scripts/check_free_field.py) checks that error stays below 0.19 and phase below 0.08 rad for this point set. It also rejects adjacent changes of 0.2 dB or 0.01 rad or more. These regression limits apply at the sampled frequencies. The largest relative difference between reciprocal waveforms after combination was **1.10e-15**, below the 0.01 limit. The geometric branch is identical by construction under reversal for omnidirectional free-space points. The reverse test therefore measures how the numerical wave paths affect the combined result.
+
+The output-clock change is small compared with propagation error. The [offline tests](../../tests/test_free_field.py) use exact delayed pulses and reject changed gain, swapped monitors, a small echo that introduces spectral ripple, and an incorrect latency. The short capture excludes boundary returns. Its window sensitivity cannot bound the unrecorded tail or establish equivalence to driving the engine for 81.5 ms. These are filtered direct-path tests. Reflections, blocked pairs, low cabin modes and emission-aligned HDF5 output remain separate work.
+
 ## Estimate a common delay
 
 Supply two isolated 1-D broadband references of equal length with the same time origin. A positive result means the wave reference arrives later. The estimator evaluates the cross-spectrum `W · conj(R)` in 0.8–1.2 times the crossover frequency. For a pure delay *d* samples the unwrapped phase has slope −*d* against angular frequency in radians per sample. A least-squares line gives the estimate. Scaling each reference to unit peak before the FFT protects the phase calculation at extreme input levels.

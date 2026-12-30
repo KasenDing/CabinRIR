@@ -50,6 +50,10 @@ def test_time_and_level_reference_on_two_exact_delays() -> None:
             compare(time, x, corrupted, r)
     with pytest.raises(ValueError, match="drive"):
         compare(time, np.zeros_like(x), y, r)
+    with pytest.raises(ValueError, match="record"):
+        compare(time, x, y[:1], r)
+    with pytest.raises(ValueError, match="support"):
+        compare(time[:120], x[:120], y[:, :120], r)
     y[0, -1] = 1e-4
     with pytest.raises(ValueError, match="window"):
         compare(time, x, y, r)
@@ -66,3 +70,54 @@ def test_lossless_plateau_is_only_valid_in_free_space() -> None:
         cpu.check_energy(energy, loss, work, 2)
     with pytest.raises(ValueError, match="energy"):
         cpu.check_balance(energy + 1, loss, work, 2)
+
+
+@pytest.mark.parametrize("rate", [16000, 48000])
+@pytest.mark.parametrize("dt", [0.999 / 16000, 0.999 / (24000 * np.sqrt(3))])
+def test_direct_crossover_on_exact_delays(
+    rate: int, dt: float, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("h5py")
+    pytest.importorskip("scipy")
+    from cabinrir.solvers import crossover
+
+    t = dt * np.arange(int(np.ceil(SCRIPT["DURATION"] / dt)))
+    x = SCRIPT["pulse"](t)
+    delays = np.array([[10, 11], [12, 13]])
+    distances = delays * cpu.C0 * dt
+    pressure = np.array([[np.roll(x, n) for n in row] for row in delays])
+    pressure /= 4 * np.pi * distances[..., None]
+    native = np.ones((4, 113), dtype=complex)
+    check = SCRIPT["output_check"]
+    row = check(t, pressure, pressure, distances, native, rate)
+    values = [float(v) for v in row.split("|")[:-1]]
+    assert values[0:2] == [rate, 128 if rate == 16000 else 384]
+    assert values[2] < 1e-4 and values[3] == 0 and values[4] < 1e-4
+    assert values[5] < 0.00003 and values[6] < 0.00001
+    assert values[7] < 0.001 and values[8] < 0.0001 and values[9] == 0
+
+    with pytest.raises(ValueError, match="clock"):
+        check(t, pressure, pressure, distances, native * 0.95, rate)
+    with pytest.raises(ValueError, match="crossover"):
+        check(t, pressure, pressure[:, ::-1], distances, native, rate)
+
+    original = crossover.combine_bands
+
+    def ripple(*args, **kwargs):
+        samples, latency = original(*args, **kwargs)
+        # A small echo changes sign every 12.5 Hz and stays inside the peak error limit.
+        lag = round(0.04 * rate)
+        samples[..., lag:] += 0.02 * samples[..., :-lag]
+        return samples, latency
+
+    monkeypatch.setattr(crossover, "combine_bands", ripple)
+    with pytest.raises(ValueError, match="step"):
+        check(t, pressure, pressure, distances, native, rate)
+
+    def wrong_latency(*args, **kwargs):
+        samples, latency = original(*args, **kwargs)
+        return samples, latency + 1
+
+    monkeypatch.setattr(crossover, "combine_bands", wrong_latency)
+    with pytest.raises(ValueError, match="clock"):
+        check(t, pressure, pressure, distances, native, rate)

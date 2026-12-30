@@ -41,12 +41,14 @@ def compare(
     t: np.ndarray, drive: np.ndarray, pressure: np.ndarray, distances_m: np.ndarray
 ) -> tuple[np.ndarray, float]:
     """Return Y/X relative to the outgoing Green function and sensitivity to truncation."""
+    if distances_m.ndim != 1 or pressure.shape != (distances_m.size, t.size):
+        raise ValueError("expected one pressure record per distance")
     if not np.all(np.isfinite(distances_m) & (distances_m > 0)):
         raise ValueError("expected positive, finite distances")
     kernel = np.exp(-2j * np.pi * t[:, None] * FREQUENCIES)
     spectrum = drive @ kernel
     tail = t > DURATION - 0.00035
-    if np.any(drive[tail]) or not np.all(np.abs(spectrum) > 0.19):
+    if not tail.any() or np.any(drive[tail]) or not np.all(np.abs(spectrum) > 0.19):
         raise ValueError("invalid support or weak drive")
     r = distances_m[:, None]
     expected = spectrum * np.exp(-2j * np.pi * r * FREQUENCIES / cpu.C0) / (4 * np.pi * r)
@@ -78,7 +80,89 @@ def write_air(grid: Any, fcc: bool) -> SimpleNamespace:
     return SimpleNamespace(bn_ixyz=ids)
 
 
-def probe(ppw: int, fcc: bool) -> str:
+def output_check(
+    t: np.ndarray,
+    forward: np.ndarray,
+    reverse: np.ndarray,
+    distances_m: np.ndarray,
+    native: np.ndarray,
+    rate: int,
+) -> str:
+    """Check both production filters and one coherent split on the recorded pulse."""
+    from cabinrir.rendering import _early_signal as early
+    from cabinrir.rendering.direct import _transfer
+    from cabinrir.solvers import _wave_signal as wave
+    from cabinrir.solvers.crossover import combine_bands
+
+    dt = t[1] - t[0]
+    drive = wave.drive(dt)
+    pad_to = int(np.ceil((wave.OUTPUT_S + wave.LOOKAHEAD_S) / dt))
+    # Apply the drive to the captured response, retaining the Gaussian excitation.
+    # Keep a shortened capture as a separate window-sensitivity check.
+    short = np.where(t > DURATION - 0.00035, 0, forward)
+    captures = np.concatenate((forward, reverse, short))
+    filtered = np.zeros((*captures.shape[:2], pad_to))
+    for index in np.ndindex(captures.shape[:2]):
+        full = np.convolve(captures[index], drive)
+        filtered[index][: full.size] = full
+    low, back, truncated = np.split(wave.resample(filtered, dt, rate), 3)
+
+    # Render the same physical Gaussian on the geometric branch's output clock.
+    x = pulse(np.arange(int(np.ceil(rate * DURATION))) / rate)
+    high = np.empty((*low.shape[:2], low.shape[2] + x.size - 1))
+    for index in np.ndindex(distances_m.shape):
+        r = distances_m[index]
+        delay = r / cpu.C0
+        path = _transfer(early.frequencies_hz(), r, delay, 1, 1)
+        high[index] = np.convolve(early.synthesize(path, delay, r, rate), x)
+    combined, latency = combine_bands(
+        np.pad(np.concatenate((low, back)), ((0, 0), (0, 0), (0, x.size - 1))),
+        np.concatenate((high, high)),
+        sample_rate_hz=rate,
+        crossover_hz=1500,
+        wave_delay_samples=0,
+    )
+    front, reversed_mix = np.split(combined, 2)
+    reciprocal = np.linalg.norm(front - reversed_mix, axis=-1) / np.linalg.norm(front, axis=-1)
+
+    # Zero pad beyond the full linear convolution. Every other bin is 12.5 Hz.
+    nfft = round(0.160 * rate)
+    bins = np.rint(FREQUENCIES * nfft / rate).astype(int)
+    r = distances_m[..., None]
+    omega = 2j * np.pi * FREQUENCIES
+    excitation = pulse(t) @ np.exp(-t[:, None] * omega)
+    reference = excitation * np.exp(-omega * (r / cpu.C0 + 0.015)) / (4 * np.pi * r)
+
+    def relative(samples: np.ndarray) -> np.ndarray:
+        if samples.shape[-1] > nfft:
+            raise ValueError("insufficient FFT length")
+        return np.fft.rfft(samples, n=nfft)[..., bins] / reference
+
+    added = np.max(abs(relative(low) - native.reshape(reference.shape)))
+    tail = np.max(abs(relative(low - truncated)))
+    geometric = np.max(abs(relative(high) - 1))
+    hybrid = (relative(front) * np.exp(omega * latency / rate))[..., FREQUENCIES >= 1200]
+    error = np.max(abs(hybrid - 1))
+    phase = np.max(abs(np.angle(hybrid)))
+    # Adjacent changes relative to ideal propagation, at 12.5 Hz spacing.
+    if not np.all(np.abs(hybrid) > 0):
+        raise ValueError("missing pressure through the overlap")
+    step = hybrid[..., 1:] / hybrid[..., :-1]
+    db_step = np.max(abs(20 * np.log10(abs(step))))
+    phase_step = np.max(abs(np.angle(step)))
+    if not (latency == round(0.008 * rate) and added < 1e-4 and tail < 1e-5 and geometric < 1e-4):
+        raise ValueError(f"filter or clock error {latency=} {added=} {tail=} {geometric=}")
+    if not (db_step < 0.2 and phase_step < 0.01):
+        raise ValueError("abrupt level or phase step in the crossover")
+    if not (error < 0.19 and phase < 0.08 and reciprocal.max() < 0.01):
+        raise ValueError("crossover outside the direct-path reference envelope")
+    return (
+        f"{rate} | {latency} | {added:.2e} | {tail:.2e} | {geometric:.2e} | "
+        f"{error:.6f} | {phase:.6f} | {db_step:.4f} | {phase_step:.5f} | {reciprocal.max():.2e} |"
+    )
+
+
+def probe(ppw: int, fcc: bool, *, crossover: bool = False) -> str:
     """Run two source and six reciprocal excitations in an isolated directory."""
     from fdtd.sim_consts import SimConsts
     from voxelizer.cart_grid import CartGrid
@@ -123,19 +207,27 @@ def probe(ppw: int, fcc: bool) -> str:
     error = np.max(np.abs(ratio - 1))
     phase = np.max(np.abs(np.angle(ratio)))
     grid_name = "FCC" if fcc else "Cartesian"
-    return (
+    native_row = (
         f"| {grid_name} | {ppw} | {error:.6f} | {phase:.6f} | "
         f"{20 * np.log10(abs(ratio[1, -1])):+.4f} | {change:.2e} | {residual.max():.2e} |"
     )
+    if not crossover:
+        return native_row
+    rows = [native_row]
+    for rate in (16000, 48000):
+        result = output_check(t, forward, reverse, distances, ratio, rate)
+        rows.append(f"| {grid_name} | {ppw} | {result}")
+    return "\n".join(rows)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ppw", type=int, nargs="+", choices=cpu.PPW_VALUES, default=[8])
+    parser.add_argument("--crossover", action="store_true", help="also check both output clocks")
     args = parser.parse_args()
     if not __debug__:
         parser.error("PFFDTD requires Python assertions")
     for resolution in sorted(set(args.ppw)):
         for use_fcc in (False, True):
             with cpu.scratch_directory():
-                print(probe(resolution, use_fcc), flush=True)
+                print(probe(resolution, use_fcc, crossover=args.crossover), flush=True)
