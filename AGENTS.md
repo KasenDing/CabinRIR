@@ -22,7 +22,7 @@ Always load the relevant source-of-truth document before making architectural or
 | Vehicle parameters, 6 body presets, watertight mesh rules | `docs/specs/parametric_cabin_spec.md` |
 | 7-zone automotive materials, Miki/JCA bounds, calibration | `docs/specs/material_impedance_spec.md` |
 | Survey of open solvers, public datasets, and license boundaries | `docs/context/ECOSYSTEM_SURVEY.md` |
-| Key architectural decisions and rationale | `docs/adr/0001-hybrid-wave-ga-and-parametric-cabin.md` |
+| Architecture and coordinate decisions | [Hybrid simulation](docs/adr/0001-hybrid-wave-ga-and-parametric-cabin.md) and [cabin frame](docs/adr/0002-cabin-coordinate-frame.md) |
 
 ## 3. Non-Negotiable Physical & Engineering Invariants
 
@@ -32,12 +32,12 @@ Every PR, script, and agent-generated module must preserve these invariants:
 2. **Standardized Cabin Coordinate Frame**:
    - Origin `(0, 0, 0)`: Centerline of the cabin floor directly beneath the front windshield base / firewall intersection.
    - `+X`: Rearward (from firewall toward rear glass / cargo bay).
-   - `+Y`: Leftward (toward the driver's left side in LHD vehicles; right-hand rule).
+   - `+Y`: Vehicle right as seen facing forward (a left-hand-drive driver sits at negative Y).
    - `+Z`: Upward (from floor pan toward headliner).
    - All exported meshes, source/receiver positions, and orientation vectors must strictly adhere to this right-handed frame.
-3. **Watertight Manifold Cavity & CFL Feature Floor**:
+3. **Watertight Manifold Cavity & Minimum Feature Size**:
    - Every generated cabin geometry exported for wave solvers must be a **closed, watertight, manifold surface** with consistent inward-facing acoustic cavity normals.
-   - Minimum geometric feature size and air gaps must respect the target transition frequency rule (≥ λ<sub>trans</sub> / 4, e.g., ≥ 0.05 m at 1.4 kHz or ≥ 0.025 m at 2.8 kHz) so sliver triangles never collapse explicit time-domain CFL steps.
+   - Apply `c0 / (4 * target_transition_hz)` to resolved features and air gaps. At 343 m/s the floor is 0.06125 m at 1.4 kHz and 0.030625 m at 2.8 kHz. Check the solver's CFL condition separately.
 4. **Causal Surface Impedance Modeling**:
    - Never invert scalar absorption α(*f*) directly into unconstrained complex impedance *Z*<sub>n</sub>(*f*) for wave-domain simulations.
    - Always parameterize porous and layered boundaries through causal physical models (Miki / JCA / passive pole-residue vector fitting) or verified measured complex impedance curves.

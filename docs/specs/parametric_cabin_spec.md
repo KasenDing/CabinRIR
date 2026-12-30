@@ -2,20 +2,22 @@
 
 This specification defines the ~30 physical parameters, semantic surface tags, vehicle class presets, and mesh-quality invariants for CabinRIR's procedural cabin generator (`src/cabinrir/geometry/`).
 
-## 1. Acoustic Detail Relevance & CFL Mesh Floor
+## 1. Coordinate frame and minimum feature size
 
-In explicit time-domain wave solvers (FDTD / DG-FEM), global runtime scales inversely with the smallest mesh edge or air gap (CFL stability limit). Following verified acoustic modeling practice (Treble detail-relevance rules and COMSOL car cabin FEM guidelines), the effective geometric resolution required is approximately λ<sub>trans</sub> / 4:
+Use the [right-handed cabin frame](../adr/0002-cabin-coordinate-frame.md) for all positions and directions. The origin lies on the floor centerline below the windshield base. +X points rearward, +Y to vehicle right and +Z upward.
+
+Use `c0 / (4 * target_transition_hz)` as the minimum size of a resolved feature or air gap. Compare against the unrounded value. The examples below use `c0 = 343 m/s`. This simplification rule is separate from a solver's CFL stability condition, which depends on its grid or elements and time stepping scheme.
 
 | Transition Frequency *f*<sub>trans</sub> | Minimum Feature Size (≈ λ / 4) | Practical Cabin Implications |
 | :--- | :--- | :--- |
-| 710 Hz | `0.10 m` | Captures cabin shell, glass rake, major seat blocks, dashboard |
-| 1,420 Hz | `0.05 m` | Captures headrests, armrests, center console, A/B-pillar recesses |
-| 2,840 Hz | `0.025 m` | Upper practical limit for macro-trim; finer details add steep CFL penalty |
+| 710 Hz | `0.12077 m` | Cabin shell, glass rake, major seat blocks, dashboard |
+| 1,420 Hz | `0.06039 m` | Headrests, armrests, center console, A/B-pillar recesses |
+| 2,840 Hz | `0.03019 m` | Smaller trim details |
 
 ### Keep vs. Omit Rules
 
-- **Mandatory macro-geometry (≥ 0.05 m)**: Cabin enclosure volume and envelope, raked windshield and rear glass, A/B/C pillar recesses, **individually separated seats** (cushion, backrest, headrest—never merged into a single solid box), center console and armrest, dashboard contour, and seated occupant bodies/heads.
-- **Omit (< 0.025–0.05 m)**: Buttons, switches, HVAC vent slats, stitching, cup-holder bevels, door handles, and steering-wheel spokes. Compensate omitted micro-geometry in the high-frequency GA band by assigning realistic scattering coefficients (*s* ≥ 0.1; seats `0.4–0.7`; occupied zones `0.7–0.8`).
+- **Preserve major geometry** including the cabin envelope, raked windshield and rear glass, A/B/C pillars, separate seats (cushion, backrest, headrest), center console and armrest, dashboard contour, and seated bodies and heads. Simplify details below the selected floor.
+- **Omit small details** such as buttons, switches, HVAC vent slats, stitching and cup-holder bevels. Account for omitted detail in the high-frequency GA band through scattering (*s* ≥ 0.1, seats `0.4–0.7`, occupied zones `0.7–0.8`).
 
 ## 2. Core Parameter Schema (~30 Parameters)
 
@@ -94,3 +96,4 @@ Before any generated mesh enters a solver, the geometry test suite must assert:
 - Consistent inward-facing normals pointing into the air cavity.
 - Positive enclosed air volume within expected bounds (1.5 m³ ≤ *V* ≤ 7.0 m³).
 - Every triangle carries a valid tag from Section 4.
+- Resolved features, air gaps and minimum mesh edges meet the floor in Section 1.
