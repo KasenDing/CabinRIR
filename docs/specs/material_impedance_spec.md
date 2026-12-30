@@ -394,12 +394,28 @@ For this input order, the carpet draws are C3, C4 and C5 respectively. The geome
 
 Following the [seat comparison](../context/MATERIAL_CHECKS.md#how-seat-cutouts-change-the-early-response), take the complex DFT of each 80 ms record and compute ‖*Y* − *X*‖₂ / ‖*X*‖₂ over all eight channels from 1700 through 3800 Hz inclusive. Use C3 at the same gap as *X*. Repeat with `gap=0.030` to compare a second mounting.
 
-| Rear gap (m) | C4 vs C3 | C5 vs C3 |
-| ---: | ---: | ---: |
-| 0 | 0.01436 | 0.02613 |
-| 0.030 | 0.03014 | 0.05107 |
+#### Separate the backing from the carpet
 
-These differences describe modeled paths for this geometry. The three prototypes and two mountings do not define a distribution of installed carpets.
+Run the [paired comparison](../../scripts/compare_carpet_mountings.py) with the [array quickstart](../../README.md#simulate-the-configured-array) dependencies. It renders the six candidates directly so no draw can change another surface. Both rates give the same results to the precision shown.
+
+```sh
+python scripts/compare_carpet_mountings.py --rate 16000
+python scripts/compare_carpet_mountings.py --rate 48000
+```
+
+| Reference X | Variant Y | ‖Y − X‖₂ / ‖X‖₂ |
+| --- | --- | ---: |
+| C3 0.000 m | C3 0.030 m | 0.19207 |
+| C4 0.000 m | C4 0.030 m | 0.15603 |
+| C5 0.000 m | C5 0.030 m | 0.13059 |
+| C3 0.000 m | C4 0.000 m | 0.01436 |
+| C3 0.000 m | C5 0.000 m | 0.02613 |
+| C3 0.030 m | C4 0.030 m | 0.03014 |
+| C3 0.030 m | C5 0.030 m | 0.05107 |
+
+Only S1M2, S2M1, S2M2, S3M2 and S4M1 change (one-based source and microphone indices). In this array the backing change for each carpet exceeds every same-gap change relative to C3. The exposed floor stays at *z* = 0 m. The wall moves behind the porous layer in the impedance model. Raising the floor over a fixed wall would also change path geometry and timing.
+
+The [tube comparison](../context/MATERIAL_CHECKS.md#how-much-does-a-rear-cavity-change-absorption) checks only normal absorption. It cannot validate these complex array differences. The three prototypes and two mountings do not define a distribution of installed carpets.
 
 ### Reproduce a controlled draw
 

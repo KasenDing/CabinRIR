@@ -22,7 +22,16 @@ from cabinrir.materials import (
 )
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "configs/materials/illustrative_cabin.json"
-CARPETS = (("C3", 75_000), ("C4", 99_000), ("C5", 121_000))  # Fig. 9a, Pa·s/m²
+# Lupescu, Robert & Elkoun (2025), doi:10.3390/fib13010004, CC BY 4.0.
+# Fig. 9a resistivity (Pa·s/m²), Table 1 thickness SD (m), approximate Fig. 7d–f
+# absorption readings (direct, cavity). See docs/context/MATERIAL_CHECKS.md.
+CARPETS = (("C3", 75_000), ("C4", 99_000), ("C5", 121_000))
+CARPET_GRID = (1500, 2000, 3000, 4000)
+CARPET_TUBE = {
+    "C3": (0.00046, (0.25, 0.37, 0.60, 0.79), (0.93, 0.97, 0.90, 0.80)),
+    "C4": (0.00042, (0.28, 0.48, 0.71, 0.86), (0.92, 0.92, 0.87, 0.81)),
+    "C5": (0.00051, (0.36, 0.54, 0.78, 0.91), (0.89, 0.89, 0.85, 0.82)),
+}
 
 
 def panel_comparison() -> str:
@@ -176,9 +185,9 @@ def stack_comparison() -> str:
     return "\n".join(rows)
 
 
-def _carpet(sigma: float, gap_m: float) -> PorousStack:
+def _carpet(sigma: float, gap_m: float, thickness_shift_m: float = 0.0) -> PorousStack:
     # Table 1 gives the same mean thickness for all three compressed carpets.
-    return PorousStack((MikiModel(sigma, 0.00865),), air_gap=gap_m)
+    return PorousStack((MikiModel(sigma, 0.00865 + thickness_shift_m),), air_gap=gap_m)
 
 
 def carpet_bounds(base: MaterialProfile, gap_m: float) -> MaterialBounds:
@@ -214,7 +223,7 @@ def carpet_bounds(base: MaterialProfile, gap_m: float) -> MaterialBounds:
                 sources={**base.sources, source_id: source},
             )
         )
-    return MaterialBounds(profiles=profiles, frequencies_hz=(1500, 2000, 3000, 4000))
+    return MaterialBounds(profiles=profiles, frequencies_hz=CARPET_GRID)
 
 
 def carpet_comparison() -> str:
@@ -235,6 +244,33 @@ def carpet_comparison() -> str:
             )
             values = " | ".join(f"{x:.4f}" for x in alpha)
             rows.append(f"| {label} | {gap_m:.3f} | {values} | {change:.5f} |")
+    return "\n".join(rows)
+
+
+def carpet_gap_comparison() -> str:
+    """Check the signed change for matched inputs at both mountings."""
+    rows = [
+        "| Carpet | Change in α | 1500 Hz | 2 kHz | 3 kHz | 4 kHz |",
+        "| --- | --- | ---: | ---: | ---: | ---: |",
+    ]
+    for label, sigma in CARPETS:
+        sd, direct, cavity = CARPET_TUBE[label]
+        observed = np.subtract(cavity, direct)
+        changes = []
+        for ds, dh in product((0, -1000, 1000), (0, -sd, sd)):
+            flush = _carpet(sigma + ds, 0.0, dh)
+            backed = replace(flush, air_gap=0.030)
+            changes.append(backed.absorption(CARPET_GRID) - flush.absorption(CARPET_GRID))
+        tube = " | ".join(f"{v:+.2f}" for v in observed)
+        nominal = " | ".join(f"{v:+.4f}" for v in changes[0])
+        span = " | ".join(f"[{min(v):+.4f}, {max(v):+.4f}]" for v in zip(*changes, strict=True))
+        rows.extend(
+            (
+                f"| {label} | Tube | {tube} |",
+                f"| {label} | Model | {nominal} |",
+                f"| {label} | Nine inputs | {span} |",
+            )
+        )
     return "\n".join(rows)
 
 
@@ -365,6 +401,7 @@ if __name__ == "__main__":
     print("\n" + trim_comparison())
     print("\n" + stack_comparison())
     print("\n" + carpet_comparison())
+    print("\n" + carpet_gap_comparison())
     print("\n" + facing_comparison())
     print("\n" + textile_comparison())
     print("\n" + scarf_comparison())

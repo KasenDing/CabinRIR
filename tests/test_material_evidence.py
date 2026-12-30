@@ -74,6 +74,32 @@ def test_carpet_predictions_and_resistivity_sensitivity() -> None:
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
 
 
+def test_carpet_cavity_change_uses_matched_layers() -> None:
+    table = SCRIPT["carpet_gap_comparison"]()
+    doc = (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
+    assert table in doc
+    for label, sigma in SCRIPT["CARPETS"]:
+        sd, direct, cavity = SCRIPT["CARPET_TUBE"][label]
+        for gap, row in ((0.0, direct), (0.030, cavity)):
+            readings = " | ".join(f"{x:.2f}" for x in row)
+            assert f"| {label} | {gap:.3f} | {readings} |" in doc
+        # Independent flush reference. Subtract before taking extrema, since
+        # different thicknesses can maximize absorption at the two mountings.
+        changes = []
+        for thickness in (0.00865, 0.00865 + sd, 0.00865 - sd):
+            for flow in (sigma, sigma - 1000, sigma + 1000):
+                layer = MikiModel(flow, thickness)
+                stack = PorousStack((layer,), air_gap=0.030)
+                grid = [1500, 2000, 3000, 4000]
+                changes.append(stack.absorption(grid) - layer.absorption(grid))
+        for i, (lo, hi) in enumerate(
+            zip(np.min(changes, axis=0), np.max(changes, axis=0), strict=True)
+        ):
+            assert f"[{lo:+.4f}, {hi:+.4f}]" in table
+            assert f"{changes[0][i]:+.4f}" in table
+    assert "| C5 | Tube | +0.53 | +0.35 | +0.07 | -0.09 |" in table
+
+
 @pytest.mark.parametrize("gap_m", [0.0, 0.030])
 def test_carpet_sampling_keeps_mounting_and_sources(gap_m: float) -> None:
     base = load_material_profile(SCRIPT["EXAMPLE"])

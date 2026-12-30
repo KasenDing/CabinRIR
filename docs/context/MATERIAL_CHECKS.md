@@ -219,6 +219,26 @@ Deborah Lupescu, Mathieu Robert and Said Elkoun (2025), [*Development of Acousti
 
 For C5 at 2 kHz the cavity increases measured absorption by about 0.35 and predicted absorption by 0.45. At 4 kHz with the cavity all three predictions are low by about 0.14–0.15. The difference is large compared with the effect of rounding resistivity. These results do not establish the termination impedance, installed floor assembly, reflection phase or scattering. Keep the two mounting conditions separate in [sampling](../specs/material_impedance_spec.md#4-sampling-material-profiles).
 
+### How much does a rear cavity change absorption?
+
+Subtract the direct reading from the cavity reading for each prototype at each frequency. Do the same subtraction with the model, keeping the **same** thickness and resistivity on both sides. The nominal prediction uses the inputs above. The last row for each carpet spans nine paired predictions. Cross the three resistivity choices above with mean thickness and mean ± one reported standard deviation. The [evidence script](../../scripts/check_material_evidence.py) prints this table with the preceding one.
+
+| Carpet | Change in α | 1500 Hz | 2 kHz | 3 kHz | 4 kHz |
+| --- | --- | ---: | ---: | ---: | ---: |
+| C3 | Tube | +0.68 | +0.60 | +0.30 | +0.01 |
+| C3 | Model | +0.7165 | +0.6331 | +0.3234 | -0.0720 |
+| C3 | Nine inputs | [+0.6878, +0.7417] | [+0.5877, +0.6761] | [+0.2660, +0.3822] | [-0.1151, -0.0230] |
+| C4 | Tube | +0.64 | +0.44 | +0.16 | -0.05 |
+| C4 | Model | +0.6435 | +0.5366 | +0.2312 | -0.1130 |
+| C4 | Nine inputs | [+0.6082, +0.6768] | [+0.4887, +0.5840] | [+0.1791, +0.2866] | [-0.1455, -0.0738] |
+| C5 | Tube | +0.53 | +0.35 | +0.07 | -0.09 |
+| C5 | Model | +0.5696 | +0.4514 | +0.1606 | -0.1363 |
+| C5 | Nine inputs | [+0.5218, +0.6160] | [+0.3918, +0.5121] | [+0.1030, +0.2249] | [-0.1658, -0.0960] |
+
+At 2 kHz, the nominal model overstates the gain by about 0.10 for C4 and C5. Allowing ±0.02 per plot reading gives ±0.04 on the difference. Even the lowest predictions at 2 kHz just exceed those ranges, by 0.009 and 0.002 respectively. All other spans overlap. At 4 kHz the approximate C3 change of +0.01 is too small to resolve its sign.
+
+Treat this as a sensitivity check. The nine inputs sample individual thickness and resistivity choices. They provide neither statistical confidence limits nor a bound on model error. We lack paired thickness and flow measurements on the acoustically tested disks. Overlap for a difference can mask large absolute errors at **both** mountings, as for C5 at 4 kHz.
+
 ## Automotive synthetic leather
 
 Hongfu Li, Ying Wu, Lingyan Wu, Changwei Cui and Kangmin Niu (2024), [*Innovative CF/PVC Foam Applicated for Automotive Synthetic Leather with High-Performance and Reduced VOC Emissions*](https://doi.org/10.3390/ma17051076), Sections 2.4 and 3.3.1, [Table 2](https://pmc.ncbi.nlm.nih.gov/articles/PMC10934881/#materials-17-01076-t002). The two average areal densities are 765 g/m² for the PVC foam construction and 773 g/m² for the carbon-fiber reinforced variant. The separate 800 ± 80 g/m² specification gives a manufacturing requirement. The two averages alone cannot define a sampling distribution.
