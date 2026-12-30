@@ -166,6 +166,31 @@ print(fabric.surface_impedance([1000]))  # Pa·s/m, default Air()
 
 See the [tube comparison](../context/MATERIAL_CHECKS.md#woven-fabric-on-recycled-foam) for the T1 parameters, equations, air properties used for the comparison and discrepancies with the measurements.
 
+#### Ordered porous layers and rear air gap
+
+Use `PorousStack` for contiguous, rigid-frame layers. List them **from cabin to wall**. The entire stack has one rigid termination. A finite, nonnegative `air_gap` in meters adds lossless air between the last layer and the wall. This is a local boundary parameter. Do not also mesh that same space in the cabin. The default gap is zero.
+
+```python
+from cabinrir.materials import JCAModel, MikiModel, PorousStack
+
+felt = MikiModel(16000, 0.008)
+foam = JCAModel(0.96, 9000, 1.1, 100e-6, 200e-6, 0.015)
+panel = PorousStack(layers=(felt, foam), air_gap=0.012)
+print(panel.surface_impedance([1000]))  # ≈ 201.01 − 446.78j Pa·s/m
+print(panel.absorption([1000]))  # ≈ 0.576
+```
+
+Reversing these synthetic layers gives α ≈ 0.523 at 1 kHz. All layers must support every requested frequency. The model assumes normal incidence, a common cross section and continuity of pressure and total-area normal velocity. It omits frame motion, leaks, internal sheets and lateral propagation.
+
+Start at the wall with pressure 1 and velocity 0. Propagate through the gap and then through each layer in reverse order. For state `(p, Z₀ v)`, phase θ = *kh* and *z* = *Z*<sub>c</sub> / *Z*₀, the matrix from the rear to the front of each layer is
+
+```text
+[ cos θ       j z sin θ ]
+[ j sin θ / z     cos θ ]
+```
+
+The gap uses *z* = 1 and *k* = ω / *c*₀. Scaling the matrix by exp(−*j*θ) keeps its entries bounded for large attenuation. Common factors cancel in the final ratio *p* / *v*. The [reference tests](../../tests/test_porous_stack.py) solve independently for the forward and backward waves at all interfaces.
+
 ### 3.6 Material profiles
 
 `load_material_profile(path)` reads a UTF-8 JSON object with two required keys. See the [complete example and bibliography](../../configs/materials/illustrative_cabin.json).
@@ -175,6 +200,8 @@ See the [tube comparison](../context/MATERIAL_CHECKS.md#woven-fabric-on-recycled
 
 Each surface has a `model`, a dimensionless high-frequency `scattering` fraction in [0.1, 1], and two source IDs, `model_source` and `scattering_source`. Model objects use `type` and the SI parameter names below. The loader rejects duplicate keys, unknown fields and incomplete records.
 
+For a [porous stack](#ordered-porous-layers-and-rear-air-gap), `model_source` must describe all layers, their order and the mounting. Sampling preserves the whole assembly. The loader accepts a stack only as a top-level model.
+
 A `limp_membrane` or `permeable_facing` surface can also include `backing_source`. When present, `model_source` identifies the facing parameters and `backing_source` identifies the porous cushion. Put both IDs on the surface, outside the nested model. When omitted, `model_source` covers the entire boundary and the serialized profile keeps its original two source fields. Leave out unused fields. A backing ID on any other boundary, a null value or an unresolved ID is invalid. Sampling preserves all source records with the construction.
 
 | Type | Required inputs |
@@ -183,6 +210,7 @@ A `limp_membrane` or `permeable_facing` surface can also include `backing_source
 | `miki` | `flow_resistivity` (Pa·s/m²), `thickness` (m) |
 | `jca` | The Miki input names plus `porosity`, `tortuosity`, `viscous_length` (m) and `thermal_length` (m) |
 | `jcal` | All `jca` fields plus `thermal_permeability` (m²) |
+| `porous_stack` | A nonempty `layers` array of complete `miki`, `jca` or `jcal` objects in cabin-to-wall order. Optional `air_gap` (m) defaults to zero. |
 | `permeable_facing` | `surface_mass` (kg/m²), `specific_resistance` (Pa·s/m) and `backing`, a complete `miki`, `jca` or `jcal` model |
 | `limp_membrane` | `surface_mass` (kg/m²) and `backing`, a complete `miki`, `jca` or `jcal` model. Required for `seat_leather` in this format. |
 

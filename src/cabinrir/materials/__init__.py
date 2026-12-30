@@ -8,6 +8,7 @@ from .models import (
     LimpMembrane,
     MikiModel,
     PermeableFacing,
+    PorousStack,
     ResistiveMaterial,
 )
 from .randomizer import MaterialBounds, sample_material_profile
@@ -23,6 +24,7 @@ __all__ = [
     "MaterialSpec",
     "MikiModel",
     "PermeableFacing",
+    "PorousStack",
     "ResistiveMaterial",
     "load_material_profile",
     "sample_material_profile",

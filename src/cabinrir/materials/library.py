@@ -20,16 +20,18 @@ from .models import (
     MikiModel,
     PermeableFacing,
     PorousLayer,
+    PorousStack,
     ResistiveMaterial,
     _positive,
 )
 
 Facing = LimpMembrane | PermeableFacing
-Boundary = PorousLayer | Facing | ResistiveMaterial
+Boundary = PorousLayer | PorousStack | Facing | ResistiveMaterial
 _MODELS = {
     "miki": MikiModel,
     "jca": JCAModel,
     "jcal": JCALModel,
+    "porous_stack": PorousStack,
     "resistive": ResistiveMaterial,
     "limp_membrane": LimpMembrane,
     "permeable_facing": PermeableFacing,
@@ -166,6 +168,8 @@ def _model_dict(model: Boundary) -> dict[str, Any]:
     values = asdict(model)
     if isinstance(model, Facing):
         values["backing"] = _model_dict(model.backing)
+    elif isinstance(model, PorousStack):
+        values["layers"] = [_model_dict(layer) for layer in model.layers]
     return {"type": kind, **values}
 
 
@@ -175,15 +179,20 @@ def _object(value: object, name: str) -> dict[str, Any]:
     return value
 
 
-def _read_model(data: object, *, backing: bool = False) -> Boundary:
+def _read_model(data: object, *, layer: bool = False) -> Boundary:
     values = _object(data, "model").copy()
     kind = values.pop("type", None)
     if not isinstance(kind, str) or kind not in _MODELS:
         raise ValueError(f"unknown model type {kind!r}")
-    if backing and not issubclass(_MODELS[kind], PorousLayer):
-        raise ValueError("facing backing must be miki, jca or jcal")
+    if layer and not issubclass(_MODELS[kind], PorousLayer):
+        raise ValueError("porous layer or facing backing must be miki, jca or jcal")
     if issubclass(_MODELS[kind], Facing):
-        values["backing"] = _read_model(values.get("backing"), backing=True)
+        values["backing"] = _read_model(values.get("backing"), layer=True)
+    elif _MODELS[kind] is PorousStack:
+        layers = values.get("layers")
+        if not isinstance(layers, list):
+            raise ValueError("layers must be a JSON array")
+        values["layers"] = tuple(_read_model(item, layer=True) for item in layers)
     return _MODELS[kind](**values)
 
 

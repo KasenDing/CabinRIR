@@ -1,0 +1,135 @@
+"""Synthetic normal-incidence checks using independent forward and backward waves."""
+
+from dataclasses import replace
+
+import pytest
+
+pytest.importorskip("numpy")
+import numpy as np
+
+from cabinrir.materials import Air, JCALModel, JCAModel, MikiModel, PorousStack, ResistiveMaterial
+from cabinrir.materials.models import PorousLayer
+
+MIKI = MikiModel(16_000, 0.018)
+JCA = JCAModel(0.96, 9000, 1.1, 100e-6, 200e-6, 0.025)
+JCAL = JCALModel(0.88, 32_000, 1.3, 85e-6, 165e-6, 0.012, 1.9e-9)
+AIR = Air(c0=352, rho0=1.13, viscosity=1.91e-5, prandtl=0.69, gamma=1.37)
+
+
+def _wave(layer: PorousLayer, f: float) -> tuple[complex, complex]:
+    """Characteristic impedance and phase thickness per the equivalent-fluid equations."""
+    omega = 2 * np.pi * f
+    sigma = layer.flow_resistivity
+    if isinstance(layer, MikiModel):
+        x = 1000 * f / sigma
+        z = AIR.z0 * (1 + (5.50 - 8.43j) * x**-0.632)
+        k = omega / AIR.c0 * (1 + (7.81 - 11.41j) * x**-0.618)
+        return z, k * layer.thickness
+    phi = layer.porosity
+    s = 1j * omega
+    rho_inf = AIR.rho0 * layer.tortuosity / phi
+    viscous = 4 * s * AIR.viscosity / AIR.rho0 * (rho_inf / (sigma * layer.viscous_length)) ** 2
+    rho = rho_inf + sigma / s * np.sqrt(1 + viscous)
+    # JCA is the special case of JCAL with thermal permeability phi * Lambda'² / 8.
+    b = (
+        layer.thermal_permeability / phi
+        if isinstance(layer, JCALModel)
+        else layer.thermal_length**2 / 8
+    )
+    d = AIR.viscosity / (AIR.rho0 * AIR.prandtl)
+    thermal = 1 + d / (s * b) * np.sqrt(1 + s / d * (2 * b / layer.thermal_length) ** 2)
+    bulk = AIR.rho0 * AIR.c0**2 / (phi * (AIR.gamma - (AIR.gamma - 1) / thermal))
+    return np.sqrt(rho * bulk), omega * np.sqrt(rho / bulk) * layer.thickness
+
+
+def _matched(layers: tuple[PorousLayer, ...], gap: float, f: float) -> complex:
+    waves = [_wave(layer, f) for layer in layers]
+    if gap:
+        waves.append((AIR.z0, 2 * np.pi * f * gap / AIR.c0))
+    # Each pair of columns holds the forward and backward pressure amplitudes.
+    n = 2 * len(waves)
+    matrix = np.zeros((n, n), complex)
+    for i, (z, phase) in enumerate(waves):
+        j = 2 * i
+        front = np.array([[1, 1], [1 / z, -1 / z]])
+        rear = front * np.exp([-1j * phase, 1j * phase])
+        if j == 0:
+            matrix[0, :2] = front[1]  # Unit velocity at the cabin surface.
+        else:
+            matrix[j - 1 : j + 1, j : j + 2] = -front
+        if j + 2 == n:
+            matrix[-1, -2:] = rear[1]  # Rigid wall.
+        else:
+            matrix[j + 1 : j + 3, j : j + 2] = rear  # Match pressure and velocity.
+    return np.linalg.solve(matrix, np.eye(n)[0])[:2].sum()
+
+
+@pytest.mark.parametrize("gap", [0.0, 0.017])
+def test_interface_continuity_and_order(gap: float) -> None:
+    f = [3400, 230, 1000, 3400]
+    layers = (MIKI, JCA, JCAL)
+    results = []
+    for order in (layers, layers[::-1]):
+        stack = PorousStack(layers=order, air_gap=gap)
+        z = stack.surface_impedance(f, air=AIR)
+        np.testing.assert_allclose(z, [_matched(order, gap, hz) for hz in f], rtol=1e-12)
+        results.append(z)
+    assert not np.allclose(*results)
+
+
+@pytest.mark.parametrize("layer", [MIKI, JCA, JCAL])
+def test_split_homogeneous_layer(layer: PorousLayer) -> None:
+    half = replace(layer, thickness=layer.thickness / 2)
+    f = np.geomspace(161, 15_999, 257)
+    stack = PorousStack(layers=(half, half))
+    np.testing.assert_allclose(stack.surface_impedance(f), layer.surface_impedance(f), rtol=1e-12)
+
+
+def test_passivity() -> None:
+    f = np.geomspace(161, 15_999, 4097)
+    stack = PorousStack(layers=(JCAL, MIKI, JCA), air_gap=0.032)
+    z, alpha = stack.surface_impedance(f), stack.absorption(f)
+    assert np.all(np.isfinite(z) & (z.real >= 0))
+    assert np.all((0 <= alpha) & (alpha <= 1))
+    np.testing.assert_allclose(alpha, 1 - abs((z - Air().z0) / (z + Air().z0)) ** 2, atol=1e-14)
+
+
+def test_quarter_and_half_wave_gap() -> None:
+    f = 2000
+    z, phase = _wave(MIKI, f)
+    stack = PorousStack(layers=(MIKI,), air_gap=AIR.c0 / (4 * f))
+    # Zero pressure at the rear of the porous layer at f, zero velocity at 2f.
+    expected = [1j * z * np.tan(phase), MIKI.surface_impedance([2 * f], air=AIR)[0]]
+    np.testing.assert_allclose(stack.surface_impedance([f, 2 * f], air=AIR), expected, rtol=1e-12)
+
+
+def test_high_attenuation_hides_rear_layers() -> None:
+    thick = replace(MIKI, thickness=100.0)
+    stack = PorousStack(layers=(thick, JCA), air_gap=0.02)
+    z, phase = _wave(thick, 4000)
+    assert phase.imag < -710
+    np.testing.assert_allclose(stack.surface_impedance([4000], air=AIR), [z], rtol=1e-12)
+
+
+def test_intersection_of_miki_bands() -> None:
+    stack = PorousStack(layers=(MikiModel(8000, 0.012), JCA, MIKI))
+    stack.surface_impedance([161, 7999])
+    for endpoint in (160, 8000):
+        with pytest.raises(ValueError, match="Miki"):
+            stack.absorption([1000, endpoint])
+
+
+@pytest.mark.parametrize(
+    "layers", [(), [MIKI], (MIKI, None), (ResistiveMaterial(300),), (PorousStack((JCA,)),)]
+)
+def test_invalid_layers(layers: object) -> None:
+    with pytest.raises(ValueError):
+        PorousStack(layers=layers)
+
+
+@pytest.mark.parametrize(
+    "gap", [-0.01, np.inf, np.nan, True, False, "0.01", pytest.param(10**400, id="overflow")]
+)
+def test_invalid_air_gap(gap: object) -> None:
+    with pytest.raises(ValueError):
+        PorousStack(layers=(MIKI,), air_gap=gap)
