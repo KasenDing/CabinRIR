@@ -74,7 +74,7 @@ Use lengths *L* = (2.145, 1.4586, 1.1154) m and *c*₀ = 343.2 m/s. For 8 and 16
 | 101 | 173.403111 | 173.224701 | 173.358567 |
 | 011 | 193.673616 | 193.522613 | 193.635939 |
 
-Both directions agree at the precision shown. Every mode moves toward the continuum, with the worst relative error falling from 0.162621% to 0.040611%. The largest discrepancy from the discrete solution was 1.66 × 10⁻¹¹ Hz (limit 10⁻⁸ Hz). The relative recurrence residual and energy drift after the drive stayed below 2.2 × 10⁻¹⁴ (limit 10⁻¹⁰). Rigid walls dissipated no energy. The worst relative microphone error on reversal was −279.61 dB (limit −40 dB). These checks use the simulated full field. They do not identify modes from short microphone recordings in a vehicle.
+Both directions agree at the precision shown. Every mode moves toward the continuum, with the worst relative error falling from 0.162621% to 0.040611%. The largest discrepancy from the discrete solution was 1.66 × 10⁻¹¹ Hz (limit 10⁻⁸ Hz). The relative recurrence residual and energy drift after the drive stayed below 2.2 × 10⁻¹⁴ (limit 10⁻¹⁰). Rigid walls dissipated no energy. The worst relative microphone error on reversal was −279.61 dB (limit −40 dB). These checks use the simulated full field. The [vehicle check](../context/IN_CAR_MCVAMPIRE.md#which-low-frequency-peaks-recur) shows how a short microphone record can yield recurrent spectral peaks even with a single echo. It cannot identify adjacent modes on its own.
 
 ## Verify the CPU updates
 
