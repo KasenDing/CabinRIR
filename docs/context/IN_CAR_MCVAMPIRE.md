@@ -87,6 +87,8 @@ The results describe these measurements only. The [point span check](VEHICLE_CHE
 
 The [early energy comparison](EARLY_WINDOWS.md) selects the eight 0° mouth sweeps, keeps all 14 microphones and tests three assumed placements of the entire array. It reports which paths share direct visibility in the model and compares first and second reflections using the same windows. A match in relative geometry leaves the distance to each cabin surface uncertain.
 
+The [beamforming check](BEAMFORMING.md) uses the same three placements and retains all channels, including modeled obstructions. It measures how well simulated steering separates two seats using the measured responses.
+
 ## Attribution and reuse
 
 Kaspar Müller and Tobias Wolff (Cerence GmbH), 2024. *In-Car McVAMPIRE – In-Car Multichannel Varying Mouth Position Impulse Response Dataset*, V1.0. Zenodo. [doi:10.5281/zenodo.12806684](https://doi.org/10.5281/zenodo.12806684).
