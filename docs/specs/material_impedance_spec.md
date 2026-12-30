@@ -346,6 +346,61 @@ Only model and backing source bands constrain this estimate. Scattering redistri
 
 Use [`MaterialBounds`](../../src/cabinrir/materials/randomizer.py) to define a finite set of allowed constructions for each zone. Supply an ordered sequence of complete profiles, the frequencies required by the experiment in Hz and optionally `air=Air(...)`. There is no default population. The design ranges in Section 2 still need verification.
 
+### Save a draw for an array
+
+With the `materials` extra, run `python -m cabinrir sample-materials` with one or more ordered JSON profiles, a nonnegative `--seed`, a new `--output` file and one grid option. The command uses default `Air()`. Use Python for other air conditions.
+
+| Grid option | Frequencies checked on every candidate |
+| --- | --- |
+| `--frequencies 500 1000 4000` | Only the requested points |
+| `--ray-rate 16000` or `48000` | All [native octave centers](cpu_ray_tracing.md#using-a-material-profile) for that rate |
+| `--design-band 1500 4000` | Every integer Hz including both transitions, on the [same grid](../../src/cabinrir/solvers/early_frequencies.py) as the early renderer |
+
+**Example.** Prepare the [three carpet profiles](../context/MATERIAL_CHECKS.md#compressed-carpets-with-and-without-a-rear-cavity) at one fixed gap. Use the same [seat cutouts](../context/MATERIAL_CHECKS.md#automotive-seat-cutouts) in all three. Run in a shell from the repository root. The following commands keep the generated files in a new temporary directory.
+
+```bash
+d=$(mktemp -d)
+gap=0
+PYTHONPATH="$PWD/scripts:$PWD/src" python - "$d" "$gap" <<'PY'
+from pathlib import Path
+import json, sys
+from check_material_evidence import EXAMPLE, carpet_bounds, seat_cutouts
+from cabinrir.materials import load_material_profile
+
+base = seat_cutouts(load_material_profile(EXAMPLE))
+bounds = carpet_bounds(base, float(sys.argv[2]))
+for i, profile in enumerate(bounds.profiles, start=3):
+    path = Path(sys.argv[1]) / f"C{i}.json"
+    with path.open("x", encoding="utf-8") as f:
+        json.dump(profile.to_dict(), f, allow_nan=False, indent=2)
+PY
+```
+
+Use the [array environment](../../README.md#simulate-the-configured-array) for the rendering step. Pass the same design limits to both commands. The 1500–4000 Hz design interval gives a 1700–3800 Hz passband.
+
+```bash
+for seed in 19 1 37; do
+    python -m cabinrir sample-materials "$d/C3.json" "$d/C4.json" "$d/C5.json" \
+        --design-band 1500 4000 --seed "$seed" --output "$d/draw-$seed.json"
+    python -m cabinrir simulate-early configs/vehicles/hatchback.json \
+        --materials "$d/draw-$seed.json" --design-band 1500 4000 \
+        --seed 19 --occupants --max-order 2 --output "$d/array-$seed.h5"
+done
+```
+
+For this input order, the carpet draws are C3, C4 and C5 respectively. The geometry seed stays 19. The HDF5 `material_spec` stores the full draw, including source prefixes such as `p1.lupescu` for C4. The tensor's `seed` records the simulation seed. Keep the sampling command and input files separately to repeat the draw. Use a fresh directory for another run.
+
+**What to expect.** The occupied hatchback has 4 direct, 29 first-order and 69 second-order paths at these settings. None of the first-order reflections hit carpet, so stopping at order one gives identical waveforms. Five second-order paths involve carpet, three before the dashboard and two after the headliner. Only those five channel pairs change.
+
+Following the [seat comparison](../context/MATERIAL_CHECKS.md#how-seat-cutouts-change-the-early-response), take the complex DFT of each 80 ms record and compute ‖*Y* − *X*‖₂ / ‖*X*‖₂ over all eight channels from 1700 through 3800 Hz inclusive. Use C3 at the same gap as *X*. Repeat with `gap=0.030` to compare a second mounting.
+
+| Rear gap (m) | C4 vs C3 | C5 vs C3 |
+| ---: | ---: | ---: |
+| 0 | 0.01436 | 0.02613 |
+| 0.030 | 0.03014 | 0.05107 |
+
+These differences describe modeled paths for this geometry. The three prototypes and two mountings do not define a distribution of installed carpets.
+
 ### Reproduce a controlled draw
 
 This example changes only the thickness of the synthetic clothing layer. It keeps the other constructions fixed and evaluates frequencies inside the [illustrative profile's](../../configs/materials/illustrative_cabin.json) common Miki interval. The two thicknesses illustrate the interface and carry no claim about seasonal clothing.

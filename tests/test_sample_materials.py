@@ -1,0 +1,133 @@
+"""Exercise the material sampler CLI with two ordered synthetic profiles."""
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("numpy")
+from cabinrir.__main__ import main
+from cabinrir.materials import MaterialBounds, load_material_profile, sample_material_profile
+from cabinrir.solvers.energy_bands import octave_centers
+from cabinrir.surfaces import SURFACE_TAGS
+
+
+@pytest.fixture
+def candidates(tmp_path: Path) -> tuple[Path, Path]:
+    paths = tmp_path / "z.json", tmp_path / "a.json"  # Deliberately reverse lexical order.
+    for i, path in enumerate(paths):
+        source = dict(kind="illustrative", reference=path.stem, conditions="synthetic")
+        foam = dict(type="miki", flow_resistivity=10000 + 500 * i, thickness=0.08)
+        row = dict(model=foam, model_source="base", scattering=0.2, scattering_source="base")
+        surfaces = dict.fromkeys(SURFACE_TAGS, row)
+        surfaces["seat_leather"] = dict(
+            row,
+            model=dict(type="limp_membrane", surface_mass=0.5, backing=foam),
+            backing_source="foam",
+        )
+        data = dict(surfaces=surfaces, sources=dict(base=source, foam=source))
+        path.write_text(json.dumps(data), encoding="utf-8")
+    return paths
+
+
+def _draw(monkeypatch: pytest.MonkeyPatch, inputs: tuple[Path, ...], out: Path, *args: str) -> None:
+    command = ["cabinrir", "sample-materials", *map(str, inputs), "--output", str(out)]
+    monkeypatch.setattr(sys, "argv", [*command, *args])
+    main()
+
+
+@pytest.mark.parametrize(
+    "args, grid",
+    [
+        (("--frequencies", "500", "1000"), [500, 1000]),
+        (("--ray-rate", "16000"), octave_centers(16000)),
+        (("--design-band", "500", "4000"), range(500, 4001)),
+    ],
+)
+def test_exact_replay_matches_api(
+    candidates: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    args: tuple[str, ...],
+    grid: list[int] | range,
+) -> None:
+    profiles = tuple(load_material_profile(path) for path in candidates)
+    expected = sample_material_profile(
+        19, bounds=MaterialBounds(profiles=profiles, frequencies_hz=grid)
+    )
+    first, repeat = tmp_path / "sample.json", tmp_path / "repeat.json"
+    for path in (first, repeat):
+        _draw(monkeypatch, candidates, path, "--seed", "19", *args)
+    assert first.read_bytes() == repeat.read_bytes()
+    assert load_material_profile(first) == expected
+    assert expected.surfaces["seat_leather"].backing_source == "p0.foam"
+    assert expected.sources["p1.base"].reference == "a"
+
+
+def test_unselected_backing_must_cover_transition(
+    candidates: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Seed 19 selects seats from candidate zero. The other backing misses only the last Hz.
+    second = candidates[1]
+    data = json.loads(second.read_text(encoding="utf-8"))
+    data["sources"]["foam"]["frequency_range_hz"] = [500, 3999]
+    second.write_text(json.dumps(data), encoding="utf-8")
+    out = tmp_path / "sample.json"
+    with pytest.raises(SystemExit) as error:
+        _draw(monkeypatch, candidates, out, "--seed", "19", "--design-band", "500", "4000")
+    message = capsys.readouterr().err
+    assert error.value.code == 2 and not out.exists()
+    assert "seat_leather" in message and "foam" in message and "4000" in message
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("--frequencies", "500"),
+        ("--seed", "19"),
+        ("--seed", "-1", "--frequencies", "500"),
+        ("--seed", "19", "--frequencies", "nan"),
+        ("--seed", "19", "--ray-rate", "16000", "--frequencies", "500"),
+        ("--seed", "19", "--ray-rate", "48000"),  # Miki cannot cover 16 kHz.
+        ("--seed", "19", "--design-band", "500", "900"),
+        ("--seed", "19", "--design-band", "500", "7001"),
+    ],
+)
+def test_invalid_draw_leaves_no_file(
+    candidates: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    args: tuple[str, ...],
+) -> None:
+    out = tmp_path / "sample.json"
+    with pytest.raises(SystemExit) as error:
+        _draw(monkeypatch, candidates, out, *args)
+    assert error.value.code == 2 and not out.exists()
+
+
+def test_malformed_input_reports_its_path(
+    candidates: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    candidates[1].write_text("{", encoding="utf-8")
+    out = tmp_path / "sample.json"
+    with pytest.raises(SystemExit) as error:
+        _draw(monkeypatch, candidates, out, "--seed", "19", "--frequencies", "500")
+    assert error.value.code == 2 and not out.exists()
+    assert str(candidates[1]) in capsys.readouterr().err
+
+
+def test_cannot_overwrite_candidate(
+    candidates: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = candidates[0]
+    before = path.read_bytes()
+    with pytest.raises(SystemExit):
+        _draw(monkeypatch, candidates, path, "--seed", "19", "--frequencies", "500")
+    assert path.read_bytes() == before
