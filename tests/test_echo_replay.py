@@ -5,6 +5,7 @@ from hashlib import sha256
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -27,17 +28,22 @@ def cli(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     return compare_echo
 
 
+@pytest.mark.parametrize(("dataset", "rate"), [("SPEECH", 22050), ("LIBRITTS", 24000)])
 def test_verified_speech_clock_and_level(
-    cli: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    cli: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dataset: str, rate: int
 ) -> None:
     path = tmp_path / "sample.wav"
-    wavfile.write(path, 22050, np.full(2205, 8192, dtype=np.int16))
-    monkeypatch.setattr(cli, "SPEECH", {"sample": sha256(path.read_bytes()).hexdigest()})
+    wavfile.write(path, rate, np.full(rate // 10, 8192, dtype=np.int16))
+    monkeypatch.setattr(cli, dataset, {"sample": sha256(path.read_bytes()).hexdigest()})
     samples = cli.read_speech(tmp_path, "sample")
     assert samples.shape == (1600,)
     np.testing.assert_allclose(samples[64:-64], 0.25, atol=0.001)
     path.write_bytes(b"changed")
     with pytest.raises(ValueError, match="SHA-256"):
+        cli.read_speech(tmp_path, "sample")
+    wavfile.write(path, 16000, np.ones(1600, dtype=np.int16))
+    monkeypatch.setattr(cli, dataset, {"sample": sha256(path.read_bytes()).hexdigest()})
+    with pytest.raises(ValueError, match=f"{rate} Hz"):
         cli.read_speech(tmp_path, "sample")
 
 
@@ -196,21 +202,32 @@ def test_hybrid_requires_supported_grid_and_trial(
         assert reason in capsys.readouterr().err
 
 
-def test_frozen_replay_uses_only_first_quarter_second(cli: ModuleType) -> None:
+def test_cannot_mix_speech_sets(cli: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        cli.main(["--libritts-dir", "clips", "--speech-dir", "lj"])
+    assert "--libritts-dir" in capsys.readouterr().err
+
+
+def test_frozen_replay_uses_only_first_quarter_second(
+    cli: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # A pilot impulse at sample 3999 gives exactly one update to the first
     # coefficient. The next sample and filter tail must never enter adaptation.
     train = np.zeros(4002)
     train[3999:] = [1, -10, 15]
     h = np.array([[1.0, -0.25]])
-    test = np.array([1.0, 2.0])
+    tests = {"A": np.array([1.0, 2.0]), "B": np.array([-1.0, 3.0, 2.0])}
     prior = {"Uniform": np.ones_like(h)}
-    score = cli.replay(h, prior, train, test)["Uniform"]
-    expected = np.convolve(test, h[0])
-    cancelled = np.convolve(test, [0.5 / (1 + 1e-8), 0.0])
-    ratio = np.sum(expected**2) / np.sum((expected - cancelled) ** 2)
-    np.testing.assert_allclose(score, 10 * np.log10(ratio), atol=1e-12)
+    monkeypatch.setattr(cli, "adapt", Mock(wraps=cli.adapt))
+    scores = cli.replay(h, prior, train, tests)
+    cli.adapt.assert_called_once()
+    for name, test in tests.items():
+        expected = np.convolve(test, h[0])
+        cancelled = np.convolve(test, [0.5 / (1 + 1e-8), 0.0])
+        ratio = np.sum(expected**2) / np.sum((expected - cancelled) ** 2)
+        np.testing.assert_allclose(scores[name]["Uniform"], 10 * np.log10(ratio), atol=1e-12)
     with pytest.raises(ValueError, match="adaptation"):
-        cli.replay(h, prior, train[:3999], test)
+        cli.replay(h, prior, train[:3999], tests)
 
 
 @pytest.mark.parametrize("hybrid", [False, True])
@@ -221,11 +238,12 @@ def test_report_reverses_split_and_pairs_before_taking_median(
     tracks = {names[0]: np.array([1]), names[1]: np.array([2])}
     splits = []
 
-    def scores(plant, priors, train, test):
+    def scores(plant, priors, train, tests):
+        ((key, test),) = tests.items()
         splits.append((train[0], test[0]))
         box = np.repeat([0.0, 1.0, 10.0], [10, 9, 9])
         mpv = np.repeat([-1.0, 4.0, 2.0], [10, 9, 9])
-        return {"Box": box, "MPV": mpv, **({"Hybrid": box} if hybrid else {})}
+        return {key: {"Box": box, "MPV": mpv, **({"Hybrid": box} if hybrid else {})}}
 
     monkeypatch.setattr(cli, "replay", scores)
     weights = np.zeros((28, 2))
@@ -239,3 +257,46 @@ def test_report_reverses_split_and_pairs_before_taking_median(
     assert ("Hybrid minus MPV" in report) == hybrid
     if hybrid:
         assert report.count("| +1.000 | 19/28 | -3.000 LS5/M11 | +8.000 LS6/M6 |") == 2
+
+
+@pytest.mark.parametrize("candidate", ["Hybrid", "MPV"])
+def test_fixed_split_counts_strict_path_reversals_on_both_axes(
+    cli: ModuleType, monkeypatch: pytest.MonkeyPatch, candidate: str
+) -> None:
+    # [pilot, test, path], all other paths tied. Values exactly at ±1e-10 are ties.
+    t = 1e-10
+    changes = np.array(
+        [
+            [[1, -t, 1], [-1, t, 1]],
+            [[0, 1, t], [1, 0, -t]],
+            [[-1, 1, 1], [1, -1, -1]],
+        ]
+    )
+    speech = {f"gt{i}_orig": np.array([i]) for i in range(1, 6)}
+    pilots = []
+
+    def replay(plant, priors, train, tests):
+        pilots.append(train[0])
+        assert list(tests) == ["gt4_orig", "gt5_orig"]
+        return {
+            name: {
+                "Box": np.zeros(28),
+                "MPV": np.full(28, 2.0),
+                candidate: np.pad(changes[train[0] - 1, test[0] - 4], (0, 25)),
+            }
+            for name, test in tests.items()
+        }
+
+    monkeypatch.setattr(cli, "replay", replay)
+    plant = np.ones((28, 2))
+    priors = {"MPV": plant, candidate: plant}
+    with pytest.raises(ValueError, match="complete"):
+        cli.compare(plant, priors, {"gt1_orig": speech["gt1_orig"]})
+    report = cli.compare(plant, priors, speech)
+    assert pilots == [1, 2, 3]
+    assert report.count(f"| {candidate} |") == 6
+    assert ("Hybrid minus MPV" in report) == (candidate == "Hybrid")
+    assert f"{candidate} minus Box sign flips" in report
+    for i, count in enumerate((1, 0, 3, 1, 2), start=1):
+        fixed = "Pilot" if i <= 3 else "Test"
+        assert f"| {fixed} | gt{i}_orig | {count}/28 |" in report

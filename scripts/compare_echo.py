@@ -28,20 +28,36 @@ SPEECH = {
     "LJ037-0171": "d4c1fdbe920c2efeb525dcc067ed01c7feaa07ded719a98bd7e62a8f277cd0cd",
     "LJ025-0076": "b31133c05e9667a27db5be539ca089aa99e95ca7bef52040c902ff781680873a",
 }
+LIBRITTS = {
+    "gt1_orig": "3e7276ba98678893dda7f8b5aa86dabd7a86cee304abee913ffdcb76be55369a",
+    "gt2_orig": "0759e7ac95ddf6126d3b2a919909700fb68c8624d1f8312cf109e4f444ba961f",
+    "gt3_orig": "87a2b8767fd10dc4682436945c77d2286bdb349430f6d23b0f4a327322feb6e8",
+    "gt4_orig": "e759eb013919fa73fa6eb73d2b8e9f4f57ddc29a0bc5bd79b3595719c7f8f5e9",
+    "gt5_orig": "7f03c42bfacc32475bae850bc65ff02c8dcd34ef473716155861add4381e2221",
+}
+LIBRITTS_PILOTS = tuple(LIBRITTS)[:3]
+LIBRITTS_TESTS = tuple(LIBRITTS)[3:]
+TIE_DB = 1e-10
 RATE = 16_000
 PILOT = RATE // 4
 PATHS = [f"LS{s}/M{m}" for s in (5, 6) for m in range(1, 15)]
 
 
 def read_speech(folder: Path, name: str) -> Real:
-    """Read one of the two official LJ Speech examples on the replay clock."""
+    """Verify an original speech example and convert it to the replay clock."""
+    if name in SPEECH:
+        digest, expected_rate = SPEECH[name], 22050
+    elif name in LIBRITTS:
+        digest, expected_rate = LIBRITTS[name], 24000
+    else:
+        raise ValueError("unknown speech example")
     with (folder / f"{name}.wav").open("rb") as stream:
         data = stream.read(1_048_576)
-    if sha256(data).hexdigest() != SPEECH[name]:
+    if sha256(data).hexdigest() != digest:
         raise ValueError(f"unexpected SHA-256 for {name}.wav")
     rate, pcm = wavfile.read(BytesIO(data))
-    if rate != 22050 or pcm.dtype != np.int16 or pcm.ndim != 1:
-        raise ValueError("expected mono PCM16 speech at 22050 Hz")
+    if rate != expected_rate or pcm.dtype != np.int16 or pcm.ndim != 1:
+        raise ValueError(f"expected mono PCM16 speech at {expected_rate} Hz")
     return resample_poly(pcm.astype(float) / 32768, RATE, rate)
 
 
@@ -144,23 +160,32 @@ def prepare(
     return plant, priors
 
 
-def replay(plant: Real, priors: dict[str, Real], train: Real, test: Real) -> dict[str, Real]:
-    """Use one 250 ms pilot for every method. Start the test from rest."""
+def replay(
+    plant: Real, priors: dict[str, Real], train: Real, tests: dict[str, Real]
+) -> dict[str, dict[str, Real]]:
+    """Adapt once per method, then score each full test from rest with the same taps."""
     if len(train) < PILOT:
         raise ValueError("speech must cover the complete adaptation interval")
     pilot = train[:PILOT]
     echoes = fftconvolve(plant, pilot[None], axes=-1)[:, :PILOT]
+    frozen = {name: adapt(pilot, echoes, weights) for name, weights in priors.items()}
     return {
-        name: erle_db(test, plant, adapt(pilot, echoes, weights))
-        for name, weights in priors.items()
+        test: {name: erle_db(track, plant, taps) for name, taps in frozen.items()}
+        for test, track in tests.items()
     }
+
+
+def _flips(changes: list[Real]) -> int:
+    """Count paths with both a strict win and a strict loss, ignoring ties."""
+    delta = np.stack(changes)
+    return int(np.count_nonzero((delta.min(axis=0) < -TIE_DB) & (delta.max(axis=0) > TIE_DB)))
 
 
 def _paired(delta: Real) -> str:
     """Summarize changes computed within each physical path."""
     lo, hi = delta.argmin(), delta.argmax()
     return (
-        f"{np.median(delta):+.3f} | {np.count_nonzero(delta > 1e-10)}/{len(delta)} "
+        f"{np.median(delta):+.3f} | {np.count_nonzero(delta > TIE_DB)}/{len(delta)} "
         f"| {delta[lo]:+.3f} {PATHS[lo]} | {delta[hi]:+.3f} {PATHS[hi]}"
     )
 
@@ -173,18 +198,30 @@ def compare(plant: Real, priors: dict[str, Real], speech: dict[str, Real]) -> st
         "| Pilot | Test | Prior | ERLE (dB) | Negative | Paired vs Box (dB) | Wins | Min Δ | Max Δ |",
         "| --- | --- | --- | ---: | ---: | ---: | ---: | --- | --- |",
     ]
+    fixed = speech.keys() == LIBRITTS.keys()
+    if fixed:
+        splits = {pilot: LIBRITTS_TESTS for pilot in LIBRITTS_PILOTS}
+    elif speech.keys() == SPEECH.keys():
+        first, second = SPEECH
+        splits = {first: (second,), second: (first,)}
+    else:
+        raise ValueError("expected the complete LJ Speech or LibriTTS example set")
+
     comparisons = []
-    first, second = SPEECH
-    for a, b in ((first, second), (second, first)):
-        scores = replay(plant, priors, speech[a], speech[b])
-        for name, score in scores.items():
-            comparison = "— | — | — | —" if name == "Box" else _paired(score - scores["Box"])
-            rows.append(
-                f"| {a} | {b} | {name} | {np.median(score):.3f} | {np.count_nonzero(score < 0)} | {comparison} |"
-            )
-        if "Hybrid" in scores:
-            delta = scores["Hybrid"] - scores["MPV"]
-            comparisons.append(f"| {a} | {b} | {_paired(delta)} |")
+    candidate = "Hybrid" if "Hybrid" in priors else "MPV"
+    deltas = {}
+    for a, test_ids in splits.items():
+        tests = {b: speech[b] for b in test_ids}
+        for b, scores in replay(plant, priors, speech[a], tests).items():
+            for name, score in scores.items():
+                comparison = "— | — | — | —" if name == "Box" else _paired(score - scores["Box"])
+                rows.append(
+                    f"| {a} | {b} | {name} | {np.median(score):.3f} | {np.count_nonzero(score < 0)} | {comparison} |"
+                )
+            if "Hybrid" in scores:
+                delta = scores["Hybrid"] - scores["MPV"]
+                comparisons.append(f"| {a} | {b} | {_paired(delta)} |")
+            deltas[a, b] = scores[candidate] - scores["Box"]
     if comparisons:
         rows.extend(
             [
@@ -194,13 +231,33 @@ def compare(plant: Real, priors: dict[str, Real], speech: dict[str, Real]) -> st
                 *comparisons,
             ]
         )
+    if fixed:
+        rows.extend(
+            [
+                "",
+                f"| Fixed | Utterance | {candidate} minus Box sign flips |",
+                "| --- | --- | ---: |",
+            ]
+        )
+        for b in LIBRITTS_TESTS:
+            flips = _flips([deltas[a, b] for a in LIBRITTS_PILOTS])
+            rows.append(f"| Test | {b} | {flips}/{len(PATHS)} |")
+        for a in LIBRITTS_PILOTS:
+            flips = _flips([deltas[a, b] for b in LIBRITTS_TESTS])
+            rows.append(f"| Pilot | {a} | {flips}/{len(PATHS)} |")
     return "\n".join(rows)
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", nargs="?", type=Path, default=Path("data/mcvampire") / ARCHIVE)
-    parser.add_argument("--speech-dir", type=Path, default=Path("data/lj-speech"))
+    clips = parser.add_mutually_exclusive_group()
+    clips.add_argument("--speech-dir", type=Path, default=Path("data/lj-speech"))
+    clips.add_argument(
+        "--libritts-dir",
+        type=Path,
+        help="use three LibriTTS pilots and two held-out examples instead of LJ Speech",
+    )
     parser.add_argument(
         "--hybrid-ppw",
         type=int,
@@ -215,7 +272,10 @@ def main(argv: list[str] | None = None) -> None:
             parser.error("set CABINRIR_PFFDTD_TRIAL to the trusted CPU experiment directory")
         hybrid = (Path(trial), args.hybrid_ppw)
     try:
-        speech = {name: read_speech(args.speech_dir, name) for name in SPEECH}
+        if args.libritts_dir is not None:
+            speech = {name: read_speech(args.libritts_dir, name) for name in LIBRITTS}
+        else:
+            speech = {name: read_speech(args.speech_dir, name) for name in SPEECH}
         verify_archive(args.archive)
         with ZipFile(args.archive) as archive:
             plant, priors = prepare(iter_responses(archive), hybrid=hybrid)
@@ -224,9 +284,15 @@ def main(argv: list[str] | None = None) -> None:
         parser.error(str(exc))
     print(f"Derived from In-Car McVAMPIRE V1.0 by {CREDIT}")
     print("https://creativecommons.org/licenses/by/4.0/")
-    print(
-        "The LJ Speech Dataset, Keith Ito and Linda Johnson (2017), https://keithito.com/LJ-Speech-Dataset/"
-    )
+    if args.libritts_dir is not None:
+        print("LibriTTS, Zen et al. (2019), CC BY 4.0, https://www.openslr.org/60/")
+        print(
+            "Original examples from Koizumi et al. (2023), https://google.github.io/df-conformer/librittsr/"
+        )
+    else:
+        print(
+            "The LJ Speech Dataset, Keith Ito and Linda Johnson (2017), https://keithito.com/LJ-Speech-Dataset/"
+        )
     print("Resampled speech replayed through filtered measured RIRs. Single talk at 16 kHz.")
     if hybrid:
         print(

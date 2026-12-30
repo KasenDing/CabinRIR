@@ -122,9 +122,52 @@ Both grids used all 28 paths. Every MPV prior had nonzero modeled pressure. The 
 
 With LJ037 as the pilot, Hybrid beat Box on 9 of 28 paths at either resolution. Its worst loss against Box occurred on LS5/M3 (−0.449 and −0.485 dB at 10 and 12 PPW). With LJ025 as the pilot, Hybrid beat MPV on 22 of 28 paths on both grids. Against Box the gains were uneven. At 12 PPW the change ranged from −2.698 dB on LS5/M6 to +2.007 dB on LS6/M2. At 10 PPW the same paths gave the extremes of −2.704 and +1.927 dB.
 
-The sign of the median change against Box depends on which clip supplied the pilot and which supplied the test. It stays the same across grids for each split. These two clips from one reader and the same 28 measured paths give no consistent advantage over Box. Keep both controls. More independent pilots and held-out speech are needed to separate adaptation from utterance effects. This experiment measures a linear single-talk replay. It leaves microphone synchronization, double talk and real-time device behavior untested.
+The sign of the median change against Box depends on which clip supplied the pilot and which supplied the test. It stays the same across grids for each split. These two clips from one reader and the same 28 measured paths give no consistent advantage over Box. Keep both controls. The [fixed-test comparison](#hold-the-test-utterances-fixed) separates changes of pilot and test utterance. This experiment measures a linear single-talk replay. It leaves microphone synchronization, double talk and real-time device behavior untested.
+
+## Hold the test utterances fixed
+
+Swapping the two LJ Speech clips changes the pilot and the test simultaneously. To separate their effects, choose five original LibriTTS clips from the [LibriTTS-R comparison](https://google.github.io/df-conformer/librittsr/#intermediate) in their published order. Use the original speech column. Keep all five outside Git and CI. With the dependencies and measured archive [above](#run-the-comparison), this comparison needs no LJ Speech files.
+
+```sh
+mkdir -p data/libritts
+for i in 1 2 3 4 5; do
+  file="gt${i}_orig.wav"
+  curl -fSL --max-filesize 1048576 "https://google.github.io/df-conformer/librittsr/data/$file" \
+    -o "data/libritts/$file"
+done
+# Use the nominal placement and early controls without a wave engine.
+python scripts/compare_echo.py --libritts-dir data/libritts
+# For the table below, use the shifted placement and the isolated CPU trial.
+export CABINRIR_PFFDTD_TRIAL="$trial"
+python scripts/compare_echo.py --libritts-dir data/libritts --hybrid-ppw 10
+```
+
+The [offline script](../../scripts/compare_echo.py) checks SHA-256, rate and PCM format before processing. Resample each complete mono recording from 24 to 16 kHz. For each prior and path, reset to zero before each of pilots 1–3. Use the first 4000 samples of that pilot with no onset adjustment. Freeze the coefficients once. Score tests 4 and 5 (4.31 and 4.80 s) separately from rest with the same coefficients and the full echo tail. Neither test enters adaptation. The split holds out recordings. Speaker independence is unverified.
+
+The table uses the [10 PPW shifted setup](#compare-hybrid-priors-on-a-shared-clock), with all 28 paths and 1968 taps. The first five scores are median ERLE in dB. The last four columns give paired median changes in dB and strict win counts for Hybrid. The script also reports negative scores and the largest gain and loss on individual paths.
+
+| Pilot → test | Uniform | Free | Box | MPV | Hybrid | Δ Box | Wins | Δ MPV | Wins |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 → 4 | 0.776 | 1.018 | 2.028 | 1.846 | 2.103 | −0.065 | 11/28 | +0.074 | 22/28 |
+| 1 → 5 | 0.817 | 1.248 | 2.360 | 1.893 | 2.296 | −0.102 | 8/28 | +0.098 | 22/28 |
+| 2 → 4 | 2.085 | 1.240 | 3.204 | 2.494 | 3.319 | −0.108 | 12/28 | +0.403 | 23/28 |
+| 2 → 5 | 2.272 | 1.831 | 3.699 | 2.777 | 4.097 | −0.287 | 12/28 | +0.479 | 23/28 |
+| 3 → 4 | 0.540 | 1.163 | 1.521 | 1.465 | 1.524 | −0.008 | 14/28 | +0.052 | 16/28 |
+| 3 → 5 | 0.418 | 1.004 | 1.370 | 1.219 | 1.262 | −0.066 | 7/28 | −0.004 | 13/28 |
+
+**Hybrid's paired median change against Box was negative in all six splits.** For 2 → 5, Hybrid has the higher median score, yet only 12 of 28 paths improved. The paired median change was −0.287 dB, ranging from −1.290 dB on LS6/M8 to +3.694 dB on LS6/M1. Subtracting the two overall medians would reverse the conclusion for a typical paired path. Against early MPV, Hybrid improved the paired median in five splits.
+
+Count a reversal on a path only if its Hybrid minus Box change exceeds +10⁻¹⁰ dB in one condition and falls below −10⁻¹⁰ dB in another.
+
+- Hold test 4 fixed and vary only the pilot. The sign reversed on 6/28 paths. For test 5 it reversed on 12/28.
+- Hold each pilot fixed and switch only the test. The counts were 5/28, 0/28 and 9/28 for pilots 1, 2 and 3 respectively.
+
+Both choices can affect individual rankings. The two axes have different numbers of opportunities for a reversal. The counts cannot rank the two sources of variation. Each split reuses the same vehicle and paths. These short, linear replays cannot establish performance on live calls.
+
+Without `--hybrid-ppw`, the script reports MPV minus Box reversals instead. That run uses the nominal geometry and 1840 taps. Keep its results separate from the shifted experiment.
 
 ## Sources
 
 - Kaspar Müller and Tobias Wolff (Cerence GmbH), [*In-Car McVAMPIRE V1.0*](https://doi.org/10.5281/zenodo.12806684), Zenodo (2024), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We translated the coordinates, resampled and filtered impulse responses, and used them for speech replay.
 - Keith Ito and Linda Johnson, [*The LJ Speech Dataset*](https://keithito.com/LJ-Speech-Dataset/) (2017). The authors describe the audio, texts and annotations as public domain in the US. Check local terms before downloading.
+- Heiga Zen et al., [*LibriTTS: A Corpus Derived from LibriSpeech for Text-to-Speech*](https://www.openslr.org/60/) (2019), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We resampled and replayed five original examples published with Yuma Koizumi et al., [*LibriTTS-R: Restoration of a Large-Scale Multi-Speaker TTS Corpus*](https://google.github.io/df-conformer/librittsr/) (2023).
