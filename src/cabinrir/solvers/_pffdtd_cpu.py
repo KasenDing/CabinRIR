@@ -6,7 +6,7 @@ import argparse
 import hashlib
 import json
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -245,6 +245,7 @@ def simulate(
     *,
     reciprocal: bool,
     wave_band: bool = False,
+    check_excitation: Callable[[Any], None] | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Run one excitation per row and retain the raw monitor order."""
     sources, receivers = (room.Rxyz, room.Sxyz) if reciprocal else (room.Sxyz, room.Rxyz)
@@ -268,6 +269,8 @@ def simulate(
             raise ValueError("nonzero field on the exterior grid boundary at the end of the run")
         fractions.append(check_energy(eng.H_tot, eng.E_lost, eng.E_in, pulse.size))
         signals.append(receiver_signals(eng))
+        if check_excitation is not None:
+            check_excitation(eng)
     return np.stack(signals), np.array(fractions)
 
 

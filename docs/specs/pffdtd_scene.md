@@ -137,6 +137,30 @@ The same 24 excitations passed on the six grids. Across the 48 fits the largest 
 
 Every pair changed less in the last refinement. The largest change still reached 26.23%, compared with 13.52% for the synthetic resistors. This comparison includes refitting at each new time step and changes in the discretized geometry. It cannot isolate either contribution. Small boundary fit errors and excellent reciprocity alone do not establish grid convergence.
 
+## Compare the compiled CPU engine
+
+Use the occupied hatchback, `$trial` and `outputs/fits` above. Build the [upstream MIT program](https://github.com/bsxfun/pffdtd/blob/aa319f6c86517cb95aabfae8656277da62c3ead5/c_cuda/Makefile) outside CabinRIR. The `cpu_double` target needs Make, GCC with OpenMP and the HDF5 development files (`libhdf5-dev` on Debian). Override `HDF5_INC` and `HDF5_LIB` on the make command line if your installation differs. Supply only a trusted executable to `--compiled`.
+
+```bash
+git -C "$trial/pffdtd" checkout aa319f6c86517cb95aabfae8656277da62c3ead5 -- c_cuda
+make -C "$trial/pffdtd/c_cuda" cpu_double
+exe="$trial/pffdtd/c_cuda/fdtd_main_cpu_double.x"
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 NUMBA_NUM_THREADS=1
+PYTHONPATH="$trial/pffdtd/python:$PWD/src" "$trial/env/bin/python" -B scripts/check_pffdtd.py outputs/hatchback.json --ppw 8 10 --compiled "$exe"
+PYTHONPATH="$trial/pffdtd/python:$PWD/src" "$trial/env/bin/python" -B scripts/check_pffdtd.py outputs/hatchback.json --ppw 8 10 --compiled "$exe" --materials outputs/fits
+```
+
+For each forward and reverse excitation, the [comparison](../../scripts/_compiled_wave.py) copies the four Python inputs into a fresh directory, rotates the grid, folds FCC only and sorts the indices once. The [C writer](https://github.com/bsxfun/pffdtd/blob/aa319f6c86517cb95aabfae8656277da62c3ead5/c_cuda/fdtd_data.h#L926-L955) already restores physical corner order. Apply `out_reorder` only to the Python traces. Compare all eight corners per receiver, including zero-weight corners, then combine each group with `out_alpha` and compare both microphones. Require ‖C − Python‖₂ / ‖Python‖₂ < 10⁻⁹ on every native record without fitting time or gain. Check reciprocity separately in each engine.
+
+With GCC 14.2 and HDF5 1.14.5, the 32 paired excitations gave these maxima over both resolutions and both grids. The last two columns report the worst reciprocal pair in dB.
+
+| Boundaries | Relative corner error | Relative microphone error | C | Python |
+| --- | ---: | ---: | ---: | ---: |
+| Synthetic resistors | 2.566 × 10⁻¹⁴ | 2.459 × 10⁻¹⁴ | −280.85 | −277.82 |
+| Fitted profile | 3.804 × 10⁻¹⁴ | 3.595 × 10⁻¹⁴ | −278.54 | −276.14 |
+
+All Python runs passed energy balance and decay checks. The compiled program exports no global energy history. These results check double-precision CPU agreement on one fixture. Grid sensitivity still applies, and CUDA and single precision remain untested.
+
 ## Check point clearance offline
 
 Checking that a point is inside the cabin is only the first step. The interpolation corners and their neighbors need space too. With the `geometry` extra, inspect the [configured array](parametric_cabin_spec.md#resolve-channel-counts) before installing the external engine or fitting any materials. Use the CPU experiment's sound speed when building the mesh.
