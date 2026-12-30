@@ -1,0 +1,201 @@
+"""Experimental omnidirectional PFFDTD and specular pressure on a shared drive clock."""
+
+from collections.abc import Sequence
+from dataclasses import asdict
+from hashlib import sha256
+from pathlib import Path
+from typing import Literal
+
+import numpy as np
+from numpy.typing import NDArray
+
+from ..geometry import CabinSpec, DeviceSpec
+from ..materials import Air, MaterialProfile
+from ..solvers import _pffdtd_cpu as cpu
+from ..solvers.crossover import combine_bands, crossover_filters
+from ..solvers.pffdtd_adapter import _use_reciprocity, required_clearance_m, simulate_wave_band
+from ..solvers.rir_tensor import RIRTensor
+from .early_band import directional_impulses
+
+_CROSSOVER_HZ = 1500
+_OVERLAP_HZ = (1200, 1800)
+_ORDER = 2
+
+
+def _source_digest(root: Path) -> str:
+    """Identify the supplied PFFDTD Python checkout, including local changes."""
+    digest = sha256()
+    for path in sorted(root.rglob("*.py")):
+        digest.update(path.relative_to(root).as_posix().encode() + b"\0")
+        digest.update(sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def _overlap(
+    wave: NDArray[np.float64], early: NDArray[np.float64], rate: int
+) -> list[list[dict[str, float] | None]]:
+    """Minimum coherent fraction per pair, with one pair of spectra in memory."""
+    first, last = _OVERLAP_HZ
+    low, high = crossover_filters(sample_rate_hz=rate, crossover_hz=_CROSSOVER_HZ)
+
+    def band(x: NDArray[np.float64]) -> NDArray[np.complex128]:
+        return np.fft.rfft(x, n=rate)[first : last + 1]
+
+    lo, hi = band(low), band(high)
+    results = []
+    for source in range(wave.shape[0]):
+        row: list[dict[str, float] | None] = []
+        for mic in range(wave.shape[1]):
+            a = band(wave[source, mic]) * lo
+            b = band(early[source, mic]) * hi
+            active = (abs(a) > 0) & (abs(b) > 0)
+            if not active.any():
+                row.append(None)
+                continue
+            ratio = abs(a[active] + b[active]) / (abs(a[active]) + abs(b[active]))
+            i = int(ratio.argmin())
+            row.append(
+                {
+                    "minimum_ratio": min(float(ratio[i]), 1.0),
+                    "frequency_hz": first + int(np.flatnonzero(active)[i]),
+                }
+            )
+        results.append(row)
+    return results
+
+
+def hybrid_rir_tensor(
+    spec: CabinSpec,
+    *,
+    profile: MaterialProfile,
+    sources: Sequence[DeviceSpec],
+    receivers: Sequence[DeviceSpec],
+    sample_rate_hz: int,
+    seed: int,
+    python_executable: str | Path,
+    pffdtd_root: str | Path,
+    seats: bool = False,
+    occupants: bool = False,
+    direction: Literal["auto", "forward", "reciprocal"] = "auto",
+    ppw: int = 10,
+    fcc: bool = False,
+) -> RIRTensor:
+    """Combine a CPU wave solve and order-two specular sound at 1500 Hz.
+
+    Experimental, omnidirectional and uncalibrated. Supply the isolated Python
+    interpreter and PFFDTD checkout from the CPU reference guide. Auto excites
+    the smaller group (sources on ties). Both directions return physical
+    [source, receiver, sample] order. The 96 ms record includes 23 ms latency.
+    Inspect path_counts and overlap before using a channel for rendering.
+    """
+    from ..geometry.interior import build_cabin
+
+    if not isinstance(spec, CabinSpec) or not isinstance(profile, MaterialProfile):
+        raise ValueError("expected a CabinSpec and MaterialProfile")
+    if type(sample_rate_hz) is not int or sample_rate_hz not in (16000, 48000):
+        raise ValueError("sample_rate_hz must be 16000 or 48000")
+    for devices in (sources, receivers):
+        if (
+            not isinstance(devices, Sequence)
+            or not devices
+            or any(not isinstance(item, DeviceSpec) for item in devices)
+        ):
+            raise ValueError("sources and receivers must be nonempty sequences of DeviceSpec poses")
+
+    air = Air(c0=cpu.C0)
+    sources, receivers = tuple(sources), tuple(receivers)
+    src = [list(s.position_m) for s in sources]
+    mic = [list(r.position_m) for r in receivers]
+    reciprocal = _use_reciprocity(direction, len(src), len(mic))
+    required_clearance_m(ppw, fcc=fcc)  # Validate grid settings before building the cabin.
+    shell = build_cabin(spec, seed=seed, c0=air.c0, seats=seats, occupants=occupants)
+    # Reject uncovered specular material frequencies before the external solve.
+    early = directional_impulses(
+        shell,
+        spec=spec,
+        profile=profile,
+        sample_rate_hz=sample_rate_hz,
+        sources=receivers if reciprocal else sources,
+        receivers=sources if reciprocal else receivers,
+        air=air,
+        max_order=_ORDER,
+    )
+    wave = simulate_wave_band(
+        shell,
+        spec=spec,
+        profile=profile,
+        source_positions=src,
+        receiver_positions=mic,
+        python_executable=python_executable,
+        pffdtd_root=pffdtd_root,
+        direction=direction,
+        ppw=ppw,
+        fcc=fcc,
+    )
+    if wave.direction != ("reciprocal" if reciprocal else "forward"):
+        raise ValueError("wave and early excitation directions disagree")
+    # The wave adapter has already put its receivers back in physical order.
+    high, counts = early.samples, early.path_counts
+    if reciprocal:
+        high, counts = high.swapaxes(0, 1), counts.swapaxes(0, 1)
+    low = wave.at_rate(sample_rate_hz)
+    if (
+        early.sample_rate_hz != sample_rate_hz
+        or wave.latency_s != early.latency_s
+        or early.latency_s != 0.015
+        or low.shape != (len(src), len(mic), round(0.080 * sample_rate_hz))
+        or counts.shape != (*low.shape[:2], _ORDER + 1)
+    ):
+        raise ValueError("expected matching physical channels and 80 ms records with 15 ms latency")
+    for start, stop in (wave.passband_hz, early.passband_hz):
+        if not start <= _OVERLAP_HZ[0] < _OVERLAP_HZ[1] <= stop:
+            raise ValueError("both branches must cover the 1200–1800 Hz crossover region")
+
+    samples, extra = combine_bands(
+        low,
+        high,
+        sample_rate_hz=sample_rate_hz,
+        crossover_hz=_CROSSOVER_HZ,
+        wave_delay_samples=0,
+    )
+    shared = round(early.latency_s * sample_rate_hz)
+    metadata = {
+        "solver_version": "cabinrir.hybrid.experimental.v1",
+        "direction": wave.direction,
+        "cabin_spec": spec.to_dict(),
+        "build": {"seats": seats or occupants, "occupants": occupants},
+        "material_spec": profile.to_dict(),
+        "air": asdict(air),
+        "c0": air.c0,
+        "seed": seed,
+        "source_positions": src,
+        "receiver_positions": mic,
+        "source_orientations_deg": [list(s.orientation_deg) for s in sources],
+        "receiver_orientations_deg": [list(r.orientation_deg) for r in receivers],
+        "directivity": "omnidirectional",
+        "max_order": _ORDER,
+        "path_counts": counts.tolist(),
+        "time_origin": "digital_drive_start",
+        "latency_samples": shared + extra,
+        "crossover_hz": _CROSSOVER_HZ,
+        "crossover_latency_samples": extra,
+        "wave": {
+            "engine": "PFFDTD CPU",
+            "python_source_sha256": _source_digest(Path(pffdtd_root) / "python"),
+            "ppw": ppw,
+            "fcc": fcc,
+            "native_time_step_s": wave.native_time_step_s,
+            "energy_fraction": wave.energy_fraction.tolist(),
+            "design_band_hz": list(cpu.BAND),
+            "passband_hz": list(wave.passband_hz),
+            "latency_samples": shared,
+        },
+        "early": {
+            "design_band_hz": list(early.design_band_hz),
+            "passband_hz": list(early.passband_hz),
+            "latency_samples": shared,
+        },
+        "overlap_hz": list(_OVERLAP_HZ),
+        "overlap": _overlap(low, high, sample_rate_hz),
+    }
+    return RIRTensor(samples.astype(np.float32), sample_rate_hz, metadata)

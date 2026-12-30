@@ -27,6 +27,13 @@ if TYPE_CHECKING:
     from ..geometry.shell import CabinShell
 
 
+def _use_reciprocity(direction: str, sources: int, receivers: int) -> bool:
+    """Choose one excitation order for all branches, preferring forward on ties."""
+    if not isinstance(direction, str) or direction not in ("auto", "forward", "reciprocal"):
+        raise ValueError("expected auto, forward or reciprocal direction")
+    return direction == "reciprocal" or (direction == "auto" and receivers < sources)
+
+
 def required_clearance_m(ppw: int, *, fcc: bool) -> float:
     """Exclusive minimum wall gap for the interpolation cube and its neighbor links."""
     if type(ppw) is not int or ppw not in cpu.PPW_VALUES or type(fcc) is not bool:
@@ -286,13 +293,9 @@ def _simulate(
     from .pffdtd_scene import export_scene
 
     required = required_clearance_m(ppw, fcc=fcc)
-    if not isinstance(direction, str) or direction not in ("auto", "forward", "reciprocal"):
-        raise ValueError("expected auto, forward or reciprocal direction")
     sources = xyz_rows(source_positions, "source_positions")
     receivers = xyz_rows(receiver_positions, "receiver_positions")
-    reciprocal = direction == "reciprocal" or (
-        direction == "auto" and len(receivers) < len(sources)
-    )
+    reciprocal = _use_reciprocity(direction, len(sources), len(receivers))
     upstream = Path(pffdtd_root).resolve() / "python"
     if not (upstream / "fdtd/sim_fdtd.py").is_file():
         raise ValueError("pffdtd_root must point to the upstream checkout")

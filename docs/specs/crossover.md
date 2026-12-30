@@ -107,7 +107,68 @@ For these two probes the regression limits are 0.25 for complex error, 2.1 dB an
 
 ## Apply the crossover to an array
 
-The [measured steering comparison](../context/BEAMFORMING.md#wave-and-early-steering-through-the-crossover) combines wave pressure with early paths through two reflections. It keeps all 96 ms of the result at each output rate and checks cancellation on each microphone and across the array. On the seated MPV, microphone 4 shows over 20 dB of cancellation near 1443 Hz on both grids. The array norm alone misses that reduction. The experiment leaves full-band calibration and emission-aligned export open.
+The [measured steering comparison](../context/BEAMFORMING.md#wave-and-early-steering-through-the-crossover) combines wave pressure with early paths through two reflections. It keeps all 96 ms of the result at each output rate and checks cancellation on each microphone and across the array. On the seated MPV, microphone 4 shows over 20 dB of cancellation near 1443 Hz on both grids. The array norm alone misses that reduction. The [experimental tensor](#render-an-experimental-hybrid-array) preserves the emission clock in HDF5. Full-band calibration remains open.
+
+## Render an experimental hybrid array
+
+Use this example to inspect individual channels of the [configured array](../../README.md#simulate-the-configured-array) with low-frequency wave propagation and direct and reflected pressure through order two. Run from the repository root in a CabinRIR environment with `python -m pip install -e ".[geometry,rendering]"`. Prepare the **separate** [pinned CPU environment](pffdtd_scene.md#run-the-cpu-reference) first. Supply only a trusted interpreter and checkout. Set `export CABINRIR_PFFDTD_TRIAL="$trial"` in the same shell and choose an unused HDF5 filename.
+
+```python
+from pathlib import Path
+import os
+
+import numpy as np
+from cabinrir.geometry import load_cabin_spec, resolve_transducers
+from cabinrir.materials import load_material_profile
+from cabinrir.rendering import hybrid_rir_tensor, render_microphones
+from cabinrir.solvers.rir_tensor import load_hdf5, save_hdf5
+
+trial = Path(os.environ["CABINRIR_PFFDTD_TRIAL"])
+spec = load_cabin_spec("configs/vehicles/hatchback.json")
+devices = resolve_transducers(spec)
+tensor = hybrid_rir_tensor(
+    spec,
+    profile=load_material_profile("configs/materials/illustrative_cabin.json"),
+    sources=devices.speaker_layout,
+    receivers=devices.mic_array_layout,
+    sample_rate_hz=48000,
+    seed=19,
+    occupants=True,
+    python_executable=trial / "env/bin/python",
+    pffdtd_root=trial / "pffdtd",
+)
+save_hdf5("hybrid.h5", tensor)
+loaded = load_hdf5("hybrid.h5")
+meta = loaded.metadata
+print(loaded.rirs.shape, meta["direction"], meta["latency_samples"])
+print(meta["path_counts"])
+print(meta["overlap"])
+
+# Send a unit impulse through source one only.
+dry = np.zeros((4, 1))
+dry[0, 0] = 1
+mics = render_microphones(loaded, dry, sample_rate_hz=48000)
+np.testing.assert_allclose(mics, tensor.rirs[0], atol=1e-12)
+```
+
+The [renderer](../../src/cabinrir/rendering/hybrid_tensor.py) builds one occupied cabin at 343.2 m/s for both solvers. It treats all points as omnidirectional. With `direction="auto"` the smaller group excites the wave grid, with sources winning ties. Specular paths use the same direction. Both branches return to physical source and microphone order **before** summation. The default grid is Cartesian at 10 points per wavelength at 2 kHz. Check [point clearance](pffdtd_scene.md#check-point-clearance-offline) for other layouts. Passing the distance check still requires valid interpolation stencils in the voxelized scene.
+
+| Output rate | Input samples per branch | Shared delay | Additional crossover delay | Stored samples | Total delay |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 kHz | 1280 | 240 | 128 | 1536 | 368 |
+| 48 kHz | 3840 | 720 | 384 | 4608 | 1104 |
+
+Both branches use digital impulse weights with the same positive free-space pressure convention. Use the [wave adapter](pffdtd_scene.md#run-a-band-limited-impulse) at the selected rate and the [early impulses](early_reflections.md#render-finite-early-impulses) directly. Each includes 15 ms latency from drive start. Keep their **relative delay at zero**. The 1500 Hz complementary filters contribute another 8 ms. Add in binary64, then store the entire 96 ms result in binary32. Subtract 23 ms only when reporting physical arrival times. The extra FIR samples preserve the convolution tail. Neither solver models more than 80 ms of output.
+
+### Inspect cancellation before replay
+
+For each pair, evaluate the two filtered pressures *A* and *B* at 1 Hz intervals from 1200 through 1800 Hz. The [file](rir_tensor.md#experimental-hybrid-responses) records the minimum of |*A* + *B*| / (|*A*| + |*B*|) and its frequency over bins where both are nonzero. One indicates constructive addition. Values close to zero flag cancellation, even on a quiet channel. A missing branch leaves no ratio. A visible reflection can also have zero specular pressure if the surface scatters all reflected energy. Check `path_counts` for an absent high-frequency path. A value near one can also occur when a single branch dominates.
+
+In the occupied hatchback run above, the two microphones excited the reciprocal solve. The file held 4 × 2 × 4608 samples with 1104 samples of latency. Four pairs had direct sound and all eight had a specular contribution. The minimum ratio was 0.05488 (−25.21 dB) on speaker 4 to microphone 1 at 1524 Hz, a path with one direct, two first-order and seven second-order contributions. Each final wave energy fraction was below 0.00011. Sending one impulse through the reloaded file reproduced the two stored channels of speaker 1.
+
+The renderer evaluates the specular paths first so missing material coverage over 200–7000 Hz on a reflection can fail before launching PFFDTD. The wave passband is 400–1800 Hz. The early passband is 400–6000 Hz. The wave boundary is locally reacting. Specular reflection removes the scattered share without adding a diffuse tail. The low cabin modes below 400 Hz, late decay and real transducer responses remain unresolved. The shared clock preserves dispersion and phase differences between the branches. No channel has a fitted gain or delay.
+
+Run `python -m pytest tests/test_hybrid_tensor.py` with the dev, geometry and rendering extras for the offline checks. With the external environment variable above, run `python -m pytest tests/test_pffdtd_external.py::test_hybrid_rir_tensor` to compare both directions on two interior sources and one microphone at 16 kHz and 8 PPW. The relative ℓ₂ error on each full channel must stay below 1%.
 
 ## Estimate a common delay
 

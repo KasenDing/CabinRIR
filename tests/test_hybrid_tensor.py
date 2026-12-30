@@ -1,0 +1,203 @@
+"""Clock, channel order and pressure diagnostics without an external solver."""
+
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+pytest.importorskip("h5py")
+pytest.importorskip("scipy")
+import numpy as np
+
+from cabinrir.geometry import load_cabin_spec, resolve_transducers
+from cabinrir.materials import load_material_profile
+from cabinrir.rendering import EarlyBandResponse, hybrid_rir_tensor, render_microphones
+from cabinrir.rendering import hybrid_tensor as hybrid
+from cabinrir.solvers.crossover import crossover_filters
+from cabinrir.solvers.rir_tensor import load_hdf5, save_hdf5
+
+CONFIGS = Path(__file__).resolve().parents[1] / "configs"
+SPEC = load_cabin_spec(CONFIGS / "vehicles/hatchback.json")
+DEVICES = resolve_transducers(SPEC)
+PROFILE = load_material_profile(CONFIGS / "materials/illustrative_cabin.json")
+
+
+@pytest.mark.parametrize("rate", [16000, 48000])
+def test_overlap_sign_missing_path_and_delay(rate: int) -> None:
+    wave = np.zeros((1, 4, round(0.08 * rate)))
+    wave[..., 41] = 1
+    early = wave.copy()
+    early[0, 1] *= -1
+    early[0, 2] = 0
+    early[0, 3] = np.roll(early[0, 3], 1)
+    equal, opposite, absent, delayed = hybrid._overlap(wave, early, rate)[0]
+    # The complementary filters sum exactly, but one has negative sidelobes.
+    assert 0.999 < equal["minimum_ratio"] < 1
+    assert opposite["minimum_ratio"] < 1e-4 and opposite["frequency_hz"] == 1500
+    assert absent is None
+
+    # Independent direct Fourier sum of each full linear convolution.
+    lo, hi = crossover_filters(sample_rate_hz=rate, crossover_hz=1500)
+    a, b = np.convolve(wave[0, 3], lo), np.convolve(early[0, 3], hi)
+    f = np.arange(1200, 1801)
+    kernel = np.exp(-2j * np.pi * np.outer(f, np.arange(a.size)) / rate)
+    ratios = abs(kernel @ (a + b)) / (abs(kernel @ a) + abs(kernel @ b))
+    assert delayed["minimum_ratio"] == pytest.approx(ratios.min(), abs=1e-12)
+    assert delayed["frequency_hz"] == f[ratios.argmin()]
+
+
+@pytest.fixture
+def settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
+    pytest.importorskip("cadquery")
+    from cabinrir.geometry import interior
+
+    def build(spec: object, **kwargs: Any) -> object:
+        assert spec is SPEC
+        assert kwargs == dict(seed=19, seats=False, occupants=True, c0=343.2)
+        return object()
+
+    monkeypatch.setattr(interior, "build_cabin", build)
+    (tmp_path / "python").mkdir()
+    (tmp_path / "python" / "engine.py").write_text("# test engine\n")
+    return dict(
+        spec=SPEC,
+        profile=PROFILE,
+        sources=DEVICES.speaker_layout[:3],
+        receivers=DEVICES.mic_array_layout,
+        occupants=True,
+        seed=19,
+        python_executable="unused",
+        pffdtd_root=tmp_path,
+        sample_rate_hz=16000,
+    )
+
+
+@pytest.mark.parametrize(("rate", "reverse"), [(16000, False), (48000, True)])
+def test_clock_order_and_replay(
+    settings: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    rate: int,
+    reverse: bool,
+) -> None:
+    settings.update(sample_rate_hz=rate, direction="auto" if reverse else "forward")
+    src, mic = settings["sources"], settings["receivers"]
+    pressure = np.zeros((3, 2, 80 * rate // 1000))
+    delay = 15 * rate // 1000
+    gains = np.array([[1, -2], [3, 4], [5, -6]])
+    pressure[..., delay + 17] = gains
+    counts = np.zeros((3, 2, 3), dtype=int)
+    counts[..., 1] = abs(gains)
+    builds = []
+
+    def wave(shell: object, **kwargs: Any) -> SimpleNamespace:
+        assert builds == [shell]
+        assert kwargs["spec"] is SPEC and kwargs["profile"] is PROFILE
+        assert kwargs["direction"] == settings["direction"]
+        assert kwargs["ppw"] == 10 and kwargs["fcc"] is False
+        np.testing.assert_array_equal(kwargs["source_positions"], [d.position_m for d in src])
+        np.testing.assert_array_equal(kwargs["receiver_positions"], [d.position_m for d in mic])
+        return SimpleNamespace(
+            direction="reciprocal" if reverse else "forward",
+            latency_s=0.015,
+            passband_hz=(400, 1800),
+            native_time_step_s=2.88e-5,
+            energy_fraction=np.zeros(2 if reverse else 3),
+            at_rate=lambda r: pressure if r == rate else None,
+        )
+
+    def paths(shell: object, **kwargs: Any) -> EarlyBandResponse:
+        builds.append(shell)
+        assert kwargs["profile"] is PROFILE
+        assert kwargs["spec"] is SPEC and kwargs["air"].c0 == 343.2 and kwargs["max_order"] == 2
+        assert kwargs["sources"] == (mic if reverse else src)
+        assert kwargs["receivers"] == (src if reverse else mic)
+        by_order = np.zeros((*counts.shape, pressure.shape[-1]))
+        by_order[:, :, 1] = pressure
+        if reverse:
+            return EarlyBandResponse(by_order.swapaxes(0, 1), counts.swapaxes(0, 1), rate)
+        return EarlyBandResponse(by_order, counts, rate)
+
+    monkeypatch.setattr(hybrid, "simulate_wave_band", wave)
+    monkeypatch.setattr(hybrid, "directional_impulses", paths)
+    tensor = hybrid_rir_tensor(**settings)
+    save_hdf5(tmp_path / "response.h5", tensor)
+    loaded = load_hdf5(tmp_path / "response.h5")
+    meta = loaded.metadata
+    assert meta == tensor.metadata and str(tmp_path) not in str(meta)
+    assert meta["time_origin"] == "digital_drive_start"
+    assert meta["direction"] == ("reciprocal" if reverse else "forward")
+    assert meta["latency_samples"] == 23 * rate // 1000
+    assert meta["wave"]["latency_samples"] == meta["early"]["latency_samples"] == delay
+    assert meta["crossover_latency_samples"] == 8 * rate // 1000
+    assert meta["crossover_hz"] == 1500 and meta["path_counts"] == counts.tolist()
+    assert meta["build"] == {"seats": True, "occupants": True}
+    assert meta["material_spec"] == PROFILE.to_dict() and meta["cabin_spec"] == SPEC.to_dict()
+    assert meta["directivity"] == "omnidirectional"
+    assert loaded.rirs.shape == (3, 2, 96 * rate // 1000)
+    expected = np.zeros_like(loaded.rirs)
+    expected[..., 23 * rate // 1000 + 17] = gains
+    np.testing.assert_allclose(loaded.rirs, expected, atol=1e-12)
+    dry = np.array([[1, 0], [0, 2], [-1, 0]])
+    actual = render_microphones(loaded, dry, sample_rate_hz=rate)
+    for m in range(2):
+        truth = sum(np.convolve(dry[s], expected[s, m]) for s in range(3))
+        np.testing.assert_allclose(actual[m], truth, atol=1e-12)
+
+
+def test_invalid_setup(settings: dict[str, Any]) -> None:
+    for key, bad in [
+        ("ppw", 9),
+        ("direction", "invalid"),
+        ("sample_rate_hz", True),
+        ("sample_rate_hz", 44100),
+        ("spec", None),
+        ("sources", []),
+        ("receivers", [[1, 0, 0]]),
+        ("profile", None),
+    ]:
+        with pytest.raises(ValueError):
+            hybrid_rir_tensor(**{**settings, key: bad})
+
+
+def test_absent_high_branch_and_rejected_clocks(
+    settings: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    settings["direction"] = "forward"
+    low = np.zeros((3, 2, 1280))
+    low[..., 320] = 1
+    wave = SimpleNamespace(
+        direction="forward",
+        latency_s=0.015,
+        passband_hz=(400, 1800),
+        native_time_step_s=2.88e-5,
+        energy_fraction=np.zeros(3),
+        at_rate=lambda rate: low,
+    )
+    paths = EarlyBandResponse(np.zeros((3, 2, 3, 1280)), np.zeros((3, 2, 3), dtype=int), 16000)
+    monkeypatch.setattr(hybrid, "simulate_wave_band", lambda shell, **kw: wave)
+    monkeypatch.setattr(hybrid, "directional_impulses", lambda shell, **kw: paths)
+    tensor = hybrid_rir_tensor(**settings)
+    assert tensor.metadata["overlap"] == [[None, None]] * 3
+    assert not np.any(tensor.metadata["path_counts"])
+    lo, _ = crossover_filters(sample_rate_hz=16000, crossover_hz=1500)
+    expected = np.convolve(low[0, 0], lo).astype(np.float32)
+    np.testing.assert_array_equal(tensor.rirs, np.broadcast_to(expected, tensor.rirs.shape))
+
+    original = tensor.metadata["wave"]["python_source_sha256"]
+    (tmp_path / "python" / "engine.py").write_text("# different source\n")
+    assert hybrid_rir_tensor(**settings).metadata["wave"]["python_source_sha256"] != original
+
+    for field, value, reason in [
+        ("direction", "reciprocal", "directions"),
+        ("latency_s", 0.014, "latency"),
+        ("passband_hz", (400, 1700), "cover"),
+        ("at_rate", lambda rate: low.swapaxes(0, 1), "physical channels"),
+        ("at_rate", lambda rate: low[..., :-1], "80 ms"),
+        ("at_rate", lambda rate: low * np.nan, "finite"),
+    ]:
+        with monkeypatch.context() as patch:
+            patch.setattr(wave, field, value)
+            with pytest.raises(ValueError, match=reason):
+                hybrid_rir_tensor(**settings)

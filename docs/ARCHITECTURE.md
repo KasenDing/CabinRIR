@@ -64,7 +64,7 @@ The [PFFDTD scene exporter](specs/pffdtd_scene.md) writes verified inward meshes
 ### 4.1 Crossover Frequency Selection
 
 - **Default target crossover**: *f*<sub>c</sub> ∈ [1.5 kHz, 4.0 kHz], comfortably above the 300–600 Hz cabin Schroeder frequency so all modal resonances and major seat/headrest diffraction stay inside the wave solver.
-- The [offline crossover](specs/crossover.md) uses a complementary FIR pair with one estimated timing offset for the whole array. [ADR-0004](adr/0004-coherent-crossover.md) records the reference requirements and latency convention. Solver integration must still check dispersion, phase and gain for every physical path.
+- The [offline crossover](specs/crossover.md) uses a complementary FIR pair with one estimated timing offset for the whole array. [ADR-0004](adr/0004-coherent-crossover.md) records the reference requirements and latency convention. The [experimental CPU renderer](specs/crossover.md#render-an-experimental-hybrid-array) supplies a known zero offset at 1500 Hz and stores the full result with its shared filter delay. Dispersion, phase and gain still need verification for each physical path.
 
 ### 4.2 Reciprocity Batching for Multi-Device Scenarios
 
