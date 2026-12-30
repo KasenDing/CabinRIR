@@ -87,6 +87,43 @@ With the LJ037 pilot, the largest MPV loss against Box was 1.887 dB on LS5/M3, a
 
 The two clips share one reader. Both splits reuse the same 28 measured responses and assume a common digital clock. This checks a fixed linear system with far-end speech only. It leaves live recordings, near-end speech, clock drift, [playback distortion](../specs/playback.md), [driving noise](../specs/noise.md) and hybrid propagation for separate tests. The scores cannot establish generalization to new speakers or vehicles.
 
+## Compare hybrid priors on a shared clock
+
+After the [speech and archive checks](#run-the-comparison), prepare the [pinned CPU environment](../specs/pffdtd_scene.md#run-the-cpu-reference). Use a trusted checkout and interpreter. From the repository root in the CabinRIR environment, run each grid separately.
+
+```sh
+export CABINRIR_PFFDTD_TRIAL="$trial"
+python scripts/compare_echo.py --hybrid-ppw 10
+python scripts/compare_echo.py --hybrid-ppw 12
+```
+
+The first four microphone points at the nominal height lie 5.61 mm from the nearest modeled surface. Use the [steering experiment's translation](BEAMFORMING.md#wave-and-early-steering-through-the-crossover) of (0.635, −0.420, 1.210) m for every source and receiver. This puts LS5 at (2.445, −0.700, 0.390) m and LS6 at (2.445, +0.700, 0.390) m. Each is 100 mm from the nearest surface. The minimum microphone clearance is 52.89 mm, enough for the two Cartesian grids. This is a synthetic placement in the seated MPV. No measured delays or levels enter the priors.
+
+Recompute Free, Box and MPV at this placement and 343.2 m/s. The [experimental hybrid](../specs/crossover.md#render-an-experimental-hybrid-array) excites each loudspeaker once. Check its positions and counts through two specular reflections against MPV before weighting taps. Apply the same normalized energy rule to each simulated response. A path missing all specular contributions can still receive wave pressure.
+
+The hybrid record includes 23 ms of filter delay. Prepend 128 zeros (8 ms) to the measured plant and each 15 ms control. Retain every hybrid sample. Use the resulting plant length of 1968 for **all** adaptive filters, including Uniform. Keep the same two 250 ms pilots and test once from rest in each direction. Compare methods within this experiment. The placement, sound speed, filter length and time available after onset differ from the default run.
+
+Both grids used all 28 paths. Every MPV prior had nonzero modeled pressure. The controls agreed at the precision shown across the two runs. Each row gives median ERLE, number of negative scores and the paired change from Box. The last two columns compare only the hybrid rows to the early MPV control. Compute each difference on the same path before taking its median.
+
+| Pilot → test | Prior | ERLE (dB) | Negative | Δ Box (dB) | Wins | Δ MPV (dB) | Wins |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| LJ037 → LJ025 | Uniform | 0.237 | 0 | −1.302 | 0/28 | — | — |
+|  | Free | 1.263 | 0 | −0.245 | 5/28 | — | — |
+|  | Box | 1.586 | 0 | — | — | — | — |
+|  | MPV | 1.413 | 2 | −0.047 | 9/28 | — | — |
+|  | Hybrid 10 | 1.381 | 0 | −0.043 | 9/28 | −0.004 | 12/28 |
+|  | Hybrid 12 | 1.376 | 0 | −0.042 | 9/28 | −0.003 | 11/28 |
+| LJ025 → LJ037 | Uniform | 1.049 | 0 | −0.140 | 11/28 | — | — |
+|  | Free | 0.091 | 12 | −1.611 | 3/28 | — | — |
+|  | Box | 1.120 | 4 | — | — | — | — |
+|  | MPV | 0.419 | 12 | −0.735 | 8/28 | — | — |
+|  | Hybrid 10 | 1.359 | 4 | +0.049 | 15/28 | +0.264 | 22/28 |
+|  | Hybrid 12 | 1.343 | 3 | +0.125 | 17/28 | +0.211 | 22/28 |
+
+With LJ037 as the pilot, Hybrid beat Box on 9 of 28 paths at either resolution. Its worst loss against Box occurred on LS5/M3 (−0.449 and −0.485 dB at 10 and 12 PPW). With LJ025 as the pilot, Hybrid beat MPV on 22 of 28 paths on both grids. Against Box the gains were uneven. At 12 PPW the change ranged from −2.698 dB on LS5/M6 to +2.007 dB on LS6/M2. At 10 PPW the same paths gave the extremes of −2.704 and +1.927 dB.
+
+The sign of the median change against Box depends on which clip supplied the pilot and which supplied the test. It stays the same across grids for each split. These two clips from one reader and the same 28 measured paths give no consistent advantage over Box. Keep both controls. More independent pilots and held-out speech are needed to separate adaptation from utterance effects. This experiment measures a linear single-talk replay. It leaves microphone synchronization, double talk and real-time device behavior untested.
+
 ## Sources
 
 - Kaspar Müller and Tobias Wolff (Cerence GmbH), [*In-Car McVAMPIRE V1.0*](https://doi.org/10.5281/zenodo.12806684), Zenodo (2024), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We translated the coordinates, resampled and filtered impulse responses, and used them for speech replay.
