@@ -92,9 +92,9 @@ def _panels(
     arc = cq.Edge.makeThreePointArc((front, 0, eave), (crown, 0, height), (rear, 0, eave))
     half = env.cabin_width_shoulder / 2
 
-    def section(x: float, z: float) -> Section:
+    def section(x: float, z: float, *, cut: float = 0.0) -> Section:
         taper = max(z - belt, 0) / (height - belt)
-        y = half + (env.cabin_width_roof / 2 - half) * taper
+        y = half + (env.cabin_width_roof / 2 - half) * taper - cut
         return (x, -y, z), (x, y, z)
 
     # The two end chords have the shortest X projection. Coarsen a short
@@ -142,7 +142,24 @@ def _panels(
         windshield, sill[0] = _dash_corners(env, layout)
         # The chamfer tapers to the original windshield corner at the eave.
         trim.append([windshield, sill[0], roof[0]])
-    upper = [windshield, *roof, sill[-1]]
+    rear_glass = rear_side = sill[-1]
+    rear_edge = list(rear_glass)
+    wall_top = sill[1:] if dash_depth else sill
+    if layout is not None and layout.rear_pillar_depth is not None:
+        width, depth = layout.pillar_width, layout.rear_pillar_depth
+        if width * depth / hypot(width, depth) < floor:
+            raise ValueError(f"rear pillar sill cap below minimum feature size {floor:g} m")
+        if min(length - width - sill[-2][1][0], 2 * (half - depth)) < floor:
+            raise ValueError(f"rear glass edge below minimum feature size {floor:g} m")
+        rear_glass = section(length, belt, cut=depth)
+        rear_side = section(length - width, belt)
+        trim.append([rear_side, rear_glass, roof[-1]])
+        # Air below the rear chamfer needs a downward cap. Match both legs
+        # of the cap on the walls while keeping the original lower corner.
+        trim.append([rear_side, sill[-1], rear_glass])
+        rear_edge[1:1] = rear_glass
+        wall_top.insert(-1, rear_side)
+    upper = [windshield, *roof, rear_glass]
     for i, (a, b) in enumerate(zip(upper, upper[1:])):
         tag = "headliner"
         if i == 0:
@@ -171,17 +188,16 @@ def _panels(
 
     if not dash_depth:
         yield "dashboard_trim", [*lower[0], *reversed(sill[0])]
-    yield "door_panel", [*sill[-1], *reversed(lower[-1])]
+    yield "door_panel", [*rear_edge, *reversed(lower[-1])]
     # Fan from the sill so each side triangle touches just one roof edge.
     # Switch the fan origin across the gap occupied by the pillar.
-    panes = [[*sill[:3], roof[0]], [*sill[-3:], roof[-1]]]
+    panes = [[*sill[:3], roof[0]], [*sill[-3:-1], rear_side, roof[-1]]]
     anchor = sill[2]
     for a, b in pairwise(roof):
         if a in inset and b in inset:
             anchor = sill[-3]
         else:
             panes.append([anchor, b, a])
-    wall_top = sill[1:] if dash_depth else sill
     for side in (0, 1):
         wall = [s[side] for s in lower + wall_top[::-1]]
         yield "door_panel", wall if side else wall[::-1]

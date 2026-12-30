@@ -26,6 +26,8 @@ def _build_shell(spec: CabinSpec, args: argparse.Namespace) -> None:
             parts.append("A-pillar trim")
         if spec.interior is not None and spec.interior.b_pillar_depth is not None:
             parts.append("B-pillar trim")
+        if spec.interior is not None and spec.interior.rear_pillar_depth is not None:
+            parts.append("rear pillar trim")
         if args.seats or args.occupants:
             parts.append("seats")
         if args.occupants:

@@ -135,7 +135,11 @@ def test_required_and_unknown_fields(
 
 @pytest.mark.parametrize(
     ("field", "width"),
-    [("a_pillar_depth", "cabin_width_shoulder"), ("b_pillar_depth", "cabin_width_roof")],
+    [
+        ("a_pillar_depth", "cabin_width_shoulder"),
+        ("b_pillar_depth", "cabin_width_roof"),
+        ("rear_pillar_depth", "cabin_width_shoulder"),
+    ],
 )
 def test_optional_pillar_depth(tmp_path: Path, field: str, width: str) -> None:
     spec = load_cabin_spec(VEHICLES / "hatchback.json")

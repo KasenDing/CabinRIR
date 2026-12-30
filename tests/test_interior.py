@@ -76,32 +76,46 @@ def test_displaced_air_and_tags(preset: str) -> None:
 
 @pytest.mark.parametrize("preset", PRESETS)
 @pytest.mark.parametrize("with_b", [False, True])
-def test_a_pillar_trim(preset: str, with_b: bool) -> None:
+@pytest.mark.parametrize("field", ["a_pillar_depth", "rear_pillar_depth"])
+def test_glass_corner_trim(preset: str, with_b: bool, field: str) -> None:
     spec = load_cabin_spec(VEHICLES / f"{preset}.json")
     env, layout = spec.envelope, spec.interior
     assert layout is not None
+    rear = field == "rear_pillar_depth"
     if with_b:
         layout = replace(layout, b_pillar_depth=0.09)
+        if rear:
+            layout = replace(layout, a_pillar_depth=0.09)
     occupied = with_b and preset == "coupe"
     original = build_cabin(replace(spec, interior=layout), occupants=occupied, c0=343.2).report
-    width, depth = layout.pillar_width, 0.10 if with_b else 0.09
-    trimmed = replace(spec, interior=replace(layout, a_pillar_depth=depth))
+    width, depth = layout.pillar_width, 0.10 if with_b and not rear else 0.09
+    trimmed = replace(spec, interior=replace(layout, **{field: depth}))
     cabin = build_cabin(trimmed, occupants=occupied, c0=343.2)
     mesh, report = cabin.mesh, cabin.report
     assert mesh.is_watertight and mesh.is_winding_consistent and mesh.volume < 0
     floor = spec.minimum_feature_size_m(c0=343.2)
     assert min(report.minimum_edge_m, report.minimum_altitude_m) >= floor
 
-    # Each cut removes a tetrahedron with a right triangle on the dashboard.
+    # Each cut removes a tetrahedron with a right triangle at sill height.
     rise = env.cabin_height - env.sill_height - env.roof_arch_height
-    run = rise / np.tan(np.radians(env.windshield_rake_deg))
+    rake = env.rear_glass_rake_deg if rear else env.windshield_rake_deg
+    run = rise / np.tan(np.radians(rake))
     taper = (env.cabin_width_shoulder - env.cabin_width_roof) / 2
     inset = taper * rise / (env.cabin_height - env.sill_height)
     displaced = width * depth * rise / 3
     assert original.volume_m3 - report.volume_m3 == pytest.approx(displaced, abs=1e-9)
     expected = original.area_by_tag_m2.copy()
-    expected["dashboard_trim"] -= width * depth
-    expected["glass_windshield"] -= depth * np.hypot(run, rise)
+    if rear:
+        x, _, z = mesh.triangles_center.T
+        caps = (np.array(cabin.tags) == "door_panel") & np.isclose(z, env.sill_height)
+        caps &= x > env.cabin_length - width
+        np.testing.assert_allclose(mesh.face_normals[caps], [[0, 0, -1]] * 2, atol=1e-9)
+        np.testing.assert_allclose(mesh.area_faces[caps], width * depth / 2)
+        expected["door_panel"] += width * depth
+        expected["glass_side_rear"] -= depth * np.hypot(run, rise)
+    else:
+        expected["dashboard_trim"] -= width * depth
+        expected["glass_windshield"] -= depth * np.hypot(run, rise)
     expected["glass_side_rear"] -= width * np.hypot(inset, rise)
     expected["door_panel"] += np.linalg.norm(
         np.cross([width, depth, 0], [run, depth - inset, rise])
@@ -109,12 +123,15 @@ def test_a_pillar_trim(preset: str, with_b: bool) -> None:
     assert report.area_by_tag_m2 == pytest.approx(expected, abs=1e-9)
 
 
-@pytest.mark.parametrize("depth", [0.06, 0.67])
-def test_a_pillar_rejects_short_cut_or_narrow_windshield(depth: float) -> None:
+@pytest.mark.parametrize(
+    "field, depth",
+    [("a_pillar_depth", 0.06), ("a_pillar_depth", 0.67), ("rear_pillar_depth", 0.67)],
+)
+def test_rejects_short_cut_or_narrow_glass(field: str, depth: float) -> None:
     spec = load_cabin_spec(VEHICLES / "coupe.json")
     assert spec.interior is not None
-    layout = replace(spec.interior, a_pillar_depth=depth)
-    with pytest.raises(ValueError, match="A-pillar.*minimum feature size"):
+    layout = replace(spec.interior, **{field: depth})
+    with pytest.raises(ValueError, match="(A-pillar|rear glass).*minimum feature size"):
         build_cabin(replace(spec, interior=layout), c0=343.2)
 
 
@@ -167,10 +184,11 @@ def test_b_pillar_trim(preset: str, occupied: bool) -> None:
     assert report.area_by_tag_m2 == pytest.approx(expected, abs=1e-9)
 
 
-def test_b_pillar_trim_rejects_thin_sill_cap() -> None:
+@pytest.mark.parametrize("field", ["b_pillar_depth", "rear_pillar_depth"])
+def test_pillar_trim_rejects_thin_sill_cap(field: str) -> None:
     spec = load_cabin_spec(VEHICLES / "coupe.json")
     assert spec.interior is not None
-    layout = replace(spec.interior, b_pillar_depth=0.08)
+    layout = replace(spec.interior, **{field: 0.08})
     # Both edges pass the feature floor, but the altitude to the diagonal fails.
     floor = spec.minimum_feature_size_m(c0=343.2)
     width = layout.pillar_width
@@ -254,7 +272,7 @@ def test_invalid_inputs() -> None:
         build_cabin(spec, c0=360.0)
 
 
-@pytest.mark.parametrize("pillar", ["A", "B"])
+@pytest.mark.parametrize("pillar", ["A", "B", "rear"])
 def test_pillar_cli(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], pillar: str
 ) -> None:
@@ -266,7 +284,8 @@ def test_pillar_cli(
     path.write_text(json.dumps(data), encoding="utf-8")
     monkeypatch.setattr(sys, "argv", ["cabinrir", "build-shell", str(path), "--interior"])
     main()
-    assert f"hatchback with dashboard, console and {pillar}-pillar trim" in capsys.readouterr().out
+    label = "rear pillar" if pillar == "rear" else f"{pillar}-pillar"
+    assert f"hatchback with dashboard, console and {label} trim" in capsys.readouterr().out
 
 
 def test_interior_cli(tmp_path: Path) -> None:

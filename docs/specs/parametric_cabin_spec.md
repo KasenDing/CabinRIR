@@ -81,10 +81,11 @@ Seat order runs front to rear and from vehicle left (negative Y) to right within
 | `pillar_width` | `m` | `0.08 – 0.14` | Width along X at the sill for pillar trim |
 | `a_pillar_depth` | `m` | Optional, positive | Lateral cut at each lower windshield corner |
 | `b_pillar_depth` | `m` | Optional, positive | Lateral projection into the cabin on each side |
+| `rear_pillar_depth` | `m` | Optional, positive | Lateral cut at each lower rear glass corner |
 
 #### Dashboard and center console
 
-Use `build_cabin(spec, seed=0, c0=343.0)` from [`cabinrir.geometry.interior`](../../src/cabinrir/geometry/interior.py) or pass `--interior` to `build-shell`. Both require a validated `interior` section. The result has the same mesh, tag and report format as `build_shell`, with the space occupied by two rectangular blocks removed. Seats, occupants, [A-pillar trim](#optional-a-pillar-trim) and [B-pillar trim](#optional-b-pillar-trim) are optional. Device points do not displace air.
+Use `build_cabin(spec, seed=0, c0=343.0)` from [`cabinrir.geometry.interior`](../../src/cabinrir/geometry/interior.py) or pass `--interior` to `build-shell`. Both require a validated `interior` section. The result has the same mesh, tag and report format as `build_shell`, with the space occupied by two rectangular blocks removed. Seats, occupants and trim at the [A pillars](#optional-a-pillar-trim), [B pillars](#optional-b-pillar-trim) and [rear glass](#optional-rear-pillar-trim) are optional. Device points do not displace air.
 
 - The dashboard fills the shoulder width from the firewall to X = `dash_depth` and from the floor to the sill at 55% of cabin height. This approximation omits under-dash footwells.
 - The center console starts at the dashboard and ends halfway between the first two row references. Seat slide offsets leave this fixed trim in place. The console is centered on Y = 0 and rises from the floor to `console_height` across the specified `console_width`.
@@ -101,7 +102,7 @@ The builder divides the dashboard face at each console side before sewing the ai
 
 #### Optional A-pillar trim
 
-Set `interior.a_pillar_depth` to cut the two corners where the windshield meets the dashboard and side glass. Measure `pillar_width` along X on the side window and the depth along Y on the windshield. Each cut forms a diagonal on the dashboard. Join its endpoints to the original upper windshield corner to form one `door_panel` triangle per side. This [synthetic taper](../adr/0009-windshield-trim.md) leaves the headliner and B-pillar locations unchanged. Use either depth independently or set both.
+Set `interior.a_pillar_depth` to cut the two corners where the windshield meets the dashboard and side glass. Measure `pillar_width` along X on the side window and the depth along Y on the windshield. Each cut forms a diagonal on the dashboard. Join its endpoints to the original upper windshield corner to form one `door_panel` triangle per side. This [synthetic taper](../adr/0009-windshield-trim.md) leaves the headliner and B-pillar locations unchanged. Set any combination of the three depths.
 
 Both removed legs must meet the [feature floor](#5-automated-watertightness-verification-gate). Depth must be less than half the shoulder width and leave enough glass between the cuts. For width *w*, depth *d* and vertical distance *h* from sill to eave, the two cuts displace *wdh* / 3 m³ and remove *wd* m² of dashboard. With the configured hatchback driver and 90 mm A-pillar depth, the air volume falls from 2.508657 to 2.507338 m³ at 343.2 m/s. Including the 90 mm B pillars gives 2.498405 m³.
 
@@ -135,7 +136,7 @@ To check the acoustic effect, repeat the [occupied 4 × 2 hybrid example](crosso
 
 #### Optional B-pillar trim
 
-Set `interior.b_pillar_depth` to project a pair of trim panels from the side glass toward the center of the cabin. Omit both pillar depths to recover the original uninterrupted windows. The [decision](../adr/0008-b-pillar-trim.md) keeps this choice with the spec so a saved run records the dimensions. Use the geometry extra for this example. The 90 mm depth is a synthetic test input. With a saved spec, `build-shell --interior` includes the trim and `build-shell` alone still produces an empty envelope.
+Set `interior.b_pillar_depth` to project a pair of trim panels from the side glass toward the center of the cabin. Omit all three pillar depths to recover the original uninterrupted windows. The [decision](../adr/0008-b-pillar-trim.md) keeps this choice with the spec so a saved run records the dimensions. Use the geometry extra for this example. The 90 mm depth is a synthetic test input. With a saved spec, `build-shell --interior` includes the trim and `build-shell` alone still produces an empty envelope.
 
 ```python
 from dataclasses import replace
@@ -152,13 +153,34 @@ for case in (spec, trimmed):
 
 With the configured driver, the hatchback's air volume changes from 2.508657 to 2.499724 m³. The exposed `door_panel` area increases from 2.853600 to 3.170241 m². The [interior tests](../../tests/test_interior.py) check the same projection on all six occupied presets and on the coupe without seats.
 
-The two posts extend from the sill to the faceted roof. C pillars and the structure below the sill remain outside this construction. The [front pillar microphones](#headrest-and-front-pillar-pairs) are separate point placements.
+The two posts extend from the sill to the faceted roof. The [rear posts](#optional-rear-pillar-trim) have a separate depth. The side trim stops at the sill. The [front pillar microphones](#headrest-and-front-pillar-pairs) are separate point placements.
 
 1. Along X center a sill segment of width `pillar_width` at the midpoint of `row1_x` and `row2_x`. Seat slide leaves the sill footprint fixed.
 2. Choose the roof chord whose X midpoint is nearest to the sill center. On a tie take the front chord. For a chord spanning less than twice the sill width along X, use the entire chord. Otherwise measure one sill width along X from its nearer endpoint. This allows a sloped pillar in a short cabin. The upper width and rake depend on the roof discretization.
 3. Translate the resulting side-glass patch inward along Y by the requested depth. The inner face, fore and aft returns and sill cap use `door_panel`. Shorten the `headliner` across the top. For the pair, displaced volume equals twice the depth times the area of one patch projected onto XZ.
 
 The depth must be positive and less than half the cabin roof width. The [mesh checks](#5-automated-watertightness-verification-gate) also apply to the returns, adjacent glass and trim. A depth above the minimum edge length can still leave a narrow triangle. For sill width *w* and depth *d*, each rectangular cap triangle has minimum altitude *wd* / √(*w*² + *d*²). On the coupe, a 90 mm width and 80 mm depth give 59.79 mm against a 60.42 mm minimum at 343.2 m/s. Increasing the depth to 120 mm leaves only 52.38 mm to the first seat. With seats or occupants present, the builder checks their clearances against the new surfaces. [Scene export](../../tests/test_pffdtd_scene.py) rejects points in the trim.
+
+#### Optional rear pillar trim
+
+Set `interior.rear_pillar_depth` at the two rear glass corners. On a sedan these approximate the C pillars. On a longer body the rearmost posts may be called D pillars. The [rear trim model](../adr/0010-rear-glass-trim.md) leaves the side pane between the B pillar and the rear window continuous.
+
+Measure width *w* = `pillar_width` forward from the rear wall along each sill and depth *d* inward along Y on the rear glass. Depth must be positive and less than half the shoulder width. Join the diagonal to the existing rear roof corner. A triangular cap facing downward closes the cut without removing air below the sill. Both exposed faces use `door_panel`. The pair displaces *wdh* / 3 m³, where *h* is the rise from sill to rear eave. The caps together add *wd* m² of trim. Each cap needs altitude *wd* / √(*w*² + *d*²) at least as large as the feature floor. The remaining glass, walls, seats and occupants must still clear the other geometry checks.
+
+```python
+from dataclasses import replace
+from cabinrir.geometry import load_cabin_spec
+from cabinrir.geometry.interior import build_cabin
+
+spec = load_cabin_spec("configs/vehicles/hatchback.json")
+for depth in (None, 0.09):
+    layout = replace(spec.interior, rear_pillar_depth=depth)
+    cabin = build_cabin(replace(spec, interior=layout), occupants=True, c0=343.2, seed=19)
+    areas = cabin.report.area_by_tag_m2
+    print(round(cabin.report.volume_m3, 6), round(areas["door_panel"], 6))
+```
+
+The configured driver and a 90 mm rear cut give 2.507338 m³ of air and 2.931545 m² of `door_panel`, compared with 2.508657 m³ and 2.853600 m² without the cut. Setting all three depths to 90 mm gives 2.497086 m³. The [point checks](../../tests/test_pffdtd_adapter.py) exclude points on and inside the cap. A point 10 mm below it lies in air but fails the [interpolation clearance](pffdtd_scene.md#check-point-clearance-offline) on every supported grid.
 
 #### Individual seats
 
