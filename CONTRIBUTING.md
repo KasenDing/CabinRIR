@@ -60,7 +60,7 @@ For [microphone rendering](docs/specs/rendering.md), run the synthetic multi-sou
 
 ```bash
 python -m pip install -e ".[dev,rendering]"
-python -m pytest tests/test_rendering.py tests/test_rir_tensor.py tests/test_noise.py
+python -m pytest tests/test_rendering.py tests/test_rir_tensor.py tests/test_noise.py tests/test_playback.py
 ```
 
 For changes to the optional shell builder, run the geometry checks as well.

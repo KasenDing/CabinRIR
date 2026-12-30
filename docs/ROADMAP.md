@@ -87,5 +87,5 @@ The [CPU example](specs/cpu_ray_tracing.md) connects cabin geometry, multichanne
 - [ ] Multi-device rendering API: overhead/mirror/A-pillar mic arrays, door/dash/headrest speakers, and arbitrary smartphone placements (mount, handheld, lap)
 - [ ] SOFA directivity rendering for human speech mouth patterns and directional microphones
 - [x] Mix [synchronized microphone noise](specs/noise.md) at a target array SNR with one seeded offset and shared gain. Check replay, channel balance, silence and duration ([#13](https://github.com/KasenDing/CabinRIR/issues/13)).
-- [ ] Optional AEC augmentation module: loudspeaker nonlinear distortion (memory polynomial / Wiener–Hammerstein), clipping, and multi-speed road/wind/HVAC noise mixing
+- [x] Apply [amplifier clipping and loudspeaker memory polynomials](specs/playback.md) to playback tracks before linear rendering. Check harmonic distortion, clipping bounds and the complete signal chain at 16 and 48 kHz ([#13](https://github.com/KasenDing/CabinRIR/issues/13)).
 - [ ] Reproducible sim-to-real benchmark comparing shoebox ISM (`pyroomacoustics`) vs. pure GA vs. CabinRIR hybrid RIRs on real in-car AEC and beamforming evaluation sets

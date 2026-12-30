@@ -54,6 +54,6 @@ np.testing.assert_allclose(
 
 ## Scope
 
-As specified in [ADR-0003](../adr/0003-rir-tensor-hdf5.md), reciprocal files already have physical source and receiver axes. Do not transpose them again. The renderer uses each supplied path as stored. A scalar response alone lacks the arrival and departure directions needed to apply arbitrary directional patterns. To add road, wind or HVAC recordings after convolution, [mix synchronized microphone noise](noise.md). Device poses, SOFA directivity and nonlinear loudspeaker models remain separate work in [#13](https://github.com/KasenDing/CabinRIR/issues/13).
+As specified in [ADR-0003](../adr/0003-rir-tensor-hdf5.md), reciprocal files already have physical source and receiver axes. Do not transpose them again. The renderer uses each supplied path as stored. A scalar response alone lacks the arrival and departure directions needed to apply arbitrary directional patterns. To add road, wind or HVAC recordings after convolution, [mix synchronized microphone noise](noise.md). For [amplifier clipping or loudspeaker distortion](playback.md), process the playback tracks before convolution. Device poses and SOFA directivity remain separate work in [#13](https://github.com/KasenDing/CabinRIR/issues/13).
 
 Run the [offline tests](../../tests/test_rendering.py) with `python -m pytest tests/test_rendering.py` after installing the development and rendering extras.

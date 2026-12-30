@@ -9,6 +9,7 @@ pytest.importorskip("h5py")
 pytest.importorskip("scipy")
 import numpy as np
 
+from cabinrir.augmentation import clip_playback, memory_polynomial, mix_noise
 from cabinrir.rendering import render_microphones
 from cabinrir.solvers.rir_tensor import RIRTensor, load_hdf5, save_hdf5
 
@@ -108,3 +109,22 @@ def test_revalidate_mutable_paths_and_metadata() -> None:
     tensor.metadata["receiver_positions"].pop()
     with pytest.raises(ValueError):
         render_microphones(tensor, [[1], [2]], sample_rate_hz=16000)
+
+
+@pytest.mark.parametrize("rate", [16000, 48000])
+def test_loudspeaker_and_dry_talker_with_microphone_noise(rate: int) -> None:
+    h = np.zeros((2, 3, 2), dtype=np.float32)
+    h[0, 0, 1], h[1, 1, 0], h[:, 2, 0] = 2, 1, [1, -1]
+    # Only the loudspeaker sees the limiter and delayed cubic term.
+    limited = clip_playback([[2, -2]], mode="hard", threshold=1)
+    speaker = memory_polynomial(limited, coefficients=[[[1, 0], [0, 0], [0, -0.25]]])
+    signals = np.vstack((speaker, [3, 0, 0]))
+    clean = render_microphones(_tensor(h, rate), signals, sample_rate_hz=rate)
+    expected = [[0, 2, -2.5, 0.5], [3, 0, 0, 0], [-2, -1.25, 0.25, 0]]
+    np.testing.assert_allclose(clean, expected, atol=1e-13)
+    noise = np.arange(12).reshape(3, 4)
+    result = mix_noise(
+        clean, noise, sample_rate_hz=rate, noise_sample_rate_hz=rate, snr_db=10, seed=23
+    )
+    gain = np.linalg.norm(expected) / (np.sqrt(10) * np.linalg.norm(noise))
+    np.testing.assert_allclose(result.samples, expected + gain * noise, atol=1e-13)
