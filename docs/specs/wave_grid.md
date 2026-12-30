@@ -88,7 +88,7 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 NUMBA_NUM_THREADS=1 PYTHONPATH="$trial/
     "$trial/env/bin/python" -B scripts/check_cabin_modes.py "$trial/mpv-scenes"
 ```
 
-The export creates a new folder. Use seed 19 and *c*₀ = 343.2 m/s. The source and receiver in the scene file are required by the exporter. The spectrum depends only on the voxel links. The calculation never drives the time-domain engine.
+The export creates a new folder. Use seed 19 and *c*₀ = 343.2 m/s. The spectrum depends only on the voxel links and clock. The [coupling check](#do-the-two-close-modes-keep-their-shapes) uses the exported point pair. The calculation never drives the time-domain engine.
 
 1. Check the inward triangles and construct Cartesian grids at 12, 16 and 20 points per wavelength (PPW) at 500 Hz. The spacings are 57.20, 42.90 and 34.32 mm. Use the same 3.5-cell exterior padding at each resolution. Verify that each blocked link has a blocked reverse.
 2. Build the undirected graph of open links without wrapping across rows. Require exactly two connected components. The exterior must contain every outermost grid node. Restrict the calculation to the enclosed component. Compare the number of enclosed nodes times *h*³ with the mesh volume.
@@ -109,6 +109,36 @@ The script prints the full sorted lists. The smallest gap in each run falls betw
 Gaps use the unrounded frequencies. The largest residual was 3.63 × 10⁻¹¹. That checks the discrete eigenproblem. The minimum spacing among the first twelve modes changes nonmonotonically with resolution in both states. Grid volume comes within 0.12% of mesh volume at 20 PPW, but even a close volume match can hide errors in individual wall positions. Sorting by frequency does not track mode shapes across grids or seat states.
 
 For comparison, the [85 ms minivan records](../context/IN_CAR_MCVAMPIRE.md#which-low-frequency-peaks-recur) have a reciprocal duration of 11.76 Hz. Both members of the close pair fit well within that interval. The measured 149 Hz and 144 Hz peaks come from separate source averages in a different vehicle. A frequency coincidence cannot identify an eigenmode. A vehicle comparison still needs registered boundaries, losses and the contribution of each mode to a given source and receiver.
+
+### Do the two close modes keep their shapes?
+
+**The two shapes almost exchange places between 12 and 20 PPW.** This happens with both seat states. The pair as a whole is much more consistent. Run the two [MPV commands](#check-the-rigid-mpv-spectrum) above to print the field and point comparisons with the spectrum.
+
+The [shape check](../../scripts/_mode_shapes.py) samples the seventh and eighth nonconstant pressure fields at the same physical points. Start at the centers of the coarsest interpolation cubes. For every grid and both states, require all eight surrounding nodes to be interior air and off the voxel boundary, even at zero interpolation weight. This leaves 13,784 common points. Use trilinear interpolation. This restriction excludes near-wall behavior and can break orthogonality between sampled modes.
+
+For a pair of grids *A*, *B* in the same state, MAC *ij* is the modal assurance criterion |*a*ᵢᵀ*b*ⱼ|² / (‖*a*ᵢ‖² ‖*b*ⱼ‖²). Columns are the real pressure samples in frequency order on each grid. The sign of a mode is arbitrary. To compare the **two-dimensional spaces**, orthonormalize each pair with thin QR and take the singular values of *Q*ₐᵀ*Q*ᵦ. Both approach one as the spaces coincide, including under swaps and rotations. The table shows the smaller singular value.
+
+| State | PPW A → B | MAC 77 | MAC 78 | MAC 87 | MAC 88 | Smaller σ |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Seats | 12 → 16 | 0.659 | 0.229 | 0.316 | 0.767 | 0.989 |
+| Seats | 12 → 20 | 0.009 | 0.974 | 0.975 | 0.028 | 0.994 |
+| Seats | 16 → 20 | 0.425 | 0.512 | 0.667 | 0.361 | 0.989 |
+| Occupied | 12 → 16 | 0.251 | 0.620 | 0.680 | 0.417 | 0.986 |
+| Occupied | 12 → 20 | 0.065 | 0.933 | 0.945 | 0.040 | 0.992 |
+| Occupied | 16 → 20 | 0.492 | 0.497 | 0.614 | 0.365 | 0.988 |
+
+**Point participation.** Scale each eigenvector to unit mean square over its entire enclosed grid before sampling. At the synthetic source *S* = (1.38, 0, 0.84) m and receiver *R* = (2.30, 0, 0.90) m, compare the interpolated values against the pinned source and receiver stencils. Exchange the roles and check again to absolute tolerance 10⁻¹¹. The dimensionless product *Sᵢ Rᵢ* is reciprocal and invariant to a sign flip of the eigenvector. Keep its sign. Use the unrounded values to sum the two products.
+
+| State | PPW | S₇ R₇ | S₈ R₈ | Sum |
+| --- | ---: | ---: | ---: | ---: |
+| Seats | 12 | −0.00330 | −1.29592 | −1.29922 |
+| Seats | 16 | −0.26982 | −0.93063 | −1.20045 |
+| Seats | 20 | −1.07290 | −0.03653 | −1.10944 |
+| Occupied | 12 | −0.06212 | −1.22507 | −1.28720 |
+| Occupied | 16 | −0.54544 | −0.70602 | −1.25146 |
+| Occupied | 20 | −1.14804 | +0.00005 | −1.14800 |
+
+On the finest occupied grid, mode eight has small values at both points (absolute amplitudes 0.00383 and 0.01186). That mode has very little coupling here. On the coarsest grid, the eighth product dominates. The sum is invariant under an orthogonal rotation **within** one grid's pair, yet still changes with resolution. A pressure response would weight the products by different frequency-dependent factors including losses. This check cannot establish a peak level, decay time or correspondence to a microphone in a measured vehicle.
 
 ## Verify the CPU updates
 
