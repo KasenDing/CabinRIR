@@ -24,8 +24,8 @@ Real = NDArray[np.float64]
 def spectrum(samples: Real, rate: int) -> Complex:
     """Retain the full record at its native clock, sampled on the same 10 Hz grid."""
     nfft = rate // 10
-    if rate not in (16_000, 24_000) or not 0 < samples.shape[-1] <= nfft:
-        raise ValueError("expected a record up to 100 ms at 16 or 24 kHz")
+    if rate not in (16_000, 24_000, 48_000) or not 0 < samples.shape[-1] <= nfft:
+        raise ValueError("expected a record up to 100 ms at 16, 24 or 48 kHz")
     return np.fft.rfft(samples, nfft)[..., FREQUENCIES // 10]
 
 
@@ -75,14 +75,13 @@ def evaluate(steering: Complex, measured: Complex) -> tuple[Real, Real]:
 def steering_models(data: Experiment, placement: int) -> dict[str, Complex]:
     """Construct all weights from geometry and models alone."""
     from _shoebox import steering
-    from compare_measured_early import AIR
 
     shift, _, response = data.runs[placement]
     distance = np.linalg.norm(data.sources[:, None] - data.microphones, axis=-1)
     # An amplitude taper can favor nearby microphones even without phase alignment.
     nearest = np.eye(distance.shape[1])[distance.argmin(axis=1)]
     direct, box = steering(
-        data.lengths, data.sources + shift, data.microphones + shift, FREQUENCIES, AIR.c0
+        data.lengths, data.sources + shift, data.microphones + shift, FREQUENCIES, data.c0
     )
     return {
         "Nearest": np.broadcast_to(nearest[..., None], direct.shape),
