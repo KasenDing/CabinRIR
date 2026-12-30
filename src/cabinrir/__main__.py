@@ -17,16 +17,16 @@ def _build_shell(spec: CabinSpec, args: argparse.Namespace) -> None:
             'Install them with python -m pip install -e ".[geometry]"'
         ) from exc
 
-    builder = build_cabin if args.interior else build_shell
-    shell = builder(spec, seed=args.seed, c0=args.c0)
+    if args.interior or args.seats:
+        shell = build_cabin(spec, seed=args.seed, c0=args.c0, seats=args.seats)
+        trim = "dashboard, console and seats" if args.seats else "dashboard and console"
+        label = f"{spec.body_class} with {trim}"
+    else:
+        shell = build_shell(spec, seed=args.seed, c0=args.c0)
+        label = f"Empty {spec.body_class}"
     if args.output:
         shell.export_obj(args.output)
     report = shell.report
-    label = (
-        f"{spec.body_class} with dashboard and console"
-        if args.interior
-        else f"Empty {spec.body_class}"
-    )
     print(f"{label} | {report.triangle_count} triangles | air volume {report.volume_m3:.6f} m³")
     print(
         f"Minimum edge {report.minimum_edge_m:.6f} m | altitude {report.minimum_altitude_m:.6f} m"
@@ -45,7 +45,12 @@ def main() -> None:
     build.add_argument(
         "--interior",
         action="store_true",
-        help="Include the dashboard and center console only (requires an interior layout)",
+        help="Include the dashboard and center console (requires an interior layout)",
+    )
+    build.add_argument(
+        "--seats",
+        action="store_true",
+        help="Include separate seats without occupants (implies --interior)",
     )
     build.add_argument("--seed", type=int, default=0, help="Reproducibility seed (default 0)")
     build.add_argument("--c0", type=float, default=343.0, help="Sound speed in m/s (default 343)")

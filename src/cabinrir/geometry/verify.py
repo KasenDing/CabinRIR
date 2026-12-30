@@ -21,9 +21,16 @@ class ShellReport:
 
 
 def verify_shell(
-    mesh: trimesh.Trimesh, tags: Sequence[str], spec: CabinSpec, *, c0: float = 343.0
+    mesh: trimesh.Trimesh,
+    tags: Sequence[str],
+    spec: CabinSpec,
+    *,
+    c0: float = 343.0,
+    seats: bool = False,
 ) -> ShellReport:
     """Check the actual triangles without repairing holes or flipping bad normals."""
+    if type(seats) is not bool:
+        raise ValueError("seats must be a boolean")
     if mesh.is_empty or not np.isfinite(mesh.vertices).all():
         raise ValueError("expected a nonempty mesh with finite vertices")
     if not mesh.is_watertight or mesh.euler_number != 2 or mesh.body_count != 1:
@@ -35,8 +42,13 @@ def verify_shell(
     volume = -float(mesh.volume)
     if not 1.5 <= volume <= 7.0:
         raise ValueError(f"enclosed volume {volume:g} m³ is outside [1.5, 7.0] m³")
-    if len(tags) != len(mesh.faces) or set(tags) != SHELL_TAGS:
-        raise ValueError("expected one tag per triangle and all six shell surface tags")
+    expected = SHELL_TAGS
+    if seats:
+        if spec.interior is None:
+            raise ValueError("seat tags require an interior layout")
+        expected = expected | {f"seat_{spec.interior.seat_trim_type}"}
+    if len(tags) != len(mesh.faces) or set(tags) != expected:
+        raise ValueError("expected one tag per triangle and all required surface tags")
 
     # A long, thin triangle can have three long edges but a tiny altitude.
     edge = float(mesh.edges_unique_length.min())
