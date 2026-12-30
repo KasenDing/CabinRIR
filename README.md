@@ -88,7 +88,7 @@ from cabinrir.materials import MikiModel
 
 seat = MikiModel(flow_resistivity=16_000, thickness=0.08)
 print(seat.surface_impedance([1000])[0])  # ≈ 610.47 − 166.34j Pa·s/m
-print(seat.absorption([1000])[0])         # ≈ 0.938
+print(seat.absorption([1000])[0])  # ≈ 0.938
 ```
 
 The [model notes](docs/specs/material_impedance_spec.md#31-reproduce-the-fabric-seat-example) explain the strict frequency bounds, phase convention and independent checks for Miki and JCA. For this example Miki accepts frequencies strictly between 160 and 16,000 Hz. These results describe a synthetic layer at normal incidence.
