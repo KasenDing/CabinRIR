@@ -78,17 +78,23 @@ def test_cli_reports_bad_files(tmp_path: Path, content: str | None) -> None:
     assert not result.stdout
 
 
-def test_optional_materials_install_hint() -> None:
+@pytest.mark.parametrize("command", ["check-materials", "sample-materials"])
+def test_optional_materials_install_hint(command: str, tmp_path: Path) -> None:
     # Suppress site packages while keeping the source checkout importable.
     profile = SEDAN.parents[1] / "materials/illustrative_cabin.json"
+    args = [sys.executable, "-S", "-m", "cabinrir", command, str(profile)]
+    out = tmp_path / "draw.json"
+    if command == "sample-materials":
+        args.extend(["--seed", "19", "--output", str(out), "--design-band", "500", "4000"])
     result = subprocess.run(
-        [sys.executable, "-S", "-m", "cabinrir", "check-materials", str(profile)],
+        args,
         cwd=SEDAN.parents[2] / "src",
         capture_output=True,
         text=True,
     )
     assert result.returncode != 0
     assert ".[materials]" in result.stderr and "Traceback" not in result.stderr
+    assert not out.exists()
 
 
 @pytest.mark.parametrize(

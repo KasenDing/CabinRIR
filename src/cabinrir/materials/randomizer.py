@@ -55,7 +55,7 @@ class MaterialBounds:
                     alpha = surface.model.absorption(grid, air=self.air)
                     if not np.all((0 <= alpha) & (alpha <= 1)):
                         raise ValueError("absorption must be finite and in [0, 1]")
-                except ValueError as exc:
+                except (ArithmeticError, ValueError) as exc:
                     raise ValueError(f"profiles[{index}].{tag}: {exc}") from exc
         object.__setattr__(self, "profiles", profiles)
         object.__setattr__(self, "frequencies_hz", tuple(grid.tolist()))

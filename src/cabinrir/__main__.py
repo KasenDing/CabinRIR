@@ -50,7 +50,7 @@ def _simulate_early(spec: CabinSpec, args: argparse.Namespace) -> None:
     try:
         from .materials import load_material_profile
         from .rendering import early_rir_tensor
-        from .rendering._early_signal import DESIGN_BAND_HZ
+        from .solvers.early_frequencies import DESIGN_BAND_HZ
         from .solvers.rir_tensor import save_hdf5
 
         try:
@@ -87,6 +87,42 @@ def _simulate_early(spec: CabinSpec, args: argparse.Namespace) -> None:
         f"{low}–{high} Hz | filter delay {meta['latency_samples']} samples"
     )
     print(f"Direct paths {direct}/{len(pairs)} | No path {missing}/{len(pairs)} | {args.output}")
+
+
+def _sample_materials(args: argparse.Namespace) -> None:
+    """Validate the full candidate set before writing a single replayable draw."""
+    import json
+
+    try:
+        from .materials import MaterialBounds, load_material_profile, sample_material_profile
+        from .solvers.early_frequencies import frequencies_hz
+        from .solvers.energy_bands import octave_centers
+    except ImportError as exc:
+        raise ValueError(
+            f'could not load materials ({exc}). Install with python -m pip install -e ".[materials]"'
+        ) from exc
+
+    if args.seed < 0:
+        raise ValueError("seed must be a nonnegative integer")
+    grid = args.frequencies
+    if args.design_band:
+        grid = frequencies_hz(tuple(args.design_band))
+    elif args.ray_rate:
+        grid = octave_centers(args.ray_rate)
+
+    profiles = []
+    for path in args.profiles:
+        try:
+            profiles.append(load_material_profile(path))
+        except (ValueError, ArithmeticError) as exc:
+            raise ValueError(f"{path}: {exc}") from exc
+
+    bounds = MaterialBounds(profiles=profiles, frequencies_hz=grid)
+    draw = sample_material_profile(args.seed, bounds=bounds)
+    payload = json.dumps(draw.to_dict(), allow_nan=False, sort_keys=True, indent=2)
+    with args.output.open("x", encoding="utf-8") as stream:
+        stream.write(payload + "\n")
+    print(f"Seed {args.seed} | {len(profiles)} profiles | {len(grid)} frequencies | {args.output}")
 
 
 def _check_materials(args: argparse.Namespace) -> None:
@@ -153,15 +189,33 @@ def main() -> None:
         "check-materials", help="Inspect material sources and frequency coverage (materials extra)"
     )
     materials.add_argument("path", type=Path, help="JSON material profile")
-    grid = materials.add_mutually_exclusive_group()
-    grid.add_argument(
-        "--frequencies", nargs="+", type=float, metavar="HZ", help="Check these frequencies in Hz"
+    sample = commands.add_parser(
+        "sample-materials", help="Draw one profile from supplied candidates (materials extra)"
     )
-    grid.add_argument(
-        "--ray-rate",
+    sample.add_argument("profiles", type=Path, nargs="+", help="Ordered JSON material profiles")
+    sample.add_argument("--seed", type=int, required=True, help="Nonnegative sampling seed")
+    sample.add_argument("--output", type=Path, required=True, help="New JSON material profile")
+    sample_grid = sample.add_mutually_exclusive_group(required=True)
+    for grid in (materials.add_mutually_exclusive_group(), sample_grid):
+        grid.add_argument(
+            "--frequencies",
+            nargs="+",
+            type=float,
+            metavar="HZ",
+            help="Check these frequencies in Hz",
+        )
+        grid.add_argument(
+            "--ray-rate",
+            type=int,
+            choices=(16000, 48000),
+            help="Check native CPU ray centers at this sample rate in Hz",
+        )
+    sample_grid.add_argument(
+        "--design-band",
         type=int,
-        choices=(16000, 48000),
-        help="Check native CPU ray centers at this sample rate in Hz",
+        nargs=2,
+        metavar=("LOW", "HIGH"),
+        help="Check each integer Hz of an early design interval including transitions",
     )
     build = commands.add_parser("build-shell", help="Build and verify a cabin on CPU")
     build.add_argument("path", type=Path)
@@ -212,6 +266,9 @@ def main() -> None:
     args = parser.parse_args()
 
     try:
+        if args.command == "sample-materials":
+            _sample_materials(args)
+            return
         if args.command == "check-materials":
             _check_materials(args)
             return
@@ -226,7 +283,8 @@ def main() -> None:
     except OSError as exc:
         commands.choices[args.command].error(str(exc))
     except ValueError as exc:
-        commands.choices[args.command].error(f"{args.path}: {exc}")
+        context = f"{args.path}: " if hasattr(args, "path") else ""
+        commands.choices[args.command].error(f"{context}{exc}")
 
     subject = "envelope" if spec.interior is None and spec.transducers is None else "configuration"
     print(
