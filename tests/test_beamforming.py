@@ -18,6 +18,10 @@ def cli(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     return compare_beamforming
 
 
+def test_roundoff_is_a_tie(cli: ModuleType) -> None:
+    assert cli.improvements(np.array([-1, 0, -1e-13, 1e-13, 1e-7, 1])) == 2
+
+
 def test_integrate_power_before_division_and_keep_complex_bearings(cli: ModuleType) -> None:
     # Columns are frequencies. The first beam nulls source 2 in only the second bin.
     model = np.array([[[1, 1], [1j, 1j]], [[1, 1], [1j, -1j]]])
@@ -71,8 +75,11 @@ def test_invalid_or_undefined_tasks_are_never_dropped(cli: ModuleType) -> None:
         cli.evaluate(y, y * 0)
     with pytest.raises(ValueError, match="steering"):
         cli.evaluate(y * [1, 0], y)
+    separate = np.eye(2)[:, :, None]
+    # Perfect isolation gives finite target gains but unbounded seat-to-seat SIR.
+    np.testing.assert_allclose(cli.gains_db(separate, separate), 10 * np.log10(2))
     with pytest.raises(ValueError, match="null"):
-        cli.evaluate(np.eye(2)[:, :, None], np.eye(2)[:, :, None])
+        cli.evaluate(separate, separate)
 
 
 def test_archive_verification_precedes_geometry(

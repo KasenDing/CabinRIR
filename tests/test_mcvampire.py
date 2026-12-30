@@ -1,5 +1,6 @@
-"""Offline checks with invented coordinates and PCM impulses only."""
+"""Offline checks with invented coordinates and PCM samples only."""
 
+import wave
 from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
@@ -12,7 +13,8 @@ pytest.importorskip("scipy")
 import numpy as np
 from scipy.io import savemat, wavfile
 
-from cabinrir.calibration.mcvampire import iter_responses
+from cabinrir.calibration import mcvampire
+from cabinrir.calibration.mcvampire import iter_responses, read_driving_noise
 
 ANGLES = (90, 60, 45, 30, 15, 0, -15, -30, -45, -60, -90)
 MEMBERS = [f"ir/ir_ls{i}.wav" for i in range(1, 7)] + [
@@ -215,3 +217,67 @@ def test_spans_command(
     cli.main(args)
     report = capsys.readouterr().out
     assert cli.CREDIT in report and "All | 108" in report and "T60" not in report
+
+
+def _noise_wav(samples: np.ndarray, rate: int = 24000, width: int = 3) -> bytes:
+    buf = BytesIO()
+    with wave.open(buf, "wb") as wav:
+        wav.setnchannels(samples.shape[1])
+        wav.setsampwidth(width)
+        wav.setframerate(rate)
+        wav.writeframes(
+            b"".join(int(x).to_bytes(width, "little", signed=True) for x in samples.flat)
+        )
+    return buf.getvalue()
+
+
+def test_driving_noise_channel_order_and_full_scale(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert mcvampire.DRIVING_SPEEDS_KPH == (0, *range(30, 151, 10))
+    assert mcvampire._NOISE_FRAMES == 720000
+    monkeypatch.setattr(mcvampire, "_NOISE_FRAMES", 2)
+    with ZipFile(BytesIO(), "w", compression=ZIP_DEFLATED) as archive:
+        archive.writestr("driving_noise/90kph.wav", b"unrelated")
+        second = -np.arange(14)
+        second[:2] = -(2**23), 2**23 - 1
+        for speed in (0, 30, 150):
+            samples = np.stack([np.arange(14) + speed, second])
+            archive.writestr(f"driving_noise/{speed}kph.wav", _noise_wav(samples))
+        for speed in (30, 150, 0):
+            noise = read_driving_noise(archive, speed)
+            assert noise.shape == (14, 2) and noise.dtype == np.float64
+            np.testing.assert_array_equal(noise[:, 0], (np.arange(14) + speed) / 2**23)
+            np.testing.assert_array_equal(noise[:, 1], second / 2**23)
+
+
+def test_invalid_speed_or_member() -> None:
+    member = "driving_noise/0kph.wav"
+    with ZipFile(BytesIO(), "w") as archive:
+        archive.writestr("other/" + member, b"")
+        for speed in (False, 30.0, "30", 20, 160):
+            with pytest.raises(ValueError, match="speed_kph"):
+                read_driving_noise(archive, speed)
+        with pytest.raises(ValueError, match="exactly one"):
+            read_driving_noise(archive, 0)
+        archive.writestr(member, b"")
+        with pytest.warns(UserWarning, match="Duplicate name"):
+            archive.writestr(member, b"")
+        with pytest.raises(ValueError, match="exactly one"):
+            read_driving_noise(archive, 0)
+
+
+def test_wrong_noise_format(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mcvampire, "_NOISE_FRAMES", 2)
+    samples = np.zeros((2, 14), dtype=int)
+    wav = _noise_wav(samples)
+    for invalid in (
+        _noise_wav(samples, rate=48000),
+        _noise_wav(samples, width=4),
+        _noise_wav(samples[:, :-1]),
+        _noise_wav(samples[:1]),
+        wav[:34] + (20).to_bytes(2, "little") + wav[36:],  # 20 bits in a 3-byte container
+        wav[:-1],
+    ):
+        with ZipFile(BytesIO(), "w") as archive:
+            archive.writestr("driving_noise/40kph.wav", invalid)
+            with pytest.raises(ValueError, match="24-bit PCM"):
+                read_driving_noise(archive, 40)
