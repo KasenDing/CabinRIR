@@ -58,7 +58,7 @@ python -m pip install -e ".[dev,materials]"
 python -m cabinrir check-materials configs/materials/illustrative_cabin.json --frequencies 250 1000 4000
 python -m pytest tests/test_cli.py
 python -m pytest tests/test_materials.py tests/test_material_profile.py tests/test_energy_bands.py tests/test_specular_gain.py
-python -m pytest tests/test_material_evidence.py tests/test_apparel.py tests/test_material_randomizer.py tests/test_sample_materials.py tests/test_permeable_facing.py
+python -m pytest tests/test_material_evidence.py tests/test_pet_roof.py tests/test_apparel.py tests/test_material_randomizer.py tests/test_sample_materials.py tests/test_permeable_facing.py
 python -m pytest tests/test_porous_stack.py tests/test_stack_profile.py tests/test_absorption_areas.py
 python scripts/check_material_evidence.py
 ```

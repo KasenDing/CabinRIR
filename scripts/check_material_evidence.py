@@ -389,6 +389,7 @@ def jute_comparison(path: Path) -> str:
 
 if __name__ == "__main__":
     from _apparel import knit_comparison
+    from _pet_roof import roof_comparison
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jute-csv", type=Path, help="numeric S1 Data cells A3:D2878, no headers")
@@ -397,6 +398,7 @@ if __name__ == "__main__":
     )
     args = parser.parse_args()
     print(panel_comparison())
+    print("\n" + roof_comparison())
     print("\n" + seat_comparison())
     print("\n" + trim_comparison())
     print("\n" + stack_comparison())
