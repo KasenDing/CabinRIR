@@ -3,23 +3,53 @@
 import argparse
 from pathlib import Path
 
-from .geometry import load_cabin_spec
+from .geometry import CabinSpec, load_cabin_spec
+
+
+def _build_shell(spec: CabinSpec, args: argparse.Namespace) -> None:
+    # Keep validate and --help available with only the standard library.
+    try:
+        from .geometry.shell import build_shell
+    except ImportError as exc:
+        raise ValueError(
+            f"could not load geometry dependencies ({exc}). "
+            'Install them with python -m pip install -e ".[geometry]"'
+        ) from exc
+
+    shell = build_shell(spec, seed=args.seed, c0=args.c0)
+    if args.output:
+        shell.export_obj(args.output)
+    report = shell.report
+    print(f"Empty sedan | {report.triangle_count} triangles | air volume {report.volume_m3:.6f} m³")
+    print(
+        f"Minimum edge {report.minimum_edge_m:.6f} m | altitude {report.minimum_altitude_m:.6f} m"
+    )
+    for tag, area in report.area_by_tag_m2.items():
+        print(f"  {tag:<18} {area:.6f} m²")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m cabinrir")
-    commands = parser.add_subparsers(required=True)
+    commands = parser.add_subparsers(dest="command", required=True)
     validate = commands.add_parser("validate", help="Check a cabin envelope JSON file")
     validate.add_argument("path", type=Path)
+    build = commands.add_parser("build-shell", help="Build and verify an empty sedan on CPU")
+    build.add_argument("path", type=Path)
+    build.add_argument("--seed", type=int, default=0, help="Reproducibility seed (default 0)")
+    build.add_argument("--c0", type=float, default=343.0, help="Sound speed in m/s (default 343)")
+    build.add_argument("--output", type=Path, help="Write a new grouped .obj file")
     args = parser.parse_args()
 
     try:
         spec = load_cabin_spec(args.path)
+        if args.command == "build-shell":
+            _build_shell(spec, args)
+            return
         size = spec.minimum_feature_size_m()
     except OSError as exc:
-        validate.error(str(exc))
+        commands.choices[args.command].error(str(exc))
     except ValueError as exc:
-        validate.error(f"{args.path}: {exc}")
+        commands.choices[args.command].error(f"{args.path}: {exc}")
 
     print(
         f"Valid {spec.body_class} envelope | {spec.target_transition_hz:g} Hz | "

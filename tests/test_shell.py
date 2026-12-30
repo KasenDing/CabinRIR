@@ -1,0 +1,179 @@
+"""Tests for the optional CPU geometry extra."""
+
+import subprocess
+import sys
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from cabinrir.geometry import CabinSpec, load_cabin_spec
+
+pytest.importorskip("cadquery")
+pytest.importorskip("trimesh")
+import numpy as np
+
+from cabinrir.geometry.shell import CabinShell, build_shell
+from cabinrir.geometry.verify import SHELL_TAGS, verify_shell
+
+SEDAN = Path(__file__).resolve().parents[1] / "configs/vehicles/sedan.json"
+
+
+@pytest.fixture(scope="module")
+def spec() -> CabinSpec:
+    return load_cabin_spec(SEDAN)
+
+
+@pytest.fixture(scope="module")
+def shell(spec: CabinSpec) -> CabinShell:
+    return build_shell(spec, seed=42)
+
+
+def test_verified_cavity(spec: CabinSpec, shell: CabinShell) -> None:
+    env = spec.envelope
+    mesh, report = shell.mesh, shell.report
+    assert mesh.is_watertight and mesh.is_winding_consistent
+    assert np.allclose(mesh.extents, [env.cabin_length, env.cabin_width_shoulder, env.cabin_height])
+    # Each normal should point towards a point inside this empty cabin.
+    interior = [env.cabin_length / 2, 0, env.cabin_height / 3]
+    assert np.all(((interior - mesh.triangles_center) * mesh.face_normals).sum(axis=1) > 0)
+    assert 1.5 <= report.volume_m3 <= 7.0
+    assert report.volume_m3 == pytest.approx(-mesh.volume)
+    assert len(shell.tags) == report.triangle_count == len(mesh.faces)
+    assert set(report.area_by_tag_m2) == SHELL_TAGS
+    assert sum(report.area_by_tag_m2.values()) == pytest.approx(mesh.area)
+    assert report.area_by_tag_m2["carpet"] == pytest.approx(
+        env.cabin_length * env.cabin_width_shoulder
+    )
+    assert report.minimum_edge_m >= spec.minimum_feature_size_m()
+    assert report.minimum_altitude_m >= spec.minimum_feature_size_m()
+
+
+def test_semantics_and_rake(spec: CabinSpec, shell: CabinShell) -> None:
+    mesh = shell.mesh
+    tags = np.array(shell.tags)
+    assert np.allclose(mesh.triangles[tags == "carpet", :, 2], 0)
+    assert np.allclose(mesh.triangles[tags == "dashboard_trim", :, 0], 0)
+    front = mesh.face_normals[tags == "glass_windshield"]
+    rear = mesh.face_normals[(tags == "glass_side_rear") & (mesh.face_normals[:, 0] < -0.1)]
+    assert len(front) and len(rear)
+    assert np.all(front[:, 0] > 0)
+    for normals, angle in [
+        (front, spec.envelope.windshield_rake_deg),
+        (rear, spec.envelope.rear_glass_rake_deg),
+    ]:
+        assert np.allclose(np.degrees(np.arccos(-normals[:, 2])), angle)
+    roof = mesh.triangles[tags == "headliner", :, 2]
+    assert roof.max() == pytest.approx(spec.envelope.cabin_height)
+    assert np.ptp(roof) == pytest.approx(spec.envelope.roof_arch_height)
+
+
+def test_reproducible_and_parametric(spec: CabinSpec, shell: CabinShell) -> None:
+    again = build_shell(spec, seed=42)
+    assert np.array_equal(again.mesh.vertices, shell.mesh.vertices)
+    assert np.array_equal(again.mesh.faces, shell.mesh.faces)
+    assert again.tags == shell.tags
+    longer = replace(spec.envelope, cabin_length=spec.envelope.cabin_length + 0.1)
+    changed = build_shell(replace(spec, envelope=longer), seed=42)
+    assert changed.report.volume_m3 > shell.report.volume_m3
+    assert changed.mesh.extents[0] == pytest.approx(longer.cabin_length)
+
+
+@pytest.mark.parametrize(
+    ("defect", "message"),
+    [
+        ("hole", "watertight"),
+        ("nonmanifold", "watertight"),
+        ("reversed", "inward"),
+        ("mixed", "inward"),
+        ("oversize", "volume"),
+        ("undersize", "volume"),
+        ("missing_tag", "tag"),
+        ("unknown_tag", "tag"),
+        ("short_edge", "minimum feature"),
+    ],
+)
+def test_reject_damaged_mesh(spec: CabinSpec, shell: CabinShell, defect: str, message: str) -> None:
+    mesh, tags = shell.mesh.copy(), list(shell.tags)
+    if defect == "hole":
+        mesh.faces = mesh.faces[1:]
+        tags.pop(0)
+    elif defect == "nonmanifold":
+        mesh.faces = np.vstack([mesh.faces, mesh.faces[0]])
+        tags.append(tags[0])
+    elif defect == "reversed":
+        mesh.invert()
+    elif defect == "mixed":
+        mesh.faces[0] = mesh.faces[0, ::-1]
+    elif defect in ("oversize", "undersize"):
+        mesh.apply_scale(2 if defect == "oversize" else 0.5)
+    elif defect == "missing_tag":
+        tags.pop()
+    elif defect == "unknown_tag":
+        tags[0] = "unknown"
+    elif defect == "short_edge":
+        a, b = mesh.edges_unique[0]
+        mesh.vertices[a] += 0.99 * (mesh.vertices[b] - mesh.vertices[a])
+    with pytest.raises(ValueError, match=message):
+        verify_shell(mesh, tags, spec)
+
+
+def test_unrounded_feature_floor(spec: CabinSpec, shell: CabinShell) -> None:
+    # This value rounds to the same five decimal places as the actual floor.
+    floor = spec.minimum_feature_size_m()
+    assert round(floor, 5) == round(floor - 1e-9, 5)
+    low = replace(spec.envelope, roof_arch_height=floor - 1e-9)
+    with pytest.raises(ValueError, match="roof_arch_height"):
+        build_shell(replace(spec, envelope=low))
+    verify_shell(shell.mesh, shell.tags, spec, c0=340)
+
+
+def test_unsupported_inputs(spec: CabinSpec) -> None:
+    with pytest.raises(ValueError, match="sedan"):
+        build_shell(replace(spec, body_class="coupe"))
+    with pytest.raises(ValueError, match="sealed cargo"):
+        build_shell(
+            replace(spec, envelope=replace(spec.envelope, cargo_coupled=True, cargo_length=0.5))
+        )
+    with pytest.raises(ValueError, match="roof arc"):
+        build_shell(replace(spec, envelope=replace(spec.envelope, cabin_length=1.7)))
+    with pytest.raises(ValueError, match="seed"):
+        build_shell(spec, seed=True)
+
+
+def test_cli_and_obj(tmp_path: Path, shell: CabinShell) -> None:
+    path = tmp_path / "sedan.obj"
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "cabinrir",
+            "build-shell",
+            str(SEDAN),
+            "--seed",
+            "42",
+            "--output",
+            str(path),
+        ],
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    assert f"{shell.report.triangle_count} triangles" in result.stdout
+    assert f"{shell.report.volume_m3:.6f} m³" in result.stdout
+    assert all(tag in result.stdout for tag in SHELL_TAGS)
+    lines = path.read_text(encoding="utf-8").splitlines()
+    faces = []
+    tags = []
+    group = None
+    for line in lines:
+        kind, *values = line.split()
+        if kind == "g":
+            group = values[0]
+        elif kind == "f":
+            faces.append([int(v) - 1 for v in values])
+            tags.append(group)
+    assert tuple(tags) == shell.tags
+    assert np.array_equal(faces, shell.mesh.faces)
+    with pytest.raises(FileExistsError):
+        shell.export_obj(path)

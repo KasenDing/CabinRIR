@@ -18,6 +18,14 @@ python -m ruff format --check .
 
 These checks run on a CPU without CAD software or external datasets. The [CI workflow](.github/workflows/checks.yml) also checks a non-editable installation. To work on validation alone, run `python -m pytest tests/test_cabin_spec.py`.
 
+For changes to the optional shell builder, run the geometry checks as well.
+
+```bash
+python -m pip install -e ".[dev,geometry]"
+python -m pytest tests/test_shell.py
+python -m cabinrir build-shell configs/vehicles/sedan.json
+```
+
 ## First contributions
 
 Small, focused pull requests are welcome without a prior issue.
@@ -25,7 +33,7 @@ Small, focused pull requests are welcome without a prior issue.
 - **Test a boundary value.** Pick a supported dimension in the [envelope table](docs/specs/parametric_cabin_spec.md#21-cabin-envelope-9-parameters). Try its upper bound in a copy of the [sedan example](configs/vehicles/sedan.json), then try a value just above it. Add a case to [the validation tests](tests/test_cabin_spec.py) for a boundary that lacks coverage.
 - **Check a material reference.** Pick one row in the [material table](docs/specs/material_impedance_spec.md). Trace a value to a primary source and document the measurement conditions, units and citation. Flag uncertain provenance instead of guessing.
 
-Maintainers continue the [current milestone](docs/ROADMAP.md) independently. If you want to work on a larger piece, describe its scope and expected test result in an issue or draft PR so others can coordinate.
+Maintainers continue the [current milestone](docs/ROADMAP.md) independently. When an issue requests a claim, comment on it before opening a draft PR. Include the scope you plan to cover and how you will verify it.
 
 ## Ways to Contribute
 

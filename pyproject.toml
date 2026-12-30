@@ -12,6 +12,12 @@ license = "MIT"
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.14"]
+geometry = [
+    "cadquery>=2.5,<3",
+    "numpy>=1.24",
+    "scipy>=1.10",  # Trimesh uses sparse graphs to count connected components.
+    "trimesh>=4,<5",
+]
 
 [project.urls]
 Repository = "https://github.com/KasenDing/CabinRIR"

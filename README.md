@@ -27,7 +27,7 @@
 
 ## Quickstart
 
-**Available today** — Validate a cabin envelope and calculate its minimum feature size. Mesh generation and RIR simulation are planned. The example runs on Python 3.10+ with no runtime dependencies.
+Validate a cabin envelope with Python 3.10+ and the standard library. The optional geometry package builds a tagged, empty sedan shell on a CPU. Acoustic simulation is planned.
 
 From the repository root, create a virtual environment and run the [synthetic sedan example](configs/vehicles/sedan.json).
 
@@ -53,6 +53,19 @@ print(spec.minimum_feature_size_m(c0=340))  # sound speed in m/s
 ```
 
 See the [input fields and units](docs/specs/parametric_cabin_spec.md) or [run the contributor checks](CONTRIBUTING.md#local-checks).
+
+### Build the empty sedan
+
+Install the optional CAD tools in the same environment. The geometry CI job uses Python 3.12.
+
+```bash
+python -m pip install -e ".[geometry]"
+python -m cabinrir build-shell configs/vehicles/sedan.json
+```
+
+The command checks the mesh and reports the enclosed volume, triangle count, minimum edge and altitude, and area by surface tag. Add `--output sedan.obj` to inspect the grouped mesh locally. The export uses meters and inward normals and requires a new file.
+
+The [example model](docs/specs/parametric_cabin_spec.md#empty-sedan-shell) encloses about 3.54 m³ before fitting seats or interior structures. This is the computed volume of a synthetic shell. It exceeds the indicative sedan range in the design table and has yet to be calibrated to a real vehicle.
 
 ## Background & Vision
 
@@ -126,7 +139,7 @@ The design covers **six passenger vehicle body classes** and a **seven-zone mate
 
 ## Open-Source Building Blocks
 
-The following tools and datasets are candidates for future integration and validation. The current validator uses only the Python standard library.
+The shell builder uses CadQuery, NumPy, SciPy and Trimesh. The validator uses only the Python standard library. Solver and dataset integrations below are planned.
 
 | Layer | Open-Source Foundation | License | Role in CabinRIR |
 | :--- | :--- | :--- | :--- |
@@ -152,7 +165,7 @@ See the [current milestone and acceptance checks](docs/ROADMAP.md#current-milest
 ## Repository Structure
 
 ```text
-src/cabinrir/geometry/   Cabin inputs and validation
+src/cabinrir/geometry/   Cabin inputs, shell generation and mesh checks
 configs/vehicles/        Example JSON configurations
 tests/                   Python API and command-line checks
 docs/specs/              Geometry and material contracts
