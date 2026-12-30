@@ -9,16 +9,17 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 
-def _positive(name: str, value: float) -> float:
+def _positive(name: str, value: float, *, allow_zero: bool = False) -> float:
     """Promote NumPy scalars before computing frequency bounds or squaring c0."""
-    error = f"{name} must be a finite positive number"
+    sign = "nonnegative" if allow_zero else "positive"
+    error = f"{name} must be a finite {sign} number"
     if not isinstance(value, Real) or isinstance(value, bool):
         raise ValueError(error)
     try:
         value = float(value)
     except OverflowError as exc:
         raise ValueError(error) from exc
-    if not isfinite(value) or value <= 0:
+    if not isfinite(value) or value < 0 or (value == 0 and not allow_zero):
         raise ValueError(error)
     return value
 
@@ -84,14 +85,30 @@ class _Boundary(_PositiveParameters, ABC):
         return absorbed / (absorbed + np.abs(z - 1) ** 2)
 
 
+class _EquivalentFluid(_Boundary):
+    thickness: float
+
+    @abstractmethod
+    def _waves(
+        self, f: NDArray[np.float64], air: Air
+    ) -> tuple[NDArray[np.complex128], NDArray[np.complex128]]:
+        """Return characteristic impedance and wavenumber for forward propagation."""
+
+    def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
+        zc, k = self._waves(f, air)
+        return -1j * zc / np.tan(k * self.thickness)
+
+
 @dataclass(frozen=True)
-class MikiModel(_Boundary):
+class MikiModel(_EquivalentFluid):
     """Miki (1990) equivalent fluid on a rigid backing. Requires 0.01 < f / sigma < 1."""
 
     flow_resistivity: float  # Pa·s/m²
     thickness: float  # m
 
-    def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
+    def _waves(
+        self, f: NDArray[np.float64], air: Air
+    ) -> tuple[NDArray[np.complex128], NDArray[np.complex128]]:
         sigma = self.flow_resistivity
         # Dividing f by sigma first can round the first interior frequency to 0.01.
         if not np.all((sigma / 100 < f) & (f < sigma)):
@@ -99,11 +116,11 @@ class MikiModel(_Boundary):
         x = 1000 * (f / sigma)
         zc = air.z0 * (1 + (5.50 - 8.43j) * x**-0.632)
         k = 2 * np.pi * f / air.c0 * (1 + (7.81 - 11.41j) * x**-0.618)
-        return -1j * zc / np.tan(k * self.thickness)
+        return zc, k
 
 
 @dataclass(frozen=True)
-class _JohnsonLayer(_Boundary):
+class _JohnsonLayer(_EquivalentFluid):
     """Rigid-frame layer with Johnson dynamic density and a rigid backing."""
 
     porosity: float
@@ -124,7 +141,9 @@ class _JohnsonLayer(_Boundary):
     def _thermal_tortuosity(self, omega: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
         """Return the frequency-dependent correction for thermal losses."""
 
-    def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
+    def _waves(
+        self, f: NDArray[np.float64], air: Air
+    ) -> tuple[NDArray[np.complex128], NDArray[np.complex128]]:
         omega = 2 * np.pi * f
         sigma = self.flow_resistivity
         # Density and bulk modulus both refer to the total cross section.
@@ -139,7 +158,7 @@ class _JohnsonLayer(_Boundary):
 
         zc = np.sqrt(rho * bulk)
         k = omega * np.sqrt(rho / bulk)
-        return -1j * zc / np.tan(k * self.thickness)
+        return zc, k
 
 
 @dataclass(frozen=True)
@@ -168,6 +187,40 @@ class JCALModel(_JohnsonLayer):
 
 
 PorousLayer = JCALModel | JCAModel | MikiModel
+
+
+@dataclass(frozen=True)
+class PorousStack(_Boundary):
+    """Contiguous equivalent fluids in cabin-to-wall order with an optional rear air gap."""
+
+    layers: tuple[PorousLayer, ...]
+    air_gap: float = 0.0  # m
+
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.layers, tuple)
+            or not self.layers
+            or not all(isinstance(layer, PorousLayer) for layer in self.layers)
+        ):
+            raise ValueError("layers must be a nonempty tuple of MikiModel, JCAModel or JCALModel")
+        object.__setattr__(self, "air_gap", _positive("air_gap", self.air_gap, allow_zero=True))
+
+    def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
+        # Propagate (pressure, Z0 * velocity) from a rigid wall. Keeping both
+        # components avoids divisions at pressure or velocity nodes in the gap.
+        phase = 2 * np.pi * f * self.air_gap / air.c0
+        p, u = np.cos(phase), 1j * np.sin(phase)
+        for layer in reversed(self.layers):
+            zc, k = layer._waves(f, air)
+            z = zc / air.z0
+            # Scale cos(kh) and j sin(kh) by exp(-jkh) to avoid exponential
+            # growth in lossy media. The common scale cancels in the ratio.
+            js = -0.5 * np.expm1(-2j * k * layer.thickness)
+            c = 1 - js
+            p, u = c * p + js * z * u, js * p / z + c * u
+            scale = np.maximum(np.abs(p), np.abs(u))
+            p, u = p / scale, u / scale
+        return air.z0 * (p / u)
 
 
 @dataclass(frozen=True)
