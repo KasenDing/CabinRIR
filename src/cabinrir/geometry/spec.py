@@ -4,6 +4,7 @@ import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import MISSING, asdict, dataclass, fields
+from itertools import pairwise
 from pathlib import Path
 from sys import float_info
 from typing import Any, Literal, get_args
@@ -12,6 +13,7 @@ from .._config import unique_fields
 
 BodyClass = Literal["sedan", "hatchback", "suv", "mpv_3row", "pickup", "coupe"]
 SeatValues = float | tuple[float, ...]
+SEAT_WIDTH_M = 0.36
 
 
 def _check_number(name: str, value: float, unit: str) -> None:
@@ -83,6 +85,7 @@ class InteriorSpec:
     row2_x: float
     row3_x: float | None = None
     seats_per_row: tuple[int, ...] | None = None
+    seat_center_y: tuple[float, ...] | None = None
     seat_fore_aft_offset: SeatValues
     seatback_recline_deg: SeatValues
     headrest_height: float
@@ -97,6 +100,24 @@ class InteriorSpec:
         if self.seats_per_row is not None:
             return self.seats_per_row
         return (2, 3) if self.num_rows == 2 else (2, 3, 3)
+
+    @property
+    def seat_rows_y(self) -> tuple[tuple[float, ...], ...]:
+        """Seat centers in meters, grouped by row in occupant mask order."""
+        rows: list[tuple[float, ...]] = []
+        lane = self.console_width / 2 + SEAT_WIDTH_M / 2 + 0.09
+        start = 0
+        for row, size in enumerate(self.row_sizes):
+            if self.seat_center_y is not None:
+                rows.append(self.seat_center_y[start : start + size])
+            elif size == 1:
+                rows.append((-lane if row == 0 else 0.0,))
+            elif size == 2:
+                rows.append((-lane, lane))
+            else:
+                rows.append((-0.44, 0.0, 0.44))
+            start += size
+        return tuple(rows)
 
     def __post_init__(self) -> None:
         if type(self.num_rows) is not int or self.num_rows not in (2, 3):
@@ -123,6 +144,16 @@ class InteriorSpec:
             _check_range(f"interior.{name}", getattr(self, name), low, high, "m")
         if self.row3_x is not None:
             _check_range("interior.row3_x", self.row3_x, 2.40, 2.85, "m")
+        if self.seat_center_y is not None:
+            if not isinstance(self.seat_center_y, tuple) or len(self.seat_center_y) != sum(
+                self.row_sizes
+            ):
+                raise ValueError("interior.seat_center_y requires one coordinate per seat")
+            for y in self.seat_center_y:
+                _check_number("interior.seat_center_y", y, "m")
+            for row, centers in enumerate(self.seat_rows_y, start=1):
+                if any(left >= right for left, right in pairwise(centers)):
+                    raise ValueError(f"interior.seat_center_y must increase within row {row}")
         for name, values, low, high, unit in (
             ("seat_fore_aft_offset", self.seat_fore_aft_offset, -0.12, 0.12, "m"),
             ("seatback_recline_deg", self.seatback_recline_deg, 18, 32, "deg"),
@@ -132,6 +163,10 @@ class InteriorSpec:
 
     def check_clearance(self, envelope: CabinEnvelope) -> None:
         """Check reference points and actual seat slides against the passenger space."""
+        if self.seat_center_y is not None and any(
+            abs(y) >= envelope.cabin_width_shoulder / 2 for y in self.seat_center_y
+        ):
+            raise ValueError("interior.seat_center_y must lie strictly inside the shoulder width")
         limit = envelope.cabin_length - envelope.cargo_length
         offsets = iter(
             _seat_values("seat_fore_aft_offset", self.seat_fore_aft_offset, sum(self.row_sizes))

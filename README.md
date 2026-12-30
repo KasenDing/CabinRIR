@@ -89,7 +89,7 @@ python -m cabinrir build-shell configs/vehicles/hatchback.json --occupants
 python -m cabinrir build-shell configs/vehicles/sedan.json --occupants
 ```
 
-The synthetic hatchback encloses 3.315 m³ empty, 2.784 m³ with the dashboard and console, and 2.552 m³ with all five seats installed. With `--occupants`, the [configured driver](docs/specs/parametric_cabin_spec.md#seated-occupants) leaves 2.509 m³ of air. These meshes omit footwells, pillars and limbs.
+The synthetic hatchback encloses 3.315 m³ empty, 2.784 m³ with the dashboard and console, and 2.552 m³ with all five seats installed. With `--occupants`, the [configured driver](docs/specs/parametric_cabin_spec.md#seated-occupants) leaves 2.509 m³ of air. These meshes omit footwells, pillars and limbs. To place seats across the cabin independently of console width, set `interior.seat_center_y` in meters. The [crew cab example](docs/context/VEHICLE_CHECKS.md#crew-cab-seat-centers) shows how this affects the reflected paths.
 
 For wave solver development, [export the mesh and point locations to PFFDTD JSON](docs/specs/pffdtd_scene.md) with the same geometry installation. The [CPU point adapter](docs/specs/pffdtd_scene.md#run-omnidirectional-point-batches) runs a 1 kHz burst or a [400–1800 Hz impulse experiment](docs/specs/pffdtd_scene.md#run-a-band-limited-impulse) in a separate PFFDTD environment. It uses the smaller set of omnidirectional endpoints and returns the paths in physical channel order.
 

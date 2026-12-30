@@ -131,6 +131,26 @@ def test_slide_moves_only_requested_seat(index: int) -> None:
         np.testing.assert_allclose(actual, expected, atol=1e-9, rtol=0)
 
 
+def test_pickup_seat_centers_move_only_transversely() -> None:
+    spec = load_cabin_spec(CONFIGS / "vehicles/pickup.json")
+    assert spec.interior is not None
+    original = build_cabin(spec, seats=True)
+    seats = _seat_patches(original, spec.interior)
+    default = (-0.425, 0.425, -0.44, 0, 0.44)
+    centers = (-0.455, 0.455, -0.455, 0, 0.455)
+    layout = replace(spec.interior, seat_center_y=centers)
+    moved = replace(spec, interior=layout)
+    cabin = build_cabin(moved, seats=True)
+    _check_mesh(cabin, moved)
+    assert cabin.report.volume_m3 == pytest.approx(original.report.volume_m3, abs=1e-9)
+    shifted = _seat_patches(cabin, layout)
+    for before, after, y0, y1 in zip(seats, shifted, default, centers, strict=True):
+        assert before.bounds[:, 1].mean() == pytest.approx(y0)
+        np.testing.assert_allclose(
+            after.bounds, before.bounds + [0, y1 - y0, 0], atol=1e-10, rtol=0
+        )
+
+
 def test_recline_and_headrest_height() -> None:
     spec = load_cabin_spec(CONFIGS / "vehicles/suv.json")
     layout = spec.interior
@@ -181,6 +201,9 @@ def test_seat_tag_validation_and_repeatability() -> None:
     [
         # The 60.38 mm dashboard gap falls just below the unrounded 1420 Hz floor.
         ("pickup", {"seat_fore_aft_offset": -0.01962}, "dashboard_trim"),
+        # The center seat is only 40 mm from its left neighbor.
+        ("pickup", {"seat_center_y": (-0.455, 0.455, -0.4, 0, 0.455)}, "seat 3"),
+        ("pickup", {"seat_center_y": (-0.38, 0.455, -0.455, 0, 0.455)}, "dashboard_trim"),
         ("hatchback", {"seats_per_row": (3, 3)}, "dashboard_trim"),
         ("hatchback", {"seat_fore_aft_offset": 0.08}, "carpet"),
         ("coupe", {"headrest_height": 0.28}, "glass_side_rear"),

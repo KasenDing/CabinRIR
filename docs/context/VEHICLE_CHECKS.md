@@ -18,7 +18,9 @@ The relative difference is (preset − published) / published. The first two row
 | --- | ---: | ---: | ---: | ---: |
 | SUV vs Rogue front shoulder room (m) | 1.53 | 1.43764 | 0.09236 | +6.42% |
 | SUV vs Rogue second-row shoulder room (m) | 1.53 | 1.41986 | 0.11014 | +7.76% |
-| Pickup vs GM crew cab H-point spacing (m) | 0.86 | 0.894 | 0.034 | -3.80% |
+| Pickup vs GM crew cab longitudinal H-point spacing (m) | 0.86 | 0.894 | 0.034 | -3.80% |
+| Pickup vs GM front outboard span (m) | 0.85 | 0.91 | 0.06 | -6.59% |
+| Pickup vs GM rear outboard span (m) | 0.88 | 0.91 | 0.03 | -3.30% |
 | MPV rows | 3 | 3 | 0 | +0.00% |
 | MPV seats | 8 | 8 | 0 | +0.00% |
 | MPV built-in speaker channels | 12 | 6 | 6 | +100.00% |
@@ -44,6 +46,35 @@ The [pickup preset](../../configs/vehicles/pickup.json) places the rear hip refe
 - **Preset.** Subtract the [row references](../specs/parametric_cabin_spec.md#22-seats--interior-architecture) before any individual seat slides. Here `row2_x − row1_x` = 1.80 − 0.94 = 0.86 m and all slides are zero. The comparison excludes lateral and vertical displacement. It uses the design H-points, independent of how the cushions deform under load.
 
 If the metric dimensions were rounded to the nearest 0.1 mm, rounding alone contributes at most 0.1 mm to their difference. Seat adjustment, manufacturing tolerance and measurement uncertainty are unknown. [CCSA's 2007 Chevrolet Silverado validation report](https://www.ccsa.gmu.edu/wp-content/uploads/2016/11/2007-chevy-silverado-detailed-validation-v3.pdf#page=2) describes a four-door, short-box crew cab on p. 2. That body description cannot establish the seat settings in the FE model. No FE data entered the comparison. Row spacing alone leaves the [pickup air volume](#synthetic-air-volumes) unverified.
+
+### Crew cab seat centers
+
+The same GM manual shows the outboard H-points 455.0 mm on either side of the centerline, 910.0 mm apart. See the two lower A95 and AN3 views on [printed p. 39, ANC32358.3](https://www.gmupfitter.com/wp-content/uploads/2021/05/2007_LD_LDPickups.pdf#page=43) and the lower A68 crew cab view on [printed p. 40, ANC32358.4](https://www.gmupfitter.com/wp-content/uploads/2021/05/2007_LD_LDPickups.pdf#page=44). The upper rear-seat views are for cab 53. Compare the metric spans directly. Rounding to the nearest 0.1 mm would contribute at most 0.05 mm to each quoted span. The drawing gives no measurement uncertainty.
+
+Assume each H-point lies on its seat's lateral centerline. The generic pickup gives 850 mm in front and 880 mm at the rear. Its two-seat rule reaches only 860 mm at the largest supported console width. To change the spans alone, supply [absolute Y coordinates](../specs/parametric_cabin_spec.md#individual-seats) in meters. The following experiment leaves the longitudinal discrepancy, seat shape, shell and fixed array untouched.
+
+```sh
+python -m pip install -e ".[geometry,calibration,rir]"
+out=$(mktemp -d)
+python - <<'PY' > "$out/crew.json"
+import json
+from cabinrir.geometry import load_cabin_spec
+
+data = load_cabin_spec("configs/vehicles/pickup.json").to_dict()
+data["interior"]["seat_center_y"] = [-0.455, 0.455, -0.455, 0, 0.455]
+print(json.dumps(data))
+PY
+python -m cabinrir build-shell "$out/crew.json" --occupants
+for cabin in configs/vehicles/pickup.json "$out/crew.json"; do
+    for order in 1 2; do
+        python -m cabinrir simulate-early "$cabin" --occupants --seed 19 --max-order "$order" \
+            --materials configs/materials/illustrative_cabin.json \
+            --output "$out/$(basename "$cabin")-$order.h5"
+    done
+done
+```
+
+Both occupied meshes enclose 3.1834 m³. In the [early array experiment](../../README.md#simulate-the-configured-array) at 16 kHz, both have 16 direct paths among 24 pairs. At first order the generic pickup has a path for every pair. With wider spacing, speakers 1 and 2 each have no path to microphones 3 and 4. Second order adds 2, 1, 1 and 2 paths to these four pairs in speaker-major order. A silent first-order channel therefore depends on the modeling choices. This simulation checks sensitivity to position. The drawings provide no acoustic measurement, trim validation or independent volume reference.
 
 ### In-Car McVAMPIRE channel mapping
 

@@ -5,12 +5,11 @@ from math import atan, ceil, cos, degrees, dist, isclose, radians, sin, tan
 import cadquery as cq
 
 from .occupants import occupied_seat
-from .spec import CabinEnvelope, InteriorSpec, OccupantSpec, _seat_values
+from .spec import SEAT_WIDTH_M, CabinEnvelope, InteriorSpec, OccupantSpec, _seat_values
 
 # Distances from the shifted row reference, in meters.
 _FRONT = -0.22
 _REAR = 0.10
-_WIDTH = 0.36
 _BACK_DEPTH = 0.12
 
 
@@ -32,15 +31,15 @@ def _seat(
         (back, cushion),
         (_FRONT, cushion),
     ]
-    side = cq.Wire.makePolygon([(x + u, y - _WIDTH / 2, z) for u, z in profile], close=True)
-    seat = cq.Solid.extrudeLinear(side, [], (0, _WIDTH, 0))
+    side = cq.Wire.makePolygon([(x + u, y - SEAT_WIDTH_M / 2, z) for u, z in profile], close=True)
+    seat = cq.Solid.extrudeLinear(side, [], (0, SEAT_WIDTH_M, 0))
     head = cq.Solid.makeBox(
-        _BACK_DEPTH, _WIDTH / 2, headrest, (x + back + offset, y - _WIDTH / 4, top)
+        _BACK_DEPTH, SEAT_WIDTH_M / 2, headrest, (x + back + offset, y - SEAT_WIDTH_M / 4, top)
     )
 
     mount = (
         cq.Workplane("XY", origin=(x + (_FRONT + _REAR) / 2, y, base))
-        .rect(_REAR - _FRONT, _WIDTH)
+        .rect(_REAR - _FRONT, SEAT_WIDTH_M)
         .extrude(-base, taper=degrees(atan(0.08 / base)))
         .val()
     )
@@ -75,20 +74,13 @@ def _seat_solids(
     seats = []
     surfaces = []
     cushion = 0.22 * env.cabin_height
-    lane = layout.console_width / 2 + _WIDTH / 2 + 0.09
-    for row, size in enumerate(layout.row_sizes, start=1):
+    for row, centers in enumerate(layout.seat_rows_y, start=1):
         reference = getattr(layout, f"row{row}_x")
         rise = _back_rise(env, reference, sill)
         if rise < floor:
             raise ValueError(
                 f"row {row} has insufficient space for a backrest under the rear glass"
             )
-        if size == 1:
-            centers = (-lane if row == 1 else 0.0,)
-        elif size == 2:
-            centers = (-lane, lane)
-        else:
-            centers = (-0.44, 0.0, 0.44)
         for y in centers:
             x = reference + next(slides)
             angle = next(angles)
