@@ -1,5 +1,6 @@
 """Render a configured array through the CLI and inspect the saved physical channels."""
 
+import json
 import sys
 from pathlib import Path
 
@@ -95,3 +96,22 @@ def test_invalid_materials_report_the_profile_before_writing(
     message = capsys.readouterr().err
     assert error.value.code == 2 and not output.exists()
     assert profile.name in message and "surfaces" in message and "Traceback" not in message
+
+
+def test_reflection_overflow_leaves_no_output(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    data = json.loads(PROFILE.read_text(encoding="utf-8"))
+    # Finite on input, but squaring this length overflows in the JCA model.
+    surfaces = data["surfaces"]
+    surfaces["headliner"]["model"] = dict(surfaces["carpet"]["model"], thermal_length=1e160)
+    profile = tmp_path / "extreme.json"
+    profile.write_text(json.dumps(data), encoding="utf-8")
+    output = tmp_path / "array.h5"
+    with pytest.raises(SystemExit) as error:
+        _simulate(monkeypatch, output, profile=profile)
+    message = capsys.readouterr().err
+    assert error.value.code == 2 and not output.exists()
+    assert (
+        profile.name in message and "calculation failed" in message and "Traceback" not in message
+    )

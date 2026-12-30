@@ -71,6 +71,8 @@ def _simulate_early(spec: CabinSpec, args: argparse.Namespace) -> None:
         raise ValueError(
             f'{exc}. Install with python -m pip install -e ".[geometry,rendering]"'
         ) from exc
+    except ArithmeticError as exc:
+        raise ValueError(f"early response calculation failed with {args.materials}: {exc}") from exc
     save_hdf5(args.output, tensor)
 
     meta = tensor.metadata
