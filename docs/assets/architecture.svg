@@ -1,209 +1,207 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1140 650" width="1140" height="650" role="img" aria-label="CabinRIR hybrid architecture and frequency-domain operating regimes">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1140 628" width="1140" height="628" role="img" aria-label="CabinRIR hybrid architecture and frequency-domain operating regimes">
 <defs>
-  <marker id="arr-navy" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#162D4C"/></marker>
-  <marker id="arr-burg" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#9E2A2B"/></marker>
-  <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/></marker>
-  <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E"/></marker>
-  <clipPath id="fdtd-clip"><rect x="334" y="122" width="212" height="58"/></clipPath>
+  <marker id="arr-navy" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.2 L 10 5 L 0 8.8 z" fill="#162D4C"/></marker>
+  <marker id="arr-burg" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.2 L 10 5 L 0 8.8 z" fill="#9E2A2B"/></marker>
+  <marker id="arr-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1.2 L 10 5 L 0 8.8 z" fill="#475569"/></marker>
+  <clipPath id="fdtd-clip"><rect x="330" y="114" width="212" height="56"/></clipPath>
 </defs>
-<rect width="1140" height="650" fill="#FFFFFF"/>
+<rect width="1140" height="628" fill="#FFFFFF"/>
 <g font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif">
-<text x="20" y="30" font-size="17" font-weight="800" fill="#0F172A">a</text>
-<text x="42" y="30" font-size="14.5" font-weight="700" fill="#162D4C">Hybrid Parametric Automotive Cabin RIR Architecture</text>
-<rect x="20" y="44" width="244" height="292" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.1" stroke-dasharray="5,4"/>
-<text x="32" y="63" font-size="10" font-weight="700" letter-spacing="0.5" fill="#64748B">STAGE 1 · SCENE &amp; PHYSICS</text>
-<rect x="296" y="44" width="498" height="292" rx="10" fill="#F1F5FA" stroke="#C6D6EA" stroke-width="1.1" stroke-dasharray="5,4"/>
-<text x="308" y="63" font-size="10" font-weight="700" letter-spacing="0.5" fill="#2B4C7E">STAGE 2 · HYBRID ACOUSTIC SOLVER</text>
-<rect x="826" y="44" width="294" height="292" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.1" stroke-dasharray="5,4"/>
-<text x="838" y="63" font-size="10" font-weight="700" letter-spacing="0.5" fill="#64748B">STAGE 3 · RENDERING &amp; ML OUTPUT</text>
-<rect x="34" y="76" width="216" height="114" rx="8" fill="#FFFFFF" stroke="#162D4C" stroke-width="1.6"/>
-<text x="142" y="96" font-size="11.8" font-weight="700" fill="#162D4C" text-anchor="middle">Parametric Cabin Geometry</text>
-<text x="142" y="112" font-size="9.5" fill="#475569" text-anchor="middle">CadQuery · 30 params · 6 body classes</text>
-<polygon points="62,176 98,128 176,126 218,158 214,176" fill="#E8EFF7" stroke="#162D4C" stroke-width="1.3"/>
-<line x1="62" y1="176" x2="98" y2="128" stroke="#0F766E" stroke-width="2.5"/>
-<line x1="98" y1="128" x2="176" y2="126" stroke="#B45309" stroke-width="2.2"/>
-<polygon points="64,175 94,175 98,155 76,155" fill="#475569" fill-opacity="0.65"/>
-<rect x="118" y="164" width="26" height="9" rx="2" fill="#2B4C7E"/>
-<polygon points="136,166 146,166 155,142 145,142" fill="#2B4C7E"/>
-<circle cx="152" cy="136" r="5.5" fill="#162D4C"/>
-<rect x="166" y="164" width="26" height="9" rx="2" fill="#2B4C7E"/>
-<polygon points="184,166 194,166 203,142 193,142" fill="#2B4C7E"/>
-<circle cx="200" cy="136" r="5.5" fill="#162D4C"/>
-<rect x="34" y="212" width="216" height="112" rx="8" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.6"/>
-<text x="142" y="232" font-size="11.8" font-weight="700" fill="#0F766E" text-anchor="middle">Causal Surface Impedance</text>
-<text x="142" y="248" font-size="9.5" fill="#475569" text-anchor="middle">7 zones · Miki / JCA · complex <tspan font-style="italic">Z</tspan><tspan dy="2" font-size="7.2">n</tspan><tspan dy="-2">(f)</tspan></text>
-<polyline points="62,258 62,312 222,312" fill="none" stroke="#475569" stroke-width="1.0"/>
-<path d="M 62 306 Q 112 280 154 270 T 220 264" fill="none" stroke="#0F766E" stroke-width="2.0"/>
-<path d="M 62 308 Q 116 266 146 280 T 220 296" fill="none" stroke="#B45309" stroke-width="1.7" stroke-dasharray="4,2"/>
-<line x1="62" y1="309" x2="220" y2="309" stroke="#475569" stroke-width="1.2" stroke-dasharray="2,2"/>
-<text x="220" y="260" font-size="8.8" font-weight="700" fill="#0F766E" text-anchor="end">Fabric</text>
-<text x="220" y="289" font-size="8.8" font-weight="700" fill="#B45309" text-anchor="end">Leather</text>
-<text x="220" y="306" font-size="8.5" fill="#475569" text-anchor="end">Glass</text>
-<rect x="312" y="76" width="256" height="114" rx="8" fill="#FFFFFF" stroke="#162D4C" stroke-width="1.7"/>
-<text x="440" y="96" font-size="11.8" font-weight="700" fill="#162D4C" text-anchor="middle">Low/Mid-Freq Wave Solver</text>
-<text x="440" y="112" font-size="9.5" fill="#475569" text-anchor="middle">GPU FDTD (PFFDTD) · 20 Hz – <tspan font-style="italic">f</tspan><tspan dy="2" font-size="7.2">c</tspan></text>
-<rect x="334" y="122" width="212" height="58" fill="#FAFBFD" stroke="#DCE5F2" stroke-width="0.9"/>
-<line x1="360" y1="122" x2="360" y2="180" stroke="#E5ECF6" stroke-width="0.7"/>
-<line x1="386" y1="122" x2="386" y2="180" stroke="#E5ECF6" stroke-width="0.7"/>
-<line x1="412" y1="122" x2="412" y2="180" stroke="#E5ECF6" stroke-width="0.7"/>
-<line x1="438" y1="122" x2="438" y2="180" stroke="#E5ECF6" stroke-width="0.7"/>
-<line x1="464" y1="122" x2="464" y2="180" stroke="#E5ECF6" stroke-width="0.7"/>
-<line x1="490" y1="122" x2="490" y2="180" stroke="#E5ECF6" stroke-width="0.7"/>
-<line x1="516" y1="122" x2="516" y2="180" stroke="#E5ECF6" stroke-width="0.7"/>
-<line x1="334" y1="137" x2="546" y2="137" stroke="#E5ECF6" stroke-width="0.7"/>
-<line x1="334" y1="151" x2="546" y2="151" stroke="#E5ECF6" stroke-width="0.7"/>
-<line x1="334" y1="165" x2="546" y2="165" stroke="#E5ECF6" stroke-width="0.7"/>
+<text x="20" y="28" font-size="16" font-weight="800" fill="#0F172A">a</text>
+<text x="40" y="28" font-size="14" font-weight="700" fill="#162D4C">Hybrid Parametric Automotive Cabin RIR Architecture</text>
+<text x="24" y="54" font-size="9.5" font-weight="700" letter-spacing="0.9" fill="#94A3B8">01  SCENE &amp; PHYSICS</text>
+<line x1="24" y1="60" x2="246" y2="60" stroke="#E2E8F0" stroke-width="1"/>
+<text x="308" y="54" font-size="9.5" font-weight="700" letter-spacing="0.9" fill="#3B5B82">02  HYBRID ACOUSTIC SOLVER</text>
+<line x1="308" y1="60" x2="774" y2="60" stroke="#E2E8F0" stroke-width="1"/>
+<text x="836" y="54" font-size="9.5" font-weight="700" letter-spacing="0.9" fill="#94A3B8">03  RENDERING &amp; OUTPUT</text>
+<line x1="836" y1="60" x2="1116" y2="60" stroke="#E2E8F0" stroke-width="1"/>
+<rect x="24" y="70" width="222" height="110" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.0"/>
+<line x1="34" y1="70.8" x2="236" y2="70.8" stroke="#162D4C" stroke-width="2.4" stroke-linecap="round"/>
+<text x="135" y="90" font-size="11.5" font-weight="700" fill="#162D4C" text-anchor="middle">Parametric Cabin Geometry</text>
+<text x="135" y="105" font-size="9.2" fill="#475569" text-anchor="middle">CadQuery · 30 params · 6 body classes</text>
+<polygon points="58,166 92,120 172,118 212,148 208,166" fill="#F8FAFC" stroke="#162D4C" stroke-width="1.2"/>
+<line x1="58" y1="166" x2="92" y2="120" stroke="#162D4C" stroke-width="2.0"/>
+<polygon points="60,165 88,165 92,147 72,147" fill="#CBD5E1"/>
+<rect x="114" y="155" width="24" height="8" rx="1.5" fill="#3B5B82"/>
+<polygon points="131,157 140,157 148,134 139,134" fill="#3B5B82"/>
+<circle cx="145" cy="129" r="4.8" fill="#162D4C"/>
+<rect x="160" y="155" width="24" height="8" rx="1.5" fill="#3B5B82"/>
+<polygon points="177,157 186,157 194,134 185,134" fill="#3B5B82"/>
+<circle cx="191" cy="129" r="4.8" fill="#162D4C"/>
+<rect x="24" y="200" width="222" height="110" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.0"/>
+<line x1="34" y1="200.8" x2="236" y2="200.8" stroke="#3B5B82" stroke-width="2.4" stroke-linecap="round"/>
+<text x="135" y="220" font-size="11.5" font-weight="700" fill="#162D4C" text-anchor="middle">Causal Surface Impedance</text>
+<text x="135" y="235" font-size="9.2" fill="#475569" text-anchor="middle">7 zones · Miki / JCA · complex <tspan font-style="italic">Z</tspan><tspan dy="2" font-size="7">n</tspan><tspan dy="-2">(f)</tspan></text>
+<polyline points="54,246 54,298 216,298" fill="none" stroke="#CBD5E1" stroke-width="1.0"/>
+<path d="M 54 292 Q 104 268 148 258 T 214 252" fill="none" stroke="#162D4C" stroke-width="1.8"/>
+<path d="M 54 294 Q 108 254 140 268 T 214 282" fill="none" stroke="#9E2A2B" stroke-width="1.5" stroke-dasharray="4,2.5"/>
+<line x1="54" y1="295" x2="214" y2="295" stroke="#94A3B8" stroke-width="1.1" stroke-dasharray="2,2"/>
+<text x="214" y="248" font-size="8.4" font-weight="600" fill="#162D4C" text-anchor="end">Fabric</text>
+<text x="214" y="276" font-size="8.4" font-weight="600" fill="#9E2A2B" text-anchor="end">Leather</text>
+<text x="214" y="292" font-size="8.2" fill="#94A3B8" text-anchor="end">Glass</text>
+<rect x="308" y="70" width="256" height="110" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.0"/>
+<line x1="318" y1="70.8" x2="554" y2="70.8" stroke="#162D4C" stroke-width="2.4" stroke-linecap="round"/>
+<text x="436" y="90" font-size="11.5" font-weight="700" fill="#162D4C" text-anchor="middle">Low/Mid-Freq Wave Solver</text>
+<text x="436" y="105" font-size="9.2" fill="#475569" text-anchor="middle">GPU FDTD (PFFDTD) · 20 Hz – <tspan font-style="italic">f</tspan><tspan dy="2" font-size="7">c</tspan></text>
+<rect x="330" y="114" width="212" height="56" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="0.9"/>
+<line x1="365" y1="114" x2="365" y2="170" stroke="#E2E8F0" stroke-width="0.7"/>
+<line x1="400" y1="114" x2="400" y2="170" stroke="#E2E8F0" stroke-width="0.7"/>
+<line x1="435" y1="114" x2="435" y2="170" stroke="#E2E8F0" stroke-width="0.7"/>
+<line x1="470" y1="114" x2="470" y2="170" stroke="#E2E8F0" stroke-width="0.7"/>
+<line x1="505" y1="114" x2="505" y2="170" stroke="#E2E8F0" stroke-width="0.7"/>
+<line x1="330" y1="142" x2="542" y2="142" stroke="#E2E8F0" stroke-width="0.7"/>
 <g clip-path="url(#fdtd-clip)">
-<circle cx="356" cy="151" r="4" fill="#162D4C"/>
-<path d="M 364.4 132.8 A 20 20 0 0 1 364.4 169.2" fill="none" stroke="#2B4C7E" stroke-width="1.5"/>
-<path d="M 372.8 114.6 A 40 40 0 0 1 372.8 187.4" fill="none" stroke="#2B4C7E" stroke-width="1.5"/>
-<path d="M 381.2 96.4 A 60 60 0 0 1 381.2 205.6" fill="none" stroke="#2B4C7E" stroke-width="1.5"/>
-<path d="M 389.6 78.2 A 80 80 0 0 1 389.6 223.8" fill="none" stroke="#2B4C7E" stroke-width="1.5"/>
-<rect x="446" y="138" width="20" height="40" fill="#162D4C" fill-opacity="0.92"/>
-<path d="M 468.9 122.3 A 16 16 0 0 1 481.4 142.5" fill="none" stroke="#0F766E" stroke-width="1.45" stroke-dasharray="4,3"/>
-<path d="M 472.1 104.7 A 34 34 0 0 1 498.6 147.5" fill="none" stroke="#0F766E" stroke-width="1.45" stroke-dasharray="4,3"/>
-<path d="M 475.4 87.0 A 52 52 0 0 1 515.9 152.6" fill="none" stroke="#0F766E" stroke-width="1.45" stroke-dasharray="4,3"/>
+<circle cx="352" cy="142" r="3.5" fill="#162D4C"/>
+<path d="M 361.2 122.0 A 22 22 0 0 1 361.2 162.0" fill="none" stroke="#162D4C" stroke-width="1.35" stroke-opacity="0.8"/>
+<path d="M 370.5 102.0 A 44 44 0 0 1 370.5 182.0" fill="none" stroke="#162D4C" stroke-width="1.35" stroke-opacity="0.8"/>
+<path d="M 379.7 81.9 A 66 66 0 0 1 379.7 202.1" fill="none" stroke="#162D4C" stroke-width="1.35" stroke-opacity="0.8"/>
+<rect x="444" y="130" width="18" height="38" fill="#162D4C" fill-opacity="0.9"/>
+<path d="M 464.9 114.3 A 16 16 0 0 1 477.4 134.5" fill="none" stroke="#3B5B82" stroke-width="1.35" stroke-dasharray="4,3"/>
+<path d="M 468.1 96.7 A 34 34 0 0 1 494.6 139.5" fill="none" stroke="#3B5B82" stroke-width="1.35" stroke-dasharray="4,3"/>
+<path d="M 471.4 79.0 A 52 52 0 0 1 511.9 144.6" fill="none" stroke="#3B5B82" stroke-width="1.35" stroke-dasharray="4,3"/>
 </g>
-<rect x="312" y="212" width="256" height="112" rx="8" fill="#FFFFFF" stroke="#9E2A2B" stroke-width="1.7"/>
-<text x="440" y="232" font-size="11.8" font-weight="700" fill="#9E2A2B" text-anchor="middle">High-Freq Ray Tracing</text>
-<text x="440" y="248" font-size="9.5" fill="#475569" text-anchor="middle">AcoustiX / pyroomacoustics · &gt; <tspan font-style="italic">f</tspan><tspan dy="2" font-size="7.2">c</tspan></text>
-<line x1="334" y1="262" x2="546" y2="262" stroke="#475569" stroke-width="1.3"/>
-<line x1="334" y1="312" x2="546" y2="312" stroke="#475569" stroke-width="1.3"/>
-<polyline points="354,294 522,274" fill="none" stroke="#9E2A2B" stroke-width="1.4"/>
-<polyline points="354,294 428,262 522,274" fill="none" stroke="#9E2A2B" stroke-width="1.3" stroke-dasharray="5,3"/>
-<polyline points="354,294 414,312 478,262 522,274" fill="none" stroke="#C86D6E" stroke-width="1.1" stroke-dasharray="2,2"/>
-<circle cx="354" cy="294" r="4" fill="#9E2A2B"/>
-<circle cx="522" cy="274" r="4" fill="#162D4C"/>
-<circle cx="428" cy="262" r="3" fill="#B45309"/>
-<circle cx="414" cy="312" r="3" fill="#B45309"/>
-<circle cx="478" cy="262" r="3" fill="#B45309"/>
-<rect x="610" y="132" width="168" height="136" rx="8" fill="#FEF7EC" stroke="#B45309" stroke-width="1.7"/>
-<text x="694" y="154" font-size="11.5" font-weight="700" fill="#B45309" text-anchor="middle">Crossover &amp;</text>
-<text x="694" y="170" font-size="11.5" font-weight="700" fill="#B45309" text-anchor="middle">Delay Alignment</text>
-<text x="694" y="186" font-size="9.2" fill="#475569" text-anchor="middle">Linear-phase · sub-voxel sync</text>
-<line x1="632" y1="252" x2="756" y2="252" stroke="#475569" stroke-width="1.0"/>
-<line x1="694" y1="200" x2="694" y2="252" stroke="#B45309" stroke-width="1.2" stroke-dasharray="4,3"/>
-<path d="M 634 206 C 674 206 680 208 694 228 C 708 248 714 250 754 250" fill="none" stroke="#162D4C" stroke-width="2.0"/>
-<path d="M 634 250 C 674 250 680 248 694 228 C 708 208 714 206 754 206" fill="none" stroke="#9E2A2B" stroke-width="2.0"/>
-<text x="720" y="232" font-size="9.8" font-weight="700" fill="#B45309"><tspan font-style="italic">f</tspan><tspan dy="2" font-size="7.2">c</tspan></text>
-<rect x="842" y="76" width="262" height="114" rx="8" fill="#FFFFFF" stroke="#162D4C" stroke-width="1.6"/>
-<text x="973" y="96" font-size="11.8" font-weight="700" fill="#162D4C" text-anchor="middle">Reciprocity &amp; Multi-Device</text>
-<text x="973" y="112" font-size="9.5" fill="#475569" text-anchor="middle">h(s→r) = h(r→s) · SOFA directivity</text>
-<rect x="854" y="126" width="74" height="50" rx="6" fill="#F1F5FA" stroke="#162D4C" stroke-width="1.1"/>
-<text x="891" y="147" font-size="9.4" font-weight="700" fill="#162D4C" text-anchor="middle">4–16</text>
-<text x="891" y="162" font-size="9.4" font-weight="700" fill="#162D4C" text-anchor="middle">Speakers</text>
-<rect x="936" y="126" width="74" height="50" rx="6" fill="#EEF8F6" stroke="#0F766E" stroke-width="1.1"/>
-<text x="973" y="147" font-size="9.4" font-weight="700" fill="#0F766E" text-anchor="middle">2–14</text>
-<text x="973" y="162" font-size="9.4" font-weight="700" fill="#0F766E" text-anchor="middle">Mic Array</text>
-<rect x="1018" y="126" width="74" height="50" rx="6" fill="#FBF2F2" stroke="#9E2A2B" stroke-width="1.1"/>
-<text x="1055" y="147" font-size="9.4" font-weight="700" fill="#9E2A2B" text-anchor="middle">Phones &amp;</text>
-<text x="1055" y="162" font-size="9.4" font-weight="700" fill="#9E2A2B" text-anchor="middle">Talkers</text>
-<rect x="842" y="212" width="262" height="112" rx="8" fill="#FFFFFF" stroke="#2B4C7E" stroke-width="1.6"/>
-<text x="973" y="232" font-size="11.8" font-weight="700" fill="#162D4C" text-anchor="middle">RIRTensor &amp; ML Suite</text>
-<text x="973" y="248" font-size="9.4" fill="#475569" text-anchor="middle">HDF5 / SOFA · Speaker NL + Road Noise</text>
-<line x1="862" y1="286" x2="1084" y2="286" stroke="#CBD5E1" stroke-width="0.9"/>
-<polyline points="862.0,284.2 866.4,291.7 870.7,282.3 875.1,281.8 879.4,263.0 883.8,290.8 888.1,285.6 892.5,287.0 896.8,300.4 901.2,288.1 905.5,284.0 909.9,284.4 914.2,285.9 918.6,275.4 922.9,285.3 927.3,287.2 931.6,285.5 936.0,287.1 940.4,293.7 944.7,286.0 949.1,286.2 953.4,286.5 957.8,285.2 962.1,286.1 966.5,286.2 970.8,286.2 975.2,285.8 979.5,285.8 983.9,285.8 988.2,285.8 992.6,285.3 996.9,286.1 1001.3,286.1 1005.6,286.2 1010.0,285.9 1014.4,285.8 1018.7,286.0 1023.1,286.1 1027.4,286.1 1031.8,285.9 1036.1,285.9 1040.5,285.9 1044.8,286.1 1049.2,286.0 1053.5,286.0 1057.9,286.0 1062.2,285.9 1066.6,286.0 1070.9,286.0 1075.3,286.0 1079.6,286.0 1084.0,286.0" fill="none" stroke="#162D4C" stroke-width="1.35"/>
-<rect x="268" y="356" width="566" height="48" rx="8" fill="#EEF8F6" stroke="#0F766E" stroke-width="1.5"/>
-<text x="551" y="375" font-size="10.2" font-weight="700" fill="#0F766E" text-anchor="middle">STAGE 4 · REAL-VEHICLE CALIBRATION &amp; VALIDATION ANCHORS</text>
-<text x="551" y="393" font-size="9.5" fill="#0F172A" text-anchor="middle">In-Car McVAMPIRE (14 mics, 6 speakers)  ·  CCSA FE Anchors  ·  T60 / EDT / C50 &amp; AEC ERLE</text>
-<polyline points="250,133 280,133 280,268 250,268" fill="none" stroke="#162D4C" stroke-width="1.6"/>
-<circle cx="280" cy="133" r="3.8" fill="#162D4C"/>
-<circle cx="280" cy="268" r="3.8" fill="#0F766E"/>
-<line x1="280" y1="133" x2="310" y2="133" stroke="#162D4C" stroke-width="1.8" marker-end="url(#arr-navy)"/>
-<line x1="280" y1="268" x2="310" y2="268" stroke="#9E2A2B" stroke-width="1.8" marker-end="url(#arr-burg)"/>
-<polyline points="568,133 589,133 589,174 608,174" fill="none" stroke="#162D4C" stroke-width="1.8" marker-end="url(#arr-navy)"/>
-<polyline points="568,268 589,268 589,226 608,226" fill="none" stroke="#9E2A2B" stroke-width="1.8" marker-end="url(#arr-burg)"/>
-<polyline points="778,200 808,200 808,133 840,133" fill="none" stroke="#B45309" stroke-width="1.9" marker-end="url(#arr-amber)"/>
-<line x1="973" y1="190" x2="973" y2="210" stroke="#162D4C" stroke-width="1.8" marker-end="url(#arr-navy)"/>
-<polyline points="973,324 973,380 836,380" fill="none" stroke="#0F766E" stroke-width="1.6" stroke-dasharray="6,4" marker-end="url(#arr-teal)"/>
-<polyline points="268,380 142,380 142,326" fill="none" stroke="#0F766E" stroke-width="1.6" stroke-dasharray="6,4" marker-end="url(#arr-teal)"/>
-<text x="206" y="372" font-size="9.2" font-style="italic" fill="#0F766E" text-anchor="middle">Inverse impedance fit</text>
-<line x1="20" y1="422" x2="1120" y2="422" stroke="#CBD5E1" stroke-width="1.0"/>
-<text x="20" y="446" font-size="17" font-weight="800" fill="#0F172A">b</text>
-<text x="42" y="446" font-size="13.5" font-weight="700" fill="#162D4C">Frequency-Domain Partition &amp; Wave-Solver Cutoff</text>
-<rect x="76.0" y="462.0" width="214.2" height="138.0" fill="#DCE7F5" fill-opacity="0.62"/>
-<rect x="290.2" y="462.0" width="135.8" height="138.0" fill="#EEF4FB" fill-opacity="0.68"/>
-<rect x="426.0" y="462.0" width="158.0" height="138.0" fill="#FBF2F2" fill-opacity="0.60"/>
-<line x1="76.0" y1="531.0" x2="584.0" y2="531.0" stroke="#E2E8F0" stroke-width="0.9"/>
-<line x1="76.0" y1="462.0" x2="584.0" y2="462.0" stroke="#E2E8F0" stroke-width="0.9"/>
-<line x1="290.2" y1="462.0" x2="290.2" y2="600.0" stroke="#2B4C7E" stroke-width="1.4" stroke-dasharray="5,3"/>
-<line x1="426.0" y1="462.0" x2="426.0" y2="600.0" stroke="#B45309" stroke-width="1.6" stroke-dasharray="5,3"/>
-<polyline points="76.0,462.0 82.4,462.0 88.9,462.0 95.3,462.0 101.7,462.0 108.2,462.0 114.6,462.0 121.0,462.0 127.4,462.0 133.9,462.0 140.3,462.0 146.7,462.0 153.2,462.0 159.6,462.0 166.0,462.0 172.5,462.0 178.9,462.0 185.3,462.0 191.7,462.0 198.2,462.0 204.6,462.0 211.0,462.0 217.5,462.0 223.9,462.0 230.3,462.0 236.8,462.0 243.2,462.0 249.6,462.0 256.1,462.0 262.5,462.0 268.9,462.0 275.3,462.0 281.8,462.1 288.2,462.1 294.6,462.1 301.1,462.2 307.5,462.3 313.9,462.4 320.4,462.5 326.8,462.7 333.2,463.0 339.6,463.5 346.1,464.0 352.5,464.8 358.9,465.9 365.4,467.5 371.8,469.5 378.2,472.3 384.7,476.1 391.1,481.0 397.5,487.2 403.9,495.0 410.4,504.2 416.8,514.7 423.2,526.0 429.7,537.7 436.1,549.0 442.5,559.3 449.0,568.3 455.4,575.8 461.8,581.8 468.3,586.5 474.7,590.1 481.1,592.8 487.5,594.8 494.0,596.3 500.4,597.3 506.8,598.1 513.3,598.6 519.7,599.0 526.1,599.3 532.6,599.5 539.0,599.6 545.4,599.7 551.8,599.8 558.3,599.9 564.7,599.9 571.1,599.9 577.6,600.0 584.0,600.0" fill="none" stroke="#162D4C" stroke-width="2.4"/>
-<polyline points="76.0,600.0 82.4,600.0 88.9,600.0 95.3,600.0 101.7,600.0 108.2,600.0 114.6,600.0 121.0,600.0 127.4,600.0 133.9,600.0 140.3,600.0 146.7,600.0 153.2,600.0 159.6,600.0 166.0,600.0 172.5,600.0 178.9,600.0 185.3,600.0 191.7,600.0 198.2,600.0 204.6,600.0 211.0,600.0 217.5,600.0 223.9,600.0 230.3,600.0 236.8,600.0 243.2,600.0 249.6,600.0 256.1,600.0 262.5,600.0 268.9,600.0 275.3,600.0 281.8,599.9 288.2,599.9 294.6,599.9 301.1,599.8 307.5,599.7 313.9,599.6 320.4,599.5 326.8,599.3 333.2,599.0 339.6,598.5 346.1,598.0 352.5,597.2 358.9,596.1 365.4,594.5 371.8,592.5 378.2,589.7 384.7,585.9 391.1,581.0 397.5,574.8 403.9,567.0 410.4,557.8 416.8,547.3 423.2,536.0 429.7,524.3 436.1,513.0 442.5,502.7 449.0,493.7 455.4,486.2 461.8,480.2 468.3,475.5 474.7,471.9 481.1,469.2 487.5,467.2 494.0,465.7 500.4,464.7 506.8,463.9 513.3,463.4 519.7,463.0 526.1,462.7 532.6,462.5 539.0,462.4 545.4,462.3 551.8,462.2 558.3,462.1 564.7,462.1 571.1,462.1 577.6,462.0 584.0,462.0" fill="none" stroke="#9E2A2B" stroke-width="2.4"/>
-<text x="181.4" y="562" font-size="10.2" font-weight="700" fill="#162D4C" text-anchor="middle">Modal Regime</text>
-<text x="181.4" y="576" font-size="9.6" font-weight="700" fill="#162D4C" text-anchor="middle">(&lt; <tspan font-style="italic">f</tspan><tspan dy="2" font-size="7.2">s</tspan><tspan dy="-2">)</tspan></text>
-<text x="351.4" y="562" font-size="10.2" font-weight="700" fill="#2B4C7E" text-anchor="middle">Wave Diffraction</text>
-<text x="351.4" y="576" font-size="9.6" font-weight="700" fill="#2B4C7E" text-anchor="middle">(Seats &amp; Heads)</text>
-<text x="515.5" y="562" font-size="10.2" font-weight="700" fill="#9E2A2B" text-anchor="middle">Specular / Diffuse</text>
-<text x="515.5" y="576" font-size="9.6" font-weight="700" fill="#9E2A2B" text-anchor="middle">Ray Tracing</text>
-<text x="297.2" y="486" font-size="10" fill="#2B4C7E"><tspan font-style="italic">f</tspan><tspan dy="2" font-size="7.4">s</tspan><tspan dy="-2"> ≈ 335 Hz</tspan></text>
-<text x="434.0" y="534" font-size="10.2" font-weight="700" fill="#B45309"><tspan font-style="italic">f</tspan><tspan dy="2" font-size="7.4">c</tspan><tspan dy="-2"> = 2.0 kHz</tspan></text>
-<polyline points="76.0,462.0 76.0,600.0 584.0,600.0" fill="none" stroke="#CBD5E1" stroke-width="1.2"/>
-<text x="330" y="636" font-size="10.5" fill="#0F172A" text-anchor="middle">Frequency (Hz)  [Cabin Ref: <tspan font-style="italic">V</tspan> = 3.55 m³, <tspan font-style="italic">T</tspan><tspan dy="2" font-size="7.6">60</tspan><tspan dy="-2"> = 0.10 s]</tspan></text>
-<text x="24" y="531" font-size="10.5" fill="#0F172A" text-anchor="middle" transform="rotate(-90 24 531)">Crossover Weight</text>
-<line x1="76.0" y1="600.0" x2="76.0" y2="604.0" stroke="#475569" stroke-width="1"/>
-<text x="76.0" y="616.0" font-size="9.5" fill="#475569" text-anchor="middle">20</text>
-<line x1="145.6" y1="600.0" x2="145.6" y2="604.0" stroke="#475569" stroke-width="1"/>
-<text x="145.6" y="616.0" font-size="9.5" fill="#475569" text-anchor="middle">50</text>
-<line x1="198.3" y1="600.0" x2="198.3" y2="604.0" stroke="#475569" stroke-width="1"/>
-<text x="198.3" y="616.0" font-size="9.5" fill="#475569" text-anchor="middle">100</text>
-<line x1="290.2" y1="600.0" x2="290.2" y2="604.0" stroke="#475569" stroke-width="1"/>
-<text x="290.2" y="616.0" font-size="9.5" fill="#475569" text-anchor="middle">335</text>
-<line x1="373.3" y1="600.0" x2="373.3" y2="604.0" stroke="#475569" stroke-width="1"/>
-<text x="373.3" y="616.0" font-size="9.5" fill="#475569" text-anchor="middle">1k</text>
-<line x1="426.0" y1="600.0" x2="426.0" y2="604.0" stroke="#475569" stroke-width="1"/>
-<text x="426.0" y="616.0" font-size="9.5" fill="#475569" text-anchor="middle">2k</text>
-<line x1="478.6" y1="600.0" x2="478.6" y2="604.0" stroke="#475569" stroke-width="1"/>
-<text x="478.6" y="616.0" font-size="9.5" fill="#475569" text-anchor="middle">4k</text>
-<line x1="531.3" y1="600.0" x2="531.3" y2="604.0" stroke="#475569" stroke-width="1"/>
-<text x="531.3" y="616.0" font-size="9.5" fill="#475569" text-anchor="middle">8k</text>
-<line x1="584.0" y1="600.0" x2="584.0" y2="604.0" stroke="#475569" stroke-width="1"/>
-<text x="584.0" y="616.0" font-size="9.5" fill="#475569" text-anchor="middle">16k</text>
-<line x1="72.0" y1="600.0" x2="76.0" y2="600.0" stroke="#475569" stroke-width="1"/>
-<text x="68.0" y="603.5" font-size="9.5" fill="#475569" text-anchor="end">0.0</text>
-<line x1="72.0" y1="531.0" x2="76.0" y2="531.0" stroke="#475569" stroke-width="1"/>
-<text x="68.0" y="534.5" font-size="9.5" fill="#475569" text-anchor="end">0.5</text>
-<line x1="72.0" y1="462.0" x2="76.0" y2="462.0" stroke="#475569" stroke-width="1"/>
-<text x="68.0" y="465.5" font-size="9.5" fill="#475569" text-anchor="end">1.0</text>
-<text x="646" y="446" font-size="17" font-weight="800" fill="#0F172A">c</text>
-<text x="668" y="446" font-size="13.5" font-weight="700" fill="#162D4C">Cabin Absorption Budget by Zone</text>
-<line x1="786.0" y1="462.0" x2="786.0" y2="600.0" stroke="#E2E8F0" stroke-width="0.9"/>
-<line x1="786.0" y1="600.0" x2="786.0" y2="604.0" stroke="#475569" stroke-width="1"/>
-<text x="786.0" y="616.0" font-size="9.5" fill="#475569" text-anchor="middle">0</text>
-<line x1="841.9" y1="462.0" x2="841.9" y2="600.0" stroke="#E2E8F0" stroke-width="0.9"/>
-<line x1="841.9" y1="600.0" x2="841.9" y2="604.0" stroke="#475569" stroke-width="1"/>
-<text x="841.9" y="616.0" font-size="9.5" fill="#475569" text-anchor="middle">10</text>
-<line x1="897.7" y1="462.0" x2="897.7" y2="600.0" stroke="#E2E8F0" stroke-width="0.9"/>
-<line x1="897.7" y1="600.0" x2="897.7" y2="604.0" stroke="#475569" stroke-width="1"/>
-<text x="897.7" y="616.0" font-size="9.5" fill="#475569" text-anchor="middle">20</text>
-<line x1="953.6" y1="462.0" x2="953.6" y2="600.0" stroke="#E2E8F0" stroke-width="0.9"/>
-<line x1="953.6" y1="600.0" x2="953.6" y2="604.0" stroke="#475569" stroke-width="1"/>
-<text x="953.6" y="616.0" font-size="9.5" fill="#475569" text-anchor="middle">30</text>
-<line x1="1009.4" y1="462.0" x2="1009.4" y2="600.0" stroke="#E2E8F0" stroke-width="0.9"/>
-<line x1="1009.4" y1="600.0" x2="1009.4" y2="604.0" stroke="#475569" stroke-width="1"/>
-<text x="1009.4" y="616.0" font-size="9.5" fill="#475569" text-anchor="middle">40</text>
-<line x1="1065.3" y1="462.0" x2="1065.3" y2="600.0" stroke="#E2E8F0" stroke-width="0.9"/>
-<line x1="1065.3" y1="600.0" x2="1065.3" y2="604.0" stroke="#475569" stroke-width="1"/>
-<text x="1065.3" y="616.0" font-size="9.5" fill="#475569" text-anchor="middle">50</text>
-<rect x="786.0" y="466.8" width="262.6" height="13.3" rx="2" fill="#162D4C"/>
-<text x="778.0" y="477.0" font-size="10" fill="#0F172A" text-anchor="end">Seats (Fabric/Leather)</text>
-<text x="1054.6" y="477.0" font-size="10" font-weight="700" fill="#0F172A">47%</text>
-<rect x="786.0" y="489.8" width="95.0" height="13.3" rx="2" fill="#0F766E"/>
-<text x="778.0" y="500.0" font-size="10" fill="#0F172A" text-anchor="end">Headliner</text>
-<text x="887.0" y="500.0" font-size="10" font-weight="700" fill="#0F172A">17%</text>
-<rect x="786.0" y="512.8" width="50.3" height="13.3" rx="2" fill="#2B4C7E"/>
-<text x="778.0" y="523.0" font-size="10" fill="#0F172A" text-anchor="end">Floor Carpet</text>
-<text x="842.3" y="523.0" font-size="10" font-weight="700" fill="#0F172A">9%</text>
-<rect x="786.0" y="535.8" width="50.3" height="13.3" rx="2" fill="#64748B"/>
-<text x="778.0" y="546.0" font-size="10" fill="#0F172A" text-anchor="end">Door Panels</text>
-<text x="842.3" y="546.0" font-size="10" font-weight="700" fill="#0F172A">9%</text>
-<rect x="786.0" y="558.8" width="39.1" height="13.3" rx="2" fill="#B45309"/>
-<text x="778.0" y="569.0" font-size="10" fill="#0F172A" text-anchor="end">Package Tray</text>
-<text x="831.1" y="569.0" font-size="10" font-weight="700" fill="#0F172A">7%</text>
-<rect x="786.0" y="581.8" width="61.4" height="13.3" rx="2" fill="#94A3B8"/>
-<text x="778.0" y="592.0" font-size="10" fill="#0F172A" text-anchor="end">Glass &amp; Hard Trim</text>
-<text x="853.4" y="592.0" font-size="10" font-weight="700" fill="#0F172A">11%</text>
-<polyline points="786.0,462.0 786.0,600.0 1110.0,600.0" fill="none" stroke="#CBD5E1" stroke-width="1.2"/>
-<text x="948.0" y="636" font-size="10.5" fill="#0F172A" text-anchor="middle">Cabin Sound Absorption Share (%)</text>
+<rect x="308" y="200" width="256" height="110" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.0"/>
+<line x1="318" y1="200.8" x2="554" y2="200.8" stroke="#9E2A2B" stroke-width="2.4" stroke-linecap="round"/>
+<text x="436" y="220" font-size="11.5" font-weight="700" fill="#9E2A2B" text-anchor="middle">High-Freq Ray Tracing</text>
+<text x="436" y="235" font-size="9.2" fill="#475569" text-anchor="middle">AcoustiX / pyroomacoustics · &gt; <tspan font-style="italic">f</tspan><tspan dy="2" font-size="7">c</tspan></text>
+<line x1="330" y1="248" x2="542" y2="248" stroke="#CBD5E1" stroke-width="1.2"/>
+<line x1="330" y1="298" x2="542" y2="298" stroke="#CBD5E1" stroke-width="1.2"/>
+<polyline points="350,280 518,262" fill="none" stroke="#9E2A2B" stroke-width="1.35"/>
+<polyline points="350,280 424,248 518,262" fill="none" stroke="#9E2A2B" stroke-width="1.25" stroke-dasharray="5,3"/>
+<polyline points="350,280 410,298 474,248 518,262" fill="none" stroke="#C26A6B" stroke-width="1.05" stroke-dasharray="2,2"/>
+<circle cx="350" cy="280" r="3.5" fill="#9E2A2B"/>
+<circle cx="518" cy="262" r="3.5" fill="#162D4C"/>
+<circle cx="424" cy="248" r="2.4" fill="#9E2A2B"/>
+<circle cx="410" cy="298" r="2.4" fill="#C26A6B"/>
+<circle cx="474" cy="248" r="2.4" fill="#C26A6B"/>
+<rect x="604" y="126" width="170" height="128" rx="6" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.0"/>
+<line x1="614" y1="126.8" x2="764" y2="126.8" stroke="#475569" stroke-width="2.4" stroke-linecap="round"/>
+<text x="689" y="148" font-size="11.2" font-weight="700" fill="#0F172A" text-anchor="middle">Crossover &amp;</text>
+<text x="689" y="163" font-size="11.2" font-weight="700" fill="#0F172A" text-anchor="middle">Delay Alignment</text>
+<text x="689" y="178" font-size="8.9" fill="#475569" text-anchor="middle">Linear-phase · sub-voxel sync</text>
+<line x1="628" y1="240" x2="750" y2="240" stroke="#CBD5E1" stroke-width="1.0"/>
+<line x1="689" y1="192" x2="689" y2="240" stroke="#94A3B8" stroke-width="1.1" stroke-dasharray="3.5,2.5"/>
+<path d="M 630 198 C 668 198 675 200 689 218 C 703 236 710 238 748 238" fill="none" stroke="#162D4C" stroke-width="1.8"/>
+<path d="M 630 238 C 668 238 675 236 689 218 C 703 200 710 198 748 198" fill="none" stroke="#9E2A2B" stroke-width="1.8"/>
+<text x="714" y="222" font-size="9.5" font-weight="600" fill="#475569"><tspan font-style="italic">f</tspan><tspan dy="2" font-size="7">c</tspan></text>
+<rect x="836" y="70" width="280" height="110" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.0"/>
+<line x1="846" y1="70.8" x2="1106" y2="70.8" stroke="#162D4C" stroke-width="2.4" stroke-linecap="round"/>
+<text x="976" y="90" font-size="11.5" font-weight="700" fill="#162D4C" text-anchor="middle">Reciprocity &amp; Multi-Device</text>
+<text x="976" y="105" font-size="9.2" fill="#475569" text-anchor="middle">h(s→r) = h(r→s) · SOFA directivity</text>
+<rect x="850" y="119" width="78" height="48" rx="5" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="889" y="139" font-size="9.2" font-weight="700" fill="#162D4C" text-anchor="middle">4–16</text>
+<text x="889" y="154" font-size="9.0" fill="#475569" text-anchor="middle">Speakers</text>
+<rect x="937" y="119" width="78" height="48" rx="5" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="976" y="139" font-size="9.2" font-weight="700" fill="#162D4C" text-anchor="middle">2–14</text>
+<text x="976" y="154" font-size="9.0" fill="#475569" text-anchor="middle">Mic Array</text>
+<rect x="1024" y="119" width="78" height="48" rx="5" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="1063" y="139" font-size="9.2" font-weight="700" fill="#9E2A2B" text-anchor="middle">Phones &amp;</text>
+<text x="1063" y="154" font-size="9.0" fill="#475569" text-anchor="middle">Talkers</text>
+<rect x="836" y="200" width="280" height="110" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.0"/>
+<line x1="846" y1="200.8" x2="1106" y2="200.8" stroke="#3B5B82" stroke-width="2.4" stroke-linecap="round"/>
+<text x="976" y="220" font-size="11.5" font-weight="700" fill="#162D4C" text-anchor="middle">RIRTensor &amp; ML Suite</text>
+<text x="976" y="235" font-size="9.2" fill="#475569" text-anchor="middle">HDF5 / SOFA · Speaker NL + Road Noise</text>
+<line x1="858" y1="272" x2="1094" y2="272" stroke="#E2E8F0" stroke-width="1.0"/>
+<polyline points="858.0,270.4 862.6,277.0 867.3,268.7 871.9,268.3 876.5,250.9 881.1,276.2 885.8,271.6 890.4,272.8 895.0,284.8 899.6,273.9 904.3,270.3 908.9,270.6 913.5,271.9 918.2,262.8 922.8,271.4 927.4,273.0 932.0,271.6 936.7,273.0 941.3,278.6 945.9,272.0 950.5,272.1 955.2,272.5 959.8,271.3 964.4,272.1 969.1,272.2 973.7,272.2 978.3,271.8 982.9,271.9 987.6,271.9 992.2,271.9 996.8,271.4 1001.5,272.1 1006.1,272.1 1010.7,272.2 1015.3,271.9 1020.0,271.8 1024.6,272.0 1029.2,272.1 1033.8,272.1 1038.5,271.9 1043.1,271.9 1047.7,271.9 1052.4,272.1 1057.0,272.0 1061.6,272.0 1066.2,272.0 1070.9,271.9 1075.5,272.0 1080.1,272.0 1084.7,272.0 1089.4,272.0 1094.0,272.0" fill="none" stroke="#162D4C" stroke-width="1.25"/>
+<rect x="276" y="336" width="560" height="44" rx="6" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.0"/>
+<text x="556" y="354" font-size="9.6" font-weight="700" letter-spacing="0.6" fill="#162D4C" text-anchor="middle">04  REAL-VEHICLE CALIBRATION &amp; VALIDATION ANCHORS</text>
+<text x="556" y="370" font-size="9.2" fill="#475569" text-anchor="middle">In-Car McVAMPIRE (14 mics, 6 speakers)  ·  CCSA FE Anchors  ·  T60 / EDT / C50 &amp; AEC ERLE</text>
+<polyline points="246,125 276,125 276,255 246,255" fill="none" stroke="#CBD5E1" stroke-width="1.4"/>
+<circle cx="276" cy="125" r="3" fill="#162D4C"/>
+<circle cx="276" cy="255" r="3" fill="#9E2A2B"/>
+<line x1="276" y1="125" x2="306" y2="125" stroke="#162D4C" stroke-width="1.5" marker-end="url(#arr-navy)"/>
+<line x1="276" y1="255" x2="306" y2="255" stroke="#9E2A2B" stroke-width="1.5" marker-end="url(#arr-burg)"/>
+<polyline points="564,125 584,125 584,166 602,166" fill="none" stroke="#162D4C" stroke-width="1.5" marker-end="url(#arr-navy)"/>
+<polyline points="564,255 584,255 584,214 602,214" fill="none" stroke="#9E2A2B" stroke-width="1.5" marker-end="url(#arr-burg)"/>
+<polyline points="774,190 806,190 806,125 834,125" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#arr-slate)"/>
+<line x1="976" y1="180" x2="976" y2="198" stroke="#162D4C" stroke-width="1.5" marker-end="url(#arr-navy)"/>
+<polyline points="976,310 976,358 838,358" fill="none" stroke="#475569" stroke-width="1.25" stroke-dasharray="5,3.5" marker-end="url(#arr-slate)"/>
+<polyline points="276,358 135,358 135,312" fill="none" stroke="#475569" stroke-width="1.25" stroke-dasharray="5,3.5" marker-end="url(#arr-slate)"/>
+<text x="206" y="351" font-size="8.8" font-style="italic" fill="#475569" text-anchor="middle">Inverse impedance fit</text>
+<line x1="20" y1="402" x2="1120" y2="402" stroke="#E2E8F0" stroke-width="1.0"/>
+<text x="20" y="428" font-size="16" font-weight="800" fill="#0F172A">b</text>
+<text x="40" y="428" font-size="13" font-weight="700" fill="#162D4C">Frequency-Domain Partition &amp; Wave-Solver Cutoff</text>
+<rect x="76.0" y="446.0" width="350.0" height="134.0" fill="#F8FAFC"/>
+<line x1="76.0" y1="513.0" x2="584.0" y2="513.0" stroke="#E2E8F0" stroke-width="0.9"/>
+<line x1="76.0" y1="446.0" x2="584.0" y2="446.0" stroke="#E2E8F0" stroke-width="0.9"/>
+<line x1="290.2" y1="446.0" x2="290.2" y2="580.0" stroke="#94A3B8" stroke-width="1.1" stroke-dasharray="4,3"/>
+<line x1="426.0" y1="446.0" x2="426.0" y2="580.0" stroke="#475569" stroke-width="1.25" stroke-dasharray="4,3"/>
+<polyline points="76.0,446.0 82.4,446.0 88.9,446.0 95.3,446.0 101.7,446.0 108.2,446.0 114.6,446.0 121.0,446.0 127.4,446.0 133.9,446.0 140.3,446.0 146.7,446.0 153.2,446.0 159.6,446.0 166.0,446.0 172.5,446.0 178.9,446.0 185.3,446.0 191.7,446.0 198.2,446.0 204.6,446.0 211.0,446.0 217.5,446.0 223.9,446.0 230.3,446.0 236.8,446.0 243.2,446.0 249.6,446.0 256.1,446.0 262.5,446.0 268.9,446.0 275.3,446.0 281.8,446.1 288.2,446.1 294.6,446.1 301.1,446.2 307.5,446.3 313.9,446.4 320.4,446.5 326.8,446.7 333.2,447.0 339.6,447.4 346.1,448.0 352.5,448.7 358.9,449.8 365.4,451.3 371.8,453.3 378.2,456.0 384.7,459.7 391.1,464.4 397.5,470.5 403.9,478.0 410.4,487.0 416.8,497.2 423.2,508.2 429.7,519.5 436.1,530.4 442.5,540.5 449.0,549.2 455.4,556.5 461.8,562.4 468.3,566.9 474.7,570.4 481.1,573.0 487.5,575.0 494.0,576.4 500.4,577.4 506.8,578.1 513.3,578.7 519.7,579.0 526.1,579.3 532.6,579.5 539.0,579.7 545.4,579.8 551.8,579.8 558.3,579.9 564.7,579.9 571.1,579.9 577.6,580.0 584.0,580.0" fill="none" stroke="#162D4C" stroke-width="2.1"/>
+<polyline points="76.0,580.0 82.4,580.0 88.9,580.0 95.3,580.0 101.7,580.0 108.2,580.0 114.6,580.0 121.0,580.0 127.4,580.0 133.9,580.0 140.3,580.0 146.7,580.0 153.2,580.0 159.6,580.0 166.0,580.0 172.5,580.0 178.9,580.0 185.3,580.0 191.7,580.0 198.2,580.0 204.6,580.0 211.0,580.0 217.5,580.0 223.9,580.0 230.3,580.0 236.8,580.0 243.2,580.0 249.6,580.0 256.1,580.0 262.5,580.0 268.9,580.0 275.3,580.0 281.8,579.9 288.2,579.9 294.6,579.9 301.1,579.8 307.5,579.7 313.9,579.6 320.4,579.5 326.8,579.3 333.2,579.0 339.6,578.6 346.1,578.0 352.5,577.3 358.9,576.2 365.4,574.7 371.8,572.7 378.2,570.0 384.7,566.3 391.1,561.6 397.5,555.5 403.9,548.0 410.4,539.0 416.8,528.8 423.2,517.8 429.7,506.5 436.1,495.6 442.5,485.5 449.0,476.8 455.4,469.5 461.8,463.6 468.3,459.1 474.7,455.6 481.1,453.0 487.5,451.0 494.0,449.6 500.4,448.6 506.8,447.9 513.3,447.3 519.7,447.0 526.1,446.7 532.6,446.5 539.0,446.3 545.4,446.2 551.8,446.2 558.3,446.1 564.7,446.1 571.1,446.1 577.6,446.0 584.0,446.0" fill="none" stroke="#9E2A2B" stroke-width="2.1"/>
+<text x="181.4" y="544" font-size="9.6" font-weight="600" fill="#162D4C" text-anchor="middle">Modal Regime</text>
+<text x="181.4" y="558" font-size="9.0" fill="#475569" text-anchor="middle">(&lt; <tspan font-style="italic">f</tspan><tspan dy="2" font-size="6.8">s</tspan><tspan dy="-2">)</tspan></text>
+<text x="351.4" y="544" font-size="9.6" font-weight="600" fill="#162D4C" text-anchor="middle">Wave Diffraction</text>
+<text x="351.4" y="558" font-size="9.0" fill="#475569" text-anchor="middle">(Seats &amp; Heads)</text>
+<text x="515.5" y="544" font-size="9.6" font-weight="600" fill="#9E2A2B" text-anchor="middle">Specular / Diffuse</text>
+<text x="515.5" y="558" font-size="9.0" fill="#475569" text-anchor="middle">Ray Tracing</text>
+<text x="296.2" y="468" font-size="9.5" fill="#475569"><tspan font-style="italic">f</tspan><tspan dy="2" font-size="7">s</tspan><tspan dy="-2" dx="2.5">≈ 335 Hz</tspan></text>
+<text x="433.0" y="517" font-size="9.8" font-weight="700" fill="#0F172A"><tspan font-style="italic">f</tspan><tspan dy="2" font-size="7">c</tspan><tspan dy="-2" dx="2.5">= 2.0 kHz</tspan></text>
+<polyline points="76.0,446.0 76.0,580.0 584.0,580.0" fill="none" stroke="#CBD5E1" stroke-width="1.1"/>
+<text x="330" y="614" font-size="10" fill="#475569" text-anchor="middle">Frequency (Hz)   [Ref: <tspan font-style="italic">V</tspan> = 3.55 m³, <tspan font-style="italic">T</tspan><tspan dy="2" font-size="7.2">60</tspan><tspan dy="-2" dx="2.5">= 0.10 s]</tspan></text>
+<text x="24" y="513" font-size="10" fill="#475569" text-anchor="middle" transform="rotate(-90 24 513)">Crossover Weight</text>
+<line x1="76.0" y1="580.0" x2="76.0" y2="583.5" stroke="#94A3B8" stroke-width="1"/>
+<text x="76.0" y="595.0" font-size="9.2" fill="#475569" text-anchor="middle">20</text>
+<line x1="145.6" y1="580.0" x2="145.6" y2="583.5" stroke="#94A3B8" stroke-width="1"/>
+<text x="145.6" y="595.0" font-size="9.2" fill="#475569" text-anchor="middle">50</text>
+<line x1="198.3" y1="580.0" x2="198.3" y2="583.5" stroke="#94A3B8" stroke-width="1"/>
+<text x="198.3" y="595.0" font-size="9.2" fill="#475569" text-anchor="middle">100</text>
+<line x1="290.2" y1="580.0" x2="290.2" y2="583.5" stroke="#94A3B8" stroke-width="1"/>
+<text x="290.2" y="595.0" font-size="9.2" fill="#475569" text-anchor="middle">335</text>
+<line x1="373.3" y1="580.0" x2="373.3" y2="583.5" stroke="#94A3B8" stroke-width="1"/>
+<text x="373.3" y="595.0" font-size="9.2" fill="#475569" text-anchor="middle">1k</text>
+<line x1="426.0" y1="580.0" x2="426.0" y2="583.5" stroke="#94A3B8" stroke-width="1"/>
+<text x="426.0" y="595.0" font-size="9.2" fill="#475569" text-anchor="middle">2k</text>
+<line x1="478.6" y1="580.0" x2="478.6" y2="583.5" stroke="#94A3B8" stroke-width="1"/>
+<text x="478.6" y="595.0" font-size="9.2" fill="#475569" text-anchor="middle">4k</text>
+<line x1="531.3" y1="580.0" x2="531.3" y2="583.5" stroke="#94A3B8" stroke-width="1"/>
+<text x="531.3" y="595.0" font-size="9.2" fill="#475569" text-anchor="middle">8k</text>
+<line x1="584.0" y1="580.0" x2="584.0" y2="583.5" stroke="#94A3B8" stroke-width="1"/>
+<text x="584.0" y="595.0" font-size="9.2" fill="#475569" text-anchor="middle">16k</text>
+<line x1="72.5" y1="580.0" x2="76.0" y2="580.0" stroke="#94A3B8" stroke-width="1"/>
+<text x="69.0" y="583.2" font-size="9.2" fill="#475569" text-anchor="end">0.0</text>
+<line x1="72.5" y1="513.0" x2="76.0" y2="513.0" stroke="#94A3B8" stroke-width="1"/>
+<text x="69.0" y="516.2" font-size="9.2" fill="#475569" text-anchor="end">0.5</text>
+<line x1="72.5" y1="446.0" x2="76.0" y2="446.0" stroke="#94A3B8" stroke-width="1"/>
+<text x="69.0" y="449.2" font-size="9.2" fill="#475569" text-anchor="end">1.0</text>
+<text x="646" y="428" font-size="16" font-weight="800" fill="#0F172A">c</text>
+<text x="666" y="428" font-size="13" font-weight="700" fill="#162D4C">Cabin Absorption Budget by Zone</text>
+<line x1="788.0" y1="446.0" x2="788.0" y2="580.0" stroke="#E2E8F0" stroke-width="0.9"/>
+<line x1="788.0" y1="580.0" x2="788.0" y2="583.5" stroke="#94A3B8" stroke-width="1"/>
+<text x="788.0" y="595.0" font-size="9.2" fill="#475569" text-anchor="middle">0</text>
+<line x1="843.5" y1="446.0" x2="843.5" y2="580.0" stroke="#E2E8F0" stroke-width="0.9"/>
+<line x1="843.5" y1="580.0" x2="843.5" y2="583.5" stroke="#94A3B8" stroke-width="1"/>
+<text x="843.5" y="595.0" font-size="9.2" fill="#475569" text-anchor="middle">10</text>
+<line x1="899.0" y1="446.0" x2="899.0" y2="580.0" stroke="#E2E8F0" stroke-width="0.9"/>
+<line x1="899.0" y1="580.0" x2="899.0" y2="583.5" stroke="#94A3B8" stroke-width="1"/>
+<text x="899.0" y="595.0" font-size="9.2" fill="#475569" text-anchor="middle">20</text>
+<line x1="954.6" y1="446.0" x2="954.6" y2="580.0" stroke="#E2E8F0" stroke-width="0.9"/>
+<line x1="954.6" y1="580.0" x2="954.6" y2="583.5" stroke="#94A3B8" stroke-width="1"/>
+<text x="954.6" y="595.0" font-size="9.2" fill="#475569" text-anchor="middle">30</text>
+<line x1="1010.1" y1="446.0" x2="1010.1" y2="580.0" stroke="#E2E8F0" stroke-width="0.9"/>
+<line x1="1010.1" y1="580.0" x2="1010.1" y2="583.5" stroke="#94A3B8" stroke-width="1"/>
+<text x="1010.1" y="595.0" font-size="9.2" fill="#475569" text-anchor="middle">40</text>
+<line x1="1065.6" y1="446.0" x2="1065.6" y2="580.0" stroke="#E2E8F0" stroke-width="0.9"/>
+<line x1="1065.6" y1="580.0" x2="1065.6" y2="583.5" stroke="#94A3B8" stroke-width="1"/>
+<text x="1065.6" y="595.0" font-size="9.2" fill="#475569" text-anchor="middle">50</text>
+<rect x="788.0" y="451.4" width="260.9" height="11.6" rx="2" fill="#162D4C"/>
+<text x="780.0" y="460.4" font-size="9.6" font-weight="700" fill="#0F172A" text-anchor="end">Seats (Fabric/Leather)</text>
+<text x="1054.9" y="460.4" font-size="9.6" font-weight="700" fill="#0F172A">47%</text>
+<rect x="788.0" y="473.7" width="94.4" height="11.6" rx="2" fill="#3B5B82"/>
+<text x="780.0" y="482.7" font-size="9.6" font-weight="500" fill="#0F172A" text-anchor="end">Headliner</text>
+<text x="888.4" y="482.7" font-size="9.6" font-weight="500" fill="#475569">17%</text>
+<rect x="788.0" y="496.0" width="61.1" height="11.6" rx="2" fill="#94A3B8"/>
+<text x="780.0" y="505.0" font-size="9.6" font-weight="500" fill="#475569" text-anchor="end">Glass &amp; Hard Trim</text>
+<text x="855.1" y="505.0" font-size="9.6" font-weight="500" fill="#475569">11%</text>
+<rect x="788.0" y="518.4" width="50.0" height="11.6" rx="2" fill="#CBD5E1"/>
+<text x="780.0" y="527.4" font-size="9.6" font-weight="500" fill="#475569" text-anchor="end">Floor Carpet</text>
+<text x="844.0" y="527.4" font-size="9.6" font-weight="500" fill="#475569">9%</text>
+<rect x="788.0" y="540.7" width="50.0" height="11.6" rx="2" fill="#CBD5E1"/>
+<text x="780.0" y="549.7" font-size="9.6" font-weight="500" fill="#475569" text-anchor="end">Door Panels</text>
+<text x="844.0" y="549.7" font-size="9.6" font-weight="500" fill="#475569">9%</text>
+<rect x="788.0" y="563.0" width="38.9" height="11.6" rx="2" fill="#CBD5E1"/>
+<text x="780.0" y="572.0" font-size="9.6" font-weight="500" fill="#475569" text-anchor="end">Package Tray</text>
+<text x="832.9" y="572.0" font-size="9.6" font-weight="500" fill="#475569">7%</text>
+<polyline points="788.0,446.0 788.0,580.0 1110.0,580.0" fill="none" stroke="#CBD5E1" stroke-width="1.1"/>
+<text x="949.0" y="614" font-size="10" fill="#475569" text-anchor="middle">Cabin Sound Absorption Share (%)</text>
 </g>
 </svg>

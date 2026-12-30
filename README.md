@@ -1,7 +1,7 @@
 # CabinRIR
 
 <p align="center">
-  <img src="docs/assets/hero.svg" alt="CabinRIR hybrid automotive cabin acoustic RIR simulation" width="100%" />
+  <img src="docs/assets/hero.jpeg" alt="CabinRIR hybrid automotive cabin acoustic RIR simulation" width="100%" />
 </p>
 
 <p align="center">
@@ -39,6 +39,17 @@ CabinRIR exploits two physical advantages of small automotive cabins:
   <img src="docs/assets/architecture.svg" alt="CabinRIR hybrid parametric architecture, frequency-domain partition, and cabin absorption budget" width="100%" />
 </p>
 <p align="center"><em><b>Figure 1.</b> CabinRIR end-to-end hybrid pipeline (<b>a</b>), frequency-domain crossover partition between GPU FDTD wave acoustics and high-frequency ray tracing (<b>b</b>), and interior sound-absorption budget by semantic cabin zone (<b>c</b>).</em></p>
+
+---
+
+## Parametric Vehicle Coverage & Causal Material Library
+
+To cover almost all passenger vehicle body types without relying on non-watertight or license-restricted 3D meshes, CabinRIR parameterizes six base cabin classes (~30 physical dimensions, seat slide/recline, headrest geometry, and occupant poses) paired with a 7-zone causal boundary impedance library (Miki/JCA porous layers and resonant leather/vinyl models).
+
+<p align="center">
+  <img src="docs/assets/vehicles_and_materials.svg" alt="Six parametric vehicle body classes and causal boundary absorption spectra" width="100%" />
+</p>
+<p align="center"><em><b>Figure 2.</b> Six parametric vehicle body classes with representative cabin volumes and Schroeder frequencies (<b>a</b>), alongside normal-incidence absorption spectra across the 7-zone causal boundary library (<b>b</b>). See <a href="docs/specs/parametric_cabin_spec.md">parametric_cabin_spec.md</a> and <a href="docs/specs/material_impedance_spec.md">material_impedance_spec.md</a> for full schemas.</em></p>
 
 ---
 
@@ -89,8 +100,9 @@ CabinRIR/
     ├── adr/
     │   └── 0001-hybrid-wave-ga-and-parametric-cabin.md
     ├── assets/
-    │   ├── hero.svg                    # Native vector hero banner (side cutaway + wave/ray paths)
-    │   └── architecture.svg            # Publication-grade 3-panel architecture & regime figure
+    │   ├── hero.jpeg                   # Flagship 21:9 studio cutaway hero poster
+    │   ├── architecture.svg            # Minimalist 3-panel architecture & regime figure
+    │   └── vehicles_and_materials.svg  # 6 parametric vehicle classes & absorption spectra
     ├── context/
     │   └── ECOSYSTEM_SURVEY.md         # Curated survey of solvers, datasets, and licenses
     └── specs/
