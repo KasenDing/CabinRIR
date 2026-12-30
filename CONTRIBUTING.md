@@ -2,26 +2,52 @@
 
 Thank you for your interest in contributing to **CabinRIR**. Our goal is to build an open, physically grounded, and community-driven automotive cabin acoustic simulation framework that speech researchers, audio engineers, and automotive developers can rely on.
 
+## Local checks
+
+From the repository root, use Python 3.10+ in a virtual environment. On Windows PowerShell, activate it with `.venv\Scripts\Activate.ps1`.
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -e ".[dev]"
+python -m cabinrir validate configs/vehicles/sedan.json
+python -m pytest
+python -m ruff check .
+python -m ruff format --check .
+```
+
+These checks run on a CPU without CAD software or external datasets. The [CI workflow](.github/workflows/checks.yml) also checks a non-editable installation. To work on validation alone, run `python -m pytest tests/test_cabin_spec.py`.
+
+## First contributions
+
+Small, focused pull requests are welcome without a prior issue.
+
+- **Test a boundary value.** Pick a supported dimension in the [envelope table](docs/specs/parametric_cabin_spec.md#21-cabin-envelope-9-parameters). Try its upper bound in a copy of the [sedan example](configs/vehicles/sedan.json), then try a value just above it. Add a case to [the validation tests](tests/test_cabin_spec.py) for a boundary that lacks coverage.
+- **Check a material reference.** Pick one row in the [material table](docs/specs/material_impedance_spec.md). Trace a value to a primary source and document the measurement conditions, units and citation. Flag uncertain provenance instead of guessing.
+
+Maintainers continue the [current milestone](docs/ROADMAP.md) independently. If you want to work on a larger piece, describe its scope and expected test result in an issue or draft PR so others can coordinate.
+
 ## Ways to Contribute
 
 You do not need to write a wave solver to make a high-impact contribution. Welcome contribution areas include:
 
 - **Vehicle Presets & Parametric Geometry**: Adding or refining dimension presets for specific body classes (e.g., compact EV hatchback, 3-row minivan, pickup crew cab) or improving seat and occupant parametric geometry.
 - **Acoustic Material Data**: Contributing open-licensed, properly cited absorption or porous-layer parameters (Miki/JCA) for automotive glass, carpets, headliners, fabric/leather seats, and trims.
-- **Solver Backends & Adapters**: Integrating or optimizing wrappers for permissively licensed wave solvers (`PFFDTD`, `k-wave-python`, `edg-acoustics`) or ray tracers (`pyroomacoustics`, `AcoustiX`, `Steam Audio`).
+- **Solver Backends & Adapters**: Proposing integrations with compatible solvers such as `PFFDTD` or `pyroomacoustics` after checking the [license survey](docs/context/ECOSYSTEM_SURVEY.md).
 - **Validation & Calibration**: Writing objective comparison scripts against public measured datasets (such as `In-Car McVAMPIRE` or `IR64-CAR`) and downstream AEC, beamforming, or KWS benchmarks.
 - **Documentation & Tutorials**: Improving specs, adding reproducible notebooks, or clarifying physical derivations.
 
 ## Before You Start
 
 1. Read [AGENTS.md](AGENTS.md) to review the project's **coordinate system**, **SI unit conventions**, **watertight mesh invariants**, and **license hygiene rules**.
-2. Browse [docs/ROADMAP.md](docs/ROADMAP.md) and existing [GitHub Issues](../../issues) to avoid duplicate effort.
+2. Browse [docs/ROADMAP.md](docs/ROADMAP.md) and existing [GitHub Issues](https://github.com/KasenDing/CabinRIR/issues) to avoid duplicate effort.
 3. For major architectural changes, open an issue or draft an Architecture Decision Record (`docs/adr/NNNN-title.md`) first so maintainers can align on interfaces early.
 
 ## Development Workflow
 
 1. **Fork and branch** from `main`:
    - Use descriptive branch names: `feat/sedan-preset`, `fix/watertight-check`, `docs/material-bounds`.
+   - Name work after the capability it changes. Keep phase numbers in the roadmap so modules and links stay useful as the project evolves.
 2. **Follow code & documentation standards**:
    - Python 3.10+, type hints on public functions, `ruff` for formatting/linting, and `pytest` for tests.
    - Update `docs/specs/` whenever you modify geometry parameters, semantic surface tags, or material schemas.
@@ -34,7 +60,7 @@ You do not need to write a wave solver to make a high-impact contribution. Welco
      - `test(solvers): add acoustic reciprocity unit test`
 4. **Open a Pull Request**:
    - Fill out `.github/PULL_REQUEST_TEMPLATE.md` completely.
-   - Reference related issues (e.g., `Closes #12`).
+   - Reference related issues when applicable (e.g., `Closes #12`).
 
 ## License & Data Compliance
 

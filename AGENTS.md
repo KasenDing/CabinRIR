@@ -49,9 +49,9 @@ Every PR, script, and agent-generated module must preserve these invariants:
    - Core repository code must remain compatible with **MIT**.
    - **Do NOT** vendor or link AGPL-3.0 code (e.g., `gpuRIR`), CC-BY-NC binaries/datasets (e.g., `RLR-Audio-Propagation`, `ShapeNetCore`), or commercial 3D assets with `No AI` / `Editorial Only` clauses (e.g., TurboSquid, CGTrader `No AI`). External validation datasets (e.g., `In-Car McVAMPIRE`, CC-BY-4.0) must be downloaded via user-invoked scripts and never committed to git.
 
-## 4. Planned Package Layout & Conventions
+## 4. Package Layout & Conventions
 
-When implementation begins (Phase 1+), follow a clean `src/` layout:
+Use the `src/` layout below. Add modules as their functionality lands. Keep phase numbers in the roadmap and use capability names for packages, tests, branches and issues.
 
 ```text
 src/cabinrir/
@@ -70,7 +70,7 @@ scripts/            # CLI entry points and external dataset downloaders
 
 - **Python**: 3.10+ with strict type annotations (`typing` / `dataclasses` or `pydantic` for validated specs).
 - **Formatting & Linting**: `ruff` (line length 100, standard import sorting).
-- **Testing**: `pytest`; every geometry feature must include a watertightness & semantic-tag test; every solver adapter must include an energy-decay / reciprocity sanity test.
+- **Testing**: Follow the [local checks](CONTRIBUTING.md#local-checks). Test input validation directly, include watertightness and semantic-tag tests for every generated mesh, and check energy decay and reciprocity for every solver adapter.
 - **No Large Binaries in Git**: Do not commit `.wav`, `.h5`, `.sofa`, `.mph`, `.stl`, or large `.obj` files. Store only lightweight specs, schemas, code, and small documentation figures.
 
 ## 5. Workflow for Agents & Contributors

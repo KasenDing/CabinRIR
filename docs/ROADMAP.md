@@ -1,8 +1,10 @@
 # CabinRIR Roadmap
 
-This roadmap breaks CabinRIR into five verifiable phases. Each phase defines concrete deliverables and objective acceptance gates so contributors can pick up self-contained tasks independently.
+**Current focus — Cabin geometry.** The [sedan example](../configs/vehicles/sedan.json) loads and validates on a CPU. Next, generate its empty shell and verify that it encloses air with inward-facing, tagged surfaces.
 
-## Phase 0 — Foundation, Context & Governance (Current)
+Phase numbers indicate delivery order here. Use capability names such as `geometry`, `materials` and `rendering` in code, issues and pull requests. Maintainers own the next milestone. [First contributions](../CONTRIBUTING.md#first-contributions) can proceed independently.
+
+## Phase 0 — Foundation, Context & Governance
 
 **Goal**: Establish transparent technical specifications, open-source governance, and agent-ready context before writing solver code.
 
@@ -10,18 +12,24 @@ This roadmap breaks CabinRIR into five verifiable phases. Each phase defines con
 - [x] `AGENTS.md` engineering manual, coordinate conventions, and license hygiene policy
 - [x] `docs/PROBLEM_STATEMENT.md`, `docs/ARCHITECTURE.md`, `docs/context/ECOSYSTEM_SURVEY.md`, and `ADR-0001`
 - [x] Initial specifications: `docs/specs/parametric_cabin_spec.md` and `docs/specs/material_impedance_spec.md`
-- [ ] Publish initial `good first issue` tickets for Phase 1 & Phase 2 modules
 
-## Phase 1 — Parametric Watertight Cabin Generator
+### Ongoing outreach
+
+- [ ] Publish initial `good first issue` tickets for geometry and materials. Maintainers continue engineering work regardless of ticket publication or assignment.
+
+## Phase 1 — Cabin Geometry
 
 **Goal**: Generate watertight, semantically tagged 3D cabin cavities across all 6 core vehicle classes from a single YAML/JSON spec.
 
-- [ ] Implement `CabinSpec` schema validation (`pydantic` / `dataclasses`) with SI unit checks
-- [ ] Build `CadQuery` parametric cabin shell (floor, firewall, windshield, roof, side/rear glass, optional cargo coupling)
+- [x] Validate the JSON envelope subset of `CabinSpec` with units, cargo consistency and a configurable sound speed for the feature floor
+- [x] Configure a CPU-only [check workflow](../.github/workflows/checks.yml) for the synthetic sedan example, pytest and Ruff
+- [ ] Generate a closed `CadQuery` sedan shell (floor, firewall, windshield, roof, side and rear glass). Verify the [mesh requirements](specs/parametric_cabin_spec.md#5-automated-watertightness-verification-gate) on that example
+- [ ] Extend `CabinSpec` to cover interior, occupants and transducers, and support YAML inputs
+- [ ] Add coupled cargo geometry and verify closed and open cargo layouts
 - [ ] Add parametric interior blocks: independent front/rear/third-row seats (cushion, backrest, headrest), dashboard, center console, A/B/C pillars
 - [ ] Add parametric seated occupant silhouettes (torso + head with yaw/pitch) for occlusion modeling
 - [ ] Ship 6 canonical presets: `sedan`, `hatchback`, `suv`, `mpv_3row`, `pickup`, `coupe`
-- [ ] Automated test gate: 100% watertight manifold verification, inward normal check, and minimum-edge CFL check across 100 randomized seeds
+- [ ] Verify watertightness, inward normals, air volume, semantic tags and minimum feature and edge sizes across 100 randomized seeds
 
 ## Phase 2 — Causal Acoustic Material Library & Calibration
 
