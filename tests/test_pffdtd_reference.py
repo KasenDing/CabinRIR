@@ -135,7 +135,10 @@ def test_refinement_preserves_gain_and_phase_differences() -> None:
         difference(a * 0, b * 0)
 
 
-def test_upstream_failure_is_isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("with_binary", [False, True])
+def test_upstream_failure_is_isolated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, with_binary: bool
+) -> None:
     monkeypatch.chdir(tmp_path)
     scene = tmp_path / "scene.json"
     scene.touch()
@@ -144,8 +147,15 @@ def test_upstream_failure_is_isolated(tmp_path: Path, monkeypatch: pytest.Monkey
     sentinel = previous / "keep"
     sentinel.write_text("keep", encoding="utf-8")
 
-    def fail(path: Path, ppw: int, fcc: bool, materials: Path | None) -> None:
+    binary = Path("cpu double.x") if with_binary else None
+    if binary:
+        binary.touch()
+
+    def fail(
+        path: Path, ppw: int, fcc: bool, materials: Path | None, compiled: Path | None
+    ) -> None:
         assert materials is None
+        assert compiled == (tmp_path / binary if binary else None)
         assert path == scene and Path.cwd() != tmp_path
         assert not Path("mmap_dat").exists()
         Path("sim_consts.h5").touch()
@@ -154,7 +164,7 @@ def test_upstream_failure_is_isolated(tmp_path: Path, monkeypatch: pytest.Monkey
     run = SCRIPT["run_grid"]
     monkeypatch.setitem(run.__globals__, "_run_in_scratch", fail)
     with pytest.raises(RuntimeError, match="upstream failure"):
-        run(Path("scene.json"), 8, False)
+        run(Path("scene.json"), 8, False, compiled=binary)
     assert Path.cwd() == tmp_path
     assert sentinel.read_text(encoding="utf-8") == "keep"
     assert not (tmp_path / "sim_consts.h5").exists()
