@@ -26,7 +26,7 @@ The values below still need source and measurement checks in [#4](https://github
 
 The [COMSOL car cabin example](https://www.comsol.com/model/car-cabin-acoustics-frequency-domain-analysis-15013) explicitly uses generic boundary data. It illustrates complex impedance for leather and separate Qunli and Miki coefficient sets for foam and fiber. The `MikiModel` below implements only Miki's coefficients. The example's scalar absorption inputs for hard trim cannot specify reflection phase.
 
-See the [material evidence checks](../context/MATERIAL_CHECKS.md) for a polyester panel, three headliner assemblies and a jute felt spectrum. Production seat measurements in A. McMullan and M. Mealman (2001), [*An Investigation of Automotive Seat Fabric Sound Absorption*](https://doi.org/10.4271/2001-01-1454), compare covers on the same seat foam. The reported improvement from perforating leather limits use of the impervious sheet model below. The abstract gives no membrane mass or full foam parameters.
+See the [material evidence checks](../context/MATERIAL_CHECKS.md) for a polyester panel, three headliner assemblies and a jute felt spectrum. A [second polyester specimen](../context/MATERIAL_CHECKS.md#polyester-reflection-phase-with-a-rear-cavity) shows how close absorption predictions can conceal a large phase difference with the same air gap. Production seat measurements in A. McMullan and M. Mealman (2001), [*An Investigation of Automotive Seat Fabric Sound Absorption*](https://doi.org/10.4271/2001-01-1454), compare covers on the same seat foam. The reported improvement from perforating leather limits use of the impervious sheet model below. The abstract gives no membrane mass or full foam parameters.
 
 ## 3. Causal Impedance Requirement
 

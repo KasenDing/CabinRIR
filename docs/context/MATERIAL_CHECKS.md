@@ -121,6 +121,26 @@ python scripts/check_material_evidence.py
 
 These are calculations at octave centers within the 800–5500 Hz test sweep. The backing differs from the experiment. Neither orientation establishes the installed roof response, and the sweep gives no evidence for using this fit at the CPU solver's 125 Hz or 16 kHz edge centers.
 
+## Polyester reflection phase with a rear cavity
+
+A 45 mm air gap gives two similar absorption predictions at 1 kHz, yet their reflection phases differ by about 41°. Changing the mounting changes the discrepancy. This matters when predicted reflections add to a direct wave.
+
+[Yujun Zhao, RMIT University, *Prediction of random incidence sound absorption coefficients of porous sound-absorbing materials*](https://doi.org/10.25439/rmt.30383722), §§4.5–4.6, describes sample H, a 15 mm polyester panel of density 140 kg/m³. Run `python scripts/check_material_evidence.py` with the `materials` extra to compare two characterizations at normal incidence using default air and the four rigid-backed cavities from p. 49.
+
+- **JCA** uses the parameters averaged over absorption fits for all four depths. Table 4.2 gives φ = 0.999, σ = 45065 Pa·s/m², α∞ = 1.182, Λ = 58 µm and Λ′ = 169 µm. Table 4.3 gives a measured σ of 45368 Pa·s/m². The fitted porosity reaches the upper bound in Table 4.1. None of these gaps was held out.
+- **Song_L** uses the separate four-microphone determination of the complex characteristic impedance and wavenumber. At 1 kHz the solid black curves in [Fig. 4.5(h), p. 62](https://ndownloader.figshare.com/files/58875130#page=74) give approximately *Zc/Z₀* = 2.8 − 1.55j and *k/k₀* = 2.1 − 1.35j. Use the curve labels because the tube sizes in §4.6 are ambiguous.
+
+Propagate unit pressure and zero velocity from the rigid wall through the gap and then the panel. At the exposed face, use *R* = (*p* − *Z₀v*) / (*p* + *Z₀v*) and α = 1 − |*R*|². Take the magnitude of the complex difference and the wrapped phase of *R* (Song_L) relative to *R* (JCA). For a sensitivity check, offset each of the four plotted components by ±0.1 independently. The ranges summarize those 16 corners only. The displayed digits help check the calculation and exceed the precision of the graph.
+
+| Gap (mm) | JCA α | Song_L α | ‖ΔR‖ | Δφ (°) | ‖ΔR‖ at corners | Δφ at corners (°) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 0.314 | 0.172 | 0.177 | +10.4 | [0.135, 0.218] | [+8.2, +12.5] |
+| 15 | 0.667 | 0.716 | 0.092 | +8.4 | [0.053, 0.130] | [+4.0, +12.2] |
+| 30 | 0.857 | 0.904 | 0.170 | +26.2 | [0.131, 0.211] | [+17.4, +33.3] |
+| 45 | 0.930 | 0.916 | 0.198 | +41.4 | [0.159, 0.244] | [+31.9, +51.7] |
+
+Both columns predict the mounted response. Agreement on resistivity or absorption alone cannot verify surface phase. The plot supplies no installation details for a passenger car. Keep this specimen separate from the illustrative headliner.
+
 ## What changes in a headliner assembly
 
 K. Jagatheesan (2026), [*Development of Hemp/PLA based sustainable headliner for automotive interiors*](https://doi.org/10.56042/ijftr.v51i3.20383), [Sections 2.6, 2.7.8 and 3.7, Tables 3, 4 and 6](https://or.niscpr.res.in/index.php/IJFTR/article/download/20383/6561). From roof to cabin, the three bonded prototypes used a nominal 4 mm hemp/PLA board, 3 mm recycled PET and low-melt polyester nonwoven (70:30, 300 g/m²) and 2 mm knitted polyester facing (150 g/m²). Board serrations varied from one to three per 2 cm.
