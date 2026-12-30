@@ -48,9 +48,8 @@ def _panels(env: CabinEnvelope, floor: float) -> Iterator[tuple[str, list[Point]
     if rear - front <= 2 * env.roof_arch_height:
         raise ValueError("glass rake and cabin length leave insufficient span for the roof arc")
 
-    arc = cq.Edge.makeThreePointArc(
-        (front, 0, eave), ((front + rear) / 2, 0, height), (rear, 0, eave)
-    )
+    crown = (front + rear) / 2
+    arc = cq.Edge.makeThreePointArc((front, 0, eave), (crown, 0, height), (rear, 0, eave))
     half = env.cabin_width_shoulder / 2
 
     def section(x: float, z: float) -> Section:
@@ -65,9 +64,8 @@ def _panels(env: CabinEnvelope, floor: float) -> Iterator[tuple[str, list[Point]
     for i in range(segments + 1):
         p = arc.positionAt(i / segments)
         roof.append(section(p.x, p.z))
-    # Sample the sill independently. Projecting near-vertical rear glass
-    # down to the sill would create a very short edge at the tailgate.
-    sill = [section(length * i / 4, belt) for i in range(5)]
+    # Keep the sill independent of the steep rear glass projection.
+    sill = [section(x, belt) for x in (0, crown / 2, crown, (crown + length) / 2, length)]
     upper = [sill[0], *roof, sill[-1]]
     for i, (a, b) in enumerate(zip(upper, upper[1:])):
         tag = "headliner"
@@ -93,11 +91,16 @@ def _panels(env: CabinEnvelope, floor: float) -> Iterator[tuple[str, list[Point]
 
     yield "dashboard_trim", [*lower[0], *reversed(sill[0])]
     yield "door_panel", [*sill[-1], *reversed(lower[-1])]
+    # Fan from the sill under the crown so each side triangle touches just
+    # one roof edge. Three adjacent roof vertices can form a sliver.
+    panes = [[*sill[:3], roof[0]], [*sill[2:], roof[-1]]]
+    panes.extend([sill[2], b, a] for a, b in zip(roof, roof[1:]))
     for side in (0, 1):
         wall = [s[side] for s in lower + sill[::-1]]
-        glass = [s[side] for s in sill + roof[::-1]]
         yield "door_panel", wall if side else wall[::-1]
-        yield "glass_side_rear", glass if side else glass[::-1]
+        for pane in panes:
+            glass = [s[side] for s in pane]
+            yield "glass_side_rear", glass if side else glass[::-1]
 
 
 def build_shell(spec: CabinSpec, *, seed: int = 0, c0: float = 343.0) -> CabinShell:
