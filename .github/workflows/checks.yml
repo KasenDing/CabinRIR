@@ -46,4 +46,4 @@ jobs:
           for file in configs/vehicles/*.json; do
             python -m cabinrir build-shell "$file"
           done
-      - run: python -m pytest tests/test_shell.py tests/test_interior.py tests/test_seats.py
+      - run: python -m pytest tests/test_shell.py tests/test_interior.py tests/test_seats.py tests/test_occupants.py

@@ -81,7 +81,7 @@ Seat order runs front to rear and from vehicle left (negative Y) to right within
 
 #### Dashboard and center console
 
-Use `build_cabin(spec, seed=0, c0=343.0)` from [`cabinrir.geometry.interior`](../../src/cabinrir/geometry/interior.py) or pass `--interior` to `build-shell`. Both require a validated `interior` section. The result has the same mesh, tag and report format as `build_shell`, with the space occupied by two rectangular blocks removed. Seats are optional. Pillars, occupants and devices are omitted.
+Use `build_cabin(spec, seed=0, c0=343.0)` from [`cabinrir.geometry.interior`](../../src/cabinrir/geometry/interior.py) or pass `--interior` to `build-shell`. Both require a validated `interior` section. The result has the same mesh, tag and report format as `build_shell`, with the space occupied by two rectangular blocks removed. Seats and occupants are optional. Pillars and devices are omitted.
 
 - The dashboard fills the shoulder width from the firewall to X = `dash_depth` and from the floor to the sill at 55% of cabin height. This approximation omits under-dash footwells.
 - The center console starts at the dashboard and ends halfway between the first two row references. Seat slide offsets leave this fixed trim in place. The console is centered on Y = 0 and rises from the floor to `console_height` across the specified `console_width`.
@@ -123,6 +123,20 @@ CadQuery checks the distance from each seat to the other seats and every cabin p
 | `speaker_layout` | `preset` / `list` | `4ch`, `6ch`, `8ch`, `12ch` | Door woofers, dash tweeters, rear door/deck, optional headrest speakers |
 | `mic_array_layout` | `preset` / `list` | `2ch`, `4ch`, `6ch`, `8ch` | Overhead console, mirror, A-pillar, or seat-zone mic arrays |
 | `arbitrary_devices` | `list[DeviceSpec]` | `0–N` devices | Unspecified devices (dash mount phone, handheld, console/lap) with 6DoF pose |
+
+#### Seated occupants
+
+Use `build_cabin(spec, occupants=True)` or `build-shell --occupants`. This requires the `occupants` section and includes every seat. Each true entry adds one [torso and head](../../src/cabinrir/geometry/occupants.py). An all-false mask produces the same mesh as `seats=True`. Use the same flags when calling `verify_shell` directly.
+
+The following synthetic dimensions approximate large obstructions. The model omits limbs and facial details. It does not position an acoustic source.
+
+- With stature *h* in meters, the shoulders span 0.20 *h* at 0.21 *h* above the cushion. Their front and rear edges lie 0.30 and 0.15 m forward of the headrest front plane. The torso replaces the exposed cushion top and front of the backrest. These two contact faces contribute no surface area. The remaining upholstery keeps its trim tag.
+- An upright head measures 0.18 × 0.16 × 0.19 m along X, Y and Z. Its center lies 0.205 m forward of the headrest front plane on the seat centerline. Its neutral crown rises `(0.32 cos(recline) + 0.115) h` above the cushion. Rotate about the center with `Rz(yaw) Ry(pitch)`. From forward (−X), positive yaw turns toward −Y and positive pitch points up.
+- Triangles join the chin to the shoulders. The torso and head expose only `occupant` faces. CadQuery sews the seat and silhouette into one solid before cutting the cavity. The head must clear the headrest front plane by the feature floor. The combined solid must clear other seats, occupants, trim and cabin panels.
+
+The loader validates input ranges. A pose can still fail a clearance or triangle check. In the coupe the example seats both occupants in front because the rear window intersects the original right rear pose. [Tests](../../tests/test_occupants.py) retain that rejected case and vary masks, stature and head angles over 100 reproducible configurations. These tests cover neighborhoods of the presets, not every combination of schema limits.
+
+#### Device poses
 
 Each `DeviceSpec` contains two three-component arrays.
 
@@ -168,4 +182,4 @@ Before any generated mesh enters a solver, the geometry test suite must assert:
 - Every triangle carries a valid tag from Section 4.
 - Resolved features, air gaps and minimum mesh edges meet the floor in Section 1.
 
-The [mesh checks](../../src/cabinrir/geometry/verify.py) require the six shell tags for both empty cabins and fixed trim. Pass `seats=True` to `verify_shell` for a mesh with seats. It also requires the configured seat tag and rejects other tags. All builds require one connected closed surface, consistent winding and negative signed volume for inward normals. Reported air volume is its positive magnitude and must agree with the CadQuery solid. Both builders check the roof rise, shortest mesh edge and smallest triangle altitude against the unrounded floor. An envelope can pass input validation and still fail at the requested resolution.
+The [mesh checks](../../src/cabinrir/geometry/verify.py) require the six shell tags for both empty cabins and fixed trim. With `seats=True` or `occupants=True`, they also require the configured upholstery. The `occupant` tag is required only when `occupants=True` and the mask includes a person. Extra tags are rejected. All builds require one connected closed surface, consistent winding and negative signed volume for inward normals. Reported air volume is its positive magnitude and must agree with the CadQuery solid. Both builders check the roof rise, shortest mesh edge and smallest triangle altitude against the unrounded floor. An envelope can pass input validation and still fail at the requested resolution.

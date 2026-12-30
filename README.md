@@ -84,9 +84,10 @@ Use `--interior` for the [dashboard and center console](docs/specs/parametric_ca
 ```bash
 python -m cabinrir build-shell configs/vehicles/hatchback.json --interior
 python -m cabinrir build-shell configs/vehicles/hatchback.json --seats
+python -m cabinrir build-shell configs/vehicles/hatchback.json --occupants
 ```
 
-The synthetic hatchback encloses 3.315 m³ empty, 2.784 m³ with the dashboard and console, and 2.552 m³ with all five seats installed. The dashboard extends to the floor. The mesh omits footwells, pillars and occupants.
+The synthetic hatchback encloses 3.315 m³ empty, 2.784 m³ with the dashboard and console, and 2.552 m³ with all five seats installed. With `--occupants`, the [configured driver](docs/specs/parametric_cabin_spec.md#seated-occupants) leaves 2.509 m³ of air. These meshes omit footwells, pillars and limbs.
 
 ### Evaluate a porous boundary
 
