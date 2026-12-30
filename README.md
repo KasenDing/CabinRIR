@@ -27,7 +27,7 @@
 
 ## Quickstart
 
-Validate JSON configurations for six vehicle classes with Python 3.10+ and the standard library. Optional extras add YAML input, cabin meshes, acoustic boundary models and a [CPU ray-tracing example](#simulate-two-microphones-on-cpu). An [experimental crossover](docs/context/BEAMFORMING.md#wave-and-early-steering-through-the-crossover) combines wave and early reflection models for a steering comparison. Full-band hybrid simulation remains planned.
+Validate JSON configurations for six vehicle classes with Python 3.10+ and the standard library. Optional extras add YAML input, cabin meshes, acoustic boundary models, [early array responses](#simulate-the-configured-array) and a [CPU ray-tracing example](#simulate-two-microphones-on-cpu). An [experimental crossover](docs/context/BEAMFORMING.md#wave-and-early-steering-through-the-crossover) combines wave and early reflection models for a steering comparison. Full-band hybrid simulation remains planned.
 
 From the repository root, create a virtual environment and run the [minimal sedan example](configs/examples/sedan_envelope.json).
 
@@ -93,6 +93,22 @@ The synthetic hatchback encloses 3.315 m³ empty, 2.784 m³ with the dashboard a
 
 For wave solver development, [export the mesh and point locations to PFFDTD JSON](docs/specs/pffdtd_scene.md) with the same geometry installation. The [CPU point adapter](docs/specs/pffdtd_scene.md#run-omnidirectional-point-batches) runs a 1 kHz burst or a [400–1800 Hz impulse experiment](docs/specs/pffdtd_scene.md#run-a-band-limited-impulse) in a separate PFFDTD environment. It uses the smaller set of omnidirectional endpoints and returns the paths in physical channel order.
 
+### Simulate the configured array
+
+Generate a [multichannel HDF5 file](docs/specs/rendering.md#render-a-configured-array) on CPU with Python 3.12. Choose any of the [six complete presets](configs/vehicles) and a new output path. This example uses the illustrative materials and the hatchback’s four door speakers, two overhead microphones and driver.
+
+```bash
+python -m pip install -e ".[geometry,rendering]"
+python -m cabinrir simulate-early configs/vehicles/hatchback.json --materials configs/materials/illustrative_cabin.json --occupants --seed 19 --output array.h5
+```
+
+```text
+Early only | (4, 2, 1280) at 16000 Hz | 400–6000 Hz | filter delay 240 samples
+Direct paths 4/8 | No path 0/8 | array.h5
+```
+
+Four pairs have a direct path. All eight receive sound when one reflection is allowed. Try `--max-order 0` with a new filename to isolate direct sound. These 80 ms responses omit low-frequency modes, diffraction and the diffuse tail.
+
 ### Simulate two microphones on CPU
 
 Use Python 3.12 and run the [hatchback example](scripts/simulate_hatchback.py) from the repository root. Each run creates a new file. The second run adds the driver between the source and the first microphone.
@@ -136,7 +152,7 @@ print(mics.shape)  # (2, 17919), including the complete response tail
 
 Supply one synchronized track per source. The [renderer](docs/specs/rendering.md) sums all paths to each microphone and preserves relative gains and arrival times. For echo cancellation experiments, [apply playback distortion](docs/specs/playback.md) before convolution. To simulate driving conditions, [mix a synchronized noise recording](docs/specs/noise.md) at a specified SNR after rendering.
 
-To use the channel counts in a vehicle preset, [render the configured array](docs/specs/rendering.md#render-a-configured-array). The example resolves four door speakers and two overhead microphones and stores the occupied hatchback’s direct paths in HDF5.
+To render [the configured array](#simulate-the-configured-array) instead, load `array.h5` and set the input shape to `(4, 16000)`. The two outputs each contain 17,279 samples.
 
 To see which surfaces still reflect sound to a microphone when the driver blocks the direct path, run the [early reflection example](docs/specs/early_reflections.md). It applies microphone and source gains separately on each path, including [SOFA transfer functions](docs/specs/rendering.md#use-sofa-directivity-on-a-visible-path) at sampled bearings. The [directional HDF5 example](docs/specs/rendering.md#render-an-array-through-directional-hdf5) generates synthetic patterns for two sources and three microphones and checks the resulting early sound, including a microphone with a rear null.
 
