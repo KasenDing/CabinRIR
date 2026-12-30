@@ -71,7 +71,8 @@ The [CPU example](specs/cpu_ray_tracing.md) connects cabin geometry, multichanne
 - [x] Evaluate [multi-channel RIR metrics](specs/rir_metrics.md) on [synthetic fixtures](../tests/test_calibration_metrics.py) at 16, 24 and 48 kHz ([#5](https://github.com/KasenDing/CabinRIR/issues/5)).
 - [x] Check [all 1,316 McVAMPIRE paths](context/IN_CAR_MCVAMPIRE.md#measured-results) at the published 24 kHz, including channel order, relative arrival times and fit coverage ([#29](https://github.com/KasenDing/CabinRIR/issues/29)).
 - [x] Prototype [one-parameter inverse fitting](context/HEADLINER_FIT.md) on four measured seats and evaluate four held-out seats at three heights ([#105](https://github.com/KasenDing/CabinRIR/issues/105)). All selections hit the upper bound. Direct sound alone gives a lower held-out loss.
-- [ ] Check measured placement and reflected arrivals before fitting multiple parameters with population or gradient methods.
+- [x] Check [predicted roof delays against measured peaks](context/HEADLINER_FIT.md#check-roof-arrivals-before-fitting) at 11 mouth angles per seat. Mismatched yaw controls gave comparable counts at all three placements ([#116](https://github.com/KasenDing/CabinRIR/issues/116)).
+- [ ] Verify the array placement and reflected arrivals against surveyed dimensions before fitting multiple material parameters.
 
 ## Phase 3 — Hybrid Wave + Ray-Tracing Solver Pipeline
 

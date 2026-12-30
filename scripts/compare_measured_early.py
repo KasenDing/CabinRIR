@@ -149,20 +149,28 @@ def _translation(spec: CabinSpec, mouths: list[MeasuredResponse]) -> Array:
     return np.array([dx, dy, overhead[0].position_m[2]])
 
 
-def clearance(responses: Iterable[MeasuredResponse]) -> str:
-    """Check all alternate mouth positions and the same array before voxelization."""
+def mouth_groups(responses: Iterable[MeasuredResponse]) -> list[list[MeasuredResponse]]:
+    """Validate all eight seats, preserving the archive's seat and yaw order."""
     mouths = [r for r in responses if r.mouth_angle_deg is not None]
     count = len(MOUTH_ANGLES_DEG)
     if len(mouths) != 8 * count:
         raise ValueError("expected eight seats with all mouth angles")
-    labels = []
+    groups = []
     for i in range(8):
         group = mouths[i * count : (i + 1) * count]
         if {r.mouth_angle_deg for r in group} != set(MOUTH_ANGLES_DEG):
             raise ValueError("unexpected mouth angles at a seat")
         if any(not np.array_equal(r.center_m, group[0].center_m) for r in group):
             raise ValueError("mouth center changed within a seat")
-        labels.extend(f"S{i + 1}@{r.mouth_angle_deg:+d}°" for r in group)
+        groups.append(group)
+    return groups
+
+
+def clearance(responses: Iterable[MeasuredResponse]) -> str:
+    """Check all alternate mouth positions and the same array before voxelization."""
+    groups = mouth_groups(responses)
+    mouths = [r for group in groups for r in group]
+    labels = [f"S{i}@{r.mouth_angle_deg:+d}°" for i, group in enumerate(groups, 1) for r in group]
     mics = mouths[0].microphones_m
     sources = np.stack([r.source_m for r in mouths])
     spec = load_cabin_spec(CONFIGS / "vehicles/mpv_3row.json")
