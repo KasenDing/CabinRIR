@@ -125,18 +125,32 @@ def compare(responses: Iterable[MeasuredResponse]) -> str:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", nargs="?", type=Path, default=Path("data/mcvampire") / ARCHIVE)
+    parser.add_argument(
+        "--arrivals",
+        action="store_true",
+        help="check predicted roof delays against measured peaks without fitting a layer",
+    )
     args = parser.parse_args(argv)
+    if args.arrivals:
+        from _roof_arrivals import compare as analyze
+    else:
+        analyze = compare
     try:
         verify_archive(args.archive)
         with ZipFile(args.archive) as archive:
-            report = compare(iter_responses(archive))
+            report = analyze(iter_responses(archive))
     except (OSError, BadZipFile, ValueError) as exc:
         parser.error(str(exc))
     print(f"Derived from In-Car McVAMPIRE V1.0 by {CREDIT}")
     print("https://creativecommons.org/licenses/by/4.0/")
-    print("Translated points and compared 0° sweeps with forward omnidirectional paths.")
-    print("Mean spatial loss at 800–4000 Hz, lower is better. Test changes by seat (2, 4, 6, 8).")
-    print("Effective layer trials only. Installed thickness is unknown.\n")
+    if args.arrivals:
+        print("Compared peak times with first-order paths at 11 mouth angles per seat.\n")
+    else:
+        print("Translated points and compared 0° sweeps with forward omnidirectional paths.")
+        print(
+            "Mean spatial loss at 800–4000 Hz, lower is better. Test changes by seat (2, 4, 6, 8)."
+        )
+        print("Effective layer trials only. Installed thickness is unknown.\n")
     print(report)
 
 

@@ -113,6 +113,7 @@ def test_reject_unverified_file(
 ) -> None:
     archive = tmp_path / "fake.zip"
     archive.write_bytes(b"invalid")
-    with pytest.raises(SystemExit):
-        cli.main([str(archive)])
-    assert "wrong size" in capsys.readouterr().err
+    for flags in ([], ["--arrivals"]):
+        with pytest.raises(SystemExit):
+            cli.main([str(archive), *flags])
+        assert "wrong size" in capsys.readouterr().err

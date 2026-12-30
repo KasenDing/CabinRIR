@@ -41,7 +41,59 @@ Changes are selected minus original, calculated before rounding. The only increa
 
 The simulated reflections depend on uncertain surface locations, boundary properties and directivity. The measured records include later arrivals that the model omits. The fit can compensate for these errors. A boundary minimum cannot identify a physical thickness, and a single array in one vehicle cannot establish transfer to other cabins. Before increasing the number of fitted parameters, check the placement and individual reflected arrivals against an independently surveyed cabin. Retain the direct control.
 
+## Check roof arrivals before fitting
+
+Can an early peak in the measured response establish which of the three placements to use? In this test, **matching the correct mouth angle never gives more hits than the best mismatched angle shift**. Keep all three placements as sensitivity cases. The data do not identify the installed roof clearance.
+
+With the same local ZIP, run `python scripts/fit_headliner.py --arrivals`. The [timing check](../../scripts/_roof_arrivals.py) uses all eight seats, including the four held out of the thickness fit. It does not select a placement, change the fit or use a material model.
+
+### Geometry
+
+1. At each seat choose the closest microphone to the **0° acoustic point**, breaking ties by channel order. Keep that microphone for all 11 angles. Use the [measured direction and 70 mm offset](IN_CAR_MCVAMPIRE.md#channel-order-and-coordinates) at each angle.
+2. Translate the whole array and all 88 sources together at each placement. Trace unobstructed direct and first-order paths in the seated MPV without occupants. Use the shortest visible headliner path if several roof facets contribute. Divide the difference between its length and the direct distance by 343 m/s.
+3. Include a seat in the peak check only if direct and roof paths exist at all angles and placements. This keeps the same recordings in every comparison. Seats 1 and 2 have no first-order roof path to their selected microphones. All 88 direct paths are visible.
+
+The table gives simulated travel times for the forward-facing mouths. Each roof delay is **relative to direct sound** in milliseconds.
+
+| Seat | Mic | Direct (ms) | Roof delay at 1.27 / 1.24 / 1.21 m | Eligible |
+| ---: | ---: | ---: | --- | --- |
+| 1 | 1 | 1.086 | — / — / — | no |
+| 2 | 4 | 1.052 | — / — / — | no |
+| 3 | 6 | 1.094 | 0.749 / 0.913 / 1.079 | yes |
+| 4 | 13 | 0.948 | 0.801 / 0.973 / 1.145 | yes |
+| 5 | 8 | 1.093 | 0.749 / 0.914 / 1.080 | yes |
+| 6 | 10 | 0.921 | 0.747 / 0.919 / 1.091 | yes |
+| 7 | 14 | 1.227 | 0.684 / 0.841 / 1.000 | yes |
+| 8 | 12 | 0.897 | 0.760 / 0.933 / 1.107 | yes |
+
+At the three heights respectively, 2, 7 and 3 sweeps have multiple first-order roof paths. Another surface produces a first-order arrival within two samples of the earliest roof path in 20, 4 and 2 sweeps. These counts describe predicted delays. They give no information on relative audibility.
+
+### Measured peaks and controls
+
+Use the original 24 kHz recordings. Start a 50-sample window at the first absolute maximum on the selected channel. That maximum occurs 0–3 samples after the first −20 dB crossing across all 88 sweeps. Its timing is a proxy for direct arrival. A nearby reflection or device response can shift it.
+
+Normalize absolute amplitude by the channel peak. Use SciPy `find_peaks` on the window with minimum prominence 0.05, minimum spacing two samples and the two minimum heights below. The endpoints cannot be peaks. Count a recording once if any peak falls within the stated tolerance of the fractional predicted lag. One sample is about 41.7 µs.
+
+Keep the measured peaks fixed. Order predictions by yaw (+90°, +60°, +45°, +30°, +15°, 0°, −15°, −30°, −45°, −60°, −90°). Shift these labels cyclically within each seat by the same number of positions. **Matches** uses the correct labels. **Shifted** gives the range across all ten nonzero shifts. **Invariant** counts recordings whose hit or miss is unchanged under every shift. All counts use the same 66 recordings. These shifts are correlated controls.
+
+| Mic 1 Z (m) | Minimum height | Tolerance (samples) | Matches | Shifted | Invariant |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1.27 | 0.10 | 1 | 19 | 16–22 | 43 |
+| 1.24 | 0.10 | 1 | 16 | 12–17 | 46 |
+| 1.21 | 0.10 | 1 | 19 | 16–19 | 41 |
+| 1.27 | 0.10 | 2 | 31 | 32–34 | 54 |
+| 1.24 | 0.10 | 2 | 24 | 24–27 | 52 |
+| 1.21 | 0.10 | 2 | 31 | 30–33 | 51 |
+| 1.27 | 0.15 | 1 | 7 | 4–9 | 56 |
+| 1.24 | 0.15 | 1 | 9 | 7–10 | 55 |
+| 1.21 | 0.15 | 1 | 5 | 3–9 | 55 |
+| 1.27 | 0.15 | 2 | 13 | 12–14 | 60 |
+| 1.24 | 0.15 | 2 | 13 | 11–16 | 56 |
+| 1.21 | 0.15 | 2 | 8 | 8–12 | 53 |
+
+At 1.27 m with a 0.10 minimum height and two-sample tolerance, 31 recordings match the geometric prediction. All shifted assignments give at least 32 matches. The outcome is unchanged for 54 of 66 recordings when the angle labels move. The [synthetic test](../../tests/test_roof_arrivals.py) separates the true delays from every shift when the predicted peaks are distinct. Real peaks alone cannot distinguish the roof from nearby surfaces, device ringing or later paths here. Survey the microphone-to-roof distances and obtain a direct reference for the source and microphone before fitting placement and impedance together.
+
 ## Sources
 
-- Kaspar Müller and Tobias Wolff (Cerence GmbH), [*In-Car McVAMPIRE V1.0*](https://doi.org/10.5281/zenodo.12806684), Zenodo (2024), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We translated the published coordinates and compared measured spectra with simulated transfer vectors.
+- Kaspar Müller and Tobias Wolff (Cerence GmbH), [*In-Car McVAMPIRE V1.0*](https://doi.org/10.5281/zenodo.12806684), Zenodo (2024), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We translated the published coordinates and compared measured spectra with simulated transfer vectors. We also compared local peak times with predicted path delays across mouth angles.
 - Tao Yang, Ferina Saati, Jean-Philippe Groby, Xiaoman Xiong, Michal Petrů, Rajesh Mishra, Jiří Militký and Steffen Marburg (2020), [*Characterization on Polyester Fibrous Panels and Their Homogeneity Assessment*](https://doi.org/10.3390/polym12092098), Table 1, sample 12. The panel supplies the original thickness and resistivity only. Its use on a rigid-backed cabin roof is illustrative.
