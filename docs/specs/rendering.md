@@ -22,6 +22,47 @@ The device axes coincide with the cabin axes at zero rotation. Apply [roll, pitc
 
 Pass these points as `receiver_positions` **before** running a [ray](cpu_ray_tracing.md) or [wave](pffdtd_scene.md#run-omnidirectional-point-batches) simulation. Concatenate rows from multiple devices in the desired channel order. The transform needs no mesh. The solver checks each point against cabin air and its own clearance requirements. A valid device origin can still place a microphone inside an occupant. Changing pose requires new paths. Rotating the array only moves the acoustic points and supplies no directional gain.
 
+### Compare three front-seat phone positions
+
+Use the [front-seat poses](parametric_cabin_spec.md#front-seat-phone-poses) for separate simulations with the same installed speakers. This example places two omnidirectional microphones on one virtual phone in the [pickup](../../configs/vehicles/pickup.json). Install `.[geometry,rendering]` and run from the repository root.
+
+```sh
+d=$(mktemp -d)
+python - "$d" <<'PY'
+import json
+import sys
+from dataclasses import replace
+from pathlib import Path
+
+from cabinrir.geometry import front_phone_pose, load_cabin_spec
+from cabinrir.rendering import device_positions
+
+spec = load_cabin_spec("configs/vehicles/pickup.json")
+for placement in ("dashboard", "handheld", "lap"):
+    phone = front_phone_pose(spec, seat_index=0, placement=placement)
+    points = device_positions(phone, [[-0.06, 0, 0], [0.06, 0, 0]])
+    mics = tuple(replace(phone, position_m=tuple(row)) for row in points.tolist())
+    devices = replace(spec.transducers, mic_array_layout=mics)
+    case = replace(spec, transducers=devices)
+    path = Path(sys.argv[1]) / f"{placement}.json"
+    path.write_text(json.dumps(case.to_dict(), indent=2), encoding="utf-8")
+PY
+for pose in dashboard handheld lap; do
+    python -m cabinrir simulate-early "$d/$pose.json" --seed 19 --occupants \
+        --materials configs/materials/illustrative_cabin.json --output "$d/$pose.h5"
+done
+```
+
+The explicit `mic_array_layout` replaces the built-in receivers. Any `arbitrary_devices` entries remain separate. Each response has shape `(6, 2, 1280)` at 16 kHz. Count the six speakers at each microphone, in local −X then +X order. [The regression test](../../tests/test_array_cli.py) checks the saved positions, orientations, path counts and zero channels.
+
+| Pose | Speakers with a direct path | Speakers with no path through order one |
+| --- | --- | --- |
+| Dashboard | 3, 2 | 1, 1 |
+| Handheld | 2, 2 | 1, 2 |
+| Lap | 1, 0 | 4, 3 |
+
+The second lap microphone has no line of sight to a speaker. Three speakers still reach it by a first reflection. Missing paths at this order do not establish silence in a real cabin.
+
 ## Check a direct path
 
 Use [`DirectPath`](../../src/cabinrir/rendering/direct.py) for two point devices with a known clear line of sight. It uses the origins of their poses and a configurable sound speed `c0` in m/s. It does not test visibility or trace reflections. For a capsule offset, first resolve its position as above and make a pose at that point with the capsule’s orientation.

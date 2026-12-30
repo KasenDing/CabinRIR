@@ -13,8 +13,14 @@ pytest.importorskip("h5py")
 import numpy as np
 
 from cabinrir.__main__ import main
-from cabinrir.geometry import headrest_speakers, load_cabin_spec, pillar_microphones
+from cabinrir.geometry import (
+    front_phone_pose,
+    headrest_speakers,
+    load_cabin_spec,
+    pillar_microphones,
+)
 from cabinrir.materials import load_material_profile
+from cabinrir.rendering import device_positions
 from cabinrir.solvers.rir_tensor import load_hdf5
 
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
@@ -174,3 +180,38 @@ def test_explicit_design_band_and_missing_transition(
     assert stored.metadata["passband_hz"] == [700, 3800]
     assert stored.metadata["latency_samples"] == 240
     assert stored.metadata["material_spec"] == data
+
+
+@pytest.mark.parametrize(
+    "placement, direct, missing",
+    [("dashboard", [3, 2], [1, 1]), ("handheld", [2, 2], [1, 2]), ("lap", [1, 0], [4, 3])],
+)
+def test_pickup_phone_array(
+    placement: str,
+    direct: list[int],
+    missing: list[int],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    spec = load_cabin_spec(CONFIGS / "vehicles/pickup.json")
+    assert spec.transducers
+    phone = front_phone_pose(spec, seat_index=0, placement=placement)
+    points = device_positions(phone, [[-0.06, 0, 0], [0.06, 0, 0]])
+    microphones = tuple(replace(phone, position_m=tuple(p)) for p in points.tolist())
+    devices = replace(spec.transducers, mic_array_layout=microphones)
+    cabin = tmp_path / "pickup.json"
+    cabin.write_text(json.dumps(replace(spec, transducers=devices).to_dict()), encoding="utf-8")
+
+    output = tmp_path / f"{placement}.h5"
+    _simulate(monkeypatch, output, "--occupants", cabin=cabin)
+
+    tensor = load_hdf5(output)
+    assert tensor.rirs.shape == (6, 2, 1280)
+    meta = tensor.metadata
+    assert meta["receiver_positions"] == points.tolist()
+    assert meta["receiver_orientations_deg"] == [list(phone.orientation_deg)] * 2
+    counts = np.asarray(meta["path_counts"])
+    np.testing.assert_array_equal(counts[:, :, 0].sum(axis=0), direct)
+    silent = ~counts.any(axis=-1)
+    np.testing.assert_array_equal(silent.sum(axis=0), missing)
+    np.testing.assert_array_equal(~tensor.rirs.any(axis=-1), silent)

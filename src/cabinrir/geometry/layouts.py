@@ -1,8 +1,9 @@
-"""Synthetic point transducers attached to the body or to a seat."""
+"""Synthetic point placements for vehicle transducers and portable devices."""
 
 from math import radians, sin, tan
+from typing import Literal
 
-from ._seat_frame import back_rise, cushion_height, headrest_front
+from ._seat_frame import FRONT, back_rise, cushion_height, headrest_front
 from .spec import CabinSpec, DeviceSpec, TransducerSpec, _seat_values
 
 
@@ -120,3 +121,44 @@ def headrest_speakers(spec: CabinSpec, *, seat_index: int) -> tuple[DeviceSpec, 
     for speaker in pair:
         speaker.check_position(env)
     return pair
+
+
+def front_phone_pose(
+    spec: CabinSpec,
+    *,
+    seat_index: int,
+    placement: Literal["dashboard", "handheld", "lap"],
+) -> DeviceSpec:
+    """Place one phone by the zero-based front seat, ordered from left to right.
+
+    The dashboard mount stays fixed as the seat slides. The handheld position
+    follows the seat. The lap proxy sits between the dash and the cushion edge
+    because the occupant model has no legs. Check each microphone against the
+    built cabin before simulating the selected placement.
+    """
+    if not isinstance(spec, CabinSpec) or spec.interior is None:
+        raise ValueError("expected a CabinSpec with an interior layout")
+    env, layout = spec.envelope, spec.interior
+    centers = layout.seat_rows_y[0]
+    if type(seat_index) is not int or not 0 <= seat_index < len(centers):
+        raise ValueError("seat_index must identify a seat in the front row")
+    if not isinstance(placement, str) or placement not in ("dashboard", "handheld", "lap"):
+        raise ValueError("placement must be dashboard, handheld or lap")
+
+    slides = _seat_values(
+        "seat_fore_aft_offset", layout.seat_fore_aft_offset, sum(layout.row_sizes)
+    )
+    x, y = layout.row1_x + slides[seat_index], centers[seat_index]
+    dash = layout.dash_depth
+    if placement == "dashboard":
+        position = (dash - 0.04, 0.5 * y, env.sill_height + 0.11)
+        angles = (90, 0, 90)
+    elif placement == "handheld":
+        position = (x - 0.24, 0.45 * y, env.sill_height + 0.06)
+        angles = (0, -65, 180)
+    else:
+        position = ((dash + x + FRONT) / 2, y, cushion_height(env) + 0.14)
+        angles = (0, 0, 90)
+    pose = DeviceSpec(position_m=position, orientation_deg=angles)
+    pose.check_position(env)
+    return pose
