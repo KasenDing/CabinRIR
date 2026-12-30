@@ -110,6 +110,7 @@ def _evaluate_pair(
     b = np.asarray(receiver.position_m, dtype=float)
     clear, reflections = trace(shell.mesh, shell.tags, a, b, direct_only=max_order == 0)
     paths: list[PathContribution] = []
+    checked_tags: set[str] = set()
 
     def add(
         hits: tuple[Reflection, ...], length: float, departure: Vector, arrival: Vector
@@ -123,6 +124,9 @@ def _evaluate_pair(
             1 if receiver_gain is None else receiver_gain(arrival, f),
         )
         for reflection in hits:
+            if reflection.tag not in checked_tags:
+                profile.check_source_bands(reflection.tag, f)
+                checked_tags.add(reflection.tag)
             transfer *= profile.surfaces[reflection.tag].specular_gain(
                 f, incidence_cosine=reflection.incidence_cosine, air=air
             )

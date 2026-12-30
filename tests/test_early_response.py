@@ -197,3 +197,15 @@ def test_two_paths_reach_the_occluded_far_side() -> None:
             assert hit.incidence_cosine == pytest.approx(other.incidence_cosine)
         assert path.departure_xyz == pytest.approx(back.arrival_xyz)
         np.testing.assert_allclose(path.transfer, back.transfer, atol=1e-13, rtol=0)
+
+
+def test_only_reflections_require_scattering_evidence() -> None:
+    spec = load_cabin_spec(ROOT / "configs/vehicles/sedan.json")
+    shell = build_shell(spec)
+    sources = dict(PROFILE.sources)
+    sources["scattering"] = replace(sources["scattering"], frequency_range_hz=(500, 3150))
+    profile = replace(PROFILE, sources=sources)
+    args = dict(spec=spec, source=SOURCE, receiver=MIC, profile=profile, frequencies_hz=F)
+    assert early_response(shell, max_order=0, **args).paths
+    with pytest.raises(ValueError, match="carpet.*scattering.*4000 Hz"):
+        early_response(shell, max_order=1, **args)

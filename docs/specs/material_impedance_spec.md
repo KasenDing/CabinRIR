@@ -227,6 +227,32 @@ print(profile.sources[floor.model_source].reference)
 
 Use `profile.surfaces[tag]` directly with the tags in `CabinShell.tags`. `profile.to_dict()` returns an independent, JSON-compatible copy. The illustrated layers share the open interval 160 < *f* < 12,000 Hz imposed by their Miki inputs. Each model checks its own band at evaluation time.
 
+#### Declared source frequencies
+
+A source record can include an inclusive `frequency_range_hz` pair. Set two finite positive endpoints in increasing order, using only a documented continuous band. Omit the field when coverage is unknown. An omitted band stays absent on export and adds no source constraint. Model limits such as the open Miki interval always apply.
+
+For example, the following source describes the [A1 tube specimen](../context/MATERIAL_CHECKS.md#two-commercial-automotive-trims). Its upper limit excludes the 8 and 16 kHz octave centers, even though JCA can return a finite prediction there.
+
+```json
+{
+  "kind": "literature",
+  "reference": "Zhengqing Liu (2018), Acoustical prediction of the effect of porous materials on the noise level inside a coupled structural and acoustic system, Table 6.1 A1. https://doi.org/10.25439/rmt.27599475",
+  "conditions": "Rigid-backed polyfelt, normal incidence, two impedance tubes. The fitted parameters do not verify phase or installed performance.",
+  "frequency_range_hz": [50, 6400]
+}
+```
+
+Use `profile.check_source_bands(tag, frequencies_hz)` to check a grid before evaluating a surface yourself. This checks the declared ranges alone. A standalone layer or `MaterialSpec` has no source registry and can still evaluate outside the recorded band.
+
+| Consumer | Which declared limits apply |
+| --- | --- |
+| `MaterialBounds` | Model, backing and scattering for every candidate surface before any draw |
+| CPU ray simulation | All three for exposed tags at each native octave center |
+| Early sound | All three on each reflected surface at the evaluation frequencies, including the transitions for finite synthesis |
+| PFFDTD profile fit | Model and backing over the entire fit interval for exposed tags. The wave boundary does not use ray scattering. |
+
+An error identifies the surface, source, offending frequency and supported interval. No extrapolation or clipping is applied. A band alone cannot describe mounting, measurement uncertainty or holes within a spectrum.
+
 #### What the example establishes
 
 The [A1 and B1 automotive trim fits](../context/MATERIAL_CHECKS.md#two-commercial-automotive-trims) provide two additional rigid-backed JCA checks. A separate chamber measurement tests the A1 diffuse-field estimate. Keep the mounting and frequency limits with each specimen.

@@ -31,6 +31,11 @@ def resolve_profile_bands(
         absorption = []
         for hz in centers:
             try:
+                profile.check_source_bands(tag, [hz])
+            except ValueError as exc:
+                problems.append(str(exc))
+                continue
+            try:
                 value = float(surface.model.absorption([hz], air=air)[0])
                 if not isfinite(value) or not 0 <= value <= 1:
                     raise ValueError("absorption must be finite and in [0, 1]")

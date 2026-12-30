@@ -83,7 +83,7 @@ R = (1 − Y) / (1 + Y)
 
 ## Exposed surfaces
 
-Use `fit_profile(profile, tags, ...)` with the same settings as `fit_boundary`. Pass the face tags of a verified cabin or the keys of its exported `mats_hash`. Repeated names are fitted once. The result maps each exposed tag to a `BoundaryFit` in the [alphabetical order used by RoomGeo](https://github.com/bsxfun/pffdtd/blob/aa319f6c86517cb95aabfae8656277da62c3ead5/python/common/room_geo.py#L76-L88). Tags with identical models remain separate. Each fit uses the surface impedance alone. The profile's scattering fractions belong to geometric acoustics.
+Use `fit_profile(profile, tags, ...)` with the same settings as `fit_boundary`. Pass the face tags of a verified cabin or the keys of its exported `mats_hash`. Repeated names are fitted once. The result maps each exposed tag to a `BoundaryFit` in the [alphabetical order used by RoomGeo](https://github.com/bsxfun/pffdtd/blob/aa319f6c86517cb95aabfae8656277da62c3ead5/python/common/room_geo.py#L76-L88). Tags with identical models remain separate. The fit interval must lie within any [declared model and backing bands](material_impedance_spec.md#declared-source-frequencies). Each fit uses the surface impedance alone. The profile's scattering fractions belong to geometric acoustics.
 
 The entire request fails if any exposed model cannot cover the interval or meet the error budget. The error names the affected surfaces. Unused trim choices do not constrain the fit. For example, the illustrative carpet and occupant layers can be evaluated at 125 Hz. Adding a fabric seat or headliner excludes that frequency. Run the [profile tests](../../tests/test_pffdtd_profile.py) offline or [exercise the fitted walls in PFFDTD](pffdtd_scene.md#run-with-a-fitted-profile).
 

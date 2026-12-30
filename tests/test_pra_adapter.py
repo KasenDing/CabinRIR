@@ -1,5 +1,6 @@
 """End-to-end tests on closed synthetic meshes, without CAD or measured assets."""
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -174,6 +175,9 @@ def test_tagged_profile_through_storage(rate: int, tmp_path: Path) -> None:
     profile = load_material_profile(
         Path(__file__).resolve().parents[1] / "configs/materials/illustrative_cabin.json"
     )
+    sources = dict(profile.sources)
+    sources["trim"] = replace(sources["trim"], frequency_range_hz=(125, 16000))
+    profile = replace(profile, sources=sources)
     args.update(materials=profile, c0=338.0)
     output = simulate_rir(**args)
     path = tmp_path / "profile.h5"
@@ -181,6 +185,7 @@ def test_tagged_profile_through_storage(rate: int, tmp_path: Path) -> None:
     data = load_hdf5(path)
     spec = data.metadata["material_spec"]
     assert spec["profile"] == profile.to_dict()
+    assert spec["profile"]["sources"]["trim"]["frequency_range_hz"] == [125, 16000]
     assert spec["air"]["c0"] == data.metadata["c0"] == 338.0
     assert spec["evaluation"] == "normal_incidence_at_centers"
     assert set(spec["surfaces"]) == {"carpet", "door_panel"}
