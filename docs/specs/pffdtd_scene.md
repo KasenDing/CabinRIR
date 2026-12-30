@@ -172,6 +172,8 @@ for fcc in (False, True):
 
 [`wave_clearance`](../../src/cabinrir/solvers/pffdtd_adapter.py) rechecks the shell and points, then reports the shortest distance in meters to any surface, including occupants and seats. Results list physical sources first and receivers second. Each group starts at index zero. A reciprocal run retains those labels. The adapter reports all insufficient gaps for the requested grid before it launches the worker.
 
+For measured coordinates, [check all mouth orientations and 14 microphone positions](../context/VEHICLE_CHECKS.md#check-all-mouth-positions-against-the-wave-grid) using the three assumed MPV placements. The offline check needs no external solver.
+
 For *h* = 343.2 / (2000 × PPW) m, each distance must **exceed** (√3 + 1) *h* on Cartesian or (2√3 + √2) *h* on FCC. The first term bounds the interpolation cube diagonal. The second bounds one neighbor step. Compare unrounded values. In the occupied MPV the source at index zero is 0.050 m from the door, passing the Cartesian wall check at 10 and 12 PPW. Its FCC tuple is empty.
 
 | Grid | PPW | Required gap (m, rounded) | Speakers passing | Microphones passing |

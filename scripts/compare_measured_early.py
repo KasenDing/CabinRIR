@@ -1,4 +1,4 @@
-"""Compare eight 0° mouth sweeps with early reflections in the synthetic MPV."""
+"""Compare forward mouth sweeps with the MPV or check wave clearance at all angles."""
 
 import argparse
 from collections.abc import Iterable
@@ -12,16 +12,23 @@ from numpy.typing import NDArray
 from scipy.signal import fftconvolve, resample_poly
 from trimesh.proximity import closest_point_naive
 
-from cabinrir.calibration.mcvampire import SAMPLE_RATE_HZ, MeasuredResponse, iter_responses
-from cabinrir.geometry import load_cabin_spec, resolve_transducers
+from cabinrir.calibration.mcvampire import (
+    MOUTH_ANGLES_DEG,
+    SAMPLE_RATE_HZ,
+    MeasuredResponse,
+    iter_responses,
+)
+from cabinrir.geometry import CabinSpec, load_cabin_spec, resolve_transducers
 from cabinrir.geometry.interior import build_cabin
 from cabinrir.materials import Air, load_material_profile
 from cabinrir.rendering import EarlyBandResponse, early_impulses
 from cabinrir.rendering._early_signal import LATENCY_S, _bandpass
+from cabinrir.solvers.pffdtd_adapter import C0, wave_clearance
 
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
 RATE = 16_000
 AIR = Air(c0=343.0)
+DROPS_M = (0.0, 0.03, 0.06)
 Array = NDArray[np.float64]
 
 
@@ -104,32 +111,82 @@ class Experiment:
     runs: list[tuple[Array, float, EarlyBandResponse]]
 
 
-def experiment(
-    responses: Iterable[MeasuredResponse], *, drops_m: tuple[float, ...] = (0.0, 0.03, 0.06)
-) -> Experiment:
-    """Use the dataset's seat order and one shared translation for each trial."""
-    mouths = [r for r in responses if r.mouth_angle_deg == 0]
-    if len(mouths) != 8:
+def _translation(spec: CabinSpec, mouths: list[MeasuredResponse]) -> Array:
+    """Estimate one shared translation from the eight mouth centers and microphone 13."""
+    forward = [r for r in mouths if r.mouth_angle_deg == 0]
+    if len(forward) != 8:
         raise ValueError("expected eight forward-facing mouths in seat order")
     mics = mouths[0].microphones_m
     if mics.shape != (14, 3) or any(not np.array_equal(r.microphones_m, mics) for r in mouths):
         raise ValueError("expected the same 14 microphones in every sweep")
-    sources = np.stack([r.source_m for r in mouths])
-    spec = load_cabin_spec(CONFIGS / "vehicles/mpv_3row.json")
-    profile = load_material_profile(CONFIGS / "materials/illustrative_cabin.json")
-    shell = build_cabin(spec, seats=True, occupants=False, c0=AIR.c0)
     seats = spec.interior
     overhead = resolve_transducers(spec).mic_array_layout
     if seats is None or seats.row_sizes != (2, 3, 3) or isinstance(overhead, str):
         raise ValueError("expected the three-row MPV and its overhead microphones")
     # Fit X with mouth centers. Use the offset acoustic points only for propagation.
     row_x = np.repeat([seats.row1_x, seats.row2_x, seats.row3_x], seats.row_sizes)
-    dx = np.median(row_x - [r.center_m[0] for r in mouths])
+    dx = np.median(row_x - [r.center_m[0] for r in forward])
     dy = -mics[12, 1]  # Microphone 13 on the centerline.
+    return np.array([dx, dy, overhead[0].position_m[2]])
+
+
+def clearance(responses: Iterable[MeasuredResponse]) -> str:
+    """Check all alternate mouth positions and the same array before voxelization."""
+    mouths = [r for r in responses if r.mouth_angle_deg is not None]
+    count = len(MOUTH_ANGLES_DEG)
+    if len(mouths) != 8 * count:
+        raise ValueError("expected eight seats with all mouth angles")
+    labels = []
+    for i in range(8):
+        group = mouths[i * count : (i + 1) * count]
+        if {r.mouth_angle_deg for r in group} != set(MOUTH_ANGLES_DEG):
+            raise ValueError("unexpected mouth angles at a seat")
+        if any(not np.array_equal(r.center_m, group[0].center_m) for r in group):
+            raise ValueError("mouth center changed within a seat")
+        labels.extend(f"S{i + 1}@{r.mouth_angle_deg:+d}°" for r in group)
+    mics = mouths[0].microphones_m
+    sources = np.stack([r.source_m for r in mouths])
+    spec = load_cabin_spec(CONFIGS / "vehicles/mpv_3row.json")
+    nominal = _translation(spec, mouths)
+    shell = build_cabin(spec, seats=True, occupants=False, c0=C0)
+    rows = [
+        "| Mic 1 Z (m) | Grid | Mouth (mm) | Mic (mm) | 8 PPW | 10 PPW | 12 PPW |",
+        "| --- | --- | ---: | ---: | --- | --- | --- |",
+    ]
+    for drop in DROPS_M:
+        shift = nominal - [0, 0, drop]
+        points = wave_clearance(
+            shell, spec=spec, source_positions=sources + shift, receiver_positions=mics + shift
+        )
+        mouth_gap = min(p.gap_m for p in points if p.role == "source")
+        mic_gap = min(p.gap_m for p in points if p.role == "receiver")
+        for fcc, grid in ((False, "Cartesian"), (True, "FCC")):
+            row = f"| {shift[2]:.2f} | {grid} | {mouth_gap * 1000:.2f} | {mic_gap * 1000:.2f} |"
+            for ppw in (8, 10, 12):
+                failed = [
+                    labels[p.index] if p.role == "source" else f"M{p.index + 1}"
+                    for p in points
+                    if ppw not in p.supported_ppw(fcc=fcc)
+                ]
+                row += f" {', '.join(failed) or '—'} |"
+            rows.append(row)
+    return "\n".join(rows)
+
+
+def experiment(
+    responses: Iterable[MeasuredResponse], *, drops_m: tuple[float, ...] = DROPS_M
+) -> Experiment:
+    """Use the dataset's seat order and one shared translation for each trial."""
+    mouths = [r for r in responses if r.mouth_angle_deg == 0]
+    spec = load_cabin_spec(CONFIGS / "vehicles/mpv_3row.json")
+    nominal = _translation(spec, mouths)
+    mics = mouths[0].microphones_m
+    sources = np.stack([r.source_m for r in mouths])
+    profile = load_material_profile(CONFIGS / "materials/illustrative_cabin.json")
+    shell = build_cabin(spec, seats=True, occupants=False, c0=AIR.c0)
     runs = []
     for drop in drops_m:
-        z = overhead[0].position_m[2] - drop
-        shift = np.array([dx, dy, z])
+        shift = nominal - [0, 0, drop]
         response = early_impulses(
             shell,
             spec=spec,
@@ -166,16 +223,25 @@ def compare(responses: Iterable[MeasuredResponse]) -> str:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", nargs="?", type=Path, default=Path("data/mcvampire") / ARCHIVE)
+    parser.add_argument(
+        "--clearance",
+        action="store_true",
+        help="check all 88 mouth positions and 14 mics without rendering",
+    )
     args = parser.parse_args(argv)
     try:
         verify_archive(args.archive)
         with ZipFile(args.archive) as archive:
-            report = compare(iter_responses(archive))
+            command = clearance if args.clearance else compare
+            report = command(iter_responses(archive))
     except (OSError, ValueError, BadZipFile) as exc:
         parser.error(str(exc))
     print(f"Derived from In-Car McVAMPIRE V1.0 by {CREDIT}")
     print("https://creativecommons.org/licenses/by/4.0/")
-    print("Translated positions and resampled, filtered impulse responses.\n")
+    if args.clearance:
+        print("Translated positions. Minimum wall gaps and channels failing the grid check.\n")
+    else:
+        print("Translated positions and resampled, filtered impulse responses.\n")
     print(report)
 
 

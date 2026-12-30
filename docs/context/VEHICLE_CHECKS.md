@@ -69,6 +69,34 @@ Derived from Müller and Wolff's [V1.0 `geometry.mat` and documentation](IN_CAR_
 
 These are nominal positions of built-in loudspeakers. The archive does not establish coordinate uncertainty or a displacement from each mounting surface to an equivalent point source. Do not use the span as a measured cabin width or move the points inward to pass validation. A comparison of the built-in channels needs documented speaker mounting and a compatible source representation.
 
+### Check all mouth positions against the wave grid
+
+The [early-response comparison](EARLY_WINDOWS.md#placement-assumptions) uses eight forward-facing mouths. A turn moves the acoustic point on a 70 mm radius about its center. Test every measured orientation at the same three assumed translations before choosing a grid. Use the [local V1.0 archive](IN_CAR_MCVAMPIRE.md#download-and-inspect) and run from the repository root.
+
+```bash
+python -m pip install -e ".[geometry,rendering,calibration]"
+python scripts/compare_measured_early.py --clearance
+```
+
+The [command](../../scripts/compare_measured_early.py) also accepts a local ZIP path. It verifies the archive and reads the sweeps in the published seat and microphone order. It uses only the geometry for this report. Check all 11 angles at each of the eight seats, using the actual direction vectors. Apply one translation per trial to the 88 alternative source positions and 14 microphones together. Keep the six built-in speakers out for the span limitation above.
+
+Build the seated MPV without occupants at the [CPU wave experiment's](../specs/pffdtd_scene.md#check-point-clearance-offline) 343.2 m/s. Verify strict point containment in the nonconvex air volume and compute distances to the nearest mesh triangle. **Mouth** and **Mic** are the minimum gaps in each group. The last three columns list channels that **fail** the wall clearance test at each resolution. M1 denotes microphone 1. A source failure would identify its seat and signed angle, such as `S1@-90°`. A dash means every point passes.
+
+| Mic 1 Z (m) | Grid | Mouth (mm) | Mic (mm) | 8 PPW | 10 PPW | 12 PPW |
+| --- | --- | ---: | ---: | --- | --- | --- |
+| 1.27 | Cartesian | 159.96 | 5.61 | M1, M2, M3, M4 | M1, M2, M3, M4 | M1, M2, M3, M4 |
+| 1.27 | FCC | 159.96 | 5.61 | M1, M2, M3, M4 | M1, M2, M3, M4 | M1, M2, M3, M4 |
+| 1.24 | Cartesian | 159.96 | 29.25 | M1, M2, M3, M4 | M1, M2, M3, M4 | M1, M2, M3, M4 |
+| 1.24 | FCC | 159.96 | 29.25 | M1, M2, M3, M4 | M1, M2, M3, M4 | M1, M2, M3, M4 |
+| 1.21 | Cartesian | 159.96 | 52.89 | M1, M2, M3, M4 | — | — |
+| 1.21 | FCC | 159.96 | 52.89 | M1, M2, M3, M4 | M1, M2, M3, M4 | M1, M2, M3, M4 |
+
+All 102 positions lie in air at each placement. Only two of the 18 combinations pass for the whole array. At 1.21 m the smallest gap of 52.89 mm exceeds the Cartesian requirements of 46.88 and 39.07 mm at 10 and 12 PPW. Even the finest FCC grid here requires more than 69.76 mm. Use the unrounded gaps and strict inequalities in the code.
+
+This is an offline screen. The external engine must still check actual interpolation corners, source–receiver overlap and blocked links. A passing case cannot identify the measured vehicle’s floor datum or establish that a point transducer reproduces the physical mount.
+
+Derived from Kaspar Müller and Tobias Wolff (Cerence GmbH), [In-Car McVAMPIRE V1.0](https://doi.org/10.5281/zenodo.12806684), 2024, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We transformed and translated the published coordinates and calculated distances in the synthetic cabin.
+
 ## Synthetic air volumes
 
 | Synthetic preset | Empty (m³) | Fixed trim (m³) | With seats (m³) | With occupants (m³) |
