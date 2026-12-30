@@ -32,6 +32,23 @@ def _gain(values: ArrayLike, name: str, size: int) -> NDArray[np.complex128]:
     return gain
 
 
+def _transfer(
+    frequencies: NDArray[np.float64],
+    distance_m: float,
+    delay_s: float,
+    source_gain: ArrayLike,
+    receiver_gain: ArrayLike,
+) -> NDArray[np.complex128]:
+    source = _gain(source_gain, "source_gain", frequencies.size)
+    receiver = _gain(receiver_gain, "receiver_gain", frequencies.size)
+    with np.errstate(over="ignore", invalid="ignore"):
+        phase = np.exp(-2j * np.pi * frequencies * delay_s)
+        result = phase * source * receiver / (4 * np.pi) / distance_m
+    if not np.isfinite(result).all():
+        raise ValueError("nonfinite path transfer, check gains, distance and frequencies")
+    return result
+
+
 @dataclass(frozen=True)
 class DirectPath:
     """One visible pair of point devices, with directions expressed in their local frames.
@@ -88,11 +105,4 @@ class DirectPath:
         frequencies = finite_numbers(frequencies_hz, "frequencies_hz")
         if frequencies.ndim != 1 or not frequencies.size or (frequencies < 0).any():
             raise ValueError("frequencies_hz must be a nonempty vector of nonnegative values")
-        source = _gain(source_gain, "source_gain", frequencies.size)
-        receiver = _gain(receiver_gain, "receiver_gain", frequencies.size)
-        with np.errstate(over="ignore", invalid="ignore"):
-            phase = np.exp(-2j * np.pi * frequencies * self.delay_s)
-            result = phase * source * receiver / (4 * np.pi) / self.distance_m
-        if not np.isfinite(result).all():
-            raise ValueError("nonfinite direct transfer, check gains, distance and frequencies")
-        return result
+        return _transfer(frequencies, self.distance_m, self.delay_s, source_gain, receiver_gain)

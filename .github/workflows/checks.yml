@@ -46,7 +46,7 @@ jobs:
           for file in configs/vehicles/*.json; do
             python -m cabinrir build-shell "$file"
           done
-      - run: python -m pytest tests/test_shell.py tests/test_interior.py tests/test_seats.py tests/test_occupants.py tests/test_pffdtd_scene.py
+      - run: python -m pytest tests/test_shell.py tests/test_interior.py tests/test_seats.py tests/test_occupants.py tests/test_pffdtd_scene.py tests/test_specular.py
 
   cpu-acoustics:
     runs-on: ubuntu-latest
@@ -56,4 +56,4 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install ".[dev,geometry,solvers-cpu,calibration]"
-      - run: python -m pytest tests/test_pra_adapter.py tests/test_cpu_cabin.py tests/test_pffdtd_adapter.py
+      - run: python -m pytest tests/test_pra_adapter.py tests/test_cpu_cabin.py tests/test_pffdtd_adapter.py tests/test_early_response.py
