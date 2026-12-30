@@ -22,6 +22,7 @@ _SETTINGS = {
     "num_threads": 1,
     "rir_hpf_enable": False,
     "frac_delay_length": 81,
+    "sinc_lut_granularity": 20,
     "octave_bands_base_freq": 125.0,
     "octave_bands_n_fft": 512,
 }

@@ -88,6 +88,36 @@ def test_seeded_tail_energy_and_storage(tmp_path: Path) -> None:
     assert restored.metadata == tensor.metadata
 
 
+@pytest.mark.parametrize("rate", [16000, 48000])
+def test_fractional_delay_replay_and_restore(tmp_path: Path, rate: int) -> None:
+    args = _box(rate)
+    # The third receiver gives a non-integer direct delay.
+    args.update(
+        source_positions=args["source_positions"][:1],
+        receiver_positions=args["receiver_positions"][2:],
+        n_rays=128,
+        duration_s=0.03,
+    )
+    key = "sinc_lut_granularity"
+    previous = pra.constants.get(key)
+    try:
+        pra.constants.set(key, 64)
+        path = tmp_path / "fractional.h5"
+        save_hdf5(path, simulate_rir(**args))
+        assert pra.constants.get(key) == 64
+        saved = load_hdf5(path)
+        assert saved.metadata["ray_tracing"][key] == 20
+        pra.constants.set(key, 8)
+        replay = simulate_rir(**args)
+        assert replay.metadata == saved.metadata
+        np.testing.assert_array_equal(replay.rirs, saved.rirs)
+        with pytest.raises(ValueError, match="inside"):
+            simulate_rir(**dict(args, receiver_positions=[[2.3, 0, 0.5]]))
+        assert pra.constants.get(key) == 8
+    finally:
+        pra.constants.set(key, previous)
+
+
 def test_occluded_and_visible_receivers() -> None:
     # A single reflex corner blocks the path between the two arms of this L.
     ring = [(0, 0), (2, 0), (2, 1), (1, 1), (1, 2), (0, 2)]

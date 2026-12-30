@@ -14,7 +14,7 @@ from numpy.typing import ArrayLike, NDArray
 
 from ..materials import Air, MaterialProfile, ResistiveMaterial
 from ..materials._fit import fit_branches, reflection
-from ..materials.library import Boundary, _model_dict
+from ..materials.library import Boundary, _model_dict, _model_kind
 from ._arrays import finite_numbers
 
 RealArray = NDArray[np.float64]
@@ -26,6 +26,7 @@ def _check_inputs(
 ) -> None:
     if not isinstance(model, Boundary) or not isinstance(air, Air):
         raise ValueError("expected a physical boundary model and Air")
+    _model_kind(model)
     if not isinstance(band, tuple) or len(band) != 2:
         raise ValueError("frequency_range_hz must be a (low, high) tuple")
     for value in (dt, *band, tolerance):

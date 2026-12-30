@@ -42,6 +42,20 @@ _MODELS = {
 }
 
 
+def _model_kind(model: Boundary) -> str:
+    """Require the whole assembly to replay exactly from registered JSON types."""
+    # A subclass can change the impedance while keeping all its parent's fields.
+    kind = next((name for name, cls in _MODELS.items() if type(model) is cls), None)
+    if kind is None:
+        raise ValueError(f"unsupported boundary model {type(model).__name__}")
+    if isinstance(model, Facing):
+        _model_kind(model.backing)
+    elif isinstance(model, PorousStack):
+        for layer in model.layers:
+            _model_kind(layer)
+    return kind
+
+
 def _text(value: str, field: str) -> None:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{field} must be a nonempty string")
@@ -97,8 +111,7 @@ class MaterialSpec:
     backing_source: str | None = None
 
     def __post_init__(self) -> None:
-        if not isinstance(self.model, Boundary):
-            raise ValueError("unsupported boundary model")
+        _model_kind(self.model)
         if type(self.scattering) not in (int, float) or not 0.1 <= self.scattering <= 1:
             raise ValueError("scattering must be a number in [0.1, 1]")
         _text(self.model_source, "model_source")
@@ -246,7 +259,7 @@ class MaterialProfile:
 
 
 def _model_dict(model: Boundary) -> dict[str, Any]:
-    kind = next(name for name, cls in _MODELS.items() if isinstance(model, cls))
+    kind = _model_kind(model)
     values = asdict(model)
     if isinstance(model, Facing):
         values["backing"] = _model_dict(model.backing)

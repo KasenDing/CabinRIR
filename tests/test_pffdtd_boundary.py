@@ -141,6 +141,21 @@ def test_reject_scalar_absorption_as_a_wave_boundary() -> None:
         fit_boundary(np.array([0.2, 0.3]), **SETTINGS)
 
 
+def test_reject_unregistered_model_before_fitting_or_export() -> None:
+    class CustomBoundary(ResistiveMaterial):
+        pass
+
+    class CustomBacking(MikiModel):
+        pass
+
+    fit = fit_boundary(ResistiveMaterial(420), **SETTINGS)
+    for model in (CustomBoundary(420), LimpMembrane(0.5, CustomBacking(16000, 0.08))):
+        with pytest.raises(ValueError, match="unsupported boundary model"):
+            fit_boundary(model, **SETTINGS)
+        with pytest.raises(ValueError, match="unsupported boundary model"):
+            replace(fit, model=model)
+
+
 def test_changing_clock_invalidates_material_fit() -> None:
     fit = fit_boundary(MIKI, **SETTINGS)
     with pytest.raises(ValueError, match="complex reflection error"):

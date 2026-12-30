@@ -9,7 +9,17 @@ import pytest
 pytest.importorskip("numpy")
 import numpy as np
 
-from cabinrir.materials import JCALModel, JCAModel, LimpMembrane, MikiModel, load_material_profile
+from cabinrir.materials import (
+    Air,
+    JCALModel,
+    JCAModel,
+    LimpMembrane,
+    MikiModel,
+    PorousStack,
+    ResistiveMaterial,
+    load_material_profile,
+)
+from cabinrir.materials.library import _model_dict
 from cabinrir.surfaces import SURFACE_TAGS
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "configs/materials/illustrative_cabin.json"
@@ -109,6 +119,24 @@ def test_profile_snapshots_and_validates_constructor_inputs() -> None:
         replace(profile, sources={})
     with pytest.raises(ValueError, match="missing surface"):
         replace(profile, surfaces={})
+
+
+def test_reject_unregistered_models_at_every_depth() -> None:
+    class MassLoaded(ResistiveMaterial):
+        def _impedance(self, f: np.ndarray, air: Air) -> np.ndarray:
+            return super()._impedance(f, air) + 2j * np.pi * f * 0.1
+
+    class CustomLayer(MikiModel):
+        pass
+
+    door = load_material_profile(EXAMPLE).surfaces["door_panel"]
+    layer = CustomLayer(16000, 0.08)
+    stack = PorousStack((MikiModel(12000, 0.02), layer))
+    for model in (MassLoaded(420), LimpMembrane(0.5, layer), stack, LimpMembrane(0.5, stack)):
+        with pytest.raises(ValueError, match="unsupported boundary model"):
+            replace(door, model=model)
+        with pytest.raises(ValueError, match="unsupported boundary model"):
+            _model_dict(model)
 
 
 def test_source_band_snapshots_and_json_round_trip(tmp_path: Path) -> None:
