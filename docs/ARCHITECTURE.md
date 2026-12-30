@@ -45,7 +45,7 @@ Maps every semantic surface tag to:
 
 Stored in **HDF5** (for ML training pipelines) with optional **SOFA** export:
 
-- `rirs`: `float32` array of shape `[N_sources, N_receivers, N_samples]` at target sample rate (`16 kHz` or `48 kHz`).
+- `rirs`: `float32` array of shape `[N_sources, N_receivers, N_samples]` at target sample rate (`16kHz` or `48kHz`).
 - `metadata`: full `CabinSpec`, `MaterialSpec`, `seed`, solver version, crossover frequency `f_c`, `c0`, source/receiver coordinates, and computed acoustic descriptors (`T60`, `EDT`, `DRR`, `C50`).
 
 ## 4. Hybrid Crossover & Reciprocity Strategy

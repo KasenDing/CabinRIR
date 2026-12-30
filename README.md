@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <strong>Open-source, physically grounded parametric Room Impulse Response (RIR) simulation for automotive cabins.</strong>
+  <strong>Open-source, physically grounded parametric RIR simulation for automotive cabins.</strong>
 </p>
 
 <p align="center">
@@ -100,10 +100,10 @@ CabinRIR integrates permissively licensed open-source solvers and datasets while
 
 | Layer | Open-Source Foundation | License | Role in CabinRIR |
 | :--- | :--- | :--- | :--- |
-| **Parametric Geometry** | [CadQuery](https://github.com/cadquery/cadquery) | `Apache-2.0` | Watertight 3D cabin cavities across 6 body classes with semantic surface tags |
-| **Low/Mid-Freq Wave** | [PFFDTD](https://github.com/bsxfun/pffdtd) / [k-wave-python](https://github.com/waltsims/k-wave-python) | `MIT` / `LGPL-3.0` | Full-phase cabin modes, seat and occupant occlusion, and edge diffraction |
+| **Parametric Geometry** | [CadQuery](https://github.com/cadquery/cadquery) | `Apache‑2.0` | Watertight 3D cabin cavities across 6 body classes with semantic surface tags |
+| **Low/Mid-Freq Wave** | [PFFDTD](https://github.com/bsxfun/pffdtd) / [k&#8209;wave&#8209;python](https://github.com/waltsims/k-wave-python) | `MIT` / `LGPL‑3.0` | Full-phase cabin modes, seat and occupant occlusion, and edge diffraction |
 | **High-Freq Geometry** | [pyroomacoustics](https://github.com/LCAV/pyroomacoustics) / [AcoustiX](https://github.com/penn-waves-lab/AcoustiX) | `MIT` | Fast specular/diffuse reflections, SOFA directivity, and scattering compensation |
-| **Validation Anchors** | [In-Car McVAMPIRE](https://zenodo.org/records/12806684) & [CCSA FE](https://www.ccsa.gmu.edu/models/) | `CC-BY-4.0` / Public | Measured 14-mic / 6-speaker cabin RIRs and real-vehicle geometry anchors |
+| **Validation Anchors** | [In&#8209;Car McVAMPIRE](https://zenodo.org/records/12806684) & [CCSA FE](https://www.ccsa.gmu.edu/models/) | `CC‑BY‑4.0` / Public | Measured 14-mic / 6-speaker cabin RIRs and real-vehicle geometry anchors |
 | **Inverse Calibration** | [DiffRIR](https://github.com/maswang32/hearinganythinganywhere) / JCA Fitting | `MIT` | Fitting equivalent boundary impedances from sparse real-car measurements |
 
 <br />
@@ -119,11 +119,11 @@ Detailed milestones and objective acceptance gates live in [docs/ROADMAP.md](doc
 
 | Phase | Focus | Status |
 | :--- | :--- | :--- |
-| **Phase 0** | Foundation, problem statement, architecture, specs, and contributor/agent workflows | **In Progress** |
-| **Phase 1** | Python (`CadQuery`) parametric cabin generator for 6 vehicle classes + watertight test gate | Planned |
-| **Phase 2** | 7-zone causal material library (Miki/JCA), domain randomizer, and `In-Car McVAMPIRE` calibration | Planned |
-| **Phase 3** | Automated GPU FDTD + high-frequency ray tracing, reciprocity batching, and crossover stitching | Planned |
-| **Phase 4** | Multi-device rendering, SOFA directivity, AEC nonlinearity/noise augmentation, and ML benchmarks | Planned |
+| **Phase&nbsp;0** | Foundation, problem statement, architecture, specs, and contributor/agent workflows | **In&nbsp;Progress** |
+| **Phase&nbsp;1** | Python (`CadQuery`) parametric cabin generator for 6 vehicle classes + watertight test gate | Planned |
+| **Phase&nbsp;2** | 7-zone causal material library (Miki/JCA), domain randomizer, and McVAMPIRE calibration | Planned |
+| **Phase&nbsp;3** | Automated GPU FDTD + high-frequency ray tracing, reciprocity batching, and crossover stitching | Planned |
+| **Phase&nbsp;4** | Multi-device rendering, SOFA directivity, AEC nonlinearity/noise augmentation, and ML benchmarks | Planned |
 
 <br />
 
