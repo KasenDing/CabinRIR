@@ -40,11 +40,80 @@ def _build_shell(spec: CabinSpec, args: argparse.Namespace) -> None:
         print(f"  {tag:<18} {area:.6f} m²")
 
 
+def _check_materials(args: argparse.Namespace) -> None:
+    """Check the complete library, including both seat options, before selecting a mesh."""
+    try:
+        from .materials import load_material_profile
+        from .materials.library import _frequency_grid, _hz
+        from .solvers.energy_bands import octave_centers
+    except ImportError as exc:
+        raise ValueError(
+            f'could not load materials ({exc}). Install with python -m pip install -e ".[materials]"'
+        ) from exc
+
+    profile = load_material_profile(args.path)
+    requested = octave_centers(args.ray_rate) if args.ray_rate else args.frequencies
+    grid = [] if requested is None else _frequency_grid(requested).tolist()
+    problems = []
+    users: dict[str, list[str]] = {}
+    print("Surface | Model source | Backing source | Scattering source")
+    for tag, surface in sorted(profile.surfaces.items()):
+        print(
+            f"{tag} | {surface.model_source} | {surface.backing_source or '—'} "
+            f"| {surface.scattering_source}"
+        )
+        for key in set(surface.source_ids()):
+            users.setdefault(key, []).append(tag)
+        # Keep equation failures visible even when the citation also excludes this point.
+        for hz in grid:
+            try:
+                alpha = surface.model.absorption([hz])[0]
+                if not 0 <= alpha <= 1:
+                    raise ValueError("absorption must be finite and in [0, 1]")
+            except (ArithmeticError, ValueError) as exc:
+                problems.append(f"{tag} model at {_hz(hz)} Hz ({exc})")
+
+    print("\nSource | Kind | Declared band (Hz)")
+    for key, source in sorted(profile.sources.items()):
+        band = "unknown"
+        if source.frequency_range_hz is not None:
+            low, high = source.frequency_range_hz
+            band = f"[{_hz(low)}, {_hz(high)}]"
+            outside = [_hz(hz) for hz in grid if not low <= hz <= high]
+            if outside and key in users:
+                problems.append(
+                    f"{', '.join(users[key])} source {key!r} excludes {', '.join(outside)} Hz"
+                )
+        print(f"{key} | {source.kind} | {band}")
+
+    if problems:
+        raise ValueError("Unsupported material bands\n" + "\n".join(problems))
+    if grid:
+        print(f"Checked all surfaces at {', '.join(map(_hz, grid))} Hz.")
+    else:
+        print("Profile structure checked. No frequencies requested.")
+    print("Unknown bands are unchecked. Verify source conditions and mounting separately.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m cabinrir")
     commands = parser.add_subparsers(dest="command", required=True)
     validate = commands.add_parser("validate", help="Check a JSON or YAML cabin specification")
     validate.add_argument("path", type=Path)
+    materials = commands.add_parser(
+        "check-materials", help="Inspect material sources and frequency coverage (materials extra)"
+    )
+    materials.add_argument("path", type=Path, help="JSON material profile")
+    grid = materials.add_mutually_exclusive_group()
+    grid.add_argument(
+        "--frequencies", nargs="+", type=float, metavar="HZ", help="Check these frequencies in Hz"
+    )
+    grid.add_argument(
+        "--ray-rate",
+        type=int,
+        choices=(16000, 48000),
+        help="Check native CPU ray centers at this sample rate in Hz",
+    )
     build = commands.add_parser("build-shell", help="Build and verify a cabin on CPU")
     build.add_argument("path", type=Path)
     build.add_argument(
@@ -68,6 +137,9 @@ def main() -> None:
     args = parser.parse_args()
 
     try:
+        if args.command == "check-materials":
+            _check_materials(args)
+            return
         spec = load_cabin_spec(args.path)
         if args.command == "build-shell":
             _build_shell(spec, args)

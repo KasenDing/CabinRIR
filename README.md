@@ -222,6 +222,13 @@ for tag in ("seat_fabric", "seat_leather"):
     print(tag, surface.model.absorption([250, 1000]))
 ```
 
+To [check the sources and frequency limits](docs/specs/material_impedance_spec.md#check-a-profile-before-simulation) of your own profile, start with the example and replace the JSON path.
+
+```bash
+python -m pip install -e ".[materials]"
+python -m cabinrir check-materials configs/materials/illustrative_cabin.json --frequencies 250 1000 4000
+```
+
 The [profile notes](docs/specs/material_impedance_spec.md#36-material-profiles) identify the published layer inputs and the illustrative assumptions. For a repeatable variation, [sample complete constructions](docs/specs/material_impedance_spec.md#4-sampling-material-profiles) from a set of profiles. The examples have yet to be calibrated to a vehicle.
 
 <br />
