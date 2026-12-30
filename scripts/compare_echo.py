@@ -10,12 +10,13 @@ from zipfile import BadZipFile, ZipFile
 import numpy as np
 from _echo_filter import Real, adapt, erle_db, tap_weights
 from _shoebox import impulses
+from check_measured_taps import resample_taps
 from compare_measured_early import _translation, seated_mpv
 from download_mcvampire import ARCHIVE, CREDIT, verify_archive
 from scipy.io import wavfile
 from scipy.signal import fftconvolve, resample_poly
 
-from cabinrir.calibration.mcvampire import SAMPLE_RATE_HZ, MeasuredResponse, iter_responses
+from cabinrir.calibration.mcvampire import MeasuredResponse, iter_responses
 from cabinrir.rendering import early_impulses
 from cabinrir.rendering._early_signal import _bandpass
 from cabinrir.solvers._cavity import _inside
@@ -74,7 +75,7 @@ def prepare(responses: Iterable[MeasuredResponse]) -> tuple[Real, dict[str, Real
         max_order=2,
     )
     raw = np.vstack([r.rirs for r in speakers[4:]])
-    converted = resample_poly(raw, RATE, SAMPLE_RATE_HZ, axis=-1)
+    converted = resample_taps(raw, RATE)
     plant = fftconvolve(converted, _bandpass(RATE)[None], axes=-1)
     priors = {"Uniform": np.ones_like(plant)}
     for name, model in (("Free", free), ("Box", box), ("MPV", cabin.samples)):

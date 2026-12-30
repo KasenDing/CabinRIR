@@ -3,6 +3,7 @@
 from dataclasses import replace
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -114,6 +115,16 @@ def test_rigid_placement_and_filtering(cli: ModuleType, monkeypatch: pytest.Monk
     box = trimesh.creation.box(extents=(3.4, 1.6, 1.6)).apply_translation([1.7, 0, 0.8])
     monkeypatch.setattr(cli, "build_cabin", lambda spec, **kwargs: SimpleNamespace(mesh=box))
     monkeypatch.setattr(cli, "early_impulses", render)
+    summarize = cli.summarize
+
+    def check_taps(measured: np.ndarray, *args: Any) -> str:
+        # At 1 kHz the echo 6 ms later adds in phase, as does the 15 ms filter delay.
+        delay = np.stack([m.rirs.argmax(axis=-1) for m in mouths])
+        expected = 1.5 * np.exp(-2j * np.pi * delay / 24)
+        np.testing.assert_allclose(np.fft.rfft(measured, n=3200)[..., 200], expected, rtol=0.0025)
+        return summarize(measured, *args)
+
+    monkeypatch.setattr(cli, "summarize", check_taps)
     report = cli.compare(mouths)
     np.testing.assert_allclose(heights, [1.27, 1.24, 1.21])
     assert "112 of 112 pairs" in report

@@ -78,6 +78,10 @@ def test_channel_order_and_common_filter_delay(
     plant, priors = cli.prepare(speakers + mouths)
     assert plant.shape == (28, 1840)
     np.testing.assert_array_equal(plant.argmax(axis=1), 240 + 2 * np.arange(56, 84))
+    # The band filter has unit gain at 1 kHz. Check all paths before NLMS cancels common gain.
+    transfer = np.fft.rfft(plant, n=3200)[:, 200]
+    phase = -2j * np.pi * (240 + 2 * np.arange(56, 84)) / 16
+    np.testing.assert_allclose(transfer, np.exp(phase), rtol=0.001)
     np.testing.assert_array_equal(priors["Box"].argmax(axis=1), 300 + np.arange(28))
     np.testing.assert_array_equal(priors["MPV"][14], np.ones(1840))
     with pytest.raises(ValueError, match="LS1"):

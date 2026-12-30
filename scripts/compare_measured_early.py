@@ -7,9 +7,10 @@ from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
 import numpy as np
+from check_measured_taps import resample_taps
 from download_mcvampire import ARCHIVE, CREDIT, verify_archive
 from numpy.typing import NDArray
-from scipy.signal import fftconvolve, resample_poly
+from scipy.signal import fftconvolve
 from trimesh.proximity import closest_point_naive
 
 from cabinrir.calibration.mcvampire import (
@@ -239,7 +240,7 @@ def compare(responses: Iterable[MeasuredResponse]) -> str:
     sources, mics, raw = data.sources, data.microphones, data.raw
     flight = np.linalg.norm(sources[:, None] - mics, axis=-1) / data.c0
     arrival = measured_arrivals(raw, flight)
-    converted = resample_poly(raw, RATE, SAMPLE_RATE_HZ, axis=-1)
+    converted = resample_taps(raw, RATE)
     measured = fftconvolve(converted, _bandpass(RATE)[None, None], axes=-1)
 
     dx, dy, _ = data.runs[0][0]
