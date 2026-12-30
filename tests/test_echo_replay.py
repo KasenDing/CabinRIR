@@ -1,0 +1,128 @@
+"""Reproduce channel mapping, clocks and adaptation with invented data only."""
+
+from dataclasses import replace
+from hashlib import sha256
+from pathlib import Path
+from types import ModuleType, SimpleNamespace
+
+import pytest
+
+pytest.importorskip("cadquery")
+pytest.importorskip("pyroomacoustics", minversion="0.11.1")
+pytest.importorskip("h5py")
+import numpy as np
+from scipy.io import wavfile
+
+from cabinrir.calibration.mcvampire import MeasuredResponse
+
+
+@pytest.fixture
+def cli(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    import compare_echo
+
+    return compare_echo
+
+
+def test_verified_speech_clock_and_level(
+    cli: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "sample.wav"
+    wavfile.write(path, 22050, np.full(2205, 8192, dtype=np.int16))
+    monkeypatch.setattr(cli, "SPEECH", {"sample": sha256(path.read_bytes()).hexdigest()})
+    samples = cli.read_speech(tmp_path, "sample")
+    assert samples.shape == (1600,)
+    np.testing.assert_allclose(samples[64:-64], 0.25, atol=0.001)
+    path.write_bytes(b"changed")
+    with pytest.raises(ValueError, match="SHA-256"):
+        cli.read_speech(tmp_path, "sample")
+
+
+def test_channel_order_and_common_filter_delay(
+    cli: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mpv = cli.seated_mpv()
+    monkeypatch.setattr(cli, "seated_mpv", lambda: mpv)
+    mics = np.arange(14)[:, None] * [0.10, 0.03, 0.0]
+    # Synthetic translation (0.70, -0.36, 1.27) m. Four speakers outside,
+    # two beside the rear seats, all with distinct measured impulse delays.
+    rows = np.repeat([0.91, 1.81, 2.66], [2, 3, 3])
+    mouths = [
+        MeasuredResponse(
+            str(i), np.array([x - 0.70, 0, 0]), np.array([-1.0, 0, 0]), mics, 0, np.empty((14, 0))
+        )
+        for i, x in enumerate(rows)
+    ]
+    speakers = []
+    for i in range(6):
+        rirs = np.zeros((14, 2040))
+        rirs[np.arange(14), 3 * (i * 14 + np.arange(14))] = 1
+        p = np.array([1.7, 0.36 + (-1) ** i * (1.1 if i < 4 else 0.7), -0.8])
+        speakers.append(MeasuredResponse(f"ir/ir_ls{i + 1}.wav", p, np.zeros(3), mics, None, rirs))
+
+    def models(sources, receivers):
+        np.testing.assert_allclose(sources, [[2.4, 0.7, 0.47], [2.4, -0.7, 0.47]])
+        np.testing.assert_allclose(receivers, mics + [0.70, -0.36, 1.27], atol=1e-12)
+        taps = np.zeros((28, 1280))
+        taps[np.arange(28), 300 + np.arange(28)] = 1
+        return taps.reshape(2, 14, -1)
+
+    def simulate(shell, *, source_positions, receiver_positions, **kwargs):
+        assert kwargs["sample_rate_hz"] == 16000 and kwargs["max_order"] == 2
+        taps = models(source_positions, receiver_positions)
+        taps[1, 0] = 0
+        return SimpleNamespace(samples=taps)
+
+    monkeypatch.setattr(cli, "early_impulses", simulate)
+    monkeypatch.setattr(cli, "impulses", lambda lengths, s, r, c0: (models(s, r), models(s, r)))
+    plant, priors = cli.prepare(speakers + mouths)
+    assert plant.shape == (28, 1840)
+    np.testing.assert_array_equal(plant.argmax(axis=1), 240 + 2 * np.arange(56, 84))
+    np.testing.assert_array_equal(priors["Box"].argmax(axis=1), 300 + np.arange(28))
+    np.testing.assert_array_equal(priors["MPV"][14], np.ones(1840))
+    with pytest.raises(ValueError, match="LS1"):
+        cli.prepare(speakers[::-1] + mouths)
+    speakers[4] = replace(speakers[4], center_m=speakers[0].center_m)
+    with pytest.raises(ValueError, match="inside"):
+        cli.prepare(speakers + mouths)
+
+
+def test_frozen_replay_uses_only_first_quarter_second(cli: ModuleType) -> None:
+    # A pilot impulse at sample 3999 gives exactly one update to the first
+    # coefficient. The next sample and filter tail must never enter adaptation.
+    train = np.zeros(4002)
+    train[3999:] = [1, -10, 15]
+    h = np.array([[1.0, -0.25]])
+    test = np.array([1.0, 2.0])
+    prior = {"Uniform": np.ones_like(h)}
+    score = cli.replay(h, prior, train, test)["Uniform"]
+    expected = np.convolve(test, h[0])
+    cancelled = np.convolve(test, [0.5 / (1 + 1e-8), 0.0])
+    ratio = np.sum(expected**2) / np.sum((expected - cancelled) ** 2)
+    np.testing.assert_allclose(score, 10 * np.log10(ratio), atol=1e-12)
+    with pytest.raises(ValueError, match="adaptation"):
+        cli.replay(h, prior, train[:3999], test)
+
+
+def test_report_reverses_split_and_pairs_before_taking_median(
+    cli: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    names = list(cli.SPEECH)
+    tracks = {names[0]: np.array([1]), names[1]: np.array([2])}
+    splits = []
+
+    def scores(plant, priors, train, test):
+        splits.append((train[0], test[0]))
+        box = np.repeat([0.0, 1.0, 10.0], [10, 9, 9])
+        mpv = np.repeat([-1.0, 4.0, 2.0], [10, 9, 9])
+        return {"Box": box, "MPV": mpv}
+
+    monkeypatch.setattr(cli, "replay", scores)
+    weights = np.zeros((28, 2))
+    weights[15] = 1
+    report = cli.compare(np.zeros_like(weights), {"MPV": weights}, tracks)
+    assert splits == [(1, 2), (2, 1)]
+    assert "fallback on LS6/M2" in report
+    assert (
+        report.count("| MPV | 2.000 | 10 | -1.000 | 9/28 | -8.000 LS6/M6 | +3.000 LS5/M11 |") == 2
+    )

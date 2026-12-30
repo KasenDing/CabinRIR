@@ -93,6 +93,10 @@ The [beamforming check](BEAMFORMING.md) uses the same three placements and retai
 
 The [roof fit](HEADLINER_FIT.md) uses four seats to select one effective thickness and the other four to test it against the original profile and visible direct sound.
 
+## Replay loudspeaker echoes
+
+The [echo cancellation comparison](ECHO_REPLAY.md) replays two speech clips through the measured LS5 and LS6 responses. It keeps all 14 microphones, including four paths where the early MPV model predicts silence.
+
 ## Driving noise
 
 After verification, [read one speed and mix a synchronized segment](../specs/noise.md#replay-a-measured-driving-condition) on the measured array. A separate [array comparison](BEAMFORMING.md#driving-noise) covers all 14 speeds. The original 30-second recordings may contain repeated excerpts. Keep these distinct from independent trials.
