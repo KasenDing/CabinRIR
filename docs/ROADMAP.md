@@ -4,13 +4,13 @@ Our goal is to generate reproducible, physically grounded multi-channel cabin im
 
 ## Current milestone
 
-**Extend cabin inputs across six vehicle classes** ([#3](https://github.com/KasenDing/CabinRIR/issues/3)). Keep the [empty sedan](../README.md#build-the-empty-sedan) reproducible while expanding what contributors can describe and validate.
+**Verify a porous boundary model** ([#4](https://github.com/KasenDing/CabinRIR/issues/4)). Start the materials work with a rigid-backed Miki layer for one fabric seat. A contributor should be able to reproduce the result without CAD or measured recordings.
 
-- [ ] Validate all six example files, keeping existing envelope-only JSON valid without CAD dependencies.
-- [ ] Support optional YAML input with the same checks as JSON.
-- [ ] Test round trips and reject inconsistent seat rows, occupant layouts and device poses.
+- [ ] Document the reference equations, units, phase convention and an illustrative set of inputs.
+- [ ] Test the strict [frequency bounds](specs/material_impedance_spec.md#3-causal-impedance-requirement) and compare complex impedance and normal-incidence absorption with an independent reference calculation.
+- [ ] Check passivity over the valid band before extending the library to JCA and the remaining surfaces.
 
-The material models ([#4](https://github.com/KasenDing/CabinRIR/issues/4)), measurement metrics ([#5](https://github.com/KasenDing/CabinRIR/issues/5)) and CPU solver prototype ([#6](https://github.com/KasenDing/CabinRIR/issues/6)) can proceed independently. Material randomization ([#7](https://github.com/KasenDing/CabinRIR/issues/7)) depends on the material models.
+Interior geometry, measurement metrics ([#5](https://github.com/KasenDing/CabinRIR/issues/5)) and the CPU solver prototype ([#6](https://github.com/KasenDing/CabinRIR/issues/6)) can proceed independently. Material randomization ([#7](https://github.com/KasenDing/CabinRIR/issues/7)) depends on the material models.
 
 ## Phase 0 — Foundation, Context & Governance
 
@@ -32,11 +32,11 @@ The material models ([#4](https://github.com/KasenDing/CabinRIR/issues/4)), meas
 - [x] Validate the JSON envelope subset of `CabinSpec` with units, cargo consistency and a configurable sound speed for the feature floor
 - [x] Configure a CPU-only [check workflow](../.github/workflows/checks.yml) for the synthetic sedan example, pytest and Ruff
 - [x] Generate and verify the empty sedan shell ([#2](https://github.com/KasenDing/CabinRIR/issues/2)). [Tests](../tests/test_shell.py) check the mesh, tag coverage, parameter changes and repeat builds.
-- [ ] Extend `CabinSpec` to cover interior, occupants and transducers, and support YAML inputs
+- [x] Validate interior, occupant and transducer layouts in JSON and optional YAML ([#3](https://github.com/KasenDing/CabinRIR/issues/3)). [Layout tests](../tests/test_layouts.py) and [YAML tests](../tests/test_yaml.py) cover round trips and invalid inputs.
 - [ ] Add coupled cargo geometry and verify closed and open cargo layouts
 - [ ] Add parametric interior blocks: independent front/rear/third-row seats (cushion, backrest, headrest), dashboard, center console, A/B/C pillars
 - [ ] Add parametric seated occupant silhouettes (torso + head with yaw/pitch) for occlusion modeling
-- [ ] Ship 6 canonical presets: `sedan`, `hatchback`, `suv`, `mpv_3row`, `pickup`, `coupe`
+- [x] Ship [six synthetic configurations](../configs/vehicles) and validate each in CI. Only the sedan currently supports mesh generation.
 - [ ] Verify watertightness, inward normals, air volume, semantic tags and minimum feature and edge sizes across 100 randomized seeds
 
 ## Phase 2 — Causal Acoustic Material Library & Calibration

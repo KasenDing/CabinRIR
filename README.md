@@ -27,7 +27,7 @@
 
 ## Quickstart
 
-Validate a cabin envelope with Python 3.10+ and the standard library. The optional geometry package builds a tagged, empty sedan shell on a CPU. Acoustic simulation is planned.
+Validate JSON configurations for six vehicle classes with Python 3.10+ and the standard library. YAML input and CPU mesh generation are optional. The mesh builder currently generates an empty sedan shell. Acoustic simulation is planned.
 
 From the repository root, create a virtual environment and run the [synthetic sedan example](configs/vehicles/sedan.json).
 
@@ -53,6 +53,17 @@ print(spec.minimum_feature_size_m(c0=340))  # sound speed in m/s
 ```
 
 See the [input fields and units](docs/specs/parametric_cabin_spec.md) or [run the contributor checks](CONTRIBUTING.md#local-checks).
+
+### Try a complete layout
+
+The [three-row MPV](configs/vehicles/mpv_3row.json) includes seat positions, an occupancy mask and channel presets. The [SUV](configs/vehicles/suv.json) adds per-seat adjustments and a device pose. These are synthetic examples for testing the input format.
+
+```bash
+python -m cabinrir validate configs/vehicles/mpv_3row.json
+python -m cabinrir validate configs/vehicles/suv.json
+```
+
+For `.yaml` or `.yml` files, install `python -m pip install -e ".[yaml]"`. The same command and Python loader accept either format.
 
 ### Build the empty sedan
 
@@ -124,7 +135,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the coordinate frame, data 
 
 ## Vehicle & Material Coverage
 
-The design covers **six passenger vehicle body classes** and a **seven-zone material library**. The validator recognizes all six body class identifiers. The repository currently ships one example envelope for a sedan. Seat layouts, occupant poses and material models are planned.
+The [six example files](configs/vehicles) cover a sedan, hatchback, SUV, three-row MPV, pickup and coupe. The sedan retains the original envelope-only format. The other five demonstrate optional interior, occupant and transducer inputs. Rendering these layouts and applying the seven-zone material model are future work.
 
 <br />
 
@@ -139,7 +150,7 @@ The design covers **six passenger vehicle body classes** and a **seven-zone mate
 
 ## Open-Source Building Blocks
 
-The shell builder uses CadQuery, NumPy, SciPy and Trimesh. The validator uses only the Python standard library. Solver and dataset integrations below are planned.
+The shell builder uses CadQuery, NumPy, SciPy and Trimesh. JSON validation uses the Python standard library. The optional YAML reader uses PyYAML. Solver and dataset integrations below are planned.
 
 | Layer | Open-Source Foundation | License | Role in CabinRIR |
 | :--- | :--- | :--- | :--- |

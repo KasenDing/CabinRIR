@@ -31,7 +31,7 @@ def _build_shell(spec: CabinSpec, args: argparse.Namespace) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m cabinrir")
     commands = parser.add_subparsers(dest="command", required=True)
-    validate = commands.add_parser("validate", help="Check a cabin envelope JSON file")
+    validate = commands.add_parser("validate", help="Check a JSON or YAML cabin specification")
     validate.add_argument("path", type=Path)
     build = commands.add_parser("build-shell", help="Build and verify an empty sedan on CPU")
     build.add_argument("path", type=Path)
@@ -51,8 +51,9 @@ def main() -> None:
     except ValueError as exc:
         commands.choices[args.command].error(f"{args.path}: {exc}")
 
+    subject = "envelope" if spec.interior is None and spec.transducers is None else "configuration"
     print(
-        f"Valid {spec.body_class} envelope | {spec.target_transition_hz:g} Hz | "
+        f"Valid {spec.body_class} {subject} | {spec.target_transition_hz:g} Hz | "
         f"minimum feature size {size:.4g} m"
     )
 

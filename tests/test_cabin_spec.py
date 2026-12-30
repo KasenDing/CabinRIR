@@ -1,5 +1,5 @@
 import json
-from dataclasses import asdict, replace
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -17,7 +17,7 @@ def sedan() -> CabinSpec:
 @pytest.mark.parametrize("path", sorted(VEHICLES.glob("*.json")), ids=lambda path: path.stem)
 def test_vehicle_files_round_trip(path: Path) -> None:
     spec = load_cabin_spec(path)
-    assert asdict(spec) == json.loads(path.read_text(encoding="utf-8"))
+    assert spec.to_dict() == json.loads(path.read_text(encoding="utf-8"))
 
 
 def test_sedan_baseline(sedan: CabinSpec) -> None:
@@ -113,7 +113,7 @@ def test_unknown_body_class(sedan: CabinSpec) -> None:
 def test_required_and_unknown_fields(
     tmp_path: Path, sedan: CabinSpec, section: str | None, field: str
 ) -> None:
-    data = asdict(sedan)
+    data = sedan.to_dict()
     group = data[section] if section else data
     value = group.pop(field)
     path = tmp_path / "invalid.json"

@@ -13,17 +13,25 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.10", "3.14"]
+        include:
+          - python-version: "3.10"
+            extras: dev
+          - python-version: "3.14"
+            extras: dev,yaml
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
-      - run: python -m pip install ".[dev]"
+      - run: python -m pip install ".[${{ matrix.extras }}]"
       - run: python -m ruff check .
       - run: python -m ruff format --check .
       - run: python -m pytest
-      - run: python -m cabinrir validate configs/vehicles/sedan.json
+      - name: Validate all vehicle examples
+        run: |
+          for file in configs/vehicles/*.json; do
+            python -m cabinrir validate "$file"
+          done
 
   geometry:
     runs-on: ubuntu-latest

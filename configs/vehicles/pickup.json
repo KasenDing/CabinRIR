@@ -1,0 +1,45 @@
+{
+  "body_class": "pickup",
+  "target_transition_hz": 1420,
+  "envelope": {
+    "cabin_length": 2.39,
+    "cabin_width_shoulder": 1.56,
+    "cabin_width_roof": 1.33,
+    "cabin_height": 1.3,
+    "windshield_rake_deg": 40,
+    "rear_glass_rake_deg": 87,
+    "roof_arch_height": 0.07,
+    "cargo_coupled": false,
+    "cargo_length": 0
+  },
+  "interior": {
+    "num_rows": 2,
+    "row1_x": 0.94,
+    "row2_x": 1.8,
+    "seats_per_row": [2, 3],
+    "seat_fore_aft_offset": 0,
+    "seatback_recline_deg": 20,
+    "headrest_height": 0.23,
+    "seat_trim_type": "leather",
+    "dash_depth": 0.64,
+    "console_width": 0.31,
+    "console_height": 0.43,
+    "pillar_width": 0.13
+  },
+  "occupants": {
+    "occupant_mask": [true, true, false, false, false],
+    "occupant_stature": 1.8,
+    "head_yaw_deg": 0,
+    "head_pitch_deg": -8
+  },
+  "transducers": {
+    "speaker_layout": "6ch",
+    "mic_array_layout": "4ch",
+    "arbitrary_devices": [
+      {
+        "position_m": [0.86, 0.41, 0.69],
+        "orientation_deg": [0, 0, 180]
+      }
+    ]
+  }
+}

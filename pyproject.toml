@@ -12,6 +12,7 @@ license = "MIT"
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.14"]
+yaml = ["PyYAML>=6,<7"]
 geometry = [
     "cadquery>=2.5,<3",
     "numpy>=1.24",
