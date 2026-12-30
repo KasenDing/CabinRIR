@@ -67,6 +67,7 @@ The [CPU example](specs/cpu_ray_tracing.md) connects cabin geometry, multichanne
 
 - [x] Define the [RIRTensor HDF5 format](specs/rir_tensor.md) and verify [lossless storage](../tests/test_rir_tensor.py) at 16 and 48 kHz ([#6](https://github.com/KasenDing/CabinRIR/issues/6)).
 - [x] Export [PFFDTD scenes](specs/pffdtd_scene.md) with per-material triangles and ordered point locations. Check the upstream reader on all 21 available builds ([#12](https://github.com/KasenDing/CabinRIR/issues/12)).
+- [x] Check [reciprocity, energy and grid sensitivity](specs/pffdtd_scene.md#run-the-cpu-reference) in the external CPU engine with synthetic resistors and a 1 kHz burst on the occupied hatchback.
 - [ ] Build `PFFDTD` adapter: automated voxelization, 11-band passive boundary impedance fitting, GPU execution, and HDF5 extraction
 - [x] Run a [forward CPU ray-tracing baseline](specs/cpu_ray_tracing.md) using pyroomacoustics 0.11.1 ([#6](https://github.com/KasenDing/CabinRIR/issues/6)). [Integration tests](../tests/test_cpu_cabin.py) check driver occlusion, two-channel simulation and HDF5 output.
 - [ ] Add SOFA directivity to the CPU path and evaluate the AcoustiX GPU backend for phase-preserving ray tracing.

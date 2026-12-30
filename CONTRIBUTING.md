@@ -60,6 +60,8 @@ python -m cabinrir build-shell configs/vehicles/hatchback.json --seats
 python -m cabinrir build-shell configs/vehicles/hatchback.json --occupants
 ```
 
+The [PFFDTD reference checks](docs/specs/pffdtd_scene.md#run-the-cpu-reference) have offline tests. Run `python -m pytest tests/test_pffdtd_reference.py` with the development and materials extras. Only the separate, opt-in experiment needs the upstream solver.
+
 For the [CPU adapter](docs/specs/cpu_ray_tracing.md), test the synthetic rooms first. Add geometry and calibration to exercise the generated hatchback.
 
 ```bash

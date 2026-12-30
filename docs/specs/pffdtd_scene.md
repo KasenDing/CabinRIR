@@ -1,6 +1,6 @@
 # Cabin geometry for PFFDTD
 
-[`export_scene`](../../src/cabinrir/solvers/pffdtd_scene.py) writes a JSON scene for the [PFFDTD RoomGeo reader](https://github.com/bsxfun/pffdtd/blob/aa319f6c86517cb95aabfae8656277da62c3ead5/python/common/room_geo.py#L66-L152). It needs only the `geometry` extra. A complete simulation also requires passive impedance files, voxelization, excitation, time stepping and signal processing. Those stages remain open in [#12](https://github.com/KasenDing/CabinRIR/issues/12).
+[`export_scene`](../../src/cabinrir/solvers/pffdtd_scene.py) writes a JSON scene for the [PFFDTD RoomGeo reader](https://github.com/bsxfun/pffdtd/blob/aa319f6c86517cb95aabfae8656277da62c3ead5/python/common/room_geo.py#L66-L152). It needs only the `geometry` extra. A separate [CPU reference experiment](#run-the-cpu-reference) checks one occupied hatchback with synthetic resistors. The general wave adapter, fitted materials and crossover remain open in [#12](https://github.com/KasenDing/CabinRIR/issues/12).
 
 ## Write a scene
 
@@ -9,20 +9,28 @@ From the repository root, install `python -m pip install -e ".[geometry]"` and r
 ```python
 from pathlib import Path
 
+import trimesh
+
 from cabinrir.geometry import load_cabin_spec
 from cabinrir.geometry.interior import build_cabin
 from cabinrir.solvers.pffdtd_scene import export_scene
 
 spec = load_cabin_spec("configs/vehicles/hatchback.json")
-shell = build_cabin(spec, occupants=True)
+c0 = 343.2  # Match the pinned solver at 20 °C.
+shell = build_cabin(spec, occupants=True, c0=c0)
+sources = [[0.81, -0.05, 0.77], [0.855, 0.05, 0.80]]
+receivers = [[1.24, 0.045, 0.86], [1.15, -0.035, 0.70]]
+_, distances, _ = trimesh.proximity.closest_point_naive(shell.mesh, sources + receivers)
+assert distances.min() > 0.105  # Clearance for this experiment only.
 path = Path("outputs/hatchback.json")
 path.parent.mkdir(exist_ok=True)
 export_scene(
     path,
     shell,
     spec=spec,
-    source_positions=[[0.81, -0.05, 0.77], [0.855, 0.05, 0.80]],
-    receiver_positions=[[1.24, 0.045, 0.86], [1.15, -0.035, 0.70]],
+    c0=c0,
+    source_positions=sources,
+    receiver_positions=receivers,
 )
 print(shell.report.triangle_count, shell.report.volume_m3)  # 410, about 2.509 m³
 ```
@@ -30,7 +38,7 @@ print(shell.report.triangle_count, shell.report.volume_m3)  # 410, about 2.509 m
 Supply the same specification and sound speed used to build the shell. The exporter repeats the [mesh checks](parametric_cabin_spec.md#5-automated-watertightness-verification-gate), compares the report with the original and rejects faces below the reader's default 10⁻⁶ m² area threshold.
 
 - Positions are XYZ rows in [cabin coordinates](../adr/0002-cabin-coordinate-frame.md), in meters. The file preserves physical source order and receiver order. Each entry carries one `xyz` array. Directivity and execution direction are outside this file.
-- A point inside the bounding box may lie in a seat or an occupant. We exclude points within 10⁻⁹ m of a triangle and require the sum of signed solid angles to be −4π for the inward mesh. Source and receiver positions must be distinct. A future grid check must also test the interpolation stencils against voxelized boundaries.
+- A point inside the bounding box may lie in a seat or an occupant. We exclude points within 10⁻⁹ m of a triangle and require the sum of signed solid angles to be −4π for the inward mesh. Source and receiver positions must be distinct. Voxelization requires additional clearance for the interpolation nodes.
 - Each exposed surface tag is a key in `mats_hash`. Its `tris` use zero-based indices into its own `pts`. Adjacent materials share coordinates along their seam. The original winding is preserved. [Side 2](https://github.com/bsxfun/pffdtd/blob/aa319f6c86517cb95aabfae8656277da62c3ead5/python/voxelizer/vox_scene.py#L393-L409) applies the material to the front of each triangle, facing the air. The gray display color has no acoustic meaning.
 
 ## Check interoperability
@@ -53,6 +61,47 @@ np.testing.assert_array_equal(room.Rxyz[1], [1.15, -0.035, 0.70])
 
 The reader reports a negative signed volume for inward triangles. Compare its magnitude with the enclosed air volume. In a local check the reader retained the triangle counts, tagged areas, volumes and channel coordinates of all six empty presets and all five available layouts with fixed trim, seats and occupants (21 scenes in total).
 
-## Limits before time stepping
+## Sound speed and grid spacing
 
 The JSON does not store the grid or sound speed. The pinned [SimConsts](https://github.com/bsxfun/pffdtd/blob/aa319f6c86517cb95aabfae8656277da62c3ead5/python/fdtd/sim_consts.py#L20-L50) computes speed using a ratio of temperatures in Celsius. At 10 °C this gives about 242.68 m/s. Do not rely on this conversion. A wave adapter must verify the actual propagation speed, spacing, time step and stability limit against the intended medium before simulation. Reading a scene alone cannot verify acoustic reciprocity, diffraction or crossover accuracy.
+
+## Run the CPU reference
+
+First write the occupied hatchback scene above in the CabinRIR environment. The [check script](../../scripts/check_pffdtd.py) exercises just this fixture. Use a freshly exported file. It checks the example's channels, area side, triangle count and volume, and relies on the exporter for geometric validation.
+
+Use a **separate Python 3.10 environment** for PFFDTD. The following commands were tested on Linux. Run them from the CabinRIR repository root. Only the upstream Python code and license are checked out. No dataset or GPU is required. NumPy 1.23.5 worked for reading JSON but raised `BufferError` during voxelizer shared-memory cleanup here. Keep the older dependencies confined to the external experiment.
+
+```bash
+trial=$(mktemp -d)
+git init -q "$trial/pffdtd"
+git -C "$trial/pffdtd" fetch --depth 1 --filter=blob:none https://github.com/bsxfun/pffdtd.git aa319f6c86517cb95aabfae8656277da62c3ead5
+git -C "$trial/pffdtd" checkout FETCH_HEAD -- LICENSE python
+python3.10 -m venv "$trial/env"
+"$trial/env/bin/python" -m pip install --only-binary=:all: numpy==1.21.6 scipy==1.10.1 numba==0.57.1 h5py==3.10.0 matplotlib==3.7.5 memory-profiler==0.61.0 psutil==7.2.2 tqdm==4.70.2
+PYTHONPATH="$trial/pffdtd/python" "$trial/env/bin/python" -B scripts/check_pffdtd.py outputs/hatchback.json --ppw 8 10 12
+```
+
+Omit `--ppw 8 10 12` for just the first pair of grids. Keep Python assertions enabled. The script gives each run a fresh working directory because the upstream voxelizer clears files in `mmap_dat/` and replaces its HDF5 outputs. The `Reference` and `Refinement` lines summarize the results. The [offline tests](../../tests/test_pffdtd_reference.py) exercise the checks with NumPy alone.
+
+### What the experiment checks
+
+- At 2 kHz and 8, 10 or 12 points per wavelength (PPW), use spacing *h* = 343.2 / (2000 × PPW) along each Cartesian axis. The Courant number *c*₀ Δ*t* / *h* is 0.999 / √3 on the Cartesian grid or 0.999 on the face-centered cubic (FCC) subgrid. Check the constants before voxelization and after the engine loads them from disk.
+- The largest tested spacing is 0.02145 m. Even the FCC interpolation corners and their nearest neighbors are within (2√3 + √2) *h* < 0.105 m of each point. Check clearance when building the fixture, then verify the eight corner indices, weights, boundary exclusions and both directions of every blocked grid link.
+- In sorted tag order, assign each tag *i* starting at zero a synthetic resistance of 1000 + 100*i* Pa·s/m. Divide by 1.204 kg/m³ × 343.2 m/s for the normalized resistance of a single passive branch. The results have no measured material calibration.
+- Drive each of the four omnidirectional endpoints in turn with a 1 kHz sine multiplied by sin⁴(π*t* / 0.006) for the first 6 ms. Preserve the solver's source scaling. Record the two opposite endpoints for 26 ms including excitation. A [single-sample impulse](https://github.com/KasenDing/CabinRIR/issues/12#issuecomment-8223362547) excites different out-of-band grid modes at different time steps.
+- Each pair must satisfy 20 log₁₀(‖forward − reverse‖₂ / ‖forward‖₂) < −40 dB without shifting or normalizing the traces independently. The engine's global discrete energy must fall after the drive stops. Allow a positive step up to 10⁻⁹ of the first post-drive energy for roundoff. The absolute energy balance residual must stay within 10⁻⁸ of total input work. This diagnostic includes exterior losses and cannot prove acoustic closure.
+
+### Grid sensitivity
+
+Compare complex spectra of the forward signals at *k* / 0.026 Hz for *k* = 19 through 36, within the octave centered on 1 kHz. Each Fourier sum uses the native time step as its integration weight and a cosine-squared taper over the final 6 ms. The reported difference for a pair is ‖A − B‖₂ / √((‖A‖₂² + ‖B‖₂²) / 2) on successive grids of the same type. Rows are sources and columns are receivers in the original order.
+
+In a local run of the pinned CPU engine, all 24 excitations passed the energy checks. The worst reciprocal pair on each grid was below −270 dB in binary64. Those very small errors measure numerical symmetry. The response still changed appreciably with resolution.
+
+| Grid and refinement | S1 → R1 | S1 → R2 | S2 → R1 | S2 → R2 |
+| --- | ---: | ---: | ---: | ---: |
+| Cartesian, 8 to 10 PPW | 0.22226 | 0.06746 | 0.12968 | 0.07572 |
+| Cartesian, 10 to 12 PPW | 0.13516 | 0.05128 | 0.08126 | 0.07045 |
+| FCC, 8 to 10 PPW | 0.24760 | 0.11979 | 0.16650 | 0.09968 |
+| FCC, 10 to 12 PPW | 0.13437 | 0.04587 | 0.08607 | 0.08660 |
+
+Differences decreased for all four pairs within both grid families. The largest remaining difference exceeds 13%. This single burst and fixture cannot establish convergence, broadband accuracy or agreement with a vehicle. The experiment produces no full-band RIR or GPU benchmark.

@@ -55,7 +55,7 @@ The [reader and writer](../src/cabinrir/solvers/rir_tensor.py) use the optional 
 
 ## 4. Hybrid Crossover & Reciprocity Strategy
 
-The [PFFDTD scene exporter](specs/pffdtd_scene.md) writes verified inward meshes and ordered source and receiver positions for the upstream geometry reader. It runs independently of PFFDTD. Voxelization, passive boundary files and wave execution remain planned.
+The [PFFDTD scene exporter](specs/pffdtd_scene.md) writes verified inward meshes and ordered source and receiver positions for the upstream geometry reader. The [CPU reference experiment](specs/pffdtd_scene.md#run-the-cpu-reference) runs the upstream voxelizer and wave engine separately on an occupied hatchback. It checks grid links, source interpolation, energy balance and reciprocal signals using synthetic resistive boundaries. GPU execution and fitted impedance files remain planned.
 
 ### 4.1 Crossover Frequency Selection
 
