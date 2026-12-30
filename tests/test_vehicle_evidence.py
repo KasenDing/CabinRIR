@@ -20,5 +20,6 @@ def test_reference_difference() -> None:
 def test_published_table() -> None:
     table = SCRIPT["published_dimensions"]()
     assert "1.43764" in table and "1.41986" in table
+    assert "H-point spacing (m) | 0.86 | 0.894 | 0.034 | -3.80%" in table
     assert "8 | 14 | 6 | -42.86%" in table
     assert table in (ROOT / "docs/context/VEHICLE_CHECKS.md").read_text(encoding="utf-8")
