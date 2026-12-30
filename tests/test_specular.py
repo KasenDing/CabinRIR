@@ -1,4 +1,4 @@
-"""First-order image geometry, independent of pressure and material models."""
+"""Specular image geometry, independent of pressure and material models."""
 
 import pytest
 
@@ -7,7 +7,7 @@ pytest.importorskip("trimesh")
 import numpy as np
 import trimesh
 
-from cabinrir.solvers._specular import trace
+from cabinrir.solvers._specular import trace, trace_pairs
 
 
 def _cube() -> trimesh.Trimesh:
@@ -91,3 +91,63 @@ def test_reflex_edge_is_neither_a_mirror_nor_a_clear_line_of_sight() -> None:
     for x in (1.5, 1.8):  # Tangent at the edge, then blocked by the missing quadrant.
         clear, paths = trace(mesh, tags, np.array([x, 0.5, 0.6]), r)
         assert not clear and paths
+
+
+def test_eighteen_two_bounce_box_images_and_reciprocity() -> None:
+    mesh = _cube()
+    half = np.array([1.0, 0.75, 0.6])
+    mesh.apply_scale(half)
+    tags = ["xyz"[np.argmax(abs(c / half))] for c in mesh.triangles_center]
+    # Work in units of half the side lengths, restoring meters for points and angles.
+    s, r = np.array([-0.37, 0.19, 0.32]), np.array([0.16, -0.14, -0.43])
+    forward = trace_pairs(mesh, tags, s * half, r * half)
+    reverse = [(b, a) for a, b in trace_pairs(mesh, tags, r * half, s * half)]
+    assert len(forward) == len(reverse) == 18
+    # Tile space with reflected boxes. A cell two walls away has one receiver image.
+    for index in np.ndindex(5, 5, 5):
+        cell = np.array(index) - 2
+        if np.sum(abs(cell)) != 2:
+            continue
+        ray = 2 * cell + (-1.0) ** cell * r - s
+        crossings = sorted(
+            ((np.sign(k) * (2 * j + 1) - s[i]) / ray[i], i)
+            for i, k in enumerate(cell)
+            for j in range(abs(k))
+        )
+        # Fold each crossing back into [-1, 1] along all three axes.
+        unfolded = np.array([s + u * ray for u, _ in crossings])
+        expected = half * (1 - abs((unfolded + 1) % 4 - 2))
+        cosines = abs(ray * half) / np.linalg.norm(ray * half)
+        for paths in (forward, reverse):
+            (pair,) = [
+                pair
+                for pair in paths
+                if np.allclose([p.point_m for p in pair], expected, atol=1e-13, rtol=0)
+            ]
+            for p, (_, axis) in zip(pair, crossings, strict=True):
+                assert p.tag == "xyz"[axis]
+                assert p.incidence_cosine == pytest.approx(cosines[axis])
+
+
+def test_two_bounces_at_coplanar_seams_and_simultaneous_walls() -> None:
+    mesh = _cube()
+    tags = ["wall"] * len(mesh.faces)
+    s, r = np.array([-0.5, 0.0, 0.0]), np.array([0.5, 0.0, 0.0])
+    # Four Y/Z images hit a crease. Both X/X paths hit two triangulation seams.
+    pairs = trace_pairs(mesh, tags, s, r)
+    assert len(pairs) == 14
+    assert sum(a.incidence_cosine == b.incidence_cosine == 1 for a, b in pairs) == 2
+    left = np.flatnonzero((mesh.triangles[:, :, 0] == -1).all(axis=1))
+    tags[left[0]] = "glass"
+    assert len(trace_pairs(mesh, tags, s, r)) == 12
+
+
+@pytest.mark.parametrize(("offset", "count"), [(0.3, 2), (0.5, 0), (0.7, 0)])
+def test_floor_ceiling_middle_leg_clear_tangent_or_blocked(offset: float, count: int) -> None:
+    mesh = _elbow()
+    tags = ["floor"] * 4 + ["ceiling"] * 4 + ["wall"] * 12
+    s, r = np.array([1.5, offset, 0.6]), np.array([offset, 1.5, 0.6])
+    # The outer legs stay in their arms. Only the middle leg can touch or cross
+    # the missing quadrant, along x + y = 1.5 + offset.
+    pairs = trace_pairs(mesh, tags, s, r)
+    assert sum({a.tag, b.tag} == {"floor", "ceiling"} for a, b in pairs) == count

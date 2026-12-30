@@ -74,7 +74,7 @@ python -m cabinrir build-shell configs/vehicles/hatchback.json --seats
 python -m cabinrir build-shell configs/vehicles/hatchback.json --occupants
 ```
 
-The [first-order reflection checks](docs/specs/early_reflections.md) use the same cabin and placement checks as the wave solver. The [point adapter](docs/specs/pffdtd_scene.md#run-omnidirectional-point-batches) has offline tests for the handoff between environments. Only the optional [reference experiment](docs/specs/pffdtd_scene.md#run-the-cpu-reference) and [external tests](docs/specs/pffdtd_scene.md#reproduce-the-physical-checks) run PFFDTD.
+The [early reflection checks](docs/specs/early_reflections.md) use the same cabin and placement checks as the wave solver. The [point adapter](docs/specs/pffdtd_scene.md#run-omnidirectional-point-batches) has offline tests for the handoff between environments. Only the optional [reference experiment](docs/specs/pffdtd_scene.md#run-the-cpu-reference) and [external tests](docs/specs/pffdtd_scene.md#reproduce-the-physical-checks) run PFFDTD.
 
 ```bash
 python -m pip install -e ".[dev,geometry,calibration,rir]"

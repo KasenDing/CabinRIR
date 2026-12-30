@@ -1,4 +1,4 @@
-"""Coherent direct and first-order point transfers on a verified cabin."""
+"""Coherent direct and early reflected point transfers on a verified cabin."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from numpy.typing import ArrayLike, NDArray
 from ..geometry import CabinSpec, DeviceSpec
 from ..materials import Air, MaterialProfile
 from ..solvers._arrays import finite_numbers
-from ..solvers._specular import Reflection, trace
+from ..solvers._specular import Reflection, trace, trace_pairs
 from .devices import _rotation
 from .direct import DirectPath, _transfer
 
@@ -33,6 +33,16 @@ class PathContribution:
     departure_xyz: Vector
     arrival_xyz: Vector
     transfer: NDArray[np.complex128]
+    second_reflection: Reflection | None = None
+
+    @property
+    def reflections(self) -> tuple[Reflection, ...]:
+        """Reflection points in physical order from source to receiver."""
+        if self.reflection is None:
+            return ()
+        if self.second_reflection is None:
+            return (self.reflection,)
+        return self.reflection, self.second_reflection
 
 
 @dataclass(frozen=True, eq=False)
@@ -53,10 +63,11 @@ def early_response(
     receiver: DeviceSpec,
     frequencies_hz: ArrayLike,
     air: Air = Air(),
+    max_order: int = 1,
     source_gain: Gain | None = None,
     receiver_gain: Gain | None = None,
 ) -> EarlyResponse:
-    """Evaluate a single pair with at most one specular bounce per path.
+    """Evaluate a single pair through specular reflection order 0, 1 or 2.
 
     Each gain function receives a local unit bearing and a frequency vector
     in Hz. It returns one pressure ratio or a vector in frequency order.
@@ -64,6 +75,8 @@ def early_response(
     """
     from ..solvers._cavity import verify_points
 
+    if type(max_order) is not int or max_order not in (0, 1, 2):
+        raise ValueError("max_order must be 0, 1 or 2")
     if not isinstance(profile, MaterialProfile) or not isinstance(air, Air):
         raise ValueError("expected a MaterialProfile and Air")
     if any(g is not None and not callable(g) for g in (source_gain, receiver_gain)):
@@ -77,11 +90,11 @@ def early_response(
         shell, spec, [source.position_m], [receiver.position_m], air.c0
     )
     a, b = sources[0], receivers[0]
-    clear, reflections = trace(shell.mesh, shell.tags, a, b)
+    clear, reflections = trace(shell.mesh, shell.tags, a, b, direct_only=max_order == 0)
     paths: list[PathContribution] = []
 
     def add(
-        reflection: Reflection | None, length: float, departure: Vector, arrival: Vector
+        hits: tuple[Reflection, ...], length: float, departure: Vector, arrival: Vector
     ) -> None:
         delay = length / air.c0
         transfer = _transfer(
@@ -91,24 +104,40 @@ def early_response(
             1 if source_gain is None else source_gain(departure, f),
             1 if receiver_gain is None else receiver_gain(arrival, f),
         )
-        if reflection is not None:
+        for reflection in hits:
             transfer *= profile.surfaces[reflection.tag].specular_gain(
                 f, incidence_cosine=reflection.incidence_cosine, air=air
             )
         transfer.flags.writeable = False
-        paths.append(PathContribution(reflection, length, delay, departure, arrival, transfer))
+        paths.append(
+            PathContribution(
+                hits[0] if hits else None,
+                length,
+                delay,
+                departure,
+                arrival,
+                transfer,
+                hits[1] if len(hits) == 2 else None,
+            )
+        )
 
     if clear:
-        add(None, pair.distance_m, pair.departure_xyz, pair.arrival_xyz)
+        add((), pair.distance_m, pair.departure_xyz, pair.arrival_xyz)
     start = _rotation(source)
     end = _rotation(receiver)
-    for bounce in reflections:
-        point = np.asarray(bounce.point_m)
-        first, last = point - a, point - b
+    sequences: list[tuple[Reflection, ...]] = [(bounce,) for bounce in reflections]
+    if max_order == 2:
+        sequences.extend(trace_pairs(shell.mesh, shell.tags, a, b))
+    for hits in sequences:
+        first = np.asarray(hits[0].point_m) - a
+        last = np.asarray(hits[-1].point_m) - b
         d1, d2 = float(np.linalg.norm(first)), float(np.linalg.norm(last))
         departure = tuple(start.apply(first / d1, inverse=True).tolist())
         arrival = tuple(end.apply(last / d2, inverse=True).tolist())
-        add(bounce, d1 + d2, departure, arrival)
+        length = d1 + d2
+        if len(hits) == 2:
+            length += float(np.linalg.norm(np.subtract(hits[0].point_m, hits[1].point_m)))
+        add(hits, length, departure, arrival)
 
     with np.errstate(over="ignore", invalid="ignore"):
         total = sum((p.transfer for p in paths), np.zeros(f.size, dtype=np.complex128))

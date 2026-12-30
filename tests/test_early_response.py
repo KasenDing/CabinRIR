@@ -130,3 +130,70 @@ def test_no_visible_path_preserves_frequency_bins() -> None:
     assert result.paths == ()
     np.testing.assert_array_equal(result.frequencies_hz, F)
     np.testing.assert_array_equal(result.total, np.zeros_like(F, dtype=np.complex128))
+
+
+def test_two_parallel_mirrors_use_one_spreading_factor() -> None:
+    spec = load_cabin_spec(ROOT / "configs/vehicles/sedan.json")
+    shell = build_shell(spec)
+    args = dict(spec=spec, profile=PROFILE, source=SOURCE, receiver=MIC, frequencies_hz=F)
+    direct = early_response(shell, max_order=0, **args)
+    assert len(direct.paths) == 1 and not direct.paths[0].reflections
+    np.testing.assert_array_equal(direct.total, DirectPath(SOURCE, MIC).transfer(F))
+    baseline = early_response(shell, **args)
+    np.testing.assert_array_equal(baseline.total, early_response(shell, max_order=1, **args).total)
+    result = early_response(shell, max_order=2, **args)
+    for old, new in zip(baseline.paths, result.paths[: len(baseline.paths)], strict=True):
+        assert old.reflections == new.reflections
+        np.testing.assert_array_equal(old.transfer, new.transfer)
+    tags = ("dashboard_trim", "door_panel")
+    (path,) = (
+        p
+        for p in result.paths
+        if tuple(h.tag for h in p.reflections) == tags
+        and all(h.incidence_cosine == 1 for h in p.reflections)
+    )
+    # At normal incidence the physical legs are 1.0, 2.45 and 1.05 m.
+    assert path.distance_m == pytest.approx(4.5)
+    assert path.departure_xyz == pytest.approx((-1, 0, 0))
+    assert path.arrival_xyz == pytest.approx((-1, 0, 0))
+    expected = np.exp(-2j * np.pi * F * 4.5 / 343) / (4 * np.pi * 4.5)
+    for tag in tags:
+        expected *= PROFILE.surfaces[tag].specular_gain(F, incidence_cosine=1)
+    np.testing.assert_allclose(path.transfer, expected, rtol=0, atol=1e-14)
+    for order in (True, 1.0, -1, 3):
+        with pytest.raises(ValueError, match="max_order"):
+            early_response(shell, max_order=order, **args)
+
+
+def test_two_paths_reach_the_occluded_far_side() -> None:
+    spec = load_cabin_spec(ROOT / "configs/vehicles/hatchback.json")
+    shell = build_cabin(spec, seats=True, occupants=True, c0=343.2)
+    source = DeviceSpec(position_m=(0.785, -0.55, 0.90), orientation_deg=(0, 0, 90))
+    mic = DeviceSpec(position_m=(0.785, 0.55, 0.90), orientation_deg=(0, 0, -90))
+    args = dict(spec=spec, profile=PROFILE, air=Air(c0=343.2), frequencies_hz=F)
+    assert not early_response(shell, source=source, receiver=mic, **args).paths
+
+    def pattern(d: tuple[float, ...], f: np.ndarray) -> np.ndarray:
+        return (1 + d[0]) / 2 * np.exp(1j * f * d[2] * 0.0001)
+
+    forward = early_response(
+        shell, source=source, receiver=mic, source_gain=pattern, max_order=2, **args
+    )
+    reverse = early_response(
+        shell, source=mic, receiver=source, receiver_gain=pattern, max_order=2, **args
+    )
+    expected = {"glass_windshield": 1.40868267, "headliner": 1.41199400}
+    assert len(forward.paths) == len(reverse.paths) == 2
+    assert np.linalg.norm(forward.total) > 0
+    np.testing.assert_allclose(reverse.total, forward.total, atol=1e-13, rtol=0)
+    for path in forward.paths:
+        first, last = path.reflections
+        assert first.tag == "glass_side_rear"
+        assert path.distance_m == pytest.approx(expected.pop(last.tag), abs=1e-7)
+        (back,) = (p for p in reverse.paths if p.reflection.tag == last.tag)
+        assert back.reflections[-1].tag == first.tag
+        for hit, other in zip(path.reflections, reversed(back.reflections), strict=True):
+            assert hit.point_m == pytest.approx(other.point_m)
+            assert hit.incidence_cosine == pytest.approx(other.incidence_cosine)
+        assert path.departure_xyz == pytest.approx(back.arrival_xyz)
+        np.testing.assert_allclose(path.transfer, back.transfer, atol=1e-13, rtol=0)
