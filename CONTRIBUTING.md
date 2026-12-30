@@ -60,7 +60,7 @@ For [passive wave boundaries](docs/specs/pffdtd_boundary.md), check the discrete
 python -m pip install -e ".[dev,calibration,rir]"
 python -m pytest tests/test_pffdtd_boundary.py tests/test_pffdtd_profile.py tests/test_pffdtd_reference.py tests/test_wave_signal.py
 python -m pytest tests/test_wave_grid.py tests/test_grid_updates.py tests/test_free_field.py
-python -m pytest tests/test_rigid_box.py tests/test_floor_modes.py tests/test_rigid_floor.py tests/test_resistive_floor.py
+python -m pytest tests/test_rigid_box.py tests/test_floor_modes.py tests/test_rigid_floor.py tests/test_resistive_floor.py tests/test_floor_crossover.py
 python scripts/check_wave_grid.py
 ```
 
@@ -83,7 +83,7 @@ python -m cabinrir build-shell configs/vehicles/hatchback.json --occupants
 python -m cabinrir build-shell configs/vehicles/sedan.json --occupants
 ```
 
-The [roof fit](docs/context/HEADLINER_FIT.md) includes an offline recovery test for a known layer. The [early reflection checks](docs/specs/early_reflections.md) use the same cabin and placement checks as the wave solver. The [point adapter](docs/specs/pffdtd_scene.md#run-omnidirectional-point-batches) has offline tests for the handoff between environments. The [three-monitor comparison](docs/specs/early_reflections.md#compare-three-monitors-with-both-wave-grids) runs offline by default. Its optional `--wave` flag, the [grid update probe](docs/specs/wave_grid.md#verify-the-cpu-updates), the [rigid](docs/specs/wave_grid.md#isolate-one-rigid-reflection) and [resistive floor checks](docs/specs/wave_grid.md#check-a-resistive-floor), the [direct-path crossover](docs/specs/crossover.md#cross-an-isolated-direct-path), the [reference experiment](docs/specs/pffdtd_scene.md#run-the-cpu-reference) and the [external tests](docs/specs/pffdtd_scene.md#reproduce-the-physical-checks) use PFFDTD.
+The [roof fit](docs/context/HEADLINER_FIT.md) includes an offline recovery test for a known layer. The [early reflection checks](docs/specs/early_reflections.md) use the same cabin and placement checks as the wave solver. The [point adapter](docs/specs/pffdtd_scene.md#run-omnidirectional-point-batches) has offline tests for the handoff between environments. The [three-monitor comparison](docs/specs/early_reflections.md#compare-three-monitors-with-both-wave-grids) runs offline by default. Its optional `--wave` flag, the [grid update probe](docs/specs/wave_grid.md#verify-the-cpu-updates), the [rigid](docs/specs/wave_grid.md#isolate-one-rigid-reflection) and [resistive floor checks](docs/specs/wave_grid.md#check-a-resistive-floor), the [direct](docs/specs/crossover.md#cross-an-isolated-direct-path) and [reflected crossover checks](docs/specs/crossover.md#cross-a-direct-path-and-one-reflection), the [reference experiment](docs/specs/pffdtd_scene.md#run-the-cpu-reference) and the [external tests](docs/specs/pffdtd_scene.md#reproduce-the-physical-checks) use PFFDTD.
 
 ```bash
 python -m pip install -e ".[dev,geometry,calibration,rir]"

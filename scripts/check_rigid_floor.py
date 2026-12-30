@@ -68,7 +68,7 @@ def compare(
     return np.column_stack((error, phase, gap, tail, discrete, reciprocal))
 
 
-def probe(ppw: int, fcc: bool, *, resistive: bool = False) -> str:
+def probe(ppw: int, fcc: bool, *, resistive: bool = False, crossover: bool = False) -> str:
     """Run air and box on the same grid, then reverse both interior paths."""
     from common.room_geo import RoomGeo
     from fdtd.sim_consts import SimConsts
@@ -141,28 +141,42 @@ def probe(ppw: int, fcc: bool, *, resistive: bool = False) -> str:
     if resistive:
         discrete, reciprocal = verify(t, air, box, reverse, prediction)
         values = errors(t, s, r, box[:2] - air[:2])
-        return "\n".join(
+        rows = [
             f"| {grid_name} | {ppw} | R{i + 1} | {wave:.6f} | {plane:.6f} | {tail:.3e} | "
             f"{discrete[i]:.2e} | {reciprocal[i]:.2e} |"
             for i, (wave, plane, tail) in enumerate(values)
-        )
-    distances = np.linalg.norm(s - monitors[2:], axis=1)
-    values = compare(t, distances, air, box, reverse, prediction)
-    return "\n".join(
-        f"| {grid_name} | {ppw} | R{i} | {error:.6f} | {phase:.6f} | {gap:.3e} | "
-        f"{tail:.2e} | {discrete:.2e} | {reciprocal:.2e} |"
-        for i, (error, phase, gap, tail, discrete, reciprocal) in enumerate(values, start=1)
-    )
+        ]
+    else:
+        distances = np.linalg.norm(s - monitors[2:], axis=1)
+        values = compare(t, distances, air, box, reverse, prediction)
+        rows = [
+            f"| {grid_name} | {ppw} | R{i} | {error:.6f} | {phase:.6f} | {gap:.3e} | "
+            f"{tail:.2e} | {discrete:.2e} | {reciprocal:.2e} |"
+            for i, (error, phase, gap, tail, discrete, reciprocal) in enumerate(values, start=1)
+        ]
+    if crossover:
+        from _floor_crossover import compare_clocks
+
+        beta = ADMITTANCE if resistive else 0.0
+        results = compare_clocks(t, s, r, air[:2], box[:2], reverse, beta)
+        rows.extend(f"| {grid_name} | {ppw} | {row}" for row in results)
+    return "\n".join(rows)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ppw", type=int, nargs="+", choices=cpu.PPW_VALUES, default=[8])
     parser.add_argument("--resistive", action="store_true", help="use Z = 2 rho c on the floor")
+    parser.add_argument(
+        "--crossover", action="store_true", help="also cross the full front records"
+    )
     args = parser.parse_args()
     if not __debug__:
         parser.error("PFFDTD requires Python assertions")
     for resolution in sorted(set(args.ppw)):
         for use_fcc in (False, True):
             with cpu.scratch_directory():
-                print(probe(resolution, use_fcc, resistive=args.resistive), flush=True)
+                print(
+                    probe(resolution, use_fcc, resistive=args.resistive, crossover=args.crossover),
+                    flush=True,
+                )
