@@ -4,11 +4,12 @@ Our goal is to generate reproducible, physically grounded multi-channel cabin im
 
 ## Current milestone
 
-**Build a traceable seven-zone material library** ([#4](https://github.com/KasenDing/CabinRIR/issues/4)). The [Miki and JCA reference checks](specs/material_impedance_spec.md#34-independent-numerical-checks) run without CAD or recordings. Next, connect each surface tag to a sourced boundary profile.
+**Build a traceable seven-zone material library** ([#4](https://github.com/KasenDing/CabinRIR/issues/4)). The [illustrative profile](../configs/materials/illustrative_cabin.json) connects all nine tags. Next, verify the inputs needed for an automotive baseline.
 
-- [ ] Validate a profile loader against every [surface tag](specs/parametric_cabin_spec.md#4-semantic-surface-tags-mandatory-export-contract), including both seat trim options. Reject missing tags, invalid model inputs and scattering outside [0.1, 1].
-- [ ] Trace the model parameters, layer construction, measurement conditions and scattering values to sources for each zone. Keep illustrative test inputs separate from published defaults.
-- [ ] Check passivity and absorption trends on the supported frequency bands. Give leather a measured or resonant boundary that preserves phase.
+- [x] Validate every [surface tag](specs/parametric_cabin_spec.md#4-semantic-surface-tags-mandatory-export-contract), including both seat trim options. Reject missing tags, invalid model inputs, unresolved references and scattering outside [0.1, 1].
+- [x] Test passivity and absorption with the [limp membrane model](specs/material_impedance_spec.md#35-impervious-limp-membrane-over-a-porous-layer) over Miki and JCA backings.
+- [ ] Verify the remaining trim, seat, clothing and scattering inputs against primary sources. Record which [illustrative layer assumptions](specs/material_impedance_spec.md#what-the-example-establishes) hold for an installed assembly.
+- [ ] Publish the sourced default profile and compare its impedance and absorption to reference data over the common valid bands.
 
 Interior geometry ([#11](https://github.com/KasenDing/CabinRIR/issues/11)), real-vehicle checks ([#15](https://github.com/KasenDing/CabinRIR/issues/15)), measurement metrics ([#5](https://github.com/KasenDing/CabinRIR/issues/5)) and the CPU solver prototype ([#6](https://github.com/KasenDing/CabinRIR/issues/6)) can proceed independently. Material randomization ([#7](https://github.com/KasenDing/CabinRIR/issues/7)) needs verified parameter bounds.
 

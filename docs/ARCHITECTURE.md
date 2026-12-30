@@ -36,12 +36,12 @@ The full contract covers the following inputs.
 - `transducers` accepts channel presets or explicit positions and orientations for speakers and microphones, plus arbitrary device poses. Grille and enclosure modeling is planned.
 - `target_transition_hz`: sets the minimum geometric feature floor (≥ *c*<sub>0</sub> / (4 · *f*<sub>trans</sub>)).
 
-### 3.2 `MaterialSpec` (Causal Boundary Physics)
+### 3.2 `MaterialProfile` and `MaterialSpec` (Causal Boundary Physics)
 
-Maps every semantic surface tag to:
+The [profile loader](specs/material_impedance_spec.md#36-material-profiles) maps each surface tag to a `MaterialSpec`. It records separate sources for the boundary model and scattering coefficient. Geometry and material profiles share the [same tags](../src/cabinrir/surfaces.py) without importing each other's optional dependencies.
 
-- **Wave-domain parameters**: Miki (`flow_resistivity`, `thickness`) or JCA (`porosity`, `flow_resistivity`, `tortuosity`, `viscous_length`, `thermal_length`, `thickness`), or verified complex impedance curve *Z*<sub>n</sub>(*f*), compiled into passive pole-residue boundary coefficients for FDTD.
-- **High-frequency GA parameters**: 6-to-11 octave-band absorption α(*f*) derived consistently from the porous model, plus surface scattering coefficient *s*(*f*) ≥ 0.1 to account for trim below the selected feature floor.
+- **Wave-domain inputs** include Miki and JCA layers, a limp membrane on a porous backing, and resistive surfaces. Measured complex impedance curves and passive pole-residue fitting for FDTD are planned.
+- **High-frequency inputs** include normal-incidence absorption α(*f*) derived from the same impedance, plus a scattering fraction 0.1 ≤ *s* ≤ 1. The current profile format uses one scattering value per surface.
 
 ### 3.3 `RIRTensor` (Simulation Output)
 

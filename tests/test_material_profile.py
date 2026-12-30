@@ -1,0 +1,137 @@
+"""Profiles bind every surface to a validated boundary and two provenance records."""
+
+import json
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("numpy")
+import numpy as np
+
+from cabinrir.materials import JCAModel, LimpMembrane, MikiModel, load_material_profile
+from cabinrir.surfaces import SURFACE_TAGS
+
+EXAMPLE = Path(__file__).resolve().parents[1] / "configs/materials/illustrative_cabin.json"
+
+
+def test_example_and_round_trip(tmp_path: Path) -> None:
+    profile = load_material_profile(EXAMPLE)
+    assert profile.surfaces.keys() == SURFACE_TAGS
+    assert profile.to_dict() == json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    path = tmp_path / "copy.json"
+    path.write_text(json.dumps(profile.to_dict(), allow_nan=False), encoding="utf-8")
+    assert load_material_profile(path) == profile
+
+    f = [250, 500, 1000, 2000, 4000, 8000]
+    for tag, surface in profile.surfaces.items():
+        source = profile.sources[surface.scattering_source]
+        if tag in ("carpet", "occupant"):
+            assert source.kind == "illustrative"
+        else:
+            assert "10.1109/I3DA48870.2021.9610977" in source.reference
+            assert surface.scattering == 0.1
+        z = surface.model.surface_impedance(f)
+        alpha = surface.model.absorption(f)
+        assert np.all(np.isfinite(z) & (z.real >= 0))
+        assert np.all((0 <= alpha) & (alpha <= 1))
+
+    leather = profile.surfaces["seat_leather"].model
+    fabric = profile.surfaces["seat_fabric"].model
+    assert isinstance(leather, LimpMembrane) and leather.backing == fabric
+    assert leather.absorption([250])[0] > fabric.absorption([250])[0]
+    assert leather.absorption([1000])[0] < fabric.absorption([1000])[0]
+    with pytest.raises(ValueError, match="Miki"):
+        leather.surface_impedance([125])
+
+
+def test_layer_inputs_keep_units_and_sources() -> None:
+    profile = load_material_profile(EXAMPLE)
+    panel = profile.surfaces["headliner"]
+    foam = profile.surfaces["carpet"]
+    assert "10.3390/polym12092098" in profile.sources[panel.model_source].reference
+    assert panel.model == MikiModel(14_989, 0.01427)
+    assert panel.model.absorption([1000])[0] == pytest.approx(0.1652369830903175)
+    assert "10.3390/ma19163490" in profile.sources[foam.model_source].reference
+    assert foam.model == JCAModel(0.98, 15_000, 1.2, 150e-6, 300e-6, 0.03)
+    assert foam.model.absorption([1000])[0] == pytest.approx(0.4779335530181671)
+
+
+def test_profile_snapshots_and_validates_constructor_inputs() -> None:
+    profile = load_material_profile(EXAMPLE)
+    surfaces = dict(profile.surfaces)
+    sources = dict(profile.sources)
+    copied = replace(profile, surfaces=surfaces, sources=sources)
+    surfaces.clear()
+    sources.clear()
+    assert copied == profile
+    with pytest.raises(TypeError):
+        copied.surfaces["carpet"] = profile.surfaces["occupant"]
+    with pytest.raises(ValueError, match="unknown source"):
+        replace(profile, sources={})
+    with pytest.raises(ValueError, match="missing surface"):
+        replace(profile, surfaces={})
+
+
+@pytest.mark.parametrize("tag", sorted(SURFACE_TAGS))
+def test_every_tag_is_required(tmp_path: Path, tag: str) -> None:
+    data = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    del data["surfaces"][tag]
+    path = tmp_path / "incomplete.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match=tag):
+        load_material_profile(path)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("extra", 1, "sources and surfaces"),
+        ("sources", [], "sources"),
+        ("sources.trim.reference", " ", "reference"),
+        ("sources.trim.conditions", None, "conditions"),
+        ("sources.trim.kind", "unknown", "kind"),
+        ("surfaces", False, "surfaces"),
+        ("surfaces.headliner.model_source", "missing", "unknown source"),
+        ("surfaces.occupant.scattering_source", "missing", "unknown source"),
+        ("surfaces.carpet.scattering", 0.09999, "scattering"),
+        ("surfaces.carpet.scattering", 1.001, "scattering"),
+        ("surfaces.carpet.scattering", True, "scattering"),
+        ("surfaces.carpet.scattering", float("nan"), "scattering"),
+        ("surfaces.carpet.model.porosity", 1.1, "porosity"),
+        ("surfaces.headliner.model.thickness", -1, "thickness"),
+        ("surfaces.door_panel.model.type", "absorption", "model type"),
+        ("surfaces.door_panel.model.alpha", 0.1, "alpha"),
+        ("surfaces.seat_leather.model.backing.type", "limp_membrane", "backing"),
+        ("surfaces.seat_leather.model.backing.thickness", 0, "thickness"),
+        ("surfaces.seat_leather.model", {"type": "resistive", "resistance": 200}, "seat_leather"),
+    ],
+)
+def test_reject_invalid_profile(tmp_path: Path, field: str, value: object, message: str) -> None:
+    data = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    *parents, key = field.split(".")
+    target = data
+    for parent in parents:
+        target = target[parent]
+    target[key] = value
+    path = tmp_path / "invalid.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match=message):
+        load_material_profile(path)
+
+
+def test_reject_unknown_and_duplicate_tags(tmp_path: Path) -> None:
+    original = EXAMPLE.read_text(encoding="utf-8")
+    path = tmp_path / "invalid.json"
+    for text in [
+        '{"surfaces": {"carpet": {}, "carpet": {}}}',
+        '{"model": {"thickness": 0.01, "thickness": 0.02}}',
+    ]:
+        path.write_text(text, encoding="utf-8")
+        with pytest.raises(ValueError, match="duplicate field"):
+            load_material_profile(path)
+    data = json.loads(original)
+    data["surfaces"]["hood"] = data["surfaces"]["door_panel"]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match="unknown surface tags.*hood"):
+        load_material_profile(path)

@@ -16,6 +16,7 @@ import numpy as np
 
 from cabinrir.geometry.shell import CabinShell, build_shell
 from cabinrir.geometry.verify import SHELL_TAGS, verify_shell
+from cabinrir.materials import load_material_profile
 
 VEHICLES = Path(__file__).resolve().parents[1] / "configs/vehicles"
 SEDAN = VEHICLES / "sedan.json"
@@ -47,6 +48,8 @@ def test_verified_cavity(preset: str) -> None:
     assert report.volume_m3 == pytest.approx(-mesh.volume)
     assert len(shell.tags) == report.triangle_count == len(mesh.faces)
     assert set(report.area_by_tag_m2) == SHELL_TAGS
+    profile = load_material_profile(VEHICLES.parent / "materials/illustrative_cabin.json")
+    assert all(tag in profile.surfaces for tag in shell.tags)
     assert sum(report.area_by_tag_m2.values()) == pytest.approx(mesh.area)
     deck = 0.2 * env.cabin_height if env.cargo_coupled else 0.0
     assert report.area_by_tag_m2["carpet"] == pytest.approx(

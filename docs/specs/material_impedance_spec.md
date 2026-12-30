@@ -1,6 +1,6 @@
 # Specification: Automotive Acoustic Material Impedance & Calibration
 
-Section 3 documents the implemented boundary models. Sections 1 and 2 collect design estimates for the planned material library. Section 4 outlines future calibration and randomization work.
+Section 3 documents the boundary models and [profile format](#36-material-profiles). Sections 1 and 2 collect design estimates. Section 4 outlines future calibration and randomization work.
 
 ## 1. Acoustic Absorption Balance in Passenger Cabins
 
@@ -31,7 +31,7 @@ The values below still need source and measurement checks in [#4](https://github
 
 The [COMSOL car cabin example](https://www.comsol.com/model/car-cabin-acoustics-frequency-domain-analysis-15013) explicitly uses generic boundary data. It illustrates complex impedance for leather and separate Qunli and Miki coefficient sets for foam and fiber. The `MikiModel` below implements only Miki's coefficients. The example's scalar absorption inputs for hard trim cannot specify reflection phase.
 
-Other source leads to check against each row include the DTU Forum Acusticum 2023 porous compilation, del Rey et al. (Applied Acoustics, 2012), John & Wang's SEA carpet study, Farina (I3DA 2021) and MDPI Applied Sciences (2024).
+Other source leads to check against each row include the DTU Forum Acusticum 2023 porous compilation, del Rey et al. (Applied Acoustics, 2012), John & Wang's SEA carpet study and MDPI Applied Sciences (2024).
 
 ## 3. Causal Impedance Requirement
 
@@ -118,6 +118,44 @@ For an independent check, the tests use a synthetic 0.5 kg/m² sheet over the Se
 ```
 
 At 250 Hz this gives *Z*ₙ ≈ (452.82 − 31.46*j*) Pa·s/m and α ≈ 0.997. This example checks the mass and phase convention. Actual upholstery requires construction-specific input data.
+
+### 3.6 Material profiles
+
+`load_material_profile(path)` reads a UTF-8 JSON object with two required keys. See the [complete example and bibliography](../../configs/materials/illustrative_cabin.json).
+
+- `surfaces` maps the nine [surface tags](parametric_cabin_spec.md#4-semantic-surface-tags-mandatory-export-contract) to the seven zones in Section 2. Specify both glass tags and both trim tags separately, even if they share values. Include both seat choices so changing the upholstery preserves coverage.
+- `sources` maps local IDs to records containing `kind` (`illustrative`, `literature` or `measurement`), `reference` and `conditions`. For a publication include authors, title, year, DOI or URL and the exact table or section. For measurements record the specimen, mounting, method, frequency band and a traceable record ID. The loader checks links and required text. Source verification requires reading the underlying records.
+
+Each surface has a `model`, a dimensionless high-frequency `scattering` fraction in [0.1, 1], and two source IDs, `model_source` and `scattering_source`. Model objects use `type` and the SI parameter names below. The loader rejects duplicate keys, unknown fields and incomplete records.
+
+| Type | Required inputs |
+| :--- | :--- |
+| `resistive` | `resistance` (Pa·s/m) |
+| `miki` | `flow_resistivity` (Pa·s/m²), `thickness` (m) |
+| `jca` | The Miki input names plus `porosity`, `tortuosity`, `viscous_length` (m) and `thermal_length` (m) |
+| `limp_membrane` | `surface_mass` (kg/m²) and `backing`, a complete `miki` or `jca` model. Required for `seat_leather` in this format. |
+
+```python
+from cabinrir.materials import load_material_profile
+
+profile = load_material_profile("configs/materials/illustrative_cabin.json")
+floor = profile.surfaces["carpet"]
+print(floor.model.absorption([1000])[0])  # ≈ 0.478
+print(profile.sources[floor.model_source].reference)
+```
+
+Use `profile.surfaces[tag]` directly with the tags in `CabinShell.tags`. `profile.to_dict()` returns an independent, JSON-compatible copy. The illustrated layers share the open interval 160 < *f* < 12,000 Hz imposed by their Miki inputs. Each model checks its own band at evaluation time.
+
+#### What the example establishes
+
+The example combines two published sets of layer inputs with synthetic trim. All absorption values below are **new rigid-backed calculations** at normal incidence using the air in Section 3.2.
+
+| Input | Evidence and assumptions |
+| :--- | :--- |
+| Headliner | [Yang et al., Table 1, sample 12](https://pmc.ncbi.nlm.nih.gov/articles/PMC7569921/#polymers-12-02098-t001) measured a 14.27 mm polyester panel with σ = 14,989 ± 285 Pa·s/m². The example uses the central value. Its 1 kHz prediction is α ≈ 0.165. The study used an anechoic termination for its tube experiment. The headliner placement here is illustrative. |
+| Floor | [Cai et al., Table 1](https://pmc.ncbi.nlm.nih.gov/articles/PMC13514224/#materials-19-03490-t001) gives a consistent set of five JCA inputs for a 30 mm polyurethane layer in a commercial cab study. The standalone foam predicts α ≈ 0.478 at 1 kHz. The study's composite experiment also included a resonator. Its damping loss factor is a separate quantity from scattering. |
+| Scattering | [Pinardi et al., Section VI.A](https://doi.org/10.1109/I3DA48870.2021.9610977) assumed *s* = 0.10 in a car simulation. We apply that assumption to seats, glass, roof, dashboard and doors. It supplies no measured scattering data or distinction between seat coverings. Floor and occupant values are illustrative. |
+| Other inputs | Seat foam, membrane mass, hard surface resistances and clothing are synthetic. The values exercise the model interfaces and require independent evidence before calibration or use as automotive defaults. |
 
 ## 4. Domain Randomization & In-Situ Calibration Without an Impedance Tube
 

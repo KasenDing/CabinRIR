@@ -150,7 +150,20 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the coordinate frame, data 
 
 ## Vehicle & Material Coverage
 
-The [six example files](configs/vehicles) cover a sedan, hatchback, SUV, three-row MPV, pickup and coupe. The sedan retains the original envelope-only format. The other five demonstrate optional interior, occupant and transducer inputs. Rendering these layouts and applying the seven-zone material model are future work.
+The [six example files](configs/vehicles) cover a sedan, hatchback, SUV, three-row MPV, pickup and coupe. The sedan retains the original envelope-only format. The other five demonstrate optional interior, occupant and transducer inputs.
+
+The [seven-zone material example](configs/materials/illustrative_cabin.json) covers every mesh tag and both seat trims. With the `materials` extra installed, you can inspect the role of a leather facing on the same foam.
+
+```python
+from cabinrir.materials import load_material_profile
+
+profile = load_material_profile("configs/materials/illustrative_cabin.json")
+for tag in ("seat_fabric", "seat_leather"):
+    surface = profile.surfaces[tag]
+    print(tag, surface.model.absorption([250, 1000]))
+```
+
+The [profile notes](docs/specs/material_impedance_spec.md#36-material-profiles) identify the published layer inputs and the illustrative assumptions. These examples have yet to be calibrated to a vehicle.
 
 <br />
 
@@ -192,8 +205,9 @@ See the [current milestone and acceptance checks](docs/ROADMAP.md#current-milest
 
 ```text
 src/cabinrir/geometry/   Cabin inputs, shell generation and mesh checks
-src/cabinrir/materials/  Rigid-backed porous layers and resistive boundaries
+src/cabinrir/materials/  Boundary models and surface material profiles
 configs/vehicles/        Example JSON configurations
+configs/materials/       Illustrative profiles with sources and conditions
 tests/                   Python API and command-line checks
 docs/specs/              Geometry and material contracts
 docs/adr/                Architecture decisions

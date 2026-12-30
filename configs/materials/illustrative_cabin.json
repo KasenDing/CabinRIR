@@ -1,0 +1,97 @@
+{
+  "sources": {
+    "nonwoven": {
+      "kind": "literature",
+      "reference": "Tao Yang, Ferina Saati, Jean-Philippe Groby, Xiaoman Xiong, Michal Petrů, Rajesh Mishra, Jiří Militký and Steffen Marburg (2020). Characterization on Polyester Fibrous Panels and Their Homogeneity Assessment. Table 1, sample 12 and Section 2.2. https://doi.org/10.3390/polym12092098",
+      "conditions": "Polyester panel, Alambeta thickness and ISO 9053:1991 flow resistivity. The rigid backing and placement on the headliner are illustrative."
+    },
+    "floor_foam": {
+      "kind": "literature",
+      "reference": "Chi Cai, Yasi Duan, Tianjin Wang, An Wang, Xiao Wang, Yuanyuan Shi, Xikang Xiao and Yizhe Huang (2026). Design and Validation of a PU–Six-Cavity Helmholtz Metamaterial Composite Acoustic Package for Broadband Noise Reduction in Commercial Vehicle Cabs. Table 1 and Section 2.3. https://doi.org/10.3390/ma19163490",
+      "conditions": "Commercial cab PU acoustic package inputs. This example uses the foam alone over a rigid floor, without the resonator or a separate carpet facing."
+    },
+    "trim": {
+      "kind": "illustrative",
+      "reference": "CabinRIR material specification, Sections 3.1 and 3.5 and the profile example",
+      "conditions": "Synthetic normal-incidence examples for seat foam, impervious facing, resistive surfaces and a clothing layer on a rigid body."
+    },
+    "car_simulation": {
+      "kind": "literature",
+      "reference": "Daniel Pinardi, Kseniia Riabova, Marco Binelli, Angelo Farina and Jong-Suh Park (2021). Geometrical Acoustics Simulations for Ambisonics Auralization of a Car Sound System at High Frequency. Section VI.A. https://doi.org/10.1109/I3DA48870.2021.9610977",
+      "conditions": "Uniform scattering of 0.10 assumed in a geometrical simulation, including seats, windows, roof, dashboard and doors. No measured or trim-specific values."
+    },
+    "scattering": {
+      "kind": "illustrative",
+      "reference": "CabinRIR material specification, Section 2 design ranges",
+      "conditions": "Assumed high-frequency scattering fractions for testing. No scattering measurements were used."
+    }
+  },
+  "surfaces": {
+    "glass_windshield": {
+      "model": {"type": "resistive", "resistance": 41000},
+      "model_source": "trim",
+      "scattering": 0.1,
+      "scattering_source": "car_simulation"
+    },
+    "glass_side_rear": {
+      "model": {"type": "resistive", "resistance": 41000},
+      "model_source": "trim",
+      "scattering": 0.1,
+      "scattering_source": "car_simulation"
+    },
+    "seat_fabric": {
+      "model": {"type": "miki", "flow_resistivity": 16000, "thickness": 0.08},
+      "model_source": "trim",
+      "scattering": 0.1,
+      "scattering_source": "car_simulation"
+    },
+    "seat_leather": {
+      "model": {
+        "type": "limp_membrane",
+        "surface_mass": 0.5,
+        "backing": {"type": "miki", "flow_resistivity": 16000, "thickness": 0.08}
+      },
+      "model_source": "trim",
+      "scattering": 0.1,
+      "scattering_source": "car_simulation"
+    },
+    "headliner": {
+      "model": {"type": "miki", "flow_resistivity": 14989, "thickness": 0.01427},
+      "model_source": "nonwoven",
+      "scattering": 0.1,
+      "scattering_source": "car_simulation"
+    },
+    "carpet": {
+      "model": {
+        "type": "jca",
+        "porosity": 0.98,
+        "flow_resistivity": 15000,
+        "tortuosity": 1.2,
+        "viscous_length": 0.00015,
+        "thermal_length": 0.00030,
+        "thickness": 0.03
+      },
+      "model_source": "floor_foam",
+      "scattering": 0.3,
+      "scattering_source": "scattering"
+    },
+    "dashboard_trim": {
+      "model": {"type": "resistive", "resistance": 30000},
+      "model_source": "trim",
+      "scattering": 0.1,
+      "scattering_source": "car_simulation"
+    },
+    "door_panel": {
+      "model": {"type": "resistive", "resistance": 25000},
+      "model_source": "trim",
+      "scattering": 0.1,
+      "scattering_source": "car_simulation"
+    },
+    "occupant": {
+      "model": {"type": "miki", "flow_resistivity": 12000, "thickness": 0.025},
+      "model_source": "trim",
+      "scattering": 0.75,
+      "scattering_source": "scattering"
+    }
+  }
+}

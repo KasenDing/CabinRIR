@@ -7,11 +7,8 @@ from dataclasses import dataclass
 import numpy as np
 import trimesh
 
+from ..surfaces import SHELL_TAGS
 from .spec import CabinSpec
-
-SHELL_TAGS = frozenset(
-    {"carpet", "dashboard_trim", "door_panel", "glass_windshield", "glass_side_rear", "headliner"}
-)
 
 
 @dataclass(frozen=True)
