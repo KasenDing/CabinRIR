@@ -37,9 +37,9 @@ def check_support(
         raise ValueError("a grid face could affect the measured response")
 
 
-def compare(
+def transfer(
     t: np.ndarray, drive: np.ndarray, pressure: np.ndarray, distances_m: np.ndarray
-) -> tuple[np.ndarray, float]:
+) -> tuple[np.ndarray, np.ndarray]:
     """Return Y/X relative to the outgoing Green function and sensitivity to truncation."""
     if distances_m.ndim != 1 or pressure.shape != (distances_m.size, t.size):
         raise ValueError("expected one pressure record per distance")
@@ -53,7 +53,16 @@ def compare(
     r = distances_m[:, None]
     expected = spectrum * np.exp(-2j * np.pi * r * FREQUENCIES / cpu.C0) / (4 * np.pi * r)
     ratio = (pressure @ kernel) / expected
-    change = np.max(np.abs((pressure[:, tail] @ kernel[tail]) / expected))
+    change = np.max(np.abs((pressure[:, tail] @ kernel[tail]) / expected), axis=1)
+    return ratio, change
+
+
+def compare(
+    t: np.ndarray, drive: np.ndarray, pressure: np.ndarray, distances_m: np.ndarray
+) -> tuple[np.ndarray, float]:
+    """Check the regression envelope for the direct paths."""
+    ratio, changes = transfer(t, drive, pressure, distances_m)
+    change = changes.max()
     if not np.isfinite(ratio).all() or not change < 1e-5:
         raise ValueError("nonfinite or window-sensitive transfer")
     # Regression limits for these synthetic paths on the coarsest grids.
@@ -78,6 +87,20 @@ def write_air(grid: Any, fcc: bool) -> SimpleNamespace:
         file["Nmat"] = 0
         file["Mb"] = np.empty(0, dtype=np.int8)
     return SimpleNamespace(bn_ixyz=ids)
+
+
+def record(grid: Any, com: Any, x: np.ndarray, ppw: int, fcc: bool) -> np.ndarray:
+    """Run one Gaussian excitation with no dissipative interior materials."""
+    check_support(grid.Nxyz, com.in_ixyz, com.out_ixyz, len(x))
+    com.prepare_source_signals(DURATION, sig_type="impulse")
+    # Retain the engine's source volume and corner weights.
+    com.in_sigs[:] = com.in_sigs[:, :1] * x
+    eng = cpu.load_engine(com, ppw, fcc, [], {}, energy_on=True)
+    # The pinned energy diagnostic needs the previous field rebound on each step.
+    for n in range(len(x)):
+        eng.run_steps(n, 1)
+    cpu.check_balance(eng.H_tot, eng.E_lost, eng.E_in, int(np.flatnonzero(x)[-1]) + 1)
+    return cpu.receiver_signals(eng)
 
 
 def output_check(
@@ -186,16 +209,7 @@ def probe(ppw: int, fcc: bool, *, crossover: bool = False) -> str:
 
     def excite(source: np.ndarray, monitors: np.ndarray) -> np.ndarray:
         com = cpu.prepare_points(grid, air, source, monitors, fcc=fcc)
-        check_support(grid.Nxyz, com.in_ixyz, com.out_ixyz, len(t))
-        com.prepare_source_signals(DURATION, sig_type="impulse")
-        # Retain the engine's source volume and corner weights.
-        com.in_sigs[:] = com.in_sigs[:, :1] * x
-        eng = cpu.load_engine(com, ppw, fcc, [], {}, energy_on=True)
-        # The pinned energy diagnostic needs the previous field rebound on each step.
-        for n in range(len(t)):
-            eng.run_steps(n, 1)
-        cpu.check_balance(eng.H_tot, eng.E_lost, eng.E_in, int(np.flatnonzero(x)[-1]) + 1)
-        return cpu.receiver_signals(eng)
+        return record(grid, com, x, ppw, fcc)
 
     forward = np.stack([excite(s, receivers) for s in sources])
     reverse = np.stack([excite(r, sources) for r in receivers], axis=1)
