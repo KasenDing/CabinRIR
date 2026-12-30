@@ -1,6 +1,6 @@
 # Material evidence for cabin surfaces
 
-The [material example](../../configs/materials/illustrative_cabin.json) uses published inputs for individual layers. These checks compare the model assumptions with roof and floor constructions, check [woven covers](#woven-fabric-on-recycled-foam), isolate the effect of [seat facing mass](#automotive-synthetic-leather) and compare a JCA calculation with a published jute felt spectrum.
+The [material example](../../configs/materials/illustrative_cabin.json) uses published inputs for individual layers. These checks cover roof and floor constructions, [woven covers](#woven-fabric-on-recycled-foam), [seat facing mass](#automotive-synthetic-leather), a jute felt spectrum and [airflow through clothing](#scarf-airflow-and-the-occupant-layer).
 
 ## One polyester panel, two orientations
 
@@ -115,3 +115,18 @@ Run `python scripts/check_material_evidence.py`. The first four columns of absor
 | T2 on foam | 0.31 | 0.73 | 0.89 | 0.83 |
 
 At 1 kHz all three predictions fall below the graph readings, even at the largest tested endpoint values. At 2 kHz both covered predictions are close to 0.89, but the model predicts that the covers increase absorption while the graph shows a small decrease. At 3150 Hz the model overpredicts all three. The data do not establish reflection phase, seat fit, installed trim performance or a population for randomization. The illustrative vehicle profile stays unchanged.
+
+## Scarf airflow and the occupant layer
+
+S. Guha, A. Herman, I. A. Carr, D. Porter, R. Natu, S. Berman and M. R. Myers (2021), [*Comprehensive characterization of protective face coverings made from household fabrics*](https://doi.org/10.1371/journal.pone.0244626), Materials and methods, “Choice of fabrics” and “Step 1”, [Table 1](https://pmc.ncbi.nlm.nih.gov/articles/PMC7806137/#pone.0244626.t001) and [S1 Data](https://doi.org/10.1371/journal.pone.0244626.s002) ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)).
+
+The **Scarf** row describes one knitted layer of 63% acrylic, 30% nylon and 7% wool (449 g/m²). The authors measured thickness with a 25 mm contact plate. For the filtration test they sealed fabric coupons to a flat plate and measured pressure drop at a nominal face velocity of 0.09 m/s and 18 ± 4% relative humidity.
+
+Run `python scripts/check_material_evidence.py` to reproduce the comparison offline. The script averages the three thicknesses in S1 Data, `Table 1 - Material Measurements` D20:F20 (mm), and separately averages the three pressure drops in `Table 1 - Pressure Drop` C17:C19 (mmH₂O). Using 1 mmH₂O = 9.80665 Pa gives a mean pressure drop of about 5.12 Pa. We divide it by face velocity to obtain specific airflow resistance, then by mean thickness to obtain **apparent** resistivity. For the example's synthetic `occupant` layer, we calculate specific resistance as σ × thickness.
+
+| Layer | Thickness (m) | Specific resistance (Pa·s/m) | Resistivity (Pa·s/m²) |
+| --- | ---: | ---: | ---: |
+| Scarf at 0.09 m/s | 0.00514 | 56.9 | 11,071 (apparent) |
+| Synthetic occupant | 0.025 | 300 | 12,000 (input) |
+
+The synthetic layer has about **5.3 times** the specific resistance of the scarf despite the similar numerical resistivities. One flow speed cannot establish static resistivity for Miki. The experiment supplies no worn thickness, air gap, body contact conditions or complex acoustic impedance. It cannot validate the 25 mm layer or set clothing sampling bounds.

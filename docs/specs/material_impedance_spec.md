@@ -192,7 +192,8 @@ The example combines published layer inputs and facing mass with synthetic trim.
 | Floor | [Cai et al., Table 1](https://pmc.ncbi.nlm.nih.gov/articles/PMC13514224/#materials-19-03490-t001) gives a consistent set of five JCA inputs for a 30 mm polyurethane layer in a commercial cab study. The standalone foam predicts α ≈ 0.478 at 1 kHz. The study's composite experiment also included a resonator. Its damping loss factor is a separate quantity from scattering. |
 | Seat facing | [Li et al., Table 2](../context/MATERIAL_CHECKS.md#automotive-synthetic-leather) measured 0.765 kg/m² for a complete PVC synthetic leather. The illustrative membrane and cushion give α ≈ 0.045 at 1 kHz. Only the mass comes from this study. |
 | Scattering | [Pinardi et al., Section VI.A](https://doi.org/10.1109/I3DA48870.2021.9610977) assumed *s* = 0.10 in a car simulation. We apply that assumption to seats, glass, roof, dashboard and doors. It supplies no measured scattering data or distinction between seat coverings. Floor and occupant values are illustrative. |
-| Other inputs | Seat foam, hard surface resistances and clothing are synthetic. The values exercise the model interfaces and require independent evidence before calibration or use as automotive defaults. |
+| Occupant | The synthetic 25 mm layer has about 5.3 times the specific airflow resistance of [one measured scarf](../context/MATERIAL_CHECKS.md#scarf-airflow-and-the-occupant-layer). The scarf’s apparent resistivity at one flow speed cannot validate the clothing model. |
+| Other inputs | Seat foam and hard surface resistances are synthetic. Both require independent evidence before calibration or use as automotive defaults. |
 
 ### 3.7 CPU solver band coverage
 

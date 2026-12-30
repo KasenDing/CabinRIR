@@ -57,3 +57,10 @@ def test_unperforated_foam_and_fabric_predictions() -> None:
     assert "T1 on foam | 0.2601 | 0.6148 | 0.8926 | 0.9260" in table
     assert "T2 on foam | 0.2502 | 0.5996 | 0.8942 | 0.9354" in table
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
+
+
+def test_scarf_airflow_resistance_and_occupant_layer() -> None:
+    table = SCRIPT["scarf_comparison"]()
+    assert "Scarf at 0.09 m/s | 0.00514 | 56.9 | 11,071 (apparent)" in table
+    assert "Synthetic occupant | 0.025 | 300 | 12,000 (input)" in table
+    assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")

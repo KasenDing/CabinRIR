@@ -86,6 +86,25 @@ def textile_comparison() -> str:
     return "\n".join(rows)
 
 
+def scarf_comparison() -> str:
+    """Compare Guha et al.'s single-velocity scarf test with the synthetic occupant layer."""
+    occupant = load_material_profile(EXAMPLE).surfaces["occupant"].model
+    # S1 Data, Table 1 sheets: Material Measurements D20:F20 (mm), Pressure Drop C17:C19
+    # (mmH₂O). Average separately since these are different tests on the same fabric.
+    depth = np.mean([5.206, 5.100, 5.115]) * 1e-3
+    pressure = np.mean([0.47804765, 0.60987943, 0.47893895]) * 9.80665
+    resistance = pressure / 0.09  # nominal face velocity in m/s
+    apparent = resistance / depth
+    h, sigma = occupant.thickness, occupant.flow_resistivity
+    rows = [
+        "| Layer | Thickness (m) | Specific resistance (Pa·s/m) | Resistivity (Pa·s/m²) |",
+        "| --- | ---: | ---: | ---: |",
+        f"| Scarf at 0.09 m/s | {depth:.5f} | {resistance:.1f} | {apparent:,.0f} (apparent) |",
+        f"| Synthetic occupant | {h:g} | {sigma * h:g} | {sigma:,.0f} (input) |",
+    ]
+    return "\n".join(rows)
+
+
 def jute_comparison(path: Path) -> str:
     """Xu and Lin, S1 Data, Sheet1, numeric cells A3:D2878 in the original order."""
     data = np.loadtxt(path, delimiter=",", encoding="utf-8-sig", ndmin=2)
@@ -115,6 +134,7 @@ if __name__ == "__main__":
     print(panel_comparison())
     print("\n" + facing_comparison())
     print("\n" + textile_comparison())
+    print("\n" + scarf_comparison())
     if args.jute_csv:
         try:
             print("\n" + jute_comparison(args.jute_csv))
