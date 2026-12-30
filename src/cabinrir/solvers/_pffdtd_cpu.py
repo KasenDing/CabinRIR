@@ -174,6 +174,60 @@ def check_points(com: Any, eng: Any) -> None:
         raise ValueError("point stencils or drive changed in the engine")
 
 
+def prepare_points(
+    grid: Any, scene: Any, source: np.ndarray, receivers: np.ndarray, *, fcc: bool
+) -> Any:
+    """Prepare the physical interpolation corners before selecting an excitation."""
+    from fdtd.sim_comms import SimComms
+
+    com = SimComms(Path.cwd())
+    com.prepare_source_pts(source)
+    com.prepare_receiver_pts(receivers)
+    check_stencil(grid, fcc, source, com.in_ixyz, com.in_alpha)
+    for point, ids, weights in zip(receivers, com.out_ixyz, com.out_alpha, strict=True):
+        check_stencil(grid, fcc, point, ids, weights)
+    if np.intersect1d(com.in_ixyz[com.in_alpha > 0], com.out_ixyz[com.out_alpha > 0]).size:
+        raise ValueError("excitation and monitor share interpolation nodes")
+    ids = np.concatenate((com.in_ixyz, com.out_ixyz.ravel()))
+    if np.intersect1d(ids, scene.bn_ixyz).size:
+        raise ValueError("interpolation stencil touches a boundary node")
+    return com
+
+
+def load_engine(
+    com: Any,
+    ppw: int,
+    fcc: bool,
+    tags: list[str],
+    materials: dict[str, np.ndarray],
+    *,
+    energy_on: bool,
+) -> Any:
+    """Check the handoff and initialize the pinned CPU solver in the scratch directory."""
+    import numba
+    from fdtd.sim_fdtd import SimEngine
+
+    com.save()
+    eng = SimEngine(
+        Path.cwd(), energy_on=energy_on, nthreads=min(2, numba.config.NUMBA_NUM_THREADS)
+    )
+    eng.load_h5_data()
+    check_clock(eng, ppw, fcc)
+    check_loaded_materials(eng, tags, materials)
+    check_points(com, eng)
+    eng.setup_mask()
+    eng.allocate_mem()
+    eng.set_coeffs()
+    eng.checks()
+    return eng
+
+
+def receiver_signals(eng: Any) -> np.ndarray:
+    """Combine eight samples per microphone in physical receiver order."""
+    samples = eng.u_out[eng.out_reorder].reshape(len(eng.out_alpha), 8, -1)
+    return np.einsum("ri,rit->rt", eng.out_alpha, samples)
+
+
 def simulate(
     room: Any,
     grid: Any,
@@ -186,25 +240,11 @@ def simulate(
     wave_band: bool = False,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Run one excitation per row and retain the raw monitor order."""
-    import numba
-    from fdtd.sim_comms import SimComms
-    from fdtd.sim_fdtd import SimEngine
-
     sources, receivers = (room.Rxyz, room.Sxyz) if reciprocal else (room.Sxyz, room.Rxyz)
     fractions = []
     signals = []
     for source in sources:
-        com = SimComms(Path.cwd())
-        com.prepare_source_pts(source)
-        com.prepare_receiver_pts(receivers)
-        check_stencil(grid, fcc, source, com.in_ixyz, com.in_alpha)
-        for point, ids, weights in zip(receivers, com.out_ixyz, com.out_alpha, strict=True):
-            check_stencil(grid, fcc, point, ids, weights)
-        if np.intersect1d(com.in_ixyz[com.in_alpha > 0], com.out_ixyz[com.out_alpha > 0]).size:
-            raise ValueError("excitation and monitor share interpolation nodes")
-        ids = np.concatenate((com.in_ixyz, com.out_ixyz.ravel()))
-        if np.intersect1d(ids, scene.bn_ixyz).size:
-            raise ValueError("interpolation stencil touches a boundary node")
+        com = prepare_points(grid, scene, source, receivers, fcc=fcc)
         duration = wave.OUTPUT_S + wave.LOOKAHEAD_S if wave_band else DURATION
         com.prepare_source_signals(duration, sig_type="impulse")
         if wave_band:
@@ -215,22 +255,12 @@ def simulate(
             pulse = np.sin(np.pi * t / DRIVE) ** 4 * np.sin(2000 * np.pi * t)
         # Preserve the solver's cell volume and source interpolation factors.
         com.in_sigs[:, : pulse.size] = com.in_sigs[:, :1] * pulse[None, :]
-        com.save()
-        eng = SimEngine(Path.cwd(), energy_on=True, nthreads=min(2, numba.config.NUMBA_NUM_THREADS))
-        eng.load_h5_data()
-        check_clock(eng, ppw, fcc)
-        check_loaded_materials(eng, room.mat_str, materials)
-        check_points(com, eng)
-        eng.setup_mask()
-        eng.allocate_mem()
-        eng.set_coeffs()
-        eng.checks()
+        eng = load_engine(com, ppw, fcc, room.mat_str, materials, energy_on=True)
         eng.run_all(nsteps=1)
         if np.any(eng.u0.flat[eng.bna_ixyz]) or np.any(eng.u1.flat[eng.bna_ixyz]):
             raise ValueError("nonzero field on the exterior grid boundary at the end of the run")
         fractions.append(check_energy(eng.H_tot, eng.E_lost, eng.E_in, pulse.size))
-        samples = eng.u_out[eng.out_reorder].reshape(len(receivers), 8, -1)
-        signals.append(np.einsum("ri,rit->rt", eng.out_alpha, samples))
+        signals.append(receiver_signals(eng))
     return np.stack(signals), np.array(fractions)
 
 
