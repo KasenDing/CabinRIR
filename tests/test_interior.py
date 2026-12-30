@@ -1,5 +1,6 @@
-"""Checks for the dashboard and center console in the optional geometry extra."""
+"""Checks for the dashboard, center console and B-pillar trim."""
 
+import json
 import subprocess
 import sys
 from dataclasses import replace
@@ -71,6 +72,67 @@ def test_displaced_air_and_tags(preset: str) -> None:
     ):
         on_plane = np.isclose(axis, value)
         assert on_plane.any() and np.allclose(normals[on_plane], direction)
+
+
+@pytest.mark.parametrize("preset, occupied", [(p, True) for p in PRESETS] + [("coupe", False)])
+def test_b_pillar_trim(preset: str, occupied: bool) -> None:
+    spec = load_cabin_spec(VEHICLES / f"{preset}.json")
+    env, layout = spec.envelope, spec.interior
+    assert layout is not None
+    c0, depth = 343.2, 0.09
+    original = build_cabin(spec, c0=c0, occupants=occupied).report
+    trimmed = replace(spec, interior=replace(layout, b_pillar_depth=depth))
+    cabin = build_cabin(trimmed, c0=c0, occupants=occupied)
+    mesh, report = cabin.mesh, cabin.report
+    assert mesh.is_watertight and mesh.is_winding_consistent
+    assert mesh.body_count == 1 and mesh.euler_number == 2 and mesh.volume < 0
+    floor = spec.minimum_feature_size_m(c0=c0)
+    assert min(report.minimum_edge_m, report.minimum_altitude_m) >= floor
+
+    # Only the inward faces of the two posts have a Y normal above the sill.
+    sill = env.sill_height
+    _, yc, zc = mesh.triangles_center.T
+    ny = mesh.face_normals[:, 1]
+    inner = (np.array(cabin.tags) == "door_panel") & (zc > sill + 1e-9) & ~np.isclose(ny, 0)
+    assert np.all(yc[inner] * ny[inner] < 0)
+    left, right = inner & (yc < 0), inner & (yc > 0)
+    reflected = mesh.triangles[left].reshape(-1, 3) * [1, -1, 1]
+    points = np.unique(mesh.triangles[right].reshape(-1, 3), axis=0)
+    assert points.shape == (4, 3)
+    np.testing.assert_allclose(np.unique(reflected, axis=0), points, atol=1e-9)
+    x, y, z = points.T
+    taper = (env.cabin_width_shoulder - env.cabin_width_roof) / (env.cabin_height - sill)
+    np.testing.assert_allclose(y, (env.cabin_width_shoulder - taper * (z - sill)) / 2 - depth)
+    bottom = np.isclose(z, sill)
+    center = (layout.row1_x + layout.row2_x) / 2
+    np.testing.assert_allclose(x[bottom], center + np.array([-0.5, 0.5]) * layout.pillar_width)
+
+    # Recover the actual roof attachment instead of repeating the chord selection.
+    # The lateral extrusion sweeps the XZ projection, not the sloping glass area.
+    projected = mesh.area_faces[right] @ -ny[right]
+    assert projected > 0
+    assert original.volume_m3 - report.volume_m3 == pytest.approx(2 * depth * projected, abs=1e-9)
+    xz = points[:, [0, 2]]  # np.unique sorted the vertices by X
+    top = xz[~bottom]
+    returns = np.linalg.norm(top - xz[bottom], axis=1).sum() + layout.pillar_width
+    glass = 2 * mesh.area_faces[right].sum()
+    expected = original.area_by_tag_m2.copy()
+    expected["glass_side_rear"] -= glass
+    expected["headliner"] -= 2 * depth * np.linalg.norm(top[1] - top[0])
+    expected["door_panel"] += glass + 2 * depth * returns
+    assert report.area_by_tag_m2 == pytest.approx(expected, abs=1e-9)
+
+
+def test_b_pillar_trim_rejects_thin_sill_cap() -> None:
+    spec = load_cabin_spec(VEHICLES / "coupe.json")
+    assert spec.interior is not None
+    layout = replace(spec.interior, b_pillar_depth=0.08)
+    # Both edges pass the feature floor, but the altitude to the diagonal fails.
+    floor = spec.minimum_feature_size_m(c0=343.2)
+    width = layout.pillar_width
+    assert width * 0.08 / np.hypot(width, 0.08) < floor < min(width, 0.08)
+    with pytest.raises(ValueError, match="sill cap"):
+        build_cabin(replace(spec, interior=layout), c0=343.2)
 
 
 @pytest.mark.parametrize("dimension", ["dash_depth", "console_width", "console_height"])
@@ -146,6 +208,20 @@ def test_invalid_inputs() -> None:
         build_cabin(spec, seed=True)
     with pytest.raises(ValueError, match="roof_arch_height"):
         build_cabin(spec, c0=360.0)
+
+
+def test_b_pillar_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from cabinrir.__main__ import main
+
+    data = load_cabin_spec(VEHICLES / "hatchback.json").to_dict()
+    data["interior"]["b_pillar_depth"] = 0.09
+    path = tmp_path / "trim.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["cabinrir", "build-shell", str(path), "--interior"])
+    main()
+    assert "hatchback with dashboard, console and B-pillar trim" in capsys.readouterr().out
 
 
 def test_interior_cli(tmp_path: Path) -> None:

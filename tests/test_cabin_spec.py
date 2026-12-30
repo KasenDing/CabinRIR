@@ -131,3 +131,28 @@ def test_required_and_unknown_fields(
     path.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ValueError, match="unknown fields.*typo"):
         load_cabin_spec(path)
+
+
+def test_optional_b_pillar_depth(tmp_path: Path) -> None:
+    spec = load_cabin_spec(VEHICLES / "hatchback.json")
+    assert spec.interior is not None
+    data = spec.to_dict()
+    assert "b_pillar_depth" not in data["interior"]
+    data["interior"]["b_pillar_depth"] = 0.09
+    path = tmp_path / "trim.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    restored = load_cabin_spec(path)
+    assert restored.to_dict() == data
+    assert restored == replace(spec, interior=replace(spec.interior, b_pillar_depth=0.09))
+
+    for depth in (
+        False,
+        0,
+        -0.05,
+        "0.10",
+        float("inf"),
+        float("nan"),
+        spec.envelope.cabin_width_roof / 2,
+    ):
+        with pytest.raises(ValueError, match="b_pillar_depth"):
+            replace(spec, interior=replace(spec.interior, b_pillar_depth=depth))
