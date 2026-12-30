@@ -1,7 +1,7 @@
 # CabinRIR
 
 <p align="center">
-  <img src="docs/assets/hero.jpg" alt="CabinRIR hybrid automotive cabin acoustic RIR simulation" width="100%" />
+  <img src="docs/assets/hero.svg" alt="CabinRIR hybrid automotive cabin acoustic RIR simulation" width="100%" />
 </p>
 
 <p align="center">
@@ -28,24 +28,17 @@ See [docs/PROBLEM_STATEMENT.md](docs/PROBLEM_STATEMENT.md) for the complete tech
 
 ---
 
-## Core Design Principles
+## Core Design Principles & Architecture
 
 CabinRIR exploits two physical advantages of small automotive cabins:
 
 - **Small-volume GPU wave feasibility**: At $V \approx 3\text{ m}^3$, an explicit 3D Cartesian FDTD grid (6 points per wavelength) requires only ~1.0M nodes (~24 MB) at $f_{\max} = 4\text{ kHz}$ and ~8.4M nodes (~200 MB) at $f_{\max} = 8\text{ kHz}$. Full 3D wave acoustics across the critical speech band runs comfortably on a single workstation GPU.
 - **Acoustic reciprocity for multi-device scaling**: Because $h_{s \to r} = h_{r \to s}$ for omnidirectional transducers and time-domain FDTD records pressure across the entire cabin volume in a single pass, simulating the smaller transducer set (e.g., 4–8 overhead microphones) yields low/mid-frequency RIRs to *every* candidate speaker, passenger mouth, and arbitrary smartphone position in the cabin simultaneously.
 
-```mermaid
-flowchart LR
-    A["Parametric Cabin Generator<br/>(~30 params, 6 vehicle classes)"] --> B["Watertight Semantic Cavity<br/>(min feature >= lambda/4)"]
-    C["Causal Material Library<br/>(Miki / JCA complex Z)"] --> B
-    B --> D["Low/Mid-Freq Wave Solver<br/>(GPU FDTD: PFFDTD, 20 Hz - f_c)"]
-    B --> E["High-Freq Ray Tracing<br/>(AcoustiX / pyroomacoustics, > f_c)"]
-    D --> F["Phase-Aligned Crossover<br/>& Reciprocity Extraction"]
-    E --> F
-    F --> G["Multi-Device Rendering<br/>(Speakers, Mic Arrays, Phones, Directivity)"]
-    G --> H["Calibration & AEC/BF Suite<br/>(In-Car McVAMPIRE + Nonlinearity + Noise)"]
-```
+<p align="center">
+  <img src="docs/assets/architecture.svg" alt="CabinRIR hybrid parametric architecture, frequency-domain partition, and cabin absorption budget" width="100%" />
+</p>
+<p align="center"><em><b>Figure 1.</b> CabinRIR end-to-end hybrid pipeline (<b>a</b>), frequency-domain crossover partition between GPU FDTD wave acoustics and high-frequency ray tracing (<b>b</b>), and interior sound-absorption budget by semantic cabin zone (<b>c</b>).</em></p>
 
 ---
 
@@ -95,7 +88,9 @@ CabinRIR/
     ├── ROADMAP.md                      # Phased milestones and verification gates
     ├── adr/
     │   └── 0001-hybrid-wave-ga-and-parametric-cabin.md
-    ├── assets/                         # Visual assets (hero cutaway, architecture figures)
+    ├── assets/
+    │   ├── hero.svg                    # Native vector hero banner (side cutaway + wave/ray paths)
+    │   └── architecture.svg            # Publication-grade 3-panel architecture & regime figure
     ├── context/
     │   └── ECOSYSTEM_SURVEY.md         # Curated survey of solvers, datasets, and licenses
     └── specs/

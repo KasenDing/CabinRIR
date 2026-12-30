@@ -1,38 +1,15 @@
 # System Architecture
 
-CabinRIR is structured as a modular, five-stage pipeline separating **parametric geometry**, **causal material physics**, **hybrid acoustic simulation**, **multi-device rendering**, and **real-car calibration**.
+CabinRIR is structured as a modular, four-stage pipeline separating **parametric geometry & causal material physics**, **hybrid acoustic simulation**, **multi-device rendering**, and **real-vehicle calibration**.
 
 ---
 
 ## 1. End-to-End Pipeline
 
-```mermaid
-flowchart TB
-    subgraph S1["Stage 1: Parametric Cabin & Scene"]
-        P1["CabinSpec (YAML/JSON)<br/>~30 physical params + 6 presets"] --> G1["CadQuery Watertight Generator<br/>(min feature >= lambda_trans / 4)"]
-        M1["MaterialSpec (JSON)<br/>7-zone Miki / JCA bounds"] --> G2["Semantic Surface Tagging<br/>(glass, seats, headliner, carpet, trim, occupants)"]
-        G1 --> G2
-    end
-
-    subgraph S2["Stage 2: Hybrid Acoustic Simulation"]
-        G2 --> W1["Low/Mid-Freq Wave Solver<br/>PFFDTD (CUDA GPU, 20 Hz - f_c)"]
-        G2 --> R1["High-Freq Ray Tracing<br/>AcoustiX / pyroomacoustics (> f_c)"]
-        W1 --> X1["Phase-Aligned Crossover<br/>(Linear-Phase / Linkwitz-Riley)"]
-        R1 --> X1
-    end
-
-    subgraph S3["Stage 3: Multi-Device & Speech ML Output"]
-        X1 --> D1["Reciprocity & Directivity Rendering<br/>(Speakers, Mic Arrays, Arbitrary Phones, SOFA)"]
-        D1 --> O1["Standardized RIRTensor<br/>(HDF5 / SOFA + Metadata)"]
-        O1 --> A1["Optional AEC/BF Augmentation<br/>(Speaker Nonlinearity + Multi-Speed Noise)"]
-    end
-
-    subgraph S4["Stage 4: Validation & Calibration"]
-        V1["Public Measured Anchors<br/>(In-Car McVAMPIRE, IR64-CAR)"] --> C1["Inverse Material Calibration<br/>& Objective Metrics (T60, EDT, C50, Modal Error)"]
-        O1 --> C1
-        C1 -.->|"Update bounds"| M1
-    end
-```
+<p align="center">
+  <img src="assets/architecture.svg" alt="CabinRIR hybrid parametric architecture, frequency-domain partition, and cabin absorption budget" width="100%" />
+</p>
+<p align="center"><em><b>Figure 1.</b> End-to-end hybrid architecture (<b>a</b>), frequency-domain crossover partition between GPU FDTD wave simulation and high-frequency ray tracing (<b>b</b>), and interior sound-absorption budget by zone (<b>c</b>).</em></p>
 
 ---
 
