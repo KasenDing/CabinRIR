@@ -1,6 +1,6 @@
 # Material evidence for cabin surfaces
 
-The [material example](../../configs/materials/illustrative_cabin.json) uses published inputs for individual layers. These checks compare the model assumptions with roof and floor constructions, isolate the effect of [seat facing mass](#automotive-synthetic-leather) and compare a JCA calculation with a published jute felt spectrum.
+The [material example](../../configs/materials/illustrative_cabin.json) uses published inputs for individual layers. These checks compare the model assumptions with roof and floor constructions, check [woven covers](#woven-fabric-on-recycled-foam), isolate the effect of [seat facing mass](#automotive-synthetic-leather) and compare a JCA calculation with a published jute felt spectrum.
 
 ## One polyester panel, two orientations
 
@@ -78,3 +78,40 @@ The table summarizes CabinRIR's absolute absorption differences over all 2,876 f
 | JCA-MPSO | 0.000666 | 0.001298 | 6000 |
 
 The fit already used this measured spectrum. This comparison checks implementation and fit residuals only. Neither a separate validation specimen nor the complex reflection phase is available from these columns.
+
+## Woven fabric on recycled foam
+
+R. Atiénzar-Navarro, R. del Rey, J. Alba, V. J. Sánchez-Morcillo and R. Picó (2020), [*Sound Absorption Properties of Perforated Recycled Polyurethane Foams Reinforced with Woven Fabric*](https://doi.org/10.3390/polym12020401), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The SI conversions, midpoint choices, calculations and approximate graph readings below are ours.
+
+### Inputs and mounting
+
+Use only the **unperforated** recycled polyurethane in [Table 3](https://pmc.ncbi.nlm.nih.gov/articles/PMC7077668/#polymers-12-00401-t003) with the thickness in Section 4.1. The JCA parameters are 20 ± 1.5 mm depth, porosity 0.88, tortuosity 1.07, flow resistivity 20,400–20,500 Pa·s/m², viscous length 52.1 µm and thermal length 104.2 µm. Equation 3 applied to the tabulated densities gives 1 − 182/1250 = 0.8544. We retain the explicitly tabulated porosity 0.88 throughout.
+
+For the [Table 2 fabrics](https://pmc.ncbi.nlm.nih.gov/articles/PMC7077668/#polymers-12-00401-t002), convert the thickness from centimeters, mass from g/m² and resistivity from kPa·s/m². Section 4.3.2 describes the indirect Ingard–Dear method.
+
+| Fabric | Thickness (m) | Surface mass (kg/m²) | Flow resistivity (Pa·s/m²) | Specific resistance at midpoint (Pa·s/m) |
+| --- | ---: | ---: | ---: | ---: |
+| T1 | 0.0018 | 0.398 | 204,000–250,000 | 408.6 |
+| T2 | 0.0014 | 0.478 | 270,000–274,000 | 380.8 |
+
+Use the [thin sheet](../specs/material_impedance_spec.md#permeable-woven-facing) from Equation 16 and the series connection from Equation 17. For the foam we use CabinRIR's rigid termination −*jZ*<sub>c</sub> cot(*kh*) with the propagation wavenumber *k*. This equals *Z*<sub>c</sub> coth(*jkh*). Equations 13 and 17 print −*jZ*<sub>c</sub> coth(*kh*), which differs under this wavenumber convention. The calculations use the air values in Section 2.1 (343 m/s, 1.213 kg/m³, viscosity 1.84 × 10⁻⁵ Pa·s and Prandtl number 0.708) with γ = 1.4.
+
+### Predictions and measurements
+
+Run `python scripts/check_material_evidence.py`. The first four columns of absorption predictions use nominal depth and midpoint resistivities. The last column shows the span across combinations of thickness and resistivity endpoints at 1 kHz. This checks sensitivity at the endpoints only.
+
+| Predicted assembly | 500 Hz | 1 kHz | 2 kHz | 3150 Hz | 1 kHz endpoint sweep |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Bare foam | 0.1082 | 0.3479 | 0.7852 | 0.9824 | 0.3027–0.3954 |
+| T1 on foam | 0.2601 | 0.6148 | 0.8926 | 0.9260 | 0.5500–0.6707 |
+| T2 on foam | 0.2502 | 0.5996 | 0.8942 | 0.9354 | 0.5506–0.6445 |
+
+[Figure 12](https://pmc.ncbi.nlm.nih.gov/articles/PMC7077668/#polymers-12-00401-f012) reports normal-incidence absorption in an impedance tube (ISO 10534-2, Section 4.3.1). Read the two curves **without circular markers** in each panel. The circles identify foam with 20% perforation. Allow roughly 0.01–0.02 for visual reading, separate from the plotted experimental uncertainty.
+
+| Approximate reading | 500 Hz | 1 kHz | 2 kHz | 3150 Hz |
+| --- | ---: | ---: | ---: | ---: |
+| Bare foam | 0.22 | 0.58 | 0.93 | 0.90 |
+| T1 on foam | 0.31 | 0.74 | 0.89 | 0.83 |
+| T2 on foam | 0.31 | 0.73 | 0.89 | 0.83 |
+
+At 1 kHz all three predictions fall below the graph readings, even at the largest tested endpoint values. At 2 kHz both covered predictions are close to 0.89, but the model predicts that the covers increase absorption while the graph shows a small decrease. At 3150 Hz the model overpredicts all three. The data do not establish reflection phase, seat fit, installed trim performance or a population for randomization. The illustrative vehicle profile stays unchanged.

@@ -1,7 +1,15 @@
 """Normal-incidence boundaries and profiles. Requires the optional materials extra."""
 
 from .library import MaterialProfile, MaterialSource, MaterialSpec, load_material_profile
-from .models import Air, JCALModel, JCAModel, LimpMembrane, MikiModel, ResistiveMaterial
+from .models import (
+    Air,
+    JCALModel,
+    JCAModel,
+    LimpMembrane,
+    MikiModel,
+    PermeableFacing,
+    ResistiveMaterial,
+)
 from .randomizer import MaterialBounds, sample_material_profile
 
 __all__ = [
@@ -14,6 +22,7 @@ __all__ = [
     "MaterialSource",
     "MaterialSpec",
     "MikiModel",
+    "PermeableFacing",
     "ResistiveMaterial",
     "load_material_profile",
     "sample_material_profile",

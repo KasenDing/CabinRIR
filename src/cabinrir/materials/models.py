@@ -183,6 +183,27 @@ class LimpMembrane(_Boundary):
 
 
 @dataclass(frozen=True)
+class PermeableFacing(_Boundary):
+    """Acoustically thin, freely moving woven fabric in contact with a porous layer."""
+
+    surface_mass: float  # kg/m²
+    specific_resistance: float  # Pa·s/m
+    backing: PorousLayer
+
+    def __post_init__(self) -> None:
+        for name in ("surface_mass", "specific_resistance"):
+            object.__setattr__(self, name, _positive(name, getattr(self, name)))
+        if not isinstance(self.backing, PorousLayer):
+            raise ValueError("backing must be a MikiModel, JCAModel or JCALModel")
+
+    def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
+        # The pressure drop drives sheet motion and flow through the fabric in parallel.
+        mass = 2j * np.pi * f * self.surface_mass
+        sheet = 1 / (1 / mass + 1 / self.specific_resistance)
+        return self.backing.surface_impedance(f, air=air) + sheet
+
+
+@dataclass(frozen=True)
 class ResistiveMaterial(_Boundary):
     """Frequency-independent, purely real specific resistance in Pa·s/m."""
 

@@ -1,11 +1,19 @@
 """Regenerate docs/context/MATERIAL_CHECKS.md using NumPy and an optional local S1 CSV."""
 
 import argparse
+from itertools import product
 from pathlib import Path
 
 import numpy as np
 
-from cabinrir.materials import JCALModel, JCAModel, LimpMembrane, load_material_profile
+from cabinrir.materials import (
+    Air,
+    JCALModel,
+    JCAModel,
+    LimpMembrane,
+    PermeableFacing,
+    load_material_profile,
+)
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "configs/materials/illustrative_cabin.json"
 
@@ -47,6 +55,37 @@ def facing_comparison() -> str:
     return "\n".join(rows)
 
 
+def textile_comparison() -> str:
+    """Atiénzar-Navarro et al., Tables 2 and 3. Use the unperforated backing throughout."""
+    air = Air(rho0=1.213, viscosity=1.84e-5, prandtl=0.708)
+    rows = [
+        "| Predicted assembly | 500 Hz | 1 kHz | 2 kHz | 3150 Hz | 1 kHz endpoint sweep |",
+        "| --- | ---: | ---: | ---: | ---: | ---: |",
+    ]
+
+    def assembly(
+        mass: float | None, depth: float, foam_sigma: float, resistance: float
+    ) -> JCAModel | PermeableFacing:
+        backing = JCAModel(0.88, foam_sigma, 1.07, 52.1e-6, 104.2e-6, depth)
+        return backing if mass is None else PermeableFacing(mass, resistance, backing)
+
+    # Areal mass (kg/m²) and specific resistance (thickness × resistivity in SI).
+    for label, mass, limits in (
+        ("Bare foam", None, (0,)),
+        ("T1 on foam", 0.398, (0.0018 * 204000, 0.0018 * 250000)),
+        ("T2 on foam", 0.478, (0.0014 * 270000, 0.0014 * 274000)),
+    ):
+        model = assembly(mass, 0.020, 20450, sum(limits) / len(limits))
+        values = model.absorption([500, 1000, 2000, 3150], air=air)
+        endpoints = [
+            assembly(mass, *params).absorption([1000], air=air)[0]
+            for params in product((0.0185, 0.0215), (20400, 20500), limits)
+        ]
+        cells = " | ".join(f"{x:.4f}" for x in values)
+        rows.append(f"| {label} | {cells} | {min(endpoints):.4f}–{max(endpoints):.4f} |")
+    return "\n".join(rows)
+
+
 def jute_comparison(path: Path) -> str:
     """Xu and Lin, S1 Data, Sheet1, numeric cells A3:D2878 in the original order."""
     data = np.loadtxt(path, delimiter=",", encoding="utf-8-sig", ndmin=2)
@@ -75,6 +114,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     print(panel_comparison())
     print("\n" + facing_comparison())
+    print("\n" + textile_comparison())
     if args.jute_csv:
         try:
             print("\n" + jute_comparison(args.jute_csv))

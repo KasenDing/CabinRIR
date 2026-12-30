@@ -128,6 +128,29 @@ For an independent check, the tests use a synthetic 0.5 kg/m² sheet over the Se
 
 At 250 Hz this gives *Z*ₙ ≈ (452.82 − 31.46*j*) Pa·s/m and α ≈ 0.997. This example checks the mass and phase convention. Actual upholstery requires construction-specific input data.
 
+#### Permeable woven facing
+
+For an acoustically thin textile, `PermeableFacing` adds a path for flow through the moving sheet. Supply positive, finite surface mass *m′* in kg/m² and specific airflow resistance *R*ₛ in Pa·s/m. For uniform through-thickness flow, multiply the **fabric** resistivity in Pa·s/m² by its thickness in meters. Do not use the backing resistivity for this conversion.
+
+With *s* = *jω*, both paths see the same pressure drop. Their velocities add. The resulting sheet impedance acts in series with the porous backing.
+
+```text
+1 / Z_sheet = 1 / (s m′) + 1 / Rₛ
+Zₙ = Z_back + Z_sheet
+```
+
+The sheet pole is at −*R*ₛ / *m′*. The real part of its impedance is nonnegative. At fixed positive frequency the sheet tends to the impervious mass as resistance grows and to a transparent layer as resistance approaches zero. The backing retains its own frequency limits. This model assumes direct contact with the foam and neglects fabric tension, bending stiffness, an air gap and the motion of the foam frame.
+
+```python
+from cabinrir.materials import JCAModel, PermeableFacing
+
+foam = JCAModel(0.88, 20450, 1.07, 52.1e-6, 104.2e-6, 0.020)
+fabric = PermeableFacing(surface_mass=0.398, specific_resistance=408.6, backing=foam)
+print(fabric.surface_impedance([1000]))  # Pa·s/m, default Air()
+```
+
+See the [tube comparison](../context/MATERIAL_CHECKS.md#woven-fabric-on-recycled-foam) for the T1 parameters, equations, air properties used for the comparison and discrepancies with the measurements.
+
 ### 3.6 Material profiles
 
 `load_material_profile(path)` reads a UTF-8 JSON object with two required keys. See the [complete example and bibliography](../../configs/materials/illustrative_cabin.json).
@@ -137,7 +160,7 @@ At 250 Hz this gives *Z*ₙ ≈ (452.82 − 31.46*j*) Pa·s/m and α ≈ 0.997. 
 
 Each surface has a `model`, a dimensionless high-frequency `scattering` fraction in [0.1, 1], and two source IDs, `model_source` and `scattering_source`. Model objects use `type` and the SI parameter names below. The loader rejects duplicate keys, unknown fields and incomplete records.
 
-A `limp_membrane` surface can also include `backing_source`. When present, `model_source` identifies the facing mass and `backing_source` identifies the porous cushion. Put both IDs on the surface, outside the nested model. When omitted, `model_source` covers the entire boundary and the serialized profile keeps its original two source fields. Leave out unused fields. A backing ID on any other boundary, a null value or an unresolved ID is invalid. Sampling preserves all source records with the construction.
+A `limp_membrane` or `permeable_facing` surface can also include `backing_source`. When present, `model_source` identifies the facing parameters and `backing_source` identifies the porous cushion. Put both IDs on the surface, outside the nested model. When omitted, `model_source` covers the entire boundary and the serialized profile keeps its original two source fields. Leave out unused fields. A backing ID on any other boundary, a null value or an unresolved ID is invalid. Sampling preserves all source records with the construction.
 
 | Type | Required inputs |
 | :--- | :--- |
@@ -145,6 +168,7 @@ A `limp_membrane` surface can also include `backing_source`. When present, `mode
 | `miki` | `flow_resistivity` (Pa·s/m²), `thickness` (m) |
 | `jca` | The Miki input names plus `porosity`, `tortuosity`, `viscous_length` (m) and `thermal_length` (m) |
 | `jcal` | All `jca` fields plus `thermal_permeability` (m²) |
+| `permeable_facing` | `surface_mass` (kg/m²), `specific_resistance` (Pa·s/m) and `backing`, a complete `miki`, `jca` or `jcal` model |
 | `limp_membrane` | `surface_mass` (kg/m²) and `backing`, a complete `miki`, `jca` or `jcal` model. Required for `seat_leather` in this format. |
 
 ```python
