@@ -103,6 +103,54 @@ The [synthesis](../../src/cabinrir/rendering/_early_signal.py) uses a 30 ms Kais
 
 Reject paths that cannot accommodate the full filter or fail the spectral check. For length *r*, require absolute complex error below 10⁻⁴ / (4π*r*) in the passband relative to the delayed analytical transfer, and magnitude below that same bound through 200 Hz and from 7000 Hz to Nyquist. The 1 Hz check grid includes bins withheld from synthesis. This is a sampled check. Narrow resonances between bins can escape detection. The result omits the reverberant tail and low modes. Use it for early-path comparisons only.
 
+## Compare three monitors with both wave grids
+
+Run the [comparison](../../scripts/compare_early_paths.py) from the repository root with `geometry` and `rendering` installed. The first command runs locally using only the geometric paths. The second also runs four CPU excitations. First follow the [isolated PFFDTD setup](pffdtd_scene.md#run-omnidirectional-point-batches) and set `CABINRIR_PFFDTD_TRIAL` to that trusted directory. The script only launches the external checkout with `--wave`. Use `--rate 48000` to repeat at 48 kHz.
+
+```bash
+python scripts/compare_early_paths.py
+python scripts/compare_early_paths.py --wave
+```
+
+Keep the seats, then add the driver. Use the illustrative profile and *c*₀ = 343.2 m/s throughout. One forward point at (0.785, −0.55, 0.90) m drives three omnidirectional monitors in the same order in both solvers.
+
+| Monitor | Position in m |
+| --- | --- |
+| center | (0.785, 0, 0.90) |
+| rear | (1.32, −0.55, 0.90) |
+| far | (0.785, 0.55, 0.90) |
+
+Sum complex pressure over all included paths before comparing spectra. Use the full 80 ms record including the same 15 ms latency, without window tapering, time shifts or channel normalization. Take the 49 DFT bins from 1200 through 1800 Hz inclusive, spaced 12.5 Hz apart. For spectrum *H*, the driver-induced change is 20 log₁₀(‖*H*driver‖₂ / ‖*H*empty‖₂) in dB. Report a silent channel explicitly when the ratio is undefined.
+
+These 16 kHz results also matched the 48 kHz run to the displayed precision. Counts give direct / single / double reflections. “Up to 1” includes direct and single reflections. “Up to 2” adds the double reflections. The [wave grids](pffdtd_scene.md#run-a-band-limited-impulse) use 8 points per wavelength.
+
+| Monitor | Empty | Driver | up to 1 | up to 2 | Cartesian | FCC |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| center | 1/6/13 | 0/3/5 | -8.46 | -9.63 | -7.34 | -10.31 |
+| rear | 1/5/7 | 1/4/6 | -0.11 | -0.39 | -1.98 | -2.43 |
+| far | 1/5/7 | 0/0/2 | silent | -8.54 | -7.41 | -6.36 |
+
+A similar change in level can hide a large error in phase or absolute level. For each seat state, compare each early spectrum *E* with the corresponding wave spectrum *W* using ‖*E* − *W*‖₂ / ‖*W*‖₂. Zero means agreement. A silent early response gives 1 against a nonzero wave response.
+
+| Grid | Seat | Monitor | up to 1 | up to 2 |
+| --- | --- | --- | ---: | ---: |
+| Cartesian | empty | center | 0.5481 | 0.5270 |
+| Cartesian | empty | rear | 0.5281 | 0.5752 |
+| Cartesian | empty | far | 0.6918 | 0.7685 |
+| Cartesian | driver | center | 1.7753 | 1.7277 |
+| Cartesian | driver | rear | 0.6031 | 0.6226 |
+| Cartesian | driver | far | 1.0000 | 0.9461 |
+| FCC | empty | center | 0.3951 | 0.2997 |
+| FCC | empty | rear | 1.0524 | 1.1929 |
+| FCC | empty | far | 0.7418 | 0.8399 |
+| FCC | driver | center | 2.0443 | 1.9288 |
+| FCC | driver | rear | 1.1884 | 1.2442 |
+| FCC | driver | far | 1.0000 | 1.0031 |
+
+Adding the second reflection order lowers this residual in **5 of 12** comparisons. The far-side driver pair recovers two paths, but the residual there remains near 1 on both grids. The rear monitor retains its direct path and worsens on both grids. No channel-specific alignment was fitted.
+
+Both wave grids are numerical references. Grid dispersion, interpolation and boundary fitting affect their phase and level. The geometric calculation removes scattered energy from each specular hit and stops at two reflections. The wave fits use impedance alone. Waves can reach a shadow through diffraction and include later returns within the window. These comparisons cannot identify the contribution of each mechanism or validate a [hybrid crossover](crossover.md). They describe one synthetic cabin, with no measured vehicle reference.
+
 ## Visibility and channel order
 
 The [point checks](../../src/cabinrir/solvers/_cavity.py) shared with the [wave scene exporter](pffdtd_scene.md) recheck the mesh report and exclude devices on a surface or inside a solid. Pass the original `spec` and `air=Air(c0=...)` with the build sound speed in m/s. Both endpoints use the [cabin frame](../adr/0002-cabin-coordinate-frame.md).
