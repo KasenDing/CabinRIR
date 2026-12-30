@@ -12,7 +12,7 @@ import numpy as np
 from cabinrir.calibration.metrics import evaluate_rirs
 
 
-@pytest.mark.parametrize("fs", [16000, 48000])
+@pytest.mark.parametrize("fs", [16000, 24000, 48000])
 @pytest.mark.parametrize("t60", [0.05, 0.1, 0.15])
 def test_exponential_decay_and_finite_geometric_energy(fs: int, t60: float) -> None:
     n = np.arange(fs // 3)
@@ -33,14 +33,16 @@ def test_exponential_decay_and_finite_geometric_energy(fs: int, t60: float) -> N
     np.testing.assert_allclose(result["msc"]["pairs"][0]["values"], 1, atol=1e-12)
 
 
-@pytest.mark.parametrize("fs", [16000, 48000])
+@pytest.mark.parametrize("fs", [16000, 24000, 48000])
 @pytest.mark.parametrize("t60", [0.05, 0.15])
 def test_decay_in_resolved_octaves(fs: int, t60: float) -> None:
     t = np.arange(fs // 4) / fs
     envelope = 10 ** (-3 * t / t60)
     centers = [500, 1000, 2000, 4000]
+    if fs >= 24000:
+        centers.append(8000)
     if fs == 48000:
-        centers.extend([8000, 16000])
+        centers.append(16000)
     tones = [envelope * np.cos(2 * np.pi * f * t) for f in centers]
     for f, channel in zip(centers, evaluate_rirs(tones, fs)["channels"]):
         bands = channel["octaves"]
@@ -49,7 +51,7 @@ def test_decay_in_resolved_octaves(fs: int, t60: float) -> None:
             assert value == pytest.approx(t60, rel=0.02)
 
 
-@pytest.mark.parametrize("fs", [16000, 48000])
+@pytest.mark.parametrize("fs", [16000, 24000, 48000])
 def test_low_octaves_have_distinct_fit_resolution_limits(fs: int) -> None:
     t = np.arange(fs // 4) / fs
     tones = [10 ** (-3 * t / 0.15) * np.cos(2 * np.pi * f * t) for f in (125, 250)]

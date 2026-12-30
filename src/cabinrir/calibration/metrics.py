@@ -114,14 +114,14 @@ def evaluate_rirs(
     onsets: ArrayLike | None = None,
     direct_window_s: float = 0.0025,
 ) -> dict[str, object]:
-    """Evaluate one source's real, synchronous (channels, samples) RIRs at 16 or 48 kHz.
+    """Evaluate one source's real, synchronous (channels, samples) RIRs at 16, 24 or 48 kHz.
 
     Supply one zero-based onset sample per channel or use the first crossing of
     -20 dB relative to each channel's absolute peak. Undefined metrics are None.
     The result can be serialized with json.dumps(..., allow_nan=False).
     """
-    if not isinstance(fs, Integral) or fs not in (16000, 48000):
-        raise ValueError("fs must be 16000 or 48000 Hz")
+    if not isinstance(fs, Integral) or fs not in (16000, 24000, 48000):
+        raise ValueError("fs must be 16000, 24000 or 48000 Hz")
     fs = int(fs)
     x = np.asarray(rirs)
     if x.ndim != 2 or not x.size or x.dtype.kind not in "iuf":

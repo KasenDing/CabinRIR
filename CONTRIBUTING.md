@@ -30,7 +30,7 @@ For [RIR metrics](docs/specs/rir_metrics.md), run the synthetic tests offline.
 
 ```bash
 python -m pip install -e ".[dev,calibration]"
-python -m pytest tests/test_calibration_metrics.py
+python -m pytest tests/test_calibration_metrics.py tests/test_mcvampire.py tests/test_download_mcvampire.py
 ```
 
 For boundary models, install NumPy and run the [numerical reference checks](docs/specs/material_impedance_spec.md#34-independent-numerical-checks). These work without CAD or measurements.

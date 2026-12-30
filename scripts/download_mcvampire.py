@@ -24,7 +24,8 @@ CREDIT = (
 CHUNK = 1024 * 1024
 
 
-def _verify(path: Path) -> None:
+def verify_archive(path: Path) -> None:
+    """Check a local V1.0 ZIP against Zenodo before reading any members."""
     if path.stat().st_size != SIZE:
         raise ValueError(f"wrong size for {path}. Expected {SIZE} bytes. Move it aside to retry.")
     digest = hashlib.md5(usedforsecurity=False)  # Zenodo's transfer checksum
@@ -82,7 +83,7 @@ def _download(target: Path) -> None:
         if info.st_size < SIZE:
             print(f"Downloading {target} from byte {info.st_size}", flush=True)
             _transfer(stream, info.st_size)
-    _verify(part)
+    verify_archive(part)
     # Atomic publication with no overwrite, including if a target appeared during transfer.
     target.hardlink_to(part)
     part.unlink()
@@ -118,7 +119,7 @@ def main(argv: list[str] | None = None) -> int:
         if target.is_symlink() or (target.exists() and not target.is_file()):
             raise ValueError(f"expected a regular archive at {target}")
         if target.exists():
-            _verify(target)
+            verify_archive(target)
         elif args.list_members is not None:
             raise ValueError(f"missing {target}. Run without --list-members to download.")
         else:

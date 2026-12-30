@@ -13,7 +13,7 @@ Our goal is to generate reproducible, physically grounded multi-channel cabin im
 - [ ] Verify the remaining trim, seat, clothing and scattering inputs against primary sources. Record which [illustrative layer assumptions](specs/material_impedance_spec.md#what-the-example-establishes) hold for an installed assembly.
 - [ ] Publish the sourced default profile and compare its impedance and absorption to reference data over the common valid bands.
 
-The [CPU example](specs/cpu_ray_tracing.md) connects cabin geometry, multichannel RIR generation, [storage](specs/rir_tensor.md) and [metrics](specs/rir_metrics.md). Its uniform energy coefficients are synthetic. Next, establish [real-vehicle checks](https://github.com/KasenDing/CabinRIR/issues/15) alongside the material work. [Material randomization](https://github.com/KasenDing/CabinRIR/issues/7) needs verified parameter bounds.
+The [CPU example](specs/cpu_ray_tracing.md) connects cabin geometry, multichannel RIR generation, [storage](specs/rir_tensor.md) and [metrics](specs/rir_metrics.md). Its uniform energy coefficients are synthetic. The [measured reference](context/IN_CAR_MCVAMPIRE.md#measured-results) covers relative geometry and acoustic descriptors. [Registration and equivalent volume checks](https://github.com/KasenDing/CabinRIR/issues/15) remain open. [Material randomization](https://github.com/KasenDing/CabinRIR/issues/7) needs verified parameter bounds.
 
 ## Phase 0 — Foundation, Context & Governance
 
@@ -55,7 +55,8 @@ The [CPU example](specs/cpu_ray_tracing.md) connects cabin geometry, multichanne
 - [ ] Publish `configs/materials/default_automotive_materials.json` covering glass, fabric seats, leather seats, headliner, carpet, plastic/soft trim, and seated occupants
 - [ ] Implement physically bounded domain randomizer (sampling causal porous parameters rather than independent per-band α)
 - [x] Provide an [opt-in In-Car McVAMPIRE downloader](context/IN_CAR_MCVAMPIRE.md) with resume, checksum verification and [offline tests](../tests/test_download_mcvampire.py) ([#5](https://github.com/KasenDing/CabinRIR/issues/5)).
-- [x] Evaluate [multi-channel RIR metrics](specs/rir_metrics.md) on [synthetic fixtures](../tests/test_calibration_metrics.py) at 16 and 48 kHz. Vehicle measurements remain a separate validation step ([#5](https://github.com/KasenDing/CabinRIR/issues/5)).
+- [x] Evaluate [multi-channel RIR metrics](specs/rir_metrics.md) on [synthetic fixtures](../tests/test_calibration_metrics.py) at 16, 24 and 48 kHz ([#5](https://github.com/KasenDing/CabinRIR/issues/5)).
+- [x] Check [all 1,316 McVAMPIRE paths](context/IN_CAR_MCVAMPIRE.md#measured-results) at the published 24 kHz, including channel order, relative arrival times and fit coverage ([#29](https://github.com/KasenDing/CabinRIR/issues/29)).
 - [ ] Prototype inverse material fitting (GA/PSO or differentiable ray-tracing calibration) from sparse measured cabin RIRs
 
 ## Phase 3 — Hybrid Wave + Ray-Tracing Solver Pipeline
