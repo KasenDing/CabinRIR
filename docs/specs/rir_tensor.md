@@ -55,6 +55,15 @@ the settings and conventions needed to reproduce the specific solver pass.
 - `directivity` records local +X normalization and application per path. Do not apply the patterns again. `path_counts` holds visible counts by source, receiver and order from zero through `max_order`, including directional nulls.
 - `passband_hz` and `design_band_hz` distinguish the usable band from the wider grid required to synthesize the transitions. Read both pairs from each file. For example, a [500–4000 Hz design](early_reflections.md#choose-a-smaller-design-interval) gives a 700–3800 Hz passband. The stored samples are digital pressure weights in 1/m.
 
+## Experimental hybrid responses
+
+The [CPU hybrid example](crossover.md#render-an-experimental-hybrid-array) writes `solver_version="cabinrir.hybrid.experimental.v1"` using the v1 layout. It stores 96 ms of digital pressure weights from `time_origin="digital_drive_start"`. The common `latency_samples` includes the shared 15 ms drive delay once and the 8 ms `crossover_latency_samples`. Preserve all samples on replay.
+
+- `direction` describes the actual excitation order of both branches. Positions, orientations, `path_counts[source][receiver][order]` and `overlap[source][receiver]` always use physical order. Orientations are descriptive for these omnidirectional points.
+- `wave` and `early` each specify `design_band_hz`, `passband_hz` and `latency_samples` at the output rate. The wave settings include grid type, points per wavelength at 2 kHz, native time step in seconds and final energy fractions **in excitation order**. The values correspond to sources for forward runs and receivers for reciprocal runs.
+- `wave.python_source_sha256` identifies the external Python sources. Hash the concatenation of each relative UTF-8 path below the checkout's `python/` directory, a zero byte and its raw SHA-256 digest. Include all `.py` files sorted by path components using forward slashes. Keep the [environment versions](pffdtd_scene.md#run-the-cpu-reference) separately.
+- `overlap_hz` bounds the [cancellation check](crossover.md#inspect-cancellation-before-replay). Each channel records `minimum_ratio` and `frequency_hz` or `null` if no frequency has contributions from both branches. All-zero counts mean no direct or specular high-frequency path through order two. The wave branch may still carry energy.
+
 ## Python example
 
 This storage example runs from the project root and places synthetic impulses

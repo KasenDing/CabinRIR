@@ -13,7 +13,7 @@ if "CABINRIR_PFFDTD_TRIAL" not in os.environ:
 import numpy as np
 import trimesh
 
-from cabinrir.geometry import load_cabin_spec
+from cabinrir.geometry import DeviceSpec, load_cabin_spec
 from cabinrir.geometry.interior import build_cabin
 from cabinrir.geometry.shell import build_shell
 from cabinrir.materials import load_material_profile
@@ -136,3 +136,40 @@ def test_wave_band(fcc: bool) -> None:
         difference = np.linalg.norm(a - b) / np.linalg.norm(b)
         print(f"Burst consistency {difference:.6g}")
         assert difference < 1e-9
+
+
+def test_hybrid_rir_tensor() -> None:
+    from cabinrir.rendering import hybrid_rir_tensor
+
+    spec = load_cabin_spec(ROOT / "configs/vehicles/hatchback.json")
+    sources = ((0.81, -0.05, 0.77), (0.855, 0.05, 0.80))
+    receiver = (1.24, 0.045, 0.86)
+    settings = dict(
+        **SETTINGS,
+        sources=[DeviceSpec(position_m=p, orientation_deg=(0, 0, 0)) for p in sources],
+        receivers=[DeviceSpec(position_m=receiver, orientation_deg=(0, 0, 0))],
+        occupants=True,
+        seed=19,
+        ppw=8,
+        sample_rate_hz=16000,
+    )
+    forward = hybrid_rir_tensor(spec, direction="forward", **settings)
+    reverse = hybrid_rir_tensor(spec, **settings)
+    for result, direction, drives in ((forward, "forward", 2), (reverse, "reciprocal", 1)):
+        assert result.sample_rate_hz == 16000 and result.rirs.shape == (2, 1, 1536)
+        meta = result.metadata
+        assert meta["direction"] == direction and meta["latency_samples"] == 368
+        np.testing.assert_array_equal(meta["source_positions"], sources)
+        np.testing.assert_array_equal(meta["receiver_positions"], [receiver])
+        assert meta["path_counts"] == [[[1, 7, 12]], [[1, 8, 14]]]
+        energy = np.asarray(meta["wave"]["energy_fraction"])
+        assert energy.shape == (drives,) and np.all((0 <= energy) & (energy < 1))
+
+    # Check both passbands above crossover stopband leakage on these two paths.
+    f = np.fft.rfftfreq(forward.rirs.shape[-1], 1 / forward.sample_rate_hz)
+    spectrum = np.abs(np.fft.rfft(forward.rirs))
+    for low, high in ((500, 1000), (2500, 4000)):
+        peak = spectrum[..., (f >= low) & (f <= high)].max(axis=-1)
+        assert np.all(peak > 1e-3 * spectrum.max(axis=-1))
+    error = np.linalg.norm(forward.rirs - reverse.rirs, axis=-1)
+    assert np.all(error < 0.01 * np.linalg.norm(forward.rirs, axis=-1))

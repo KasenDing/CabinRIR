@@ -132,6 +132,7 @@ The [CPU example](specs/cpu_ray_tracing.md) connects cabin geometry, multichanne
 - [x] Compare [early energy windows](context/EARLY_WINDOWS.md) on 90 common paths between the measured minivan and the generic MPV. Test three placements and split times. A median deficit remains after two reflections ([#80](https://github.com/KasenDing/CabinRIR/issues/80)).
 - [x] Check a [1500 Hz direct-path crossover](specs/crossover.md#cross-an-isolated-direct-path) at 16 and 48 kHz using isolated wave captures and geometric pressure, with known latency, reciprocal checks and no per-channel fit ([#83](https://github.com/KasenDing/CabinRIR/issues/83)).
 - [x] Check [one shared lag on direct and reflected pressure](specs/crossover.md#cross-a-direct-path-and-one-reflection) against a known clock. The fitted lag improved both receivers together in only one of twelve floor cases ([#112](https://github.com/KasenDing/CabinRIR/issues/112)).
+- [x] Export an [experimental wave and early tensor](specs/crossover.md#render-an-experimental-hybrid-array) at 16 and 48 kHz. Preserve the full clock, check reciprocal order and report missing paths and cancellation per channel ([#157](https://github.com/KasenDing/CabinRIR/issues/157)).
 - [ ] Apply the crossover to calibrated wave and phase-preserving ray responses. Check path-dependent offsets and preserve the emission time in HDF5.
 - [ ] Verification gate: reciprocity error < −40 dB, smooth crossover energy/phase continuity, and modal comparison against a cleaned CCSA vehicle anchor
 

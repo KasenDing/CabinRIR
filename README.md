@@ -27,7 +27,7 @@
 
 ## Quickstart
 
-Validate JSON configurations for six vehicle classes with Python 3.10+ and the standard library. Optional extras add YAML input, cabin meshes, acoustic boundary models, [early array responses](#simulate-the-configured-array) and a [CPU ray-tracing example](#simulate-two-microphones-on-cpu). An [experimental crossover](docs/context/BEAMFORMING.md#wave-and-early-steering-through-the-crossover) combines wave and early reflection models for a steering comparison. Full-band hybrid simulation remains planned.
+Validate JSON configurations for six vehicle classes with Python 3.10+ and the standard library. Optional extras add YAML input, cabin meshes, acoustic boundary models, [early array responses](#simulate-the-configured-array) and a [CPU ray-tracing example](#simulate-two-microphones-on-cpu). An [experimental hybrid array](docs/specs/crossover.md#render-an-experimental-hybrid-array) combines CPU wave propagation and early reflections for HDF5 replay. Full-band calibration remains open.
 
 From the repository root, create a virtual environment and run the [minimal sedan example](configs/examples/sedan_envelope.json).
 
@@ -112,6 +112,8 @@ Four pairs have a direct path. All eight receive sound when one reflection is al
 For other layouts, [render headrest speakers to front pillar microphones](docs/specs/rendering.md#headrest-speakers-to-pillar-microphones) with and without the driver or [move a two-microphone phone](docs/specs/rendering.md#compare-three-front-seat-phone-positions) between the dashboard, hand and lap.
 
 For materials with a narrower range, add `--design-band 500 4000` to use [700–3800 Hz](docs/specs/early_reflections.md#choose-a-smaller-design-interval). The [seat comparison](docs/context/MATERIAL_CHECKS.md#how-seat-cutouts-change-the-early-response) uses the same band for both profiles.
+
+To compare the same occupied array with a wave solver below 1500 Hz, [render the experimental hybrid array](docs/specs/crossover.md#render-an-experimental-hybrid-array). It needs a separate PFFDTD environment. Check the reflection counts and crossover cancellation for each channel before using the file.
 
 ### Simulate two microphones on CPU
 
