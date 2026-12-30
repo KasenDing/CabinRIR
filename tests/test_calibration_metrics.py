@@ -23,7 +23,13 @@ def test_exponential_decay_and_finite_geometric_energy(fs: int, t60: float) -> N
     result = evaluate_rirs([x, -4 * x], fs)
     json.dumps(result, allow_nan=False)
     channel = result["channels"][0]
-    assert result["channels"][1] == channel
+    # BLAS dot products on the two rows can differ by a few rounding bits.
+    # Keep exact equality for the onset and all decay results.
+    assert result["channels"][1] == {
+        **channel,
+        "drr_db": pytest.approx(channel["drr_db"], rel=0, abs=1e-12),
+        "c50_db": pytest.approx(channel["c50_db"], rel=0, abs=1e-12),
+    }
     for value in channel["broadband"].values():
         assert value == pytest.approx(t60, rel=1e-7)
     q = 10 ** (-6 / (fs * t60))

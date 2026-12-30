@@ -12,6 +12,7 @@ from download_mcvampire import ARCHIVE, CREDIT, verify_archive
 
 from cabinrir.calibration.mcvampire import SAMPLE_RATE_HZ, MeasuredResponse, iter_responses
 from cabinrir.calibration.metrics import evaluate_rirs
+from cabinrir.geometry import CabinEnvelope, load_cabin_spec
 
 _Measures = dict[str, list[float | None]]
 
@@ -88,14 +89,63 @@ def summarize(responses: Iterable[MeasuredResponse]) -> str:
     return "\n".join(rows)
 
 
+def position_spans(responses: Iterable[MeasuredResponse], envelope: CabinEnvelope) -> str:
+    """Screen a shared translation against the outer box in cabin axes."""
+    microphones = None
+    speakers, mouths = [], []
+    for r in responses:
+        if microphones is None:
+            microphones = r.microphones_m
+        elif not np.array_equal(microphones, r.microphones_m):
+            raise ValueError("all source conditions must share microphone coordinates")
+        group = speakers if r.mouth_angle_deg is None else mouths
+        group.append(r.source_m)
+    if microphones is None or not speakers or not mouths:
+        raise ValueError("expected microphones, built-in speakers and mouth positions")
+
+    size = np.array([envelope.cabin_length, envelope.cabin_width_shoulder, envelope.cabin_height])
+    rows = [
+        "| Point set | Count | X span (m) | Y span (m) | Z span (m) | Limiting axis | Box minus span (m) |",
+        "| --- | ---: | ---: | ---: | ---: | --- | ---: |",
+    ]
+    for label, points in (
+        ("Microphones", microphones),
+        ("Built-in", np.stack(speakers)),
+        ("Mouth", np.stack(mouths)),
+        ("Mouth + microphones", np.vstack([*mouths, microphones])),
+        ("All", np.vstack([*speakers, *mouths, microphones])),
+    ):
+        span = np.ptp(points, axis=0)
+        spare = size - span
+        i = int(np.argmin(spare))
+        cells = " | ".join(f"{x:.4f}" for x in span)
+        rows.append(f"| {label} | {len(points)} | {cells} | {'XYZ'[i]} | {spare[i]:+.4f} |")
+    return "\n".join(rows)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", nargs="?", type=Path, default=Path("data/mcvampire") / ARCHIVE)
+    parser.add_argument(
+        "--spans",
+        type=Path,
+        metavar="CABIN",
+        help="compare measured point spans with a cabin envelope instead of computing metrics",
+    )
     args = parser.parse_args(argv)
     try:
         verify_archive(args.archive)
         with ZipFile(args.archive) as archive:
-            table = summarize(iter_responses(archive))
+            responses = iter_responses(archive)
+            if args.spans is None:
+                table = summarize(responses)
+            else:
+                envelope = load_cabin_spec(args.spans).envelope
+                table = position_spans(responses, envelope)
+                table += (
+                    "\n\nA nonpositive difference rules out a strictly interior translation."
+                    " Positive differences still require registration and mesh checks."
+                )
     except (OSError, ValueError, BadZipFile) as exc:
         parser.error(str(exc))
     print(f"Derived from {CREDIT}\n\n{table}")

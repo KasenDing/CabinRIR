@@ -1,5 +1,6 @@
 """Offline checks with invented coordinates and PCM impulses only."""
 
+from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -155,3 +156,62 @@ def test_offline_report(
     with pytest.raises(SystemExit):
         cli.main([str(bad)])
     assert "wrong size" in capsys.readouterr().err
+
+
+def test_position_spans(monkeypatch: pytest.MonkeyPatch) -> None:
+    root = Path(__file__).resolve().parents[1]
+    monkeypatch.syspath_prepend(str(root / "scripts"))
+    import measure_mcvampire as cli
+
+    env = cli.load_cabin_spec(root / "configs/vehicles/mpv_3row.json").envelope
+    with _archive() as archive:
+        responses = list(iter_responses(archive))
+    table = cli.position_spans(responses, env)
+    # The signed 7 cm offset extends forward once and laterally in both directions.
+    assert "Mouth | 88 | 0.7700 | 0.1400 | 0.0000" in table
+    assert "Microphones | 14 | 1.3000 | 0.1300 | 0.0000" in table
+    assert "All | 108 | 1.5500 | 0.7000 | 1.0000 | Z | +0.4200" in table
+
+    shift = np.array([3.0, -7.5, 1.2])
+    moved = [
+        replace(r, center_m=r.center_m + shift, microphones_m=r.microphones_m + shift)
+        for r in reversed(responses)
+    ]
+    assert cli.position_spans(moved, env) == table
+    with pytest.raises(ValueError, match="share microphone"):
+        cli.position_spans([responses[0], moved[0]], env)
+    with pytest.raises(ValueError, match="expected"):
+        cli.position_spans(responses[:6], env)
+
+    # A box as high as the measured point set allows no vertical clearance.
+    floor = replace(responses[0], center_m=np.array([-0.25, 0.5, -env.cabin_height]))
+    assert "All | 108 | 1.5500 | 0.7000 | 1.4200 | Z | +0.0000" in cli.position_spans(
+        [floor, *responses[1:]], env
+    )
+
+    # Each group fits separately in Y. Their union needs a larger box.
+    shifted = [
+        replace(r, center_m=r.center_m + [0, 1.5, 0]) if r.mouth_angle_deg is None else r
+        for r in responses
+    ]
+    assert "All | 108 | 1.5500 | 2.1300 | 1.0000 | Y | -0.5300" in cli.position_spans(shifted, env)
+
+
+def test_spans_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = Path(__file__).resolve().parents[1]
+    monkeypatch.syspath_prepend(str(root / "scripts"))
+    import measure_mcvampire as cli
+
+    path = tmp_path / "synthetic.zip"
+    with _archive() as archive:
+        path.write_bytes(archive.fp.getvalue())
+    args = [str(path), "--spans", str(root / "configs/vehicles/mpv_3row.json")]
+    with pytest.raises(SystemExit):
+        cli.main(args)
+    assert "wrong size" in capsys.readouterr().err
+    monkeypatch.setattr(cli, "verify_archive", lambda p: None)
+    cli.main(args)
+    report = capsys.readouterr().out
+    assert cli.CREDIT in report and "All | 108" in report and "T60" not in report
