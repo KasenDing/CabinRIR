@@ -107,7 +107,7 @@ The [roof fit](docs/context/HEADLINER_FIT.md) includes an offline recovery test 
 ```bash
 python -m pip install -e ".[dev,geometry,calibration,rir]"
 python -m pytest tests/test_pffdtd_adapter.py tests/test_early_response.py tests/test_carpet_mountings.py
-python -m pytest tests/test_early_signal.py tests/test_early_band.py tests/test_hybrid_tensor.py tests/test_array_cli.py tests/test_early_comparison.py tests/test_measured_early.py tests/test_headliner_fit.py tests/test_roof_arrivals.py tests/test_sofa.py
+python -m pytest tests/test_early_signal.py tests/test_early_band.py tests/test_hybrid_tensor.py tests/test_crossover_dip.py tests/test_array_cli.py tests/test_early_comparison.py tests/test_measured_early.py tests/test_headliner_fit.py tests/test_roof_arrivals.py tests/test_sofa.py
 python scripts/compare_early_paths.py
 ```
 
