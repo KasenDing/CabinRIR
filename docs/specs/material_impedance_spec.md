@@ -39,7 +39,7 @@ Direct inversion of scalar absorption α(*f*) into complex surface impedance *Z*
 
 - **Miki Model (1990)** is preferred over classic Delany–Bazley (1970) because Miki enforces positive real impedance and causality at low frequencies. Always check the validity range (0.01 < *f* / σ < 1.00).
 - **Johnson–Champoux–Allard (JCA)** five-parameter model (ϕ, σ, α<sub>∞</sub>, Λ, Λ') should be used when richer viscous/thermal dissipation data are available. Do **not** mix individual JCA parameters borrowed from incompatible papers.
-- **Time-Domain FDTD Export**: Convert analytical *Z*<sub>n</sub>(*f*) curves into passive, stable digital boundary filters (e.g., pole-residue vector fitting) compatible with `PFFDTD`.
+- The [PFFDTD boundary fitter](pffdtd_boundary.md) converts a supported model into passive branches and checks the complex reflection on an explicit frequency interval at the solver time step.
 
 ### 3.1 Reproduce the fabric seat example
 

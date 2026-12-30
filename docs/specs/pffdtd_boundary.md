@@ -1,0 +1,84 @@
+# Passive boundaries for PFFDTD
+
+[`fit_boundary`](../../src/cabinrir/solvers/pffdtd_boundary.py) fits one [physical model](material_impedance_spec.md#3-causal-impedance-requirement) at a specified time step. Supply the air, frequency interval in Hz and acceptable absolute error in complex normal-incidence pressure reflection. The error includes phase. Scalar absorption cannot supply that phase.
+
+## Check a material
+
+From the repository root, install `python -m pip install -e ".[dev,calibration,rir]"`. The [offline tests](../../tests/test_pffdtd_boundary.py) solve the discrete velocity and displacement equations independently, compare against all five model types and check passivity beyond the fitted interval. Run `python -m pytest tests/test_pffdtd_boundary.py`.
+
+The example uses the [CPU reference](pffdtd_scene.md#run-the-cpu-reference) at 2 kHz and 8 points per wavelength. For each grid, compare with the fabric seat model on another 12,003 frequencies and write a new file. Choose fresh paths for a repeat run.
+
+```python
+from pathlib import Path
+
+import numpy as np
+
+from cabinrir.materials import Air, load_material_profile
+from cabinrir.solvers.pffdtd_boundary import fit_boundary
+
+air = Air(c0=343.2)
+profile = load_material_profile("configs/materials/illustrative_cabin.json")
+model = profile.surfaces["seat_fabric"].model
+f = np.geomspace(200, 2000, 12003)
+z = model.surface_impedance(f, air=air)
+target = (z - air.z0) / (z + air.z0)
+out = Path("outputs")
+out.mkdir(exist_ok=True)
+for label, courant in [("cart", 0.999 / np.sqrt(3)), ("fcc", 0.999)]:
+    fit = fit_boundary(
+        model,
+        air=air,
+        time_step_s=courant / (2000 * 8),
+        frequency_range_hz=(200, 2000),
+        max_reflection_error=0.02,
+    )
+    error = np.max(np.abs(fit.reflection(f) - target))
+    assert error <= fit.max_reflection_error
+    print(label, fit.max_error, error)
+    fit.save(out / f"seat-{label}.h5")
+```
+
+In a local binary64 run the maximum error on the extra grid was about 0.00665 for Cartesian and 0.00640 for FCC. The 0.02 tolerance is an example choice. Different numerical libraries can produce different coefficients. Keep the original profile for mounting conditions and provenance. In particular, this illustrative Miki layer requires 160 < *f* < 16,000 Hz. The fit gives no evidence at 125 Hz or about the accuracy of an installed seat.
+
+## Check the upstream reader
+
+Use the separate Python 3.10 environment and pinned MIT checkout in [the CPU setup](pffdtd_scene.md#run-the-cpu-reference) through the dependency installation step. Keep `$trial` set in that shell. No cabin geometry or voxelization is required here.
+
+```bash
+PYTHONPATH="$trial/pffdtd/python" "$trial/env/bin/python" -B - <<'PY'
+import h5py
+import numpy as np
+from fdtd.sim_consts import SimConsts
+from materials.adm_funcs import compute_Rf_from_DEF, read_mat_DEF
+
+for label in ("cart", "fcc"):
+    sim = SimConsts(Tc=20, rh=50, fmax=2000, PPW=8, fcc=label == "fcc")
+    path = f"outputs/seat-{label}.h5"
+    with h5py.File(path) as file:
+        np.testing.assert_allclose(file.attrs["time_step_s"], sim.Ts, rtol=1e-12, atol=0)
+    rows = read_mat_DEF(path)
+    f = np.geomspace(200, 2000, 12003)
+    s = 2j * np.tan(np.pi * f * sim.Ts) / sim.Ts
+    reflection = compute_Rf_from_DEF(s, *rows.T)[0]
+    assert np.max(np.abs(reflection)) <= 1 + 1e-12
+    print(label, rows.shape, reflection[0], reflection[-1])
+PY
+```
+
+Each HDF5 file contains a binary64 `DEF` matrix with one row per branch. Attributes record `model_json`, `air_json`, `time_step_s`, `frequency_range_hz`, `max_reflection_error` and the sampled `max_error`. [SimMats](https://github.com/bsxfun/pffdtd/blob/aa319f6c86517cb95aabfae8656277da62c3ead5/python/fdtd/sim_mats.py) packages only the coefficients. Verify air and time step before packaging. Refit when either changes.
+
+## Fit and acceptance
+
+For time dependence exp(+*jωt*), the target is (*Z*ₙ − ρ₀*c*₀) / (*Z*ₙ + ρ₀*c*₀). The [upstream boundary update](https://github.com/bsxfun/pffdtd/blob/aa319f6c86517cb95aabfae8656277da62c3ead5/python/fdtd/sim_fdtd.py#L816-L838) uses a trapezoidal discretization. Evaluate the [parallel branches](https://github.com/bsxfun/pffdtd/blob/aa319f6c86517cb95aabfae8656277da62c3ead5/python/materials/adm_funcs.py#L219-L224) at the warped frequency for the actual time step Δ*t*.
+
+```text
+s = (2j / Δt) tan(π f Δt)
+Y = Σ 1 / (D s + E + F / s)
+R = (1 − Y) / (1 + Y)
+```
+
+- Each branch has nonnegative mass coefficient *D* (s), positive normalized resistance *E* and nonnegative stiffness coefficient *F* (s⁻¹). Each has nonnegative real admittance, so |*R*| ≤ 1. A constant resistor uses one exact row (0, resistance / (ρ₀*c*₀), 0).
+- For layers, select damped resonances by nonnegative least squares on 121 logarithmically spaced frequencies. Refine the positive parameters against real and imaginary reflection together with at most 120 least-squares function evaluations. The default limit is eight branches, with a [stock maximum of twelve](https://github.com/bsxfun/pffdtd/blob/aa319f6c86517cb95aabfae8656277da62c3ead5/c_cuda/fdtd_data.h#L33). Individual coefficients need not be unique.
+- Both endpoints must be positive, inside the material model's valid range and strictly below Nyquist. Check the maximum absolute difference between complex reflections at 1,921 logarithmically spaced frequencies including both endpoints and at each in-band branch resonance. Subdivide the neighborhood of each sampled error peak into 64 intervals and refine the band edges too. An over-budget result raises `ValueError` before export. This sampled check can miss narrow features between points. Inspect additional frequencies for the intended application.
+
+Full profile assignment, frequency coverage, GPU precision and cabin response validation remain open in [#12](https://github.com/KasenDing/CabinRIR/issues/12).

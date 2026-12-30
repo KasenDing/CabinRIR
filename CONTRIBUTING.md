@@ -49,6 +49,13 @@ python -m pip install -e ".[dev,rir]"
 python -m pytest tests/test_rir_tensor.py tests/test_crossover.py
 ```
 
+For [passive wave boundaries](docs/specs/pffdtd_boundary.md), check the discrete response and HDF5 export without installing PFFDTD.
+
+```bash
+python -m pip install -e ".[dev,calibration,rir]"
+python -m pytest tests/test_pffdtd_boundary.py
+```
+
 For changes to the optional shell builder, run the geometry checks as well.
 
 ```bash

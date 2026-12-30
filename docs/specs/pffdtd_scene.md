@@ -1,6 +1,6 @@
 # Cabin geometry for PFFDTD
 
-[`export_scene`](../../src/cabinrir/solvers/pffdtd_scene.py) writes a JSON scene for the [PFFDTD RoomGeo reader](https://github.com/bsxfun/pffdtd/blob/aa319f6c86517cb95aabfae8656277da62c3ead5/python/common/room_geo.py#L66-L152). It needs only the `geometry` extra. A separate [CPU reference experiment](#run-the-cpu-reference) checks one occupied hatchback with synthetic resistors. The general wave adapter, fitted materials and crossover remain open in [#12](https://github.com/KasenDing/CabinRIR/issues/12).
+[`export_scene`](../../src/cabinrir/solvers/pffdtd_scene.py) writes a JSON scene for the [PFFDTD RoomGeo reader](https://github.com/bsxfun/pffdtd/blob/aa319f6c86517cb95aabfae8656277da62c3ead5/python/common/room_geo.py#L66-L152). It needs only the `geometry` extra. A separate [CPU reference experiment](#run-the-cpu-reference) checks one occupied hatchback with synthetic resistors. The [boundary fitter](pffdtd_boundary.md) and [crossover](crossover.md) can be tested independently. Integrating them into a wave adapter remains open in [#12](https://github.com/KasenDing/CabinRIR/issues/12).
 
 ## Write a scene
 
