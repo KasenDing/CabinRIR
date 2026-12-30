@@ -27,6 +27,63 @@ if TYPE_CHECKING:
     from ..geometry.shell import CabinShell
 
 
+def required_clearance_m(ppw: int, *, fcc: bool) -> float:
+    """Exclusive minimum wall gap for the interpolation cube and its neighbor links."""
+    if type(ppw) is not int or ppw not in cpu.PPW_VALUES or type(fcc) is not bool:
+        raise ValueError("expected 8, 10 or 12 PPW and a boolean fcc flag")
+    radius = (2 * np.sqrt(3) + np.sqrt(2)) if fcc else (np.sqrt(3) + 1)
+    return float(radius * C0 / (FMAX * ppw))
+
+
+@dataclass(frozen=True)
+class PointClearance:
+    """Nearest surface distance in meters, indexed in physical channel order."""
+
+    role: Literal["source", "receiver"]
+    index: int
+    gap_m: float
+
+    def supported_ppw(self, *, fcc: bool) -> tuple[int, ...]:
+        """Resolutions passing the wall check alone, before voxelization."""
+        return tuple(p for p in cpu.PPW_VALUES if self.gap_m > required_clearance_m(p, fcc=fcc))
+
+
+def _measure_clearance(
+    shell: CabinShell, sources: NDArray[np.float64], receivers: NDArray[np.float64]
+) -> tuple[PointClearance, ...]:
+    """Measure points already checked by verify_points or export_scene."""
+    import trimesh
+
+    points = np.vstack((sources, receivers))
+    _, gaps, _ = trimesh.proximity.closest_point_naive(shell.mesh, points)
+    if not np.isfinite(gaps).all():
+        raise ValueError("expected finite wall clearance at every point")
+    return tuple(
+        PointClearance("source", i, float(gap))
+        if i < len(sources)
+        else PointClearance("receiver", i - len(sources), float(gap))
+        for i, gap in enumerate(gaps)
+    )
+
+
+def wave_clearance(
+    shell: CabinShell,
+    *,
+    spec: CabinSpec,
+    source_positions: ArrayLike,
+    receiver_positions: ArrayLike,
+) -> tuple[PointClearance, ...]:
+    """Inspect physical sources then receivers without an external solver or materials.
+
+    Build the cabin with c0=343.2 m/s. The actual voxelized stencils and any
+    shared nodes must still be checked by the CPU worker.
+    """
+    from ._cavity import verify_points
+
+    sources, receivers = verify_points(shell, spec, source_positions, receiver_positions, C0)
+    return _measure_clearance(shell, sources, receivers)
+
+
 @dataclass(frozen=True)
 class BurstResponse:
     """Native [source, receiver, sample] traces and final energy fraction per excitation."""
@@ -226,12 +283,9 @@ def _simulate(
     fcc: bool,
     wave_band: bool,
 ) -> BurstResponse:
-    import trimesh
-
     from .pffdtd_scene import export_scene
 
-    if type(ppw) is not int or ppw not in (8, 10, 12) or type(fcc) is not bool:
-        raise ValueError("expected 8, 10 or 12 PPW and a boolean fcc flag")
+    required = required_clearance_m(ppw, fcc=fcc)
     if not isinstance(direction, str) or direction not in ("auto", "forward", "reciprocal"):
         raise ValueError("expected auto, forward or reciprocal direction")
     sources = xyz_rows(source_positions, "source_positions")
@@ -263,12 +317,18 @@ def _simulate(
             receiver_positions=receivers,
             c0=C0,
         )
-        # Keep every trilinear corner and its stencil neighbors inside the cavity.
-        radius = (2 * np.sqrt(3) + np.sqrt(2)) if fcc else (np.sqrt(3) + 1)
-        points = np.vstack((sources, receivers))
-        _, gaps, _ = trimesh.proximity.closest_point_naive(shell.mesh, points)
-        if gaps.min() <= radius * C0 / (FMAX * ppw):
-            raise ValueError("insufficient wall clearance for the interpolation stencil")
+        failures = [
+            f"{point.role}[{point.index}] gap {point.gap_m} m, "
+            f"PPW passing this wall check {point.supported_ppw(fcc=fcc) or 'none'}"
+            for point in _measure_clearance(shell, sources, receivers)
+            if point.gap_m <= required
+        ]
+        if failures:
+            grid = "FCC" if fcc else "Cartesian"
+            raise ValueError(
+                f"insufficient wall clearance for {grid} at {ppw} PPW, "
+                f"each gap must exceed {required} m\n" + "\n".join(failures)
+            )
         _write_materials(root / "fits", profile, shell.tags, [(ppw, fcc)])
         # Keep upstream progress output out of the caller's terminal, retaining failures.
         with (root / "engine.log").open("w+b") as log:
