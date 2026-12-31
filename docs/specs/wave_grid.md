@@ -187,6 +187,37 @@ The full array samples distinct spatial patterns even when the short tones are n
 
 Layout and duration derived from Kaspar Müller and Tobias Wolff (Cerence GmbH), [In-Car McVAMPIRE V1.0](https://doi.org/10.5281/zenodo.12806684), 2024, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
+### Can the rigid modes predict another microphone site?
+
+**The three simulated modes do poorly on the measured array.** The two grids agree that just two of eight forward mouths and one of six built-in loudspeakers beat predicting zero pressure. Distinct simulated shapes in the sampling check above do not establish that those shapes describe the measured field.
+
+Use the [same seated scene and verified archive](#can-the-microphone-layout-distinguish-nearby-modes). Replace `--array` with `--predict` to include the pressure comparison. The original command still uses only layout and duration.
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 NUMBA_NUM_THREADS=1 PYTHONPATH="$trial/pffdtd/python:$PWD/src" \
+    "$trial/env/bin/python" -B scripts/check_cabin_modes.py "$trial/mpv-scenes" \
+    --predict data/mcvampire/In-Car_McVAMPIRE_V1.0.zip
+```
+
+The [calculation](../../scripts/_mode_prediction.py) uses the same eight sites as the [spectral peak comparison](../context/IN_CAR_MCVAMPIRE.md#which-low-frequency-peaks-recur). The interval 140–160 Hz covers the lower shared peak and the three modeled frequencies. It was selected after inspecting the spectra. Use the original 24 kHz responses from time zero, first for 85 ms and then for 60 ms, without a taper. Evaluate complex pressure every 1 Hz. Adjacent frequency samples are correlated.
+
+1. For each sweep and frequency, omit one whole microphone site. Fit a complex scalar per spatial pattern by least squares on the other seven sites. Use weight 1/2 per channel in a pair and 1 per singleton in the squared objective. Predict the omitted channels. Repeat until every microphone has been held out once.
+2. Pool squared residuals across channels and frequencies with the same site weights. Divide by the corresponding measured energy and take the square root. Average this relative error across the sweeps in one family. A silent prediction scores 1. Values above 1 are worse.
+3. **Uniform** predicts the mean pressure of the seven retained sites. **MPV** uses modes 7–9 at 1.21 m. The 12 PPW grid still lacks support for four microphones. **Other family** learns three real spatial patterns from all microphones of the six loudspeakers when testing mouths, and vice versa. Give each training sweep unit weighted norm. Concatenate its weighted real and imaginary columns, take the leading three left singular vectors across training sweeps and undo the microphone weights. This control knows the omitted microphones from separate recordings in the same vehicle.
+
+| Window (ms) | Target | Uniform | MPV 16 PPW | MPV 20 PPW | Other family | Other family below 1 |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 85 | Forward mouths | 1.103 | 1.356 | 1.389 | 0.992 | 3/8 |
+| 85 | Built-in | 1.104 | 1.171 | 1.212 | 0.852 | 5/6 |
+| 60 | Forward mouths | 1.102 | 1.355 | 1.388 | 0.987 | 3/8 |
+| 60 | Built-in | 1.103 | 1.166 | 1.209 | 0.865 | 5/6 |
+
+**Known-field control.** Use the signed source and receiver samples for each simulated mode. Multiply their product by the derivative of a damped oscillator impulse, then sum the three terms. For decay *a* = ln(1000) / *T*₆₀ and damped angular frequency *b* = √((2π*f*)² − *a*²), the time factor is exp(−*at*) [cos(*bt*) − (*a* / *b*) sin(*bt*)]. Assume 120, 150 and 180 ms decay times in mode order for this synthetic signal only. With the same windows and three patterns, all four mean errors are below 10⁻¹². Omitting mode 9 raises them to 0.387–0.391.
+
+Each frequency gets its own freely fitted coefficients. This tests spatial prediction, leaving the actual pole frequencies, damping and source signals unidentified. Simulated geometry, registration, boundary losses, direct sound and device responses all limit comparison with this one measured vehicle. A better next test needs independent geometry or device evidence and additional held-out measurements.
+
+Measured spectra derived from Kaspar Müller and Tobias Wolff (Cerence GmbH), [In-Car McVAMPIRE V1.0](https://doi.org/10.5281/zenodo.12806684), 2024, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
 ## Verify the CPU updates
 
 To check the analytical result against the external engine, export a fresh empty sedan in the CabinRIR `geometry` environment. These are the [burst test](../../tests/test_pffdtd_external.py) points in meters.

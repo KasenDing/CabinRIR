@@ -155,20 +155,32 @@ def main() -> None:
         metavar="ZIP",
         help="Sample modes 7–9 at measured MPV positions on the seated grid only",
     )
+    action.add_argument(
+        "--predict",
+        type=Path,
+        metavar="ZIP",
+        help="Run the array check and predict held-out sites in the measured 140–160 Hz field",
+    )
     args = parser.parse_args()
     if args.export:
         export(args.folder)
         return
     folder = args.folder.resolve()
-    if args.array:
+    if args.array or args.predict:
         from _modal_array import load_layout, sampling_report
 
-        points, count, credit = load_layout(args.array)
+        points, mouths, speakers, credit = load_layout(args.array or args.predict)
         results = [credit]
+        measurements = None
+        if args.predict:
+            measurements = (mouths, speakers)
+            results.append("Translated the layout and scored measured responses at omitted sites.")
         for ppw in PPWS:
             with cpu.scratch_directory():
                 _, _, modes, hz = measure(folder / "seats.json", ppw)
-            results.append(sampling_report(ppw, modes, hz, points, count))
+            results.append(
+                sampling_report(ppw, modes, hz, points, mouths.shape[-1], measurements=measurements)
+            )
         print("\n\n".join(results))
         return
     rows = [
