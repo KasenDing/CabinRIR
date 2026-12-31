@@ -118,7 +118,7 @@ def test_optional_materials_install_hint(command: str, extra: list[str], tmp_pat
     "mode, extra, message",
     [
         ("early", [], "required: --seed"),
-        ("early", ["--seed", "19", "--max-order", "3"], "invalid choice"),
+        ("early", ["--seed", "19", "--max-order", "4"], "invalid choice"),
         ("early", ["--seed", "19", "--sample-rate", "8000"], "invalid choice"),
         ("early", ["--seed", "19"], ".[geometry,rendering]"),
         ("hybrid", ["--seed", "19"], "required: --trial"),

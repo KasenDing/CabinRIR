@@ -1,6 +1,6 @@
 # Direct sound and early cabin reflections
 
-Use [`early_response`](../../src/cabinrir/rendering/early.py) to inspect the paths between two point devices before summing them. It predicts complex pressure transfer at specified frequencies in Hz on a verified cabin. Each visible path has a distance, travel time, two local directions and a complex transfer. Each reflection has a position, material tag and incidence cosine. Choose `max_order=0` for direct sound only, `1` (default) for up to one reflection or `2` for up to two. The calculation is deterministic and draws no random rays.
+Use [`early_response`](../../src/cabinrir/rendering/early.py) to inspect the paths between two point devices before summing them. It predicts complex pressure transfer at specified frequencies in Hz on a verified cabin. Each visible path has a distance, travel time, two local directions and a complex transfer. Each reflection has a position, material tag and incidence cosine. Choose `max_order=0` for direct sound only, `1` (default) for up to one reflection, `2` for up to two or `3` for up to three. The calculation is deterministic and draws no random rays.
 
 ## Compare an empty seat with a seated driver
 
@@ -57,7 +57,7 @@ Keep the occupied cabin from the previous loop. Move the microphone across the d
 from dataclasses import replace
 
 far = replace(mic, position_m=(0.785, 0.55, 0.90))
-for order in (1, 2):
+for order in (1, 2, 3):
     response = early_response(
         cabin,
         spec=spec,
@@ -73,6 +73,12 @@ for order in (1, 2):
 ```
 
 The driver blocks every direct and single-reflection path to this pair. Two paths remain at second order, one via side glass and windshield (1.408683 m), the other via side glass and headliner (1.411994 m). They have different surface gains and travel times. Keep both when summing complex pressure. Different reflection points can even share a length and material sequence.
+
+### Include third-order reflections
+
+At order three the same pair has **13 paths**. The additional 11 include a 1.571771 m route via the driver, side glass and windshield. The [directional test](../../tests/test_early_response.py) checks the three angles, the two endpoint bearings and the resulting complex pressure. The incident and reflected unit vectors at each bounce differ by twice the normal component.
+
+For the [configured hatchback array](../../README.md#simulate-the-configured-array), add `--max-order 3` and use a new output path. At both 16 and 48 kHz the four door speakers and two microphones give 4 direct paths, 29 single, 69 double and 126 triple reflections with the driver present and seed 19. The [saved counts](rir_tensor.md#filtered-early-responses) include each order separately. The hybrid example still uses order two.
 
 ## Render finite early impulses
 
@@ -142,7 +148,7 @@ assert batch.samples.shape == (1, 2, 1280)
 assert batch.path_counts.tolist() == [[[1], [1]]]
 ```
 
-The calculation always runs forward. Each path uses its own local departure and arrival directions before synthesis and summation. Raising `max_order` to 1 or 2 requires coverage of **every visible reflection**. Missing bearings or frequencies stop the batch. A directional null leaves a visible path in the count with zero pressure. The [synthetic tests](../../tests/test_sofa.py) check a two-source, three-microphone array at both sample rates and separate two second-order paths around the driver by arrival direction. No measured pattern interpolation is assumed.
+The calculation always runs forward. Each path uses its own local departure and arrival directions before synthesis and summation. Any nonzero `max_order` requires coverage of **every visible reflection**. Missing bearings or frequencies stop the batch. A directional null leaves a visible path in the count with zero pressure. The [synthetic tests](../../tests/test_sofa.py) check a two-source, three-microphone array at both sample rates and separate two second-order paths around the driver by arrival direction. No measured pattern interpolation is assumed.
 
 ## Compare three monitors with both wave grids
 
@@ -190,7 +196,7 @@ A similar change in level can hide a large error in phase or absolute level. For
 
 Adding the second reflection order lowers this residual in **5 of 12** comparisons. The far-side driver pair recovers two paths, but the residual there remains near 1 on both grids. The rear monitor retains its direct path and worsens on both grids. No channel-specific alignment was fitted.
 
-Both wave grids are numerical references. Grid dispersion, interpolation and boundary fitting affect their phase and level. The geometric calculation removes scattered energy from each specular hit and stops at two reflections. The wave fits use impedance alone. Waves can reach a shadow through diffraction and include later returns within the window. These comparisons cannot identify the contribution of each mechanism or validate a [hybrid crossover](crossover.md). They describe one synthetic cabin, with no measured vehicle reference.
+Both wave grids are numerical references. Grid dispersion, interpolation and boundary fitting affect their phase and level. This comparison removes scattered energy from each specular hit and stops at two reflections. The wave fits use impedance alone. Waves can reach a shadow through diffraction and include later returns within the window. These comparisons cannot identify the contribution of each mechanism or validate a [hybrid crossover](crossover.md). They describe one synthetic cabin, with no measured vehicle reference.
 
 ## Visibility and channel order
 
@@ -200,7 +206,11 @@ For each inward triangle, the [image calculation](../../src/cabinrir/solvers/_sp
 
 For a pair of faces, mirror the source in the first plane and the receiver in the second. The segment between these images must cross the two triangles in that order with distinct intersections. Check the real source leg, the middle segment and the real receiver leg for obstruction. Apply the same grazing, seam and edge rules at both hits. The search considers ordered face pairs one first face at a time, keeping temporary arrays linear in face count.
 
-The direct path comes first when visible, followed by single reflections and then pairs in mesh face order. Use `path.reflections` for the tuple in source-to-receiver order. The original `path.reflection` gives the first hit or `None` for direct sound. Paths remain inspectable even if their gain is zero. No visible paths gives an empty tuple and zero total. Reversing a geometric path exchanges its endpoints and reverses its reflection tuple. Match the points in reverse order when comparing paths across runs. To reproduce a directional transfer, swap the gain functions along with the device poses.
+For three hits, mirror the source in the first plane and the receiver in the last plane. Each image must lie in front of the middle plane. For an image at distance *h* behind an outer plane and middle point *q* at depth *d* in front, the outer hit is (*h q* + *d* image) / (*h* + *d*). Each edge test has an affine numerator. If every vertex of the middle triangle fails the same test, skip that face combination. Solve one reflection between the images, check all three hits against the actual triangles and test all four physical legs for obstruction. The first and last faces may coincide.
+
+Third order is opt-in. The search keeps face-pair masks and processes one middle triangle at a time. Working storage grows quadratically with face count and the worst-case candidate count grows cubically. The [geometry tests](../../tests/test_specular.py) independently unfold 38 third-order images in a rectangular box and check sloping walls, shared seams, tangencies and blocked legs.
+
+The direct path comes first when visible, followed by single reflections and then pairs in mesh face order. Triples follow in middle, first and last face index order. Use `path.reflections` for the tuple in source-to-receiver order. The original `path.reflection` gives the first hit or `None` for direct sound. Paths remain inspectable even if their gain is zero. No visible paths gives an empty tuple and zero total. Reversing a geometric path exchanges its endpoints and reverses its reflection tuple. Match the points in reverse order when comparing paths across runs. To reproduce a directional transfer, swap the gain functions along with the device poses.
 
 ## Pressure and limitations
 
@@ -208,6 +218,6 @@ Each gain function receives the local unit vector toward the other endpoint or t
 
 Use the [point transfer](rendering.md#check-a-direct-path) over the **total** broken-ray length, with the two directional pressure gains. Multiply once per hit by its [locally reacting specular coefficient](material_impedance_spec.md#specular-pressure-gain-at-oblique-incidence), using the local incidence cosine at that hit. Apply spreading once over the whole path. Each encountered model must cover the requested frequencies. `result.total` sums the complex values in 1/m, preserving interference.
 
-The plane-wave coefficient approximates a finite panel and can be inaccurate near a surface or edge. There is no diffuse tail, diffraction, reflection above second order, low-frequency mode model or absolute transducer calibration. Adding an early response to a stored RIR that already includes early arrivals could count the same paths twice.
+The plane-wave coefficient approximates a finite panel and can be inaccurate near a surface or edge. There is no diffuse tail, diffraction, reflection above third order, low-frequency mode model or absolute transducer calibration. Adding an early response to a stored RIR that already includes early arrivals could count the same paths twice.
 
 Run `python -m pytest tests/test_specular.py tests/test_specular_gain.py tests/test_early_response.py tests/test_early_signal.py tests/test_early_band.py` with the `dev` extra. The tests check [box images and nonconvex obstruction](../../tests/test_specular.py), [reflection energy](../../tests/test_specular_gain.py) and [a directional floor reflection and driver occlusion](../../tests/test_early_response.py), [fractional arrivals and alias rejection](../../tests/test_early_signal.py) and [per-order spectra and reciprocity](../../tests/test_early_band.py).

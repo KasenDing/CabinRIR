@@ -160,17 +160,18 @@ def test_two_parallel_mirrors_use_one_spreading_factor() -> None:
     for tag in tags:
         expected *= PROFILE.surfaces[tag].specular_gain(F, incidence_cosine=1)
     np.testing.assert_allclose(path.transfer, expected, rtol=0, atol=1e-14)
-    for order in (True, 1.0, -1, 3):
+    for order in (True, 1.0, -1, 4):
         with pytest.raises(ValueError, match="max_order"):
             early_response(shell, max_order=order, **args)
 
 
-def test_two_paths_reach_the_occluded_far_side() -> None:
+def test_second_and_third_order_paths_to_the_occluded_far_side() -> None:
     spec = load_cabin_spec(ROOT / "configs/vehicles/hatchback.json")
     shell = build_cabin(spec, seats=True, occupants=True, c0=343.2)
     source = DeviceSpec(position_m=(0.785, -0.55, 0.90), orientation_deg=(0, 0, 90))
     mic = DeviceSpec(position_m=(0.785, 0.55, 0.90), orientation_deg=(0, 0, -90))
-    args = dict(spec=spec, profile=PROFILE, air=Air(c0=343.2), frequencies_hz=F)
+    air = Air(c0=343.2)
+    args = dict(spec=spec, profile=PROFILE, air=air, frequencies_hz=F)
     assert not early_response(shell, source=source, receiver=mic, **args).paths
 
     def pattern(d: tuple[float, ...], f: np.ndarray) -> np.ndarray:
@@ -197,6 +198,45 @@ def test_two_paths_reach_the_occluded_far_side() -> None:
             assert hit.incidence_cosine == pytest.approx(other.incidence_cosine)
         assert path.departure_xyz == pytest.approx(back.arrival_xyz)
         np.testing.assert_allclose(path.transfer, back.transfer, atol=1e-13, rtol=0)
+
+    def mic_gain(d: tuple[float, ...], f: np.ndarray) -> float:
+        return (1 + d[1]) / 2
+
+    triple = dict(args, max_order=3)
+    forward = early_response(
+        shell, source=source, receiver=mic, source_gain=pattern, receiver_gain=mic_gain, **triple
+    )
+    reverse = early_response(
+        shell, source=mic, receiver=source, source_gain=mic_gain, receiver_gain=pattern, **triple
+    )
+    assert len(forward.paths) == len(reverse.paths) == 13
+    np.testing.assert_allclose(forward.total, reverse.total, rtol=0, atol=1e-13)
+    tags = ("occupant", "glass_side_rear", "glass_windshield")
+    (path,) = (p for p in forward.paths if tuple(h.tag for h in p.reflections) == tags)
+    assert path.reflections == (path.reflection, path.second_reflection, path.third_reflection)
+
+    # Independent source images across the driver, side glass and windshield.
+    distance = 1.571771184678
+    assert path.distance_m == pytest.approx(distance, abs=1e-9)
+    assert path.delay_s == pytest.approx(distance / air.c0, abs=1e-11)
+    points = [source.position_m, *(h.point_m for h in path.reflections), mic.position_m]
+    legs = np.diff(points, axis=0)
+    rays = legs / np.linalg.norm(legs, axis=1, keepdims=True)
+    # Local bearing at +90° source and −90° receiver looking back along the final leg.
+    departure = (rays[0, 1], -rays[0, 0], rays[0, 2])
+    arrival = (rays[-1, 1], -rays[-1, 0], -rays[-1, 2])
+    assert path.departure_xyz == pytest.approx(departure)
+    assert path.arrival_xyz == pytest.approx(arrival)
+    pressure = pattern(departure, F) * mic_gain(arrival, F)
+    pressure *= np.exp(-2j * np.pi * F * distance / air.c0) / (4 * np.pi * distance)
+    # Reflection reverses the normal component, so the direction jump has length 2 cos θ.
+    cosines = np.linalg.norm(np.diff(rays, axis=0), axis=1) / 2
+    for hit, mu in zip(path.reflections, cosines, strict=True):
+        assert hit.incidence_cosine == pytest.approx(mu, abs=1e-12)
+        mat = PROFILE.surfaces[hit.tag]
+        z = mat.model.surface_impedance(F, air=air) * mu
+        pressure *= np.sqrt(1 - mat.scattering) * (z - air.z0) / (z + air.z0)
+    np.testing.assert_allclose(path.transfer, pressure, atol=1e-12, rtol=0)
 
 
 def test_only_reflections_require_scattering_evidence() -> None:

@@ -222,7 +222,7 @@ The mean reduced the 95th percentile phase error from about 52° to 8° on both 
 Run the [command-line example](../../README.md#simulate-the-configured-array) with `.[geometry,rendering]` installed. The command resolves the [speaker and microphone layouts](parametric_cabin_spec.md#resolve-channel-counts) in physical order, including explicit poses. It uses omnidirectional points in the forward direction. Add [device microphones](#add-device-microphones-to-the-installed-array) with `--device-mic`. For SOFA patterns use the [Python API](#render-an-array-through-directional-hdf5).
 
 - Supply a complete interior, `--materials` profile, integer `--seed` and new `--output` file. The dashboard, console and seats are always present. Add `--occupants` to apply the configured mask.
-- Set `--max-order` to 0 for direct paths, 1 (default) for up to one reflection or 2 for up to two. By default each reflecting material must support 200–7000 Hz for a usable band of 400–6000 Hz.
+- Set `--max-order` to 0 for direct paths, 1 (default) for up to one reflection, 2 for up to two or [3 for up to three](early_reflections.md#include-third-order-reflections). By default each reflecting material must support 200–7000 Hz for a usable band of 400–6000 Hz.
 - Set [`--design-band LOW HIGH`](early_reflections.md#choose-a-smaller-design-interval) in integer Hz to restrict the filter to the available data. Both transitions must fit inside those limits.
 - Set `--sample-rate` to 16000 (default) or 48000. The 80 ms response includes a [15 ms filter delay](rir_tensor.md#filtered-early-responses). Keep that delay when rendering.
 - `Direct paths` counts pairs with line of sight. `No path` counts pairs with neither a direct nor any reflected path through the selected order. These pairs retain their channel indices and contain zeros. A real cabin may still carry sound along other paths.
@@ -345,7 +345,7 @@ assert stored.metadata["latency_samples"] == round(0.015 * rate)
 
 All six direct paths are visible. The first source has a local +Y pressure gain of 0.6 with 110 µs of extra delay. The middle microphone adds a gain of 0.5 and 50 µs, giving 0.3 and 160 µs together on that path. The last microphone faces away from both sources and has a rear null. Its output is silent. The example returns three tracks of 17,279 samples at 16 kHz or 51,839 at 48 kHz.
 
-The [regression tests](../../tests/test_sofa.py) check gains and phase after float32 storage, compare the mix with direct convolution and repeat the build with the same seed. To include specular reflections set `max_order=1` or `2` and provide files covering all required bearings. The generated three-angle files cover this direct example. The renderer needs only the stored tensor and dry tracks once the patterns have been applied.
+The [regression tests](../../tests/test_sofa.py) check gains and phase after float32 storage, compare the mix with direct convolution and repeat the build with the same seed. To include specular reflections set `max_order` to 1, 2 or 3 and provide files covering all required bearings. The generated three-angle files cover this direct example. The renderer needs only the stored tensor and dry tracks once the patterns have been applied.
 
 ## Channel and time conventions
 

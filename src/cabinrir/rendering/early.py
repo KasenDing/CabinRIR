@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -12,7 +13,7 @@ from numpy.typing import ArrayLike, NDArray
 from ..geometry import CabinSpec, DeviceSpec
 from ..materials import Air, MaterialProfile
 from ..solvers._arrays import finite_numbers
-from ..solvers._specular import Reflection, trace, trace_pairs
+from ..solvers._specular import Reflection, trace, trace_pairs, trace_triples
 from .devices import _rotation
 from .direct import DirectPath, _transfer
 
@@ -34,6 +35,7 @@ class PathContribution:
     arrival_xyz: Vector
     transfer: NDArray[np.complex128]
     second_reflection: Reflection | None = None
+    third_reflection: Reflection | None = None
 
     @property
     def reflections(self) -> tuple[Reflection, ...]:
@@ -42,7 +44,9 @@ class PathContribution:
             return ()
         if self.second_reflection is None:
             return (self.reflection,)
-        return self.reflection, self.second_reflection
+        if self.third_reflection is None:
+            return self.reflection, self.second_reflection
+        return self.reflection, self.second_reflection, self.third_reflection
 
 
 @dataclass(frozen=True, eq=False)
@@ -55,8 +59,8 @@ class EarlyResponse:
 
 
 def _check_settings(profile: MaterialProfile, air: Air, max_order: int) -> None:
-    if type(max_order) is not int or max_order not in (0, 1, 2):
-        raise ValueError("max_order must be 0, 1 or 2")
+    if type(max_order) is not int or max_order not in (0, 1, 2, 3):
+        raise ValueError("max_order must be 0, 1, 2 or 3")
     if not isinstance(profile, MaterialProfile) or not isinstance(air, Air):
         raise ValueError("expected a MaterialProfile and Air")
 
@@ -74,7 +78,7 @@ def early_response(
     source_gain: Gain | None = None,
     receiver_gain: Gain | None = None,
 ) -> EarlyResponse:
-    """Evaluate a single pair through specular reflection order 0, 1 or 2.
+    """Evaluate a single pair through specular reflection order 0, 1, 2 or 3.
 
     Each gain function receives a local unit bearing and a frequency vector
     in Hz. It returns one pressure ratio or a vector in frequency order.
@@ -139,7 +143,8 @@ def _evaluate_pair(
                 departure,
                 arrival,
                 transfer,
-                hits[1] if len(hits) == 2 else None,
+                hits[1] if len(hits) >= 2 else None,
+                hits[2] if len(hits) == 3 else None,
             )
         )
 
@@ -148,8 +153,10 @@ def _evaluate_pair(
     start = _rotation(source)
     end = _rotation(receiver)
     sequences: list[tuple[Reflection, ...]] = [(bounce,) for bounce in reflections]
-    if max_order == 2:
+    if max_order >= 2:
         sequences.extend(trace_pairs(shell.mesh, shell.tags, a, b))
+    if max_order == 3:
+        sequences.extend(trace_triples(shell.mesh, shell.tags, a, b))
     for hits in sequences:
         first = np.asarray(hits[0].point_m) - a
         last = np.asarray(hits[-1].point_m) - b
@@ -157,8 +164,8 @@ def _evaluate_pair(
         departure = tuple(start.apply(first / d1, inverse=True).tolist())
         arrival = tuple(end.apply(last / d2, inverse=True).tolist())
         length = d1 + d2
-        if len(hits) == 2:
-            length += float(np.linalg.norm(np.subtract(hits[0].point_m, hits[1].point_m)))
+        for left, right in pairwise(hits):
+            length += float(np.linalg.norm(np.subtract(left.point_m, right.point_m)))
         add(hits, length, departure, arrival)
 
     with np.errstate(over="ignore", invalid="ignore"):

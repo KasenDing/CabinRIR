@@ -222,6 +222,18 @@ def test_direct_occupied_array(
     np.testing.assert_array_equal(tensor.rirs.any(axis=-1), direct)
 
 
+def test_third_order_occupied_array(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    path = tmp_path / "triple.h5"
+    _simulate(monkeypatch, path, "--occupants", "--max-order", "3")
+    tensor = load_hdf5(path)
+    assert tensor.rirs.shape == (4, 2, 1280)
+    assert tensor.metadata["max_order"] == 3
+    assert tensor.metadata["source_normalization"] == "green"
+    counts = np.asarray(tensor.metadata["path_counts"])
+    np.testing.assert_array_equal(counts.sum(axis=(0, 1)), [4, 29, 69, 126])
+    np.testing.assert_array_equal(counts[..., 3], [[16, 15], [22, 21], [15, 8], [12, 17]])
+
+
 def test_append_device_mics_in_argument_order(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

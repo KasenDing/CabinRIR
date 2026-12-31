@@ -574,7 +574,11 @@ def main() -> None:
         help="Excitation order (default auto uses the smaller group)",
     )
     early.add_argument(
-        "--max-order", type=int, choices=(0, 1, 2), default=1, help="Reflection order (default 1)"
+        "--max-order",
+        type=int,
+        choices=(0, 1, 2, 3),
+        default=1,
+        help="Reflection order (default 1)",
     )
     early.add_argument(
         "--design-band",
