@@ -651,7 +651,7 @@ python scripts/compare_carpet_mountings.py --rate 48000
 
 Only S1M2, S2M1, S2M2, S3M2 and S4M1 change (one-based source and microphone indices). In this array the backing change for each carpet exceeds every same-gap change relative to C3. The exposed floor stays at *z* = 0 m. The wall moves behind the porous layer in the impedance model. Raising the floor over a fixed wall would also change path geometry and timing.
 
-The [tube comparison](../context/MATERIAL_CHECKS.md#how-much-does-a-rear-cavity-change-absorption) checks only normal absorption. It cannot validate these complex array differences. The three prototypes and two mountings do not define a distribution of installed carpets.
+The [tube comparison](../context/MATERIAL_CHECKS.md#how-much-does-a-rear-cavity-change-absorption) checks only normal absorption. It cannot validate these complex array differences. The three prototypes and two mountings do not define a distribution of installed carpets. In a [paired vehicle experiment](../context/MATERIAL_CHECKS.md#how-much-does-installing-carpet-change-the-level), the effect of fitting the same carpet set at the driver’s outer ear depended on the other trim. Keep such level differences separate from surface parameters.
 
 ### Reproduce a controlled draw
 

@@ -64,6 +64,52 @@ def cabin_trim_bands(profile: MaterialProfile) -> str:
     return _trim_bands(profile, ("carpet", "headliner"), (500, 1000, 2000, 4000), diffuse=False)
 
 
+def _carpet_level_change(off: tuple[float, ...], on: tuple[float, ...]) -> NDArray[np.float64]:
+    """Return the three band changes, reported total change and recombined change in dB."""
+    levels = np.array([off, on], dtype=float)
+    if levels.shape != (2, 4) or not np.isfinite(levels).all():
+        raise ValueError("expected three finite band levels and a total per configuration")
+    # Sum in the log domain so an arbitrary common dB reference cancels.
+    per_db = np.log(10.0) / 10
+    combined = np.logaddexp.reduce(levels[:, :3] * per_db, axis=1) / per_db
+    # Rounding to tenths allows 0.05 dB on the band sum and 0.05 on the printed total.
+    if np.any(abs(combined - levels[:, 3]) > 0.1 + 1e-12):
+        raise ValueError("band powers disagree with the printed total")
+    return np.r_[levels[1] - levels[0], combined[1] - combined[0]]
+
+
+def installed_carpet_comparison() -> str:
+    """Ivanov & Ong (2007), Chalmers 2007:149, Table 3.5. Acoustic excitation only."""
+    # Subtract the carpet-off total from both sets of Actual levels in each pair.
+    # Keep 25–50, 50–250 and 250–1250 Hz followed by the total. See hdl:20.500.12380/72498.
+    pairs = (
+        ("Empty", (-37.7, -7.8, -0.8, 0.0), (-38.1, -7.7, -3.5, -2.1)),
+        ("IP", (-32.4, -4.3, -2.0, 0.0), (-33.1, -7.6, -6.7, -4.1)),
+        ("Seats + shelf", (-34.6, -5.7, -1.3, 0.0), (-34.8, -6.7, -7.7, -4.1)),
+        ("IP + seats + shelf", (-28.8, -4.7, -1.9, 0.0), (-28.7, -6.4, -5.7, -3.0)),
+    )
+    rows = [
+        "| Other trim | 25–50 Hz | 50–250 Hz | 250–1250 Hz | Total | Recombined |",
+        "| --- | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    changes = []
+    for label, off, on in pairs:
+        delta = _carpet_level_change(off, on)
+        changes.append(delta[2])
+        cells = " | ".join(f"{x:+.1f}" for x in delta[:4])
+        rows.append(f"| {label} | {cells} | {delta[4]:+.3f} |")
+    # Difference between the two IP effects on the high-band carpet change.
+    empty, ip, seats, both = changes
+    contrast = (both - seats) - (ip - empty)
+    margin = 8 * 0.05
+    rows += [
+        "",
+        f"250–1250 Hz interaction {contrast:+.1f} dB, "
+        f"rounding interval [{contrast - margin:+.1f}, {contrast + margin:+.1f}] dB.",
+    ]
+    return "\n".join(rows)
+
+
 def assembly_comparison(profile: MaterialProfile) -> str:
     """Compare diffuse third octaves with assemblies in the reverberation chamber."""
     return _trim_bands(
@@ -547,6 +593,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     example = load_material_profile(EXAMPLE)
     print(cabin_trim_bands(example))
+    print("\n" + installed_carpet_comparison())
     print("\n" + assembly_comparison(example))
     print("\n" + panel_comparison())
     print("\n" + polyester_comparison())
