@@ -36,6 +36,7 @@ def _fit(
     conditions: str = "Rigid support",
     primary: np.ndarray = Z,
     repeat: tuple[np.ndarray, np.ndarray] | None = None,
+    extra_repeat: np.ndarray | None = None,
     normalized: bool = False,
     reflection: bool = False,
     explicit_air: bool = True,
@@ -59,6 +60,10 @@ def _fit(
     if repeat is not None:
         path = tmp_path / "repeat.csv"
         _sweep(path, repeat[0], repeat[1] / scale)
+        command += ["--repeat", str(path)]
+    if extra_repeat is not None:
+        path = tmp_path / "additional.csv"
+        _sweep(path, F, extra_repeat / scale, "\r\n")
         command += ["--repeat", str(path)]
     monkeypatch.setattr(sys, "argv", command)
     main()
@@ -165,6 +170,30 @@ def test_recover_face_before_fitting_and_checking_repeat(
             assert hashlib.sha256((tmp_path / name).read_bytes()).hexdigest() in text
 
 
+def test_two_repeats_preserve_both_individual_reports(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    second, third = Z.copy(), Z.copy()
+    second[0] += 0.2j
+    third[-1] -= 0.3j
+    _fit(monkeypatch, tmp_path, repeat=(F, second), extra_repeat=third)
+    output = capsys.readouterr().out
+    profile = load_material_profile(tmp_path / "new.json")
+    conditions = profile.sources["myid"].conditions
+    for text in (output, conditions):
+        lines = [line for line in text.splitlines() if line.startswith("Repeat CSV")]
+        assert len(lines) == 2
+        for line, filename, hz in zip(
+            lines, ("repeat.csv", "additional.csv"), (200, 2200), strict=True
+        ):
+            assert hashlib.sha256((tmp_path / filename).read_bytes()).hexdigest() in line
+            assert line.count(f"at {hz} Hz") == 2
+    single = tmp_path / "single"
+    single.mkdir()
+    _fit(monkeypatch, single)
+    assert profile.surfaces == load_material_profile(single / "new.json").surfaces
+
+
 @pytest.mark.parametrize("frequency", [200, 300, 2200])
 def test_repeat_rejects_phase_only_error(
     frequency: int,
@@ -186,6 +215,9 @@ def test_repeat_rejects_phase_only_error(
     [
         (dict(primary=np.where(F == 300, Z.conj(), Z)), "validation reflection error"),
         (dict(repeat=(F, Z)), "identical"),  # Different line endings, same numbers.
+        (dict(repeat=(F, Z + 0.1j), extra_repeat=Z + 0.1j), "identical"),
+        (dict(repeat=(F, Z.conj()), extra_repeat=Z + 0.1j), "repeat.csv: repeat reflection"),
+        (dict(repeat=(F, Z + 0.1j), extra_repeat=Z.conj()), "additional.csv: repeat reflection"),
         (dict(repeat=(F + (F == 700), Z)), "same frequencies"),
         (dict(normalized=True, explicit_air=False), "--air"),
         (dict(reflection=True, explicit_air=False), "--air"),

@@ -388,14 +388,14 @@ The [two-backing experiment](../context/TUBE_IMPEDANCE.md#check-the-backing-with
 
 ##### Check a second measurement before export
 
-Add `--repeat second.csv` to the fit command with a fresh output path. Acquire both runs on the **same assembly** at the same frequencies, reference plane, air conditions, mounting and backing. Record both run IDs and the fixture details in `--reference` and `--conditions`. Choose a budget before inspecting the repeat. The CSVs contain no installation metadata, so check those conditions separately.
+Add `--repeat second.csv` to the fit command with a fresh output path. For three runs, supply `--repeat second.csv --repeat third.csv`. Acquire all runs on the **same assembly** at the same frequencies, reference plane, air conditions, mounting and backing. Record all run IDs and the fixture details in `--reference` and `--conditions`. Choose a budget before inspecting the repeats. The CSVs contain no installation metadata, so check those conditions separately.
 
-The first file alone determines the branches and band. The command then checks every row of the repeat, including both endpoints. It reports two maxima and their frequencies, using complex pressure reflection before scattering.
+The first file alone determines the branches and band. The command checks every row of each repeat, including both endpoints. For each run it reports two maxima and their frequencies, using complex pressure reflection before scattering.
 
-- **Repeat model** compares the frozen prediction with the second measurement. Exceeding `--max-reflection-error` prevents writing a profile.
-- **Between sweeps** compares the two measurements directly. Inspect this spread separately. Two measurements can both fit the model within budget while differing from each other by up to twice that budget.
+- **Repeat model** compares the frozen prediction with the repeat. If any repeat exceeds `--max-reflection-error`, the command stops without writing a profile.
+- **Between sweeps** compares the primary measurement with that repeat. Inspect this spread separately. Two measurements can both fit the model within budget while differing from each other by up to twice that budget.
 
-The source stores both file digests and both peaks. A different frequency grid or a numerically identical copy of the first sweep is rejected. Different numbers alone cannot establish independent acquisition. The [tube control](../context/TUBE_IMPEDANCE.md#reject-a-changed-mounting-before-export) deliberately violates the mounting condition to test rejection.
+The source stores every file digest and each pair of peaks in command order. A different frequency grid or a numerically identical copy of **any** earlier sweep is rejected. Different numbers alone cannot establish independent acquisition. The [tube control](../context/TUBE_IMPEDANCE.md#reject-a-changed-mounting-before-export) deliberately violates the mounting condition to test rejection.
 
 #### Declared source frequencies
 
