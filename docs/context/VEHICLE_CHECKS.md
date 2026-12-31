@@ -1,12 +1,13 @@
 # Vehicle evidence and comparison limits
 
-These checks separate published vehicle descriptions from dimensions and air volumes produced by CabinRIR. The Rogue is a candidate for mesh comparison. A crew cab drawing gives seat spacing, and the minivan has measured impulse responses.
+These checks separate published vehicle descriptions from dimensions and air volumes produced by CabinRIR. The Rogue is a candidate for mesh comparison. GM drawings give crew cab seat spacing and van glass dimensions. In-Car McVAMPIRE provides measured minivan impulse responses.
 
-After installing CabinRIR, run the [comparison script](../../scripts/check_vehicle_evidence.py) from the repository root. The first command needs only the base package. The last command rebuilds every available cabin. Both work offline.
+Run the [comparison script](../../scripts/check_vehicle_evidence.py) from the repository root. The first comparison needs only the base package. With the geometry extra, check the MPV glass or rebuild every available cabin. All comparisons work offline.
 
 ```bash
 python scripts/check_vehicle_evidence.py
 python -m pip install -e ".[geometry]"
+python scripts/check_vehicle_evidence.py --glazing
 python scripts/check_vehicle_evidence.py --volumes
 ```
 
@@ -21,6 +22,10 @@ The relative difference is (preset − published) / published. The first two row
 | Pickup vs GM crew cab longitudinal H-point spacing (m) | 0.86 | 0.894 | 0.034 | -3.80% |
 | Pickup vs GM front outboard span (m) | 0.85 | 0.91 | 0.06 | -6.59% |
 | Pickup vs GM rear outboard span (m) | 0.88 | 0.91 | 0.03 | -3.30% |
+| MPV vs GM U/X windshield Y span (m) | 1.6 | 1.539 | 0.061 | +3.96% |
+| MPV vs GM U/X windshield Z span (m) | 0.569 | 0.4495 | 0.1195 | +26.59% |
+| MPV vs GM U/X rear glass Y span (m) | 1.6 | 1.4366 | 0.1634 | +11.37% |
+| MPV vs GM U/X rear glass Z span (m) | 0.569 | 0.516 | 0.053 | +10.27% |
 | MPV rows | 3 | 3 | 0 | +0.00% |
 | MPV seats | 8 | 8 | 0 | +0.00% |
 | MPV built-in speaker channels | 12 | 6 | 6 | +100.00% |
@@ -75,6 +80,22 @@ done
 ```
 
 Both occupied meshes enclose 3.1834 m³. In the [early array experiment](../../README.md#simulate-the-configured-array) at 16 kHz, both have 16 direct paths among 24 pairs. At first order the generic pickup has a path for every pair. With wider spacing, speakers 1 and 2 each have no path to microphones 3 and 4. Second order adds 2, 1, 1 and 2 paths to these four pairs in speaker-major order. A silent first-order channel therefore depends on the modeling choices. This simulation checks sensitivity to position. The drawings provide no acoustic measurement, trim validation or independent volume reference.
+
+### GM U/X van glass projections
+
+GM's [2006 U/X Crossover Sport Van manual, printed p. 6](https://www.gmupfitter.com/wp-content/uploads/2021/05/2006_LD_UXCrossoverSportVan.pdf#page=8) shows the X88 van labeled 122″ in drawing ANB01673b, “Glass Area – U/X12200”. The [model chart on printed p. 1](https://www.gmupfitter.com/wp-content/uploads/2021/05/2006_LD_UXCrossoverSportVan.pdf#page=3) identifies X88 as Chevrolet. Read the front and rear views at the bottom of the sheet. Divide the metric dimensions by 1,000 to obtain the Y and Z spans in meters. Bracketed values are inches.
+
+**The drawing gives a rear pane 0.0665 m taller than the windshield.** In the [MPV preset](../../configs/vehicles/mpv_3row.json) both panes span the full sill width. Both rise from the sill at 55% of cabin height to the same roof height, giving a vertical span of 0.45 × 1.42 − 0.07 = 0.569 m. Changing the glass angles or adding pillar trim leaves this shared height unchanged.
+
+Run `--glazing` to check the projected spans against the occupied mesh at 343 m/s with seed 19. The script takes the Y and Z ranges of the glass vertices. The rear pane shares the `glass_side_rear` tag with the side windows. Its inward normal points toward the front and lies in the XZ plane.
+
+```text
+Both preset panes project to 1.6 × 0.569 m (Y × Z).
+A-pillar depth 0.0305 m falls below the 0.0603873 m minimum.
+Rear pillar depth 0.0817 m gives rear glass 1.4366 × 0.569 m.
+```
+
+Each width trial uses half the excess sill width per side. The [front cut](../adr/0009-windshield-trim.md) would violate the minimum feature size of 343 / (4 × 1420) m. Building the [rear cut](../adr/0010-rear-glass-trim.md) alone matches the drawn width and leaves the rear pane 0.053 m taller. These are orthographic spans. The drawing supplies no measurement uncertainty and cannot establish exposed acoustic area, enclosed air volume or the identity of the McVAMPIRE vehicle.
 
 ### In-Car McVAMPIRE channel mapping
 

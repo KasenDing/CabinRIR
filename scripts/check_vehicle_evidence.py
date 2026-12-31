@@ -1,11 +1,15 @@
 """Regenerate the tables in docs/context/VEHICLE_CHECKS.md without external data."""
 
 import argparse
+from dataclasses import replace
 from pathlib import Path
 
-from cabinrir.geometry import load_cabin_spec
+from cabinrir.geometry import CabinSpec, load_cabin_spec
 
 VEHICLES = Path(__file__).resolve().parents[1] / "configs/vehicles"
+# GM U/X drawing ANB01673b, front and rear views, projected Y and Z spans in meters.
+WINDSHIELD_M = (1.5390, 0.4495)
+REAR_GLASS_M = (1.4366, 0.5160)
 
 
 def _channels(layout: str | tuple) -> int:
@@ -22,8 +26,19 @@ def compare(label: str, model: float, reference: float | None) -> str:
     return f"| {label} | {model:g} | {reference:g} | {abs(delta):g} | {delta / reference:+.2%} |"
 
 
+def _mpv_glass(spec: CabinSpec) -> tuple[float, float]:
+    """Both panes on the preset span the full sill and meet the roof at the same height."""
+    layout = spec.interior
+    if layout is None or layout.a_pillar_depth is not None or layout.rear_pillar_depth is not None:
+        raise ValueError(
+            "the MPV comparison requires an interior without front or rear pillar trim"
+        )
+    env = spec.envelope
+    return env.cabin_width_shoulder, env.cabin_height - env.roof_arch_height - env.sill_height
+
+
 def published_dimensions() -> str:
-    """Nominal shoulder room, row spacing and channel counts. Sources are listed with the tables."""
+    """Nominal dimensions and channel counts. Sources are listed with the tables."""
     suv = load_cabin_spec(VEHICLES / "suv.json")
     mpv = load_cabin_spec(VEHICLES / "mpv_3row.json")
     pickup = load_cabin_spec(VEHICLES / "pickup.json").interior
@@ -38,6 +53,7 @@ def published_dimensions() -> str:
     if layout is None or devices is None:
         raise ValueError("the MPV comparison requires an interior and transducers")
     width = suv.envelope.cabin_width_shoulder
+    glass_y, glass_z = _mpv_glass(mpv)
     rows = [
         "| Quantity | Preset | Published | Absolute difference | Relative difference |",
         "| --- | ---: | ---: | ---: | ---: |",
@@ -46,12 +62,61 @@ def published_dimensions() -> str:
         compare("Pickup vs GM crew cab longitudinal H-point spacing (m)", pitch, crew_pitch),
         compare("Pickup vs GM front outboard span (m)", front[-1] - front[0], crew_span),
         compare("Pickup vs GM rear outboard span (m)", rear[-1] - rear[0], crew_span),
+        compare("MPV vs GM U/X windshield Y span (m)", glass_y, WINDSHIELD_M[0]),
+        compare("MPV vs GM U/X windshield Z span (m)", glass_z, WINDSHIELD_M[1]),
+        compare("MPV vs GM U/X rear glass Y span (m)", glass_y, REAR_GLASS_M[0]),
+        compare("MPV vs GM U/X rear glass Z span (m)", glass_z, REAR_GLASS_M[1]),
         compare("MPV rows", layout.num_rows, 3),
         compare("MPV seats", sum(layout.row_sizes), 8),
         compare("MPV built-in speaker channels", _channels(devices.speaker_layout), 6),
         compare("MPV microphone channels", _channels(devices.mic_array_layout), 14),
     ]
     return "\n".join(rows)
+
+
+def _mesh_glass(spec: CabinSpec) -> tuple[tuple[float, float], tuple[float, float]]:
+    """Measure front and rear Y/Z projections independently from the occupied mesh."""
+    import numpy as np
+
+    from cabinrir.geometry.interior import build_cabin
+
+    shell = build_cabin(spec, occupants=True, seed=19)
+    tags = np.asarray(shell.tags)
+    nx, ny, _ = shell.mesh.face_normals.T
+    # The rear pane shares a tag with the side windows. Its inward normal lies in XZ.
+    rear = (tags == "glass_side_rear") & (nx < 0) & (abs(ny) < 1e-9)
+
+    def spans(mask: np.ndarray) -> tuple[float, float]:
+        vertices = shell.mesh.triangles[mask].reshape(-1, 3)
+        _, y, z = np.ptp(vertices, axis=0)
+        return float(y), float(z)
+
+    return spans(tags == "glass_windshield"), spans(rear)
+
+
+def check_glazing() -> str:
+    """Test each width separately, leaving the rest of the occupied MPV fixed."""
+    import numpy as np
+
+    spec = load_cabin_spec(VEHICLES / "mpv_3row.json")
+    y, z = _mpv_glass(spec)
+    if not np.allclose(_mesh_glass(spec), [(y, z), (y, z)], rtol=0, atol=1e-9):
+        raise ValueError("MPV glass projections disagree with the preset geometry")
+    front = (y - WINDSHIELD_M[0]) / 2
+    rear = (y - REAR_GLASS_M[0]) / 2
+    floor = spec.minimum_feature_size_m()
+    if not 0 < front < floor:
+        raise ValueError("expected the A-pillar depth to fall below the minimum feature size")
+    assert spec.interior is not None
+    trimmed = replace(spec, interior=replace(spec.interior, rear_pillar_depth=rear))
+    panes = _mesh_glass(trimmed)
+    if not np.allclose(panes, [(y, z), (REAR_GLASS_M[0], z)], rtol=0, atol=1e-9):
+        raise ValueError("rear pillar trim missed the target width or changed another span")
+    return (
+        f"Both preset panes project to {y:g} × {z:g} m (Y × Z).\n"
+        f"A-pillar depth {front:g} m falls below the {floor:g} m minimum.\n"
+        f"Rear pillar depth {rear:g} m gives rear glass {panes[1][0]:g} × {panes[1][1]:g} m."
+    )
 
 
 def synthetic_volumes() -> str:
@@ -79,14 +144,19 @@ def synthetic_volumes() -> str:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
+        "--glazing", action="store_true", help="check MPV glass projections with the geometry extra"
+    )
+    parser.add_argument(
         "--volumes",
         action="store_true",
         help="also build synthetic cavities with the geometry extra",
     )
     args = parser.parse_args()
     print(published_dimensions())
-    if args.volumes:
-        try:
+    try:
+        if args.glazing:
+            print("\n" + check_glazing())
+        if args.volumes:
             print("\n" + synthetic_volumes())
-        except ImportError as exc:
-            parser.error(f'{exc}. Install with python -m pip install -e ".[geometry]"')
+    except ImportError as exc:
+        parser.error(f'{exc}. Install with python -m pip install -e ".[geometry]"')
