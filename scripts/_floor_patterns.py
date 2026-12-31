@@ -1,5 +1,6 @@
-"""Direct and rigid-image checks for one directional endpoint at a time."""
+"""Direct and rigid-image checks for one or two directional endpoints."""
 
+from itertools import product
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -10,6 +11,22 @@ from _rigid_box import check_floor
 
 from cabinrir.solvers import _pffdtd_cpu as cpu
 from cabinrir.solvers.wave_gradient import Endpoint, _centered_gradient, _probes
+
+
+def _spectra(
+    t: np.ndarray, drive: np.ndarray, records: np.ndarray, r: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Normalize all probes by the same center monopole, preserving spatial differences."""
+    f = free.FREQUENCIES
+    kernel = np.exp(-2j * np.pi * np.outer(t, f))
+    k = 2 * np.pi * f / cpu.C0
+    spectrum = drive @ kernel
+    reference = spectrum * np.exp(-1j * np.outer(r, k)) / (4 * np.pi * r[:, None])
+    tail = t > free.DURATION - 0.00035
+    if not tail.any() or np.any(drive[tail]) or not np.all(abs(spectrum) > 0.19):
+        raise ValueError("invalid support or weak drive")
+    reference = reference.reshape(len(r), *([1] * (records.ndim - 2)), -1)
+    return records @ kernel / reference, records[..., tail] @ kernel[tail] / reference
 
 
 def compare(
@@ -24,21 +41,13 @@ def compare(
     from cabinrir.rendering.wave_patterns import _first_order
 
     f = free.FREQUENCIES
+    k = 2 * np.pi * f / cpu.C0
     r = np.linalg.norm(vectors, axis=1)
     if records.shape != (len(r), 7, len(t)) or not (h > 0 and np.all(r > h)):
         raise ValueError("expected seven probes per path beyond one grid step")
     if not len(r) or abs(vectors[0, 2]) != r[0]:
         raise ValueError("expected an axial first path for the rear cardioid")
-    # Normalize all seven spectra by the SAME center monopole, preserving spatial differences.
-    kernel = np.exp(-2j * np.pi * np.outer(t, f))
-    k = 2 * np.pi * f / cpu.C0
-    spectrum = drive @ kernel
-    reference = spectrum * np.exp(-1j * np.outer(r, k)) / (4 * np.pi * r[:, None])
-    tail = t > free.DURATION - 0.00035
-    if not tail.any() or np.any(drive[tail]) or not np.all(abs(spectrum) > 0.19):
-        raise ValueError("invalid support or weak drive")
-    values = records @ kernel / reference[:, None, :]
-    change = records[..., tail] @ kernel[tail] / reference[:, None, :]
+    values, change = _spectra(t, drive, records, r)
     # The cardioid change is bounded by the larger change of its two components.
     sensitivity = max(abs(change[:, 0]).max(), abs(_centered_gradient(change, h)[:, 2] / k).max())
 
@@ -62,15 +71,76 @@ def compare(
     return maxima, float(rear), float(sensitivity)
 
 
+def compare_pair(
+    t: np.ndarray,
+    drive: np.ndarray,
+    records: np.ndarray,
+    source: np.ndarray,
+    receivers: np.ndarray,
+    h: float,
+    *,
+    floor: bool,
+) -> tuple[float, float, float]:
+    """Peak paired dipole and cardioid errors, then the largest tail contribution."""
+    from cabinrir.rendering.wave_patterns import _first_order_pair
+    from cabinrir.solvers.wave_gradient import _paired_gradients
+
+    mirror = np.array([1, 1, -1 if floor else 1])
+    vectors = receivers - source * mirror
+    r = np.linalg.norm(vectors, axis=1)
+    if records.shape != (len(r), 7, 7, len(t)) or not (h > 0 and np.all(r > 2 * h)):
+        raise ValueError("expected two seven-point stencils per path beyond two grid steps")
+    # Stack the full record and the removed tail along the source axis.
+    values = np.stack(_spectra(t, drive, records, r))
+    gradients = _paired_gradients(values, h)
+    f = free.FREQUENCIES
+    n = vectors / r[:, None]
+    x = cpu.C0 / (2j * np.pi * np.outer(r, f))
+    axes = np.vstack((np.eye(3), -np.eye(3)))
+    maxima = np.zeros(3)
+    for qs, qr in product(axes, repeat=2):
+        # Differentiate the image Green function. Reflect the source axis as well
+        # as its position. The transverse term survives even if a and b vanish.
+        a = (n @ (qs * mirror))[:, None]
+        b = (n @ qr)[:, None]
+        mixed = ((qs * mirror) @ qr) * x * (1 + x) - a * b * (1 + 3 * x + 3 * x**2)
+        for i, alpha in enumerate((0.0, 0.5)):
+            actual, tail = _first_order_pair(
+                values[:, :, 0, 0],
+                *gradients,
+                f,
+                np.tile(qs, (2, 1)),
+                np.tile(qr, (len(r), 1)),
+                alpha,
+                alpha,
+            )
+            expected = mixed if alpha == 0 else (1 + (a - b) * (1 + x) + mixed) / 4
+            maxima[i] = np.maximum(maxima[i], abs(actual - expected).max())
+            maxima[2] = np.maximum(maxima[2], abs(tail).max())
+    # On the 90 mm path, differencing exact pressures at 8 PPW already
+    # gives a 1.35 dipole error in units of the omnidirectional pressure.
+    if not (maxima[0] < 1.5 and maxima[1] < 0.4 and maxima[2] < 0.005):
+        raise ValueError(f"paired pattern outside reference envelope {maxima=}")
+    return tuple(maxima)
+
+
 def pattern_report(
-    room: Any, grid: Any, scene: Any, ppw: int, t: np.ndarray, drive: np.ndarray
+    room: Any,
+    grid: Any,
+    scene: Any,
+    ppw: int,
+    t: np.ndarray,
+    drive: np.ndarray,
+    *,
+    paired: bool = False,
 ) -> str:
-    """One forward and two reciprocal drives, each repeated with and without the floor."""
+    """Repeat the same physical drives with and without the floor."""
     from fdtd.sim_mats import SimMats
 
     s, r = room.Sxyz, room.Rxyz
     batches = []
-    for source, targets in [(s[0], r), (r[0], s), (r[1], s)]:
+    drives = [(p, r) for p in _probes(s, grid.h)] if paired else [(s[0], r), (r[0], s), (r[1], s)]
+    for source, targets in drives:
         points = _probes(targets, grid.h)
         n = len(points)
         monitors = np.vstack([points, points * [1, 1, -1]])
@@ -99,6 +169,13 @@ def pattern_report(
         raise ValueError("invalid rigid image or shadow response")
 
     rows = []
+    if paired:
+        for name, traces in (("Direct", air), ("Floor", reflected)):
+            records = traces.reshape(7, len(r), 7, len(t)).swapaxes(0, 1)
+            d, c, tail = compare_pair(t, drive, records, s[0], r, grid.h, floor=name == "Floor")
+            rows.append(f"| {ppw} | {name} | {d:.6f} | {c:.6f} | {tail:.2e} |")
+        return "\n".join(rows)
+
     for endpoint, pair in (("receiver", slice(2)), ("source", slice(2, 4))):
         direct = r - s if endpoint == "source" else s - r
         # Direct bearings reverse. Both endpoints see their opposite image below the floor.

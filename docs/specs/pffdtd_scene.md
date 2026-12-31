@@ -244,7 +244,7 @@ print(result.time_step_s, result.energy_fraction)  # one energy ratio per excita
 
 - `direction="auto"` excites the smaller set of points, choosing the sources on ties. Select `"forward"` to drive each source or `"reciprocal"` to drive each receiver. Each excitation records all points on the opposite side. Samples always have axes **physical source, physical receiver, time**, including square arrays. Energy ratios are in excitation order. The adapter does not apply device orientation or directivity.
 - The grid and burst use the [reference settings](#what-the-experiment-checks). Select `ppw=8`, `10` or `12` and `fcc=False` (Cartesian) or `True`. The adapter rechecks the shell at 343.2 m/s and fits only the exposed surfaces on that clock over 200–2000 Hz. It runs in temporary directories and leaves the parent working directory and Python path unchanged.
-- Set `all_angles=True` in `simulate_burst`, `simulate_wave_band` or `simulate_wave_gradient` to [check local plane-wave reflection at all incidence cosines](pffdtd_boundary.md#check-oblique-incidence) against the 0.02 budget before starting the worker. The default and the hybrid renderer retain the normal-incidence check. Inspect `boundary_fits` on the wave-band response for the actual coefficients and acceptance scope.
+- Set `all_angles=True` in `simulate_burst`, `simulate_wave_band`, `simulate_wave_gradient` or `simulate_wave_gradient_pair` to [check local plane-wave reflection at all incidence cosines](pffdtd_boundary.md#check-oblique-incidence) against the 0.02 budget before starting the worker. The default and the hybrid renderer retain the normal-incidence check. Inspect `boundary_fits` on the wave-band response for the actual coefficients and acceptance scope.
 - Each point must be farther from the mesh than (√3 + 1) *h* on Cartesian or (2√3 + √2) *h* on FCC. A source and receiver may not share a nonzero interpolation node. The worker checks for nonzero exterior boundary values in the final two states in addition to checking global energy. This can detect some leaks. It cannot prove closure.
 - Each trace begins at time zero, with native sample period `time_step_s` in seconds. It includes a 6 ms drive and stops after approximately 26 ms. The amplitude follows the solver's scalar source convention. Do not label this burst an impulse response, use it as calibrated pressure in Pa or pass it to the full-band crossover.
 
@@ -333,6 +333,41 @@ Each column gives a separate maximum over paths and frequencies, normalized by t
 | 12 | 0.065562 | 0.036055 | 0.000401 | 3.77e-09 |
 
 The second command repeats the three-source example on an occupied hatchback with seed 19. At 8 PPW it makes three forward drives and seven reciprocal drives. For each physical pair, divide the L2 norm of the difference by the forward norm over time, combining XYZ for the gradient. Over all three pairs and all three clocks the largest relative errors were below 1.08 × 10⁻¹⁴ for center pressure and 2.03 × 10⁻¹⁴ for the gradient. The largest final energy fraction was 4.46 × 10⁻⁵. These results check symmetry and energy on one grid. Only the free-space experiment above measures spatial accuracy against an analytical gradient.
+
+### Record gradients at both endpoints
+
+For [two directional devices](rendering.md#rotate-the-source-and-microphone-together), use the same occupied hatchback and trial as above. This example keeps the three interior sources and one microphone. Use the positions as given to leave room for **all** offsets. At 12 PPW the preset door sources clear the walls by 50 mm but their outward probes leave only 35.7 mm, below the required 39.07 mm.
+
+```python
+from cabinrir.solvers.wave_gradient import simulate_wave_gradient_pair
+
+pair = simulate_wave_gradient_pair(
+    shell,
+    spec=spec,
+    profile=load_material_profile("configs/materials/illustrative_cabin.json"),
+    source_positions=[[0.81, -0.05, 0.77], [0.855, 0.05, 0.80], [0.95, -0.03, 0.81]],
+    receiver_positions=[[1.24, 0.045, 0.86]],
+    python_executable=trial / "env/bin/python",
+    pffdtd_root=trial / "pffdtd",
+    ppw=8,
+)
+assert pair.pressure.direction == "reciprocal"
+assert pair.pressure.energy_fraction.shape == (7,)
+assert pair.native_mixed_gradient.shape[:-1] == (3, 1, 3, 3)
+```
+
+The [paired capture](../adr/0018-paired-wave-gradients.md) costs seven drives here, compared with three for a directional microphone alone. Each drive records all 21 probes on the opposite side. Reversing excitation leaves the physical source index first. All traces share the native clock and the center pressure retains the boundary fits and per-drive diagnostics.
+
+| Field | Axes | Units relative to the scalar response |
+| --- | --- | --- |
+| `pressure.native_samples` | source, receiver, time | 1 |
+| `native_source_gradient` | source, receiver, source XYZ, time | m⁻¹ |
+| `native_receiver_gradient` | source, receiver, receiver XYZ, time | m⁻¹ |
+| `native_mixed_gradient` | source, receiver, source XYZ, receiver XYZ, time | m⁻² |
+
+For each mixed component, move both points. Take the four pressure traces at offsets (++), (+−), (−+) and (−−) along the selected source and receiver axes. Combine with signs +, −, −, + and divide by 4*h*². The [offline test](../../tests/test_pffdtd_adapter.py) uses nine distinct coefficients so exchanging the axes changes the result.
+
+Run `CABINRIR_PFFDTD_TRIAL="$trial" python -m pytest -qs tests/test_pffdtd_external.py -k wave_gradient_pair` to repeat the first pair with seven drives in each direction. At 8 PPW and seed 19, the largest final energy fraction was 4.61 × 10⁻⁵ or less. The relative L₂ difference between excitation orders was 7.30 × 10⁻¹⁵ or less across the nine native mixed traces. With axes +X at the source and −Y at the microphone, the largest relative complex spectrum difference over both output rates was below 6.80 × 10⁻¹⁵ for dipoles and 1.42 × 10⁻¹⁵ for cardioids. These checks test reciprocity. See the [isolated near-field comparison](rendering.md#check-the-paired-near-field) for spatial error.
 
 ### Reproduce the physical checks
 

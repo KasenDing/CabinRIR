@@ -9,7 +9,7 @@ from .early_tensor import early_rir_tensor
 from .hybrid_tensor import hybrid_rir_tensor
 from .linear import render_microphones
 from .sofa import SofaDirectivity, load_sofa_directivity
-from .wave_patterns import WavePatternResponse, first_order_wave
+from .wave_patterns import WavePatternResponse, first_order_wave, first_order_wave_pair
 
 __all__ = [
     "DirectPath",
@@ -26,6 +26,7 @@ __all__ = [
     "early_response",
     "early_rir_tensor",
     "first_order_wave",
+    "first_order_wave_pair",
     "hybrid_rir_tensor",
     "load_sofa_directivity",
     "render_microphones",

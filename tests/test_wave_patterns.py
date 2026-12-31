@@ -1,4 +1,4 @@
-"""Directional wave spectra at one physical endpoint, without an external engine."""
+"""Directional wave spectra at one or both endpoints, without an external engine."""
 
 from dataclasses import replace
 
@@ -10,11 +10,11 @@ pytest.importorskip("h5py")
 import numpy as np
 
 from cabinrir.geometry import DeviceSpec
-from cabinrir.rendering import device_axis, first_order_wave
+from cabinrir.rendering import device_axis, first_order_wave, first_order_wave_pair
 from cabinrir.rendering.wave_patterns import _first_order
 from cabinrir.solvers._wave_signal import drive
 from cabinrir.solvers.pffdtd_adapter import WaveBandResponse
-from cabinrir.solvers.wave_gradient import WaveGradientResponse
+from cabinrir.solvers.wave_gradient import WaveGradientPair, WaveGradientResponse
 
 
 @pytest.fixture
@@ -87,3 +87,64 @@ def test_pattern_inputs(field: WaveGradientResponse) -> None:
     field.native_gradient[0, 0, 1, 0] = np.inf
     with pytest.raises(ValueError, match="finite"):
         first_order_wave(field, axes)
+
+
+@pytest.fixture
+def pair(field: WaveGradientResponse) -> WaveGradientPair:
+    p = field.pressure.native_samples
+    receiver = p[:, :, None, :] * np.array([-1.0, 0.0, 2.0])[:, None]
+    mixed = p[:, :, None, None, :] * np.arange(1, 10).reshape(3, 3, 1)
+    return WaveGradientPair(field.pressure, field.native_gradient, receiver, mixed, field.step_m)
+
+
+@pytest.mark.parametrize("rate", [16000, 48000])
+def test_rotate_both_endpoints(pair: WaveGradientPair, rate: int) -> None:
+    source = np.array([[1, 0, 0], [0, 0.6, -0.8]])
+    receiver = np.eye(3)
+    result = first_order_wave_pair(
+        pair, source, receiver, source_alpha=0.25, receiver_alpha=0.75, sample_rate_hz=rate
+    )
+    f = np.arange(400, 1801, 12.5)
+    np.testing.assert_allclose(result.frequencies_hz, f, rtol=1e-14)
+    assert result.transfer.shape == (2, 3, 113) and result.latency_s == 0.015
+    ik = 2j * np.pi * f / 343.2
+    pressure = np.fft.rfft(pair.pressure.at_rate(rate))[..., 32:145]
+    gs = np.array([2, -5])[:, None, None]
+    gr = np.array([-1, 0, 2])[:, None]
+    cross = np.array([[1, 2, 3], [-3.2, -3.4, -3.6]])[..., None]
+    expected = pressure * (3 + (9 * gs + gr) / ik + 3 * cross / ik**2) / 16
+    np.testing.assert_allclose(result.transfer, expected, atol=1e-13)
+
+    # Opposite cardioids at one end sum to a single directional endpoint.
+    front = first_order_wave_pair(pair, source, receiver, sample_rate_hz=rate).transfer
+    for endpoint, axes, gradient, opposite in (
+        ("source", source, pair.native_source_gradient, (source, -receiver)),
+        ("receiver", receiver, pair.native_receiver_gradient, (-source, receiver)),
+    ):
+        single = WaveGradientResponse(pair.pressure, gradient, endpoint, pair.step_m)
+        reference = first_order_wave(single, axes, sample_rate_hz=rate).transfer
+        back = first_order_wave_pair(pair, *opposite, sample_rate_hz=rate).transfer
+        np.testing.assert_allclose(front + back, reference, atol=1e-13)
+    omni = first_order_wave_pair(
+        pair, source, receiver, source_alpha=1, receiver_alpha=1, sample_rate_hz=rate
+    )
+    np.testing.assert_array_equal(omni.transfer, pressure)
+
+
+def test_pair_inputs(field: WaveGradientResponse, pair: WaveGradientPair) -> None:
+    s, r = np.eye(3)[:2], np.eye(3)
+    with pytest.raises(ValueError, match="mixed"):
+        first_order_wave_pair(field, s, r)
+    for bad_s, bad_r in ((r, s), (s * 2, r), (s, r * np.nan)):
+        with pytest.raises(ValueError):
+            first_order_wave_pair(pair, bad_s, bad_r)
+    for bad in (dict(source_alpha=True), dict(receiver_alpha=1.1), dict(sample_rate_hz=44100)):
+        with pytest.raises(ValueError):
+            first_order_wave_pair(pair, s, r, **bad)
+    with pytest.raises(ValueError, match="matching"):
+        first_order_wave_pair(
+            replace(pair, native_mixed_gradient=pair.native_source_gradient), s, r
+        )
+    pair.native_mixed_gradient[0, 0, 1, 2, 0] = np.inf
+    with pytest.raises(ValueError, match="finite"):
+        first_order_wave_pair(pair, s, r)

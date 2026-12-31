@@ -20,7 +20,7 @@ from cabinrir.geometry.shell import build_shell
 from cabinrir.materials import load_material_profile
 from cabinrir.solvers import _wave_signal as wave
 from cabinrir.solvers.pffdtd_adapter import simulate_burst, simulate_wave_band
-from cabinrir.solvers.wave_gradient import simulate_wave_gradient
+from cabinrir.solvers.wave_gradient import simulate_wave_gradient, simulate_wave_gradient_pair
 
 ROOT = Path(__file__).resolve().parents[1]
 TRIAL = Path(os.environ["CABINRIR_PFFDTD_TRIAL"])
@@ -205,6 +205,48 @@ def test_wave_gradient_reciprocity() -> None:
     for batch in (forward, reverse):
         print(batch.pressure.direction, batch.pressure.energy_fraction.max())
     assert np.all(np.array(errors + gradients) < 0.01)
+
+
+def test_wave_gradient_pair_reciprocity() -> None:
+    from cabinrir.rendering import first_order_wave_pair
+
+    spec = load_cabin_spec(ROOT / "configs/vehicles/hatchback.json")
+    shell = build_cabin(spec, occupants=True, seed=19, c0=343.2)
+    settings = dict(
+        spec=spec,
+        source_positions=[[0.81, -0.05, 0.77]],
+        receiver_positions=[[1.24, 0.045, 0.86]],
+        **SETTINGS,
+    )
+    forward = simulate_wave_gradient_pair(shell, **settings)
+    reverse = simulate_wave_gradient_pair(shell, direction="reciprocal", **settings)
+    assert forward.pressure.direction == "forward" and reverse.pressure.direction == "reciprocal"
+    for field in (forward, reverse):
+        assert field.pressure.energy_fraction.shape == (7,)
+        print(field.pressure.direction, field.pressure.energy_fraction.max())
+
+    def relative(a: np.ndarray, b: np.ndarray) -> float:
+        return float(np.linalg.norm(a - b) / np.linalg.norm(a))
+
+    errors = [relative(forward.native_mixed_gradient, reverse.native_mixed_gradient)]
+    for rate in (16000, 48000):
+        for alpha in (0.0, 0.5):
+            x, y = (
+                first_order_wave_pair(
+                    field,
+                    [[1, 0, 0]],
+                    [[0, -1, 0]],
+                    source_alpha=alpha,
+                    receiver_alpha=alpha,
+                    sample_rate_hz=rate,
+                ).transfer
+                for field in (forward, reverse)
+            )
+            errors.append(relative(x, y))
+    print(
+        "Relative errors for mixed derivatives, then dipoles and cardioids at 16 and 48 kHz", errors
+    )
+    assert np.all(np.array(errors) < 0.01)
 
 
 def test_all_angles_on_leather_seats() -> None:

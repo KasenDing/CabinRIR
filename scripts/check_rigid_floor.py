@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+from typing import Literal
 
 import check_free_field as free
 import numpy as np
@@ -104,7 +105,7 @@ def probe(
     resistive: bool = False,
     crossover: bool = False,
     shift: float = 0.0,
-    patterns: bool = False,
+    patterns: Literal["single", "paired"] | None = None,
 ) -> str:
     """Run air and box on the same grid, then reverse both interior paths."""
     from common.room_geo import RoomGeo
@@ -143,7 +144,7 @@ def probe(
     if patterns:
         from _floor_patterns import pattern_report
 
-        return pattern_report(room, grid, scene, ppw, t, x)
+        return pattern_report(room, grid, scene, ppw, t, x, paired=patterns == "paired")
 
     com = cpu.prepare_points(grid, scene, s, monitors, fcc=fcc)
     for field in ("in_ixyz", "out_ixyz", "in_alpha", "out_alpha"):
@@ -229,12 +230,23 @@ if __name__ == "__main__":
         action="store_true",
         help="shift the rigid Cartesian lattice vertically by ±h/4",
     )
-    parser.add_argument(
-        "--patterns", action="store_true", help="check Cartesian first-order patterns"
+    patterns = parser.add_mutually_exclusive_group()
+    patterns.add_argument(
+        "--patterns",
+        action="store_const",
+        const="single",
+        help="check Cartesian first-order patterns",
+    )
+    patterns.add_argument(
+        "--paired-patterns",
+        dest="patterns",
+        action="store_const",
+        const="paired",
+        help="check simultaneous first-order source and microphone patterns on Cartesian grids",
     )
     args = parser.parse_args()
     if args.patterns and (args.resistive or args.crossover or args.shift_floor_grid):
-        parser.error("--patterns requires the native rigid experiment")
+        parser.error("pattern checks require the native rigid experiment")
     if args.shift_floor_grid and (args.resistive or args.crossover):
         parser.error("--shift-floor-grid requires the native rigid experiment")
     if not __debug__:
@@ -242,7 +254,7 @@ if __name__ == "__main__":
     for resolution in sorted(set(args.ppw)):
         if args.patterns:
             with cpu.scratch_directory():
-                print(probe(resolution, False, patterns=True), flush=True)
+                print(probe(resolution, False, patterns=args.patterns), flush=True)
             continue
         if args.shift_floor_grid:
             for fraction in (-0.25, 0.25):
