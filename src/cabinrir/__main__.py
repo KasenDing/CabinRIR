@@ -527,6 +527,21 @@ def _check_materials(args: argparse.Namespace) -> None:
     print("Unknown bands are unchecked. Verify source conditions and mounting separately.")
 
 
+class _StoreOnce(argparse.Action):
+    """Reject a second value for a grid option whose default is None."""
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: object,
+        option_string: str | None = None,
+    ) -> None:
+        if getattr(namespace, self.dest, None) is not None:
+            raise argparse.ArgumentError(self, "specify this option only once")
+        setattr(namespace, self.dest, values)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m cabinrir")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -758,16 +773,18 @@ def main() -> None:
         )
         grid.add_argument(
             "--ray-rate",
+            action=_StoreOnce,
             type=int,
             choices=(16000, 48000),
-            help="Check native CPU ray centers at this sample rate in Hz",
+            help="Check native CPU ray centers at one sample rate in Hz (specify once)",
         )
     sample_grid.add_argument(
         "--design-band",
+        action=_StoreOnce,
         type=int,
         nargs=2,
         metavar=("LOW", "HIGH"),
-        help="Check each integer Hz of an early design interval including transitions",
+        help="Check each integer Hz of one early design interval including transitions (specify once)",
     )
     build = commands.add_parser("build-shell", help="Build and verify a cabin on CPU")
     build.add_argument("path", type=Path)
@@ -818,10 +835,11 @@ def main() -> None:
         )
         command.add_argument(
             "--design-band",
+            action=_StoreOnce,
             type=int,
             nargs=2,
             metavar=("LOW", "HIGH"),
-            help="Early frequency limits in Hz including filter transitions (default 200 7000)",
+            help="Early frequency limits in Hz including transitions (specify once, default 200 7000)",
         )
         command.add_argument(
             "--device-mic",
