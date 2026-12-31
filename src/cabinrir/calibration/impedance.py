@@ -77,6 +77,23 @@ def _unresolved_resonance(
     return None
 
 
+def _is_resistor(samples: NDArray[np.complex128], z0: float, resistance: float) -> bool:
+    """Distinguish arithmetic noise on a resistance from a resolved frequency response."""
+    eps = np.finfo(float).eps
+    deviation = np.abs(samples - resistance)
+    if np.all(deviation <= 8 * eps * resistance):
+        return True
+    # A lossless air path rotates R, but its removal can amplify roundoff
+    # in Z near a rigid or soft termination. Check the unit-scale reflection
+    # too. Require half the significant digits of Z to agree even if R
+    # rounds to ±1, where reflection alone cannot resolve resistance.
+    if np.any(deviation > np.sqrt(eps) * resistance):
+        return False
+    reflection = (samples - z0) / (samples + z0)
+    target = (resistance - z0) / (resistance + z0)
+    return bool(np.all(np.abs(reflection - target) <= 64 * eps))
+
+
 def _fit_training(
     f: NDArray[np.float64],
     samples: NDArray[np.complex128],
@@ -88,10 +105,9 @@ def _fit_training(
 ) -> PassiveImpedance:
     """Select a supported candidate without access to withheld rows or repeats."""
     band = (float(f[0]), float(f[-1]))
-    # Dividing two complex channels can leave roundoff on a pure resistor.
     # Keep the original observations for both error checks after model selection.
     resistance = float(samples[0].real)
-    if np.all(np.abs(samples - resistance) <= 8 * np.finfo(float).eps * resistance):
+    if _is_resistor(samples, z0, resistance):
         return PassiveImpedance(branches=((0.0, resistance, 0.0),), frequency_range_hz=band)
 
     # Two real constraints per observation, three unknowns per branch.

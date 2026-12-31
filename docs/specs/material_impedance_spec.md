@@ -357,6 +357,10 @@ Use `fit.model` on the measured assembly only. Keep the specimen ID, mounting, s
 
 For a worked example with six public spectra, see [complex impedance of porous layers in a tube](../context/TUBE_IMPEDANCE.md). Test for shared or derived data before counting a stack as an independent check of the constituent layers.
 
+**Check for a constant resistance first.** Removing front air can amplify roundoff in *Z* near a highly reflecting boundary. Compare all training rows to the real part of the first impedance. Use one resistor if the relative impedance differences stay within 8ε, where ε is float64 machine epsilon. For larger differences, require agreement within both √ε in relative impedance and 64ε in absolute normal reflection. The impedance guard matters when distinct loads give reflections that round to the same value near ±1.
+
+These are numerical checks only. The fit and validation budgets still apply to the original observations. A constant resistor cannot represent a complete `seat_leather` assembly. [Try the 75 mm front path](../../tests/test_fit_impedance_cli.py) with either paired channels or a tube transfer.
+
 ##### Check for missed resonances
 
 For each branch with mass *M* and stiffness *K* above zero, the peak of its admittance occurs at *ω*₀ = √(*K*/*M*). The half-power interval satisfies |*ωM* − *K*/*ω*| ≤ *R*. A single sample exactly at the center measures the peak resistance but cannot resolve the width. In the [two-panel test](../../tests/test_impedance_fit.py), panels with the same resistance and center frequency differ by less than 0.02 in complex reflection at all five sweep frequencies. Just 10 Hz above the shared 1500 Hz center, they differ by more than 0.5.
@@ -535,7 +539,9 @@ The first file alone determines the branches and band. The command checks every 
 
 After a successful primary fit, the command checks all repeats in command order. If any fail, it writes the primary digest, limit and every run's result to standard error and exits with status 2. Each comparable repeat includes its path, digest and both peaks. Invalid inputs get a diagnostic instead of a score. No profile is written. On success, the source stores every file digest and each pair of peaks without local paths.
 
-A different frequency grid or a numerically identical copy of **any** earlier sweep is rejected. Different numbers alone cannot establish independent acquisition. Compare [three runs at a fixed mounting](../context/TUBE_IMPEDANCE.md#can-one-acquisition-predict-two-repeats) with the [changed-backing control](../context/TUBE_IMPEDANCE.md#reject-a-changed-mounting-before-export).
+A different frequency grid or a numerically identical copy of **any** earlier sweep is rejected. For `--pressure-velocity` and `--tube-transfer-m`, the repeat fails if either the entire input ratio (*p/u* or *H*) or the entire face impedance matches a previous sweep within eight float64 epsilons relative to each repeat value. Other formats use exact equality of face impedances.
+
+**Recheck older repeats if both channels could share a gain change.** Before [#420](https://github.com/KasenDing/CabinRIR/issues/420), removing the front air path could make [copies appear distinct](../context/TUBE_IMPEDANCE.md#does-changing-the-drive-count-as-a-repeat). Different numbers alone cannot establish independent acquisition. Compare [three runs at a fixed mounting](../context/TUBE_IMPEDANCE.md#can-one-acquisition-predict-two-repeats) with the [changed-backing control](../context/TUBE_IMPEDANCE.md#reject-a-changed-mounting-before-export).
 
 #### Check a fit at oblique incidence
 
@@ -907,7 +913,7 @@ python -m cabinrir check-materials "$d/control.json" --response carpet \
 
 The second file differs by 2 Pa·s/m, giving a peak reflection error of 2/818 ≈ 0.002445. Replace `second.csv` with `late.csv` in the **comparison before fitting**. This delays velocity alone by one sample at 48 kHz. The apparent reflection is *j* tan(π*f*/48000). At 4 kHz its magnitude reaches 0.26795. The lower bound of 0.13397 rules out a shared response within 0.10. Check timing before changing the material.
 
-Changing the common drive can alter both channels without changing impedance. For paired inputs, the [repeat check](#check-a-second-measurement-before-export) rejects matching impedances within eight float64 epsilons relative to each repeat value. To avoid fitting spurious resonances, a training sweep within the same relative tolerance of its first resistance uses a single resistor across all input formats. The original observations still determine both fit and validation errors.
+Changing the common drive can alter both channels without changing their ratio. The [repeat check](#check-a-second-measurement-before-export) compares that ratio before any front air correction.
 
 ##### Read a two-microphone tube transfer
 

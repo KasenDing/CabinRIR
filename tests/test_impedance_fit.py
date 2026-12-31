@@ -8,7 +8,7 @@ pytest.importorskip("numpy")
 pytest.importorskip("scipy")
 import numpy as np
 
-from cabinrir.calibration.impedance import _unresolved_resonance, fit_impedance
+from cabinrir.calibration.impedance import _is_resistor, _unresolved_resonance, fit_impedance
 from cabinrir.materials import Air, LimpMembrane, MikiModel
 
 AIR = Air(c0=346, rho0=1.17)
@@ -73,6 +73,24 @@ def test_resistor_roundoff_does_not_hide_errors() -> None:
     z[3] = 375
     with pytest.raises(ValueError, match="fit reflection error"):
         fit_impedance(f, z, air=AIR, max_reflection_error=1e-18)
+
+
+def test_resistor_check_needs_agreement_in_both_impedance_and_reflection() -> None:
+    # Roundoff in a highly reflective load can exceed eight epsilons in Z.
+    f = F[:7]
+    resistance = 100 * AIR.z0
+    z = np.full(len(f), resistance, dtype=complex)
+    z[2] += 5e-13j * resistance
+    fit = fit_impedance(f, z, **KW)
+    assert fit.model.branches == ((0, resistance, 0),)
+    assert 0 < fit.fit_error < 1.5e-14
+    with pytest.raises(ValueError, match="fit reflection error"):
+        fit_impedance(f, z, air=AIR, max_reflection_error=1e-16)
+
+    # The same relative change in a matched load is resolved in reflection.
+    assert not _is_resistor(z / 100, AIR.z0, AIR.z0)
+    # Conversely, both reflections can round to +1 for distinct resistances.
+    assert not _is_resistor(np.array([1e25, 2e25], dtype=complex), AIR.z0, 1e25)
 
 
 def test_layer_held_out_residuals_match_independent_calculation() -> None:

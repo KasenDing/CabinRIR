@@ -597,3 +597,30 @@ PY
 ```
 
 </details>
+
+### Does changing the drive count as a repeat?
+
+**All 90 copies must be rejected.** Apply the same nonzero complex gain to both channels of each [Gaborit et al. transfer](#which-microphone-is-closest-to-the-sample). The ratio is unchanged in exact arithmetic. In float64 the small division errors can grow when converting the transfer to face impedance. On Linux with NumPy 2.5.5, checking only face impedance accepted 43 copies on fd8a3f9. The exact count can depend on rounding.
+
+To repeat the check, insert this block inside the loop above, after `errors.append(row)`. Keep the original file and write each control to a second path.
+
+```python
+        from cabinrir.materials._report import sweep_report
+
+        probe = SweepReference(air, "tube-transfer", front_air_m=d, tube_spacing_m=s)
+        other = Path(folder) / "copy.csv"
+        gain = 5 + 3j
+        copy = gain / (gain * (a[keep] + 1j * b[keep]))
+        for changed in (False, True):
+            if changed:
+                copy[400] *= 1 + 1e-9
+            np.savetxt(other, np.column_stack((f[keep], copy.real, copy.imag)), delimiter=",")
+            try:
+                sweep_report([csv, other], probe, None, all_angles=False)
+            except ValueError as exc:
+                assert not changed and "identical impedance" in str(exc)
+            else:
+                assert changed
+```
+
+The [repeat check](../specs/material_impedance_spec.md#check-a-second-measurement-before-export) rejected every copy and scored every control with one altered bin. Both sets reuse the original recordings. Only a separate acquisition at the same mounting can provide repeat evidence.

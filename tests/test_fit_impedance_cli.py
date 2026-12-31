@@ -298,6 +298,74 @@ def test_tube_transfer_comparison_fit_and_replay(
         )
 
 
+@pytest.mark.parametrize("tube", [False, True], ids=["pressure-velocity", "tube-transfer"])
+@pytest.mark.parametrize(
+    "tag, repeat, rejection",
+    [
+        ("headliner", None, None),
+        ("headliner", 25, "identical impedance"),
+        ("headliner", 26, None),
+        ("seat_leather", None, "seat_leather"),
+    ],
+    ids=["single", "same-drive-rescaled", "different-resistance", "leather"],
+)
+def test_resistor_after_front_air_correction(
+    tube: bool,
+    tag: str,
+    repeat: int | None,
+    rejection: str | None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    f = np.arange(500, 2001, 100)
+    k = 2 * np.pi * f / 340
+    z0 = 1.2 * 340
+
+    def sweep(name: str, resistance: int, gain: complex) -> str:
+        # The same drive scales both channels. Resistance is relative to Z0.
+        def pressure(x: float) -> np.ndarray:
+            return gain * (resistance * np.cos(k * x) + 1j * np.sin(k * x))
+
+        p = pressure(0.075)
+        if tube:
+            h = p / pressure(0.125)
+            columns = (f, h.real, h.imag)
+        else:
+            u = gain * ((np.cos(k * 0.075) + 1j * resistance * np.sin(k * 0.075)) / z0)
+            columns = (f, p.real, p.imag, u.real, u.imag)
+        path = tmp_path / name
+        np.savetxt(path, np.column_stack(columns), delimiter=",")
+        return str(path)
+
+    output = tmp_path / "new.json"
+    args = ["cabinrir", "fit-impedance", str(BASE), tag, sweep("first.csv", 25, 1)]
+    args += ["--source-id", "control", "--kind", "illustrative", "--reference", "Synthetic"]
+    args += ["--conditions", "Plane wave", "--air", "1.2", "340", "--max-reflection-error", "0.01"]
+    args += ["--output", str(output)]
+    if tube:
+        args += ["--tube-transfer-m", "0.05", "0.075"]
+    else:
+        args += ["--pressure-velocity", "--front-air-m", "0.075"]
+    if repeat is not None:
+        args += ["--repeat", sweep("repeat.csv", repeat, 5 + 3j)]
+    monkeypatch.setattr(sys, "argv", args)
+
+    if rejection:
+        with pytest.raises(SystemExit) as error:
+            main()
+        result = capsys.readouterr()
+        assert error.value.code == 2 and rejection in result.err
+        assert not result.out and not output.exists()
+    else:
+        main()
+        profile = load_material_profile(output)
+        model = profile.surfaces[tag].model
+        np.testing.assert_allclose(model.branches, [(0, 25 * z0, 0)], rtol=1e-12)
+        if repeat is not None:
+            assert "Repeat model peak" in profile.sources["control"].conditions
+
+
 def test_two_repeats_preserve_both_individual_reports(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -37,6 +37,24 @@ def _tube_impedance(air: Air, hz: float, spacing: float, h: complex) -> complex:
     return air.z0 * (1j * sin(ks) * h / (1 - cos(ks) * h))
 
 
+@dataclass(frozen=True, eq=False)
+class _Sweep:
+    grid: list[float]
+    impedance: NDArray[np.complex128]
+    digest: str
+    ratio: NDArray[np.complex128] | None
+
+    def duplicates(self, other: "_Sweep") -> bool:
+        if self.ratio is None or other.ratio is None:
+            return np.array_equal(self.impedance, other.impedance)
+        # A common gain preserves p/u or p_near/p_far. Propagating to a
+        # highly reflecting face can amplify roundoff in that ratio.
+        tol = 8 * np.finfo(float).eps
+        return np.allclose(self.ratio, other.ratio, rtol=tol, atol=0) or np.allclose(
+            self.impedance, other.impedance, rtol=tol, atol=0
+        )
+
+
 @dataclass(frozen=True)
 class SweepReference:
     """One measurement convention shared by the primary sweep and any repeat."""
@@ -82,7 +100,7 @@ class SweepReference:
         return units
 
     def parse_row(self, row: list[str]) -> tuple[float, complex]:
-        """Convert one observation to specific impedance at the reported plane."""
+        """Read the tube pressure ratio or specific impedance at the reported plane."""
         if self.sweep_format == "pressure-velocity":
             hz, pr, pi, ur, ui = map(float, row)
             if not all(map(isfinite, (pr, pi, ur, ui))):
@@ -104,7 +122,7 @@ class SweepReference:
         hz, real, imag = map(float, row)
         value = complex(real, imag)
         if self.tube_spacing_m is not None:
-            return hz, _tube_impedance(self.air, hz, self.tube_spacing_m, value)
+            return hz, value
         if self.sweep_format == "reflection":
             if not hypot(real, imag) < 1:
                 raise ValueError("expected finite pressure reflection with |R| < 1")
@@ -113,8 +131,48 @@ class SweepReference:
 
     def read(self, path: Path) -> tuple[list[float], NDArray[np.complex128], str]:
         """Return dimensional face impedance while fingerprinting the original bytes."""
+        run = self.read_sweep(path)
+        return run.grid, run.impedance, run.digest
+
+    def read_sweep(self, path: Path) -> _Sweep:
+        """Keep the observed channel ratios as well as the face impedance for repeat checks."""
+        columns = {
+            "reflection": "Hz, Re R, Im R",
+            "pressure-velocity": "Hz, Re p, Im p, Re u, Im u",
+            "tube-transfer": "Hz, Re H, Im H",
+        }.get(self.sweep_format, "Hz, Re Z, Im Z")
+        raw = path.read_bytes()
+        frequencies: list[float] = []
+        values: list[complex] = []
+        transfers: list[complex] = []
+        reader = csv.reader(StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
+        try:
+            for row in reader:
+                hz, z = self.parse_row(row)
+                if self.tube_spacing_m is not None:
+                    transfers.append(z)
+                    z = _tube_impedance(self.air, hz, self.tube_spacing_m, z)
+                if not isfinite(z.real) or not isfinite(z.imag) or z.real <= 0:
+                    raise ValueError("expected finite values and positive resistance")
+                if not isfinite(hz) or hz <= 0 or (frequencies and hz <= frequencies[-1]):
+                    raise ValueError("expected strictly increasing positive frequencies")
+                frequencies.append(hz)
+                values.append(z)
+        except (ValueError, csv.Error) as exc:
+            raise ValueError(f"{path} line {reader.line_num}: expected {columns} ({exc})") from exc
+        if not frequencies:
+            raise ValueError(f"{path}: empty impedance sweep")
+        z = np.asarray(values)
+        ratio = z if self.sweep_format == "pressure-velocity" else None
+        if transfers:
+            ratio = np.asarray(transfers)
+        face = self._face_impedance(path, frequencies, z)
+        return _Sweep(frequencies, face, sha256(raw).hexdigest(), ratio)
+
+    def _face_impedance(
+        self, path: Path, frequencies: list[float], z: NDArray[np.complex128]
+    ) -> NDArray[np.complex128]:
         z0 = self.air.z0
-        frequencies, z, digest = _read_csv(path, self)
         if self.front_air_m:
             # Propagate pressure and axial velocity toward the sample, exp(+jωt).
             # Using sine and cosine keeps quarter wavelengths regular.
@@ -131,52 +189,17 @@ class SweepReference:
                 raise ValueError(f"{path}: front air correction failed ({exc})") from exc
             if not np.all(np.isfinite(z) & (z.real > 0)):
                 raise ValueError(f"{path}: expected finite face impedance and positive resistance")
-        return frequencies, z, digest
+        return z
 
 
-def _read_csv(path: Path, plane: SweepReference) -> tuple[list[float], NDArray[np.complex128], str]:
-    columns = {
-        "reflection": "Hz, Re R, Im R",
-        "pressure-velocity": "Hz, Re p, Im p, Re u, Im u",
-        "tube-transfer": "Hz, Re H, Im H",
-    }.get(plane.sweep_format, "Hz, Re Z, Im Z")
-    raw = path.read_bytes()
-    frequencies: list[float] = []
-    values: list[complex] = []
-    reader = csv.reader(StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
-    try:
-        for row in reader:
-            hz, z = plane.parse_row(row)
-            if not isfinite(z.real) or not isfinite(z.imag) or z.real <= 0:
-                raise ValueError("expected finite values and positive resistance")
-            if not isfinite(hz) or hz <= 0 or (frequencies and hz <= frequencies[-1]):
-                raise ValueError("expected strictly increasing positive frequencies")
-            frequencies.append(hz)
-            values.append(z)
-    except (ValueError, csv.Error) as exc:
-        raise ValueError(f"{path} line {reader.line_num}: expected {columns} ({exc})") from exc
-    if not frequencies:
-        raise ValueError(f"{path}: empty impedance sweep")
-    return frequencies, np.asarray(values), sha256(raw).hexdigest()
-
-
-def _read_repeat(
-    path: Path, grid: list[float], seen: list[NDArray[np.complex128]], plane: SweepReference
-) -> tuple[NDArray[np.complex128], str]:
-    frequencies, repeat, digest = plane.read(path)
-    if frequencies != grid:
+def _read_repeat(path: Path, seen: list[_Sweep], plane: SweepReference) -> _Sweep:
+    repeat = plane.read_sweep(path)
+    if repeat.grid != seen[0].grid:
         raise ValueError(f"{path}: the repeat must use the same frequencies as the first sweep")
-
-    # A common complex gain leaves p/u and p_near/p_far unchanged up to roundoff.
-    def same(previous: NDArray[np.complex128]) -> bool:
-        if plane.sweep_format in ("pressure-velocity", "tube-transfer"):
-            return bool(np.allclose(previous, repeat, rtol=8 * np.finfo(float).eps, atol=0))
-        return np.array_equal(previous, repeat)
-
-    if any(same(previous) for previous in seen):
+    if any(previous.duplicates(repeat) for previous in seen):
         raise ValueError(f"{path}: identical impedance values cannot establish a repeat")
     seen.append(repeat)
-    return repeat, digest
+    return repeat
 
 
 def _peak(
@@ -211,17 +234,18 @@ def sweep_report(
         raise ValueError("expected at least two sweeps")
     if budget is not None:
         budget = _positive("--max-reflection-error", budget)
-    grid, first, digest = plane.read(paths[0])
+    first = plane.read_sweep(paths[0])
+    grid = first.grid
     runs = [first]
     scope = "All angles assuming local reaction" if all_angles else "Normal incidence"
     rows = [
         f"{scope} | {len(grid)} points | exp(+jωt) | Air {plane.air.rho0} kg/m³, {plane.air.c0} m/s",
         plane.describe(),
-        f"Sweep 1 | {paths[0]} | SHA-256 {digest}",
+        f"Sweep 1 | {paths[0]} | SHA-256 {first.digest}",
     ]
     for i, path in enumerate(paths[1:], 2):
-        _, digest = _read_repeat(path, grid, runs, plane)
-        rows.append(f"Sweep {i} | {path} | SHA-256 {digest}")
+        repeat = _read_repeat(path, runs, plane)
+        rows.append(f"Sweep {i} | {path} | SHA-256 {repeat.digest}")
 
     # Avoid ruling out equality due to roundoff in unit-scale pressure ratios.
     limit = float("inf") if budget is None else budget + 16 * np.finfo(float).eps
@@ -229,7 +253,7 @@ def sweep_report(
     for (i, a), (j, b) in combinations(enumerate(runs, 1), 2):
         try:
             with np.errstate(over="raise", divide="raise", invalid="raise"):
-                error, peak = _peak(grid, a, b, plane.air.z0, all_angles)
+                error, peak = _peak(grid, a.impedance, b.impedance, plane.air.z0, all_angles)
         except ArithmeticError as exc:
             raise ValueError(f"pair {i}-{j}: reflection comparison failed ({exc})") from exc
         # A common prediction within B of both readings implies |Ra - Rb| <= 2B.
@@ -241,7 +265,7 @@ def sweep_report(
     # Test triples at normal incidence even when a pair can peak off axis.
     if len(runs) >= 3:
         z0 = plane.air.z0
-        reflections = [(z - z0) / (z + z0) for z in runs]
+        reflections = [(run.impedance - z0) / (run.impedance + z0) for run in runs]
         triple = ""
         for i, j, k in combinations(range(len(runs)), 3):
             radii = covering_radius(reflections[i], reflections[j], reflections[k])
@@ -264,8 +288,7 @@ def sweep_report(
 
 def repeat_report(
     paths: list[Path],
-    grid: list[float],
-    first: NDArray[np.complex128],
+    first: _Sweep,
     model: PassiveImpedance,
     plane: SweepReference,
     budget: float,
@@ -274,6 +297,7 @@ def repeat_report(
 ) -> str:
     """Check every repeat against the same frozen model and primary sweep."""
     seen = [first]
+    grid = first.grid
 
     try:
         with np.errstate(over="raise", divide="raise", invalid="raise"):
@@ -282,15 +306,16 @@ def repeat_report(
         raise ValueError(f"primary reflection calculation failed ({exc})") from exc
 
     def compare(path: Path) -> tuple[bool, str]:
-        repeat, digest = _read_repeat(path, grid, seen, plane)
+        run = _read_repeat(path, seen, plane)
+        repeat = run.impedance
         try:
             with np.errstate(over="raise", divide="raise", invalid="raise"):
                 error, model_peak = _peak(grid, repeat, predicted, plane.air.z0, all_angles)
-                _, spread = _peak(grid, repeat, first, plane.air.z0, all_angles)
+                _, spread = _peak(grid, repeat, first.impedance, plane.air.z0, all_angles)
         except ArithmeticError as exc:
             raise ValueError(f"{path}: repeat comparison failed ({exc})") from exc
         between = f"Between sweeps peak |ΔR| {spread}."
-        fingerprint = f"Repeat CSV SHA-256 {digest}."
+        fingerprint = f"Repeat CSV SHA-256 {run.digest}."
         if error > budget:
             return (
                 False,
