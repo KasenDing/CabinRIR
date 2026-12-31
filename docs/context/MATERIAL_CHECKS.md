@@ -180,6 +180,27 @@ Read real and imaginary parts at the 1 kHz tick of the right-hand panels, red da
 
 These checks cannot isolate the effect of the 2 mm difference in nominal gap. A usable [complex sweep](../specs/material_impedance_spec.md#fit-a-complex-impedance-sweep) still needs a matched layer stack and termination, air properties, reference plane, reliable frequency range and repeatability. Neither source provides scattering measurements for these assemblies.
 
+## How much does installing carpet change the level?
+
+**The same carpet set lowered the driver's outer-ear level by 2.7 to 6.4 dB at 250–1250 Hz, depending on the other trim.** This is one vehicle and one receiver. The comparison changes an installed assembly, including a damping layer under the rear seat.
+
+[Branislav Ivanov and Teik Huat Ong (2007), Chalmers 2007:149](https://hdl.handle.net/20.500.12380/72498) used one Volvo S80 body with the accessory holes sealed, doors and trunk lid fitted. A floor-mounted loudspeaker facing the firewall played equalized white noise. Its cone accelerometer supplied the reference. The authors used 61 microphone positions and 14 acoustic trim configurations ([pp. 7–12](https://odr.chalmers.se/bitstreams/5d0aa4f7-04bd-4ce7-927c-5abc986756e2/download#page=16)). They reused the same parts, including four unglued carpet pieces. IP means instrument panel. Seats include both rows. The parcel shelf assembly also includes pillar trim and damping ([Appendix A.1](https://odr.chalmers.se/bitstreams/5d0aa4f7-04bd-4ce7-927c-5abc986756e2/download#page=54)).
+
+Run `python scripts/check_material_evidence.py` with the `materials` extra. For all four pairs differing only in carpets, subtract the **Actual** A-weighted level without carpets from that with carpets in [Table 3.5, p. 21](https://odr.chalmers.se/bitstreams/5d0aa4f7-04bd-4ce7-927c-5abc986756e2/download#page=30). The original Delta column gives the empty-body level minus each configuration’s level. The table below gives changes in dB. Rounding each original level to 0.1 dBA allows ±0.1 dB in a pair, enough to include zero for both +0.1 entries.
+
+| Other trim | 25–50 Hz | 50–250 Hz | 250–1250 Hz | Total | Recombined |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Empty | -0.4 | +0.1 | -2.7 | -2.1 | -2.090 |
+| IP | -0.7 | -3.3 | -4.7 | -4.1 | -4.124 |
+| Seats + shelf | -0.2 | -1.0 | -6.4 | -4.1 | -4.204 |
+| IP + seats + shelf | +0.1 | -1.7 | -3.8 | -3.0 | -2.952 |
+
+250–1250 Hz interaction +4.6 dB, rounding interval [+4.2, +5.0] dB.
+
+- **Arithmetic check.** The script uses levels relative to each pair’s carpet-off total. This shared offset cancels in the differences. Recombine each configuration's three band levels as 10 log₁₀(Σ 10^(*L* / 10)) before subtracting. Each sum agrees with its printed total within 0.1 dB. The difference of two sums can therefore differ from the Total column by up to 0.2 dB.
+- **Interaction.** Adding the IP changes the upper-band carpet effect by −2.0 dB in the empty body and +2.6 dB with seats and shelf. Subtracting those changes gives +4.6 dB. Allow ±0.05 dB for each of eight printed levels. This bounds rounding alone. The four pairs cannot establish measurement repeatability, a surface impedance or a distribution across vehicles.
+- **Separate mechanical test.** Hammer excitation covered six configurations. With IP, rear seats and shelf, adding carpets changed the 20–600 Hz level by −3.4 dB for Z excitation of the front suspension/chassis group and +0.6 dB for Z excitation of the rear group ([Table 3.9, p. 35](https://odr.chalmers.se/bitstreams/5d0aa4f7-04bd-4ce7-927c-5abc986756e2/download#page=44), Actual columns). That carpet-on configuration lacks an acoustic counterpart in Table 3.2. The excitation paths and frequency limits differ too.
+
 ## Assembled roof, doors and dashboard
 
 **The example misses the frequency dependence of the hard trim.** At 1 kHz it predicts about one third of the door absorption. At 2 kHz the two values nearly coincide. A constant resistance cannot reproduce both points.

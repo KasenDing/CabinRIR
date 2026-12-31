@@ -49,6 +49,37 @@ def test_cabin_trim_octaves_use_normal_incidence_and_full_bands() -> None:
         SCRIPT["cabin_trim_bands"](replace(profile, sources=sources))
 
 
+def test_carpet_changes_sum_band_powers_before_subtracting_totals() -> None:
+    change = SCRIPT["_carpet_level_change"]
+    # Only band three rises. Power changes from 10 + 10 + 10 to 10 + 10 + 100.
+    off = (10, 10, 10, 14.8)
+    on = (10, 10, 20, 20.8)
+    expected = np.array([0, 0, 10, 6, 10 * np.log10(4)])
+    np.testing.assert_allclose(change(off, on), expected)
+    np.testing.assert_allclose(change(on, off), -expected)
+    for offset in (-50, 4000):
+        np.testing.assert_allclose(
+            change(tuple(x + offset for x in off), tuple(x + offset for x in on)), expected
+        )
+    with pytest.raises(ValueError, match="printed total"):
+        change(off, (10, 10, 20, 21.0))
+    with pytest.raises(ValueError, match="finite band"):
+        change(off, (10, 10, np.nan, 20.8))
+
+
+def test_installed_carpet_pairing_and_rounding() -> None:
+    table = SCRIPT["installed_carpet_comparison"]()
+    assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
+    # On minus off in the upper band, from the four matched Actual columns.
+    effects = np.array([97.4 - 100.1, 89.7 - 94.4, 93.8 - 100.2, 89.8 - 93.6])
+    np.testing.assert_allclose(
+        [float(row.split("|")[4]) for row in table.splitlines()[2:6]], effects
+    )
+    interaction = effects @ [1, -1, -1, 1]
+    endpoints = [interaction + sum(errors) for errors in product((-0.05, 0.05), repeat=8)]
+    assert f"[{min(endpoints):+.1f}, {max(endpoints):+.1f}]" in table
+
+
 def test_assemblies_use_diffuse_absorption_over_third_octaves() -> None:
     profile = load_material_profile(SCRIPT["EXAMPLE"])
     table = SCRIPT["assembly_comparison"](profile)
