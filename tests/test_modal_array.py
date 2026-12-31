@@ -95,3 +95,27 @@ def test_only_score_complete_wave_layout(modal: ModuleType) -> None:
     assert result.count("unsupported points none") == 2
     assert "1.21 m, unsupported points M1, M2, M3, M4" in result
     assert "σmin" not in result
+
+
+def test_requested_prediction_requires_the_complete_layout(
+    modal: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import Mock
+
+    import _mode_prediction
+
+    predict = Mock(return_value="site errors")
+    monkeypatch.setattr(_mode_prediction, "prediction_report", predict)
+    fields = Mock()
+    fields.sample.return_value = np.vstack((S, R))
+    records = np.empty((8, 14, 2040)), np.empty((6, 14, 2040))
+    result = modal.sampling_report(16, fields, HZ, np.zeros((22, 3)), 2040, measurements=records)
+    assert result.count("site errors") == 1
+    predict.assert_called_once()
+    args = predict.call_args.args
+    np.testing.assert_array_equal(args[1], S)
+    np.testing.assert_array_equal(args[2], R)
+    assert args[3] is records[0] and args[4] is records[1]
+    fields.sample.return_value[8] = np.nan
+    modal.sampling_report(12, fields, HZ, np.zeros((22, 3)), 2040, measurements=records)
+    predict.assert_called_once()

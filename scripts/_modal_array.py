@@ -81,18 +81,31 @@ def report(
     return "\n".join(rows)
 
 
-def load_layout(archive: Path) -> tuple[np.ndarray, int, str]:
+def load_layout(archive: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray, str]:
     """Use the eight measured forward point sources, in seat order, relative to M1."""
     verify_archive(archive)
     with ZipFile(archive) as data:
-        mouths = [r for r in iter_responses(data) if r.mouth_angle_deg == 0]
+        records = [r for r in iter_responses(data) if r.mouth_angle_deg in (None, 0)]
+    mouths = [r for r in records if r.mouth_angle_deg == 0]
+    speakers = [r for r in records if r.mouth_angle_deg is None]
     mics = mouths[0].microphones_m
     points = np.vstack([*(r.source_m for r in mouths), mics])
-    return points, mouths[0].rirs.shape[1], f"Derived from In-Car McVAMPIRE V1.0 by {CREDIT}"
+    return (
+        points,
+        np.stack([r.rirs for r in mouths]),
+        np.stack([r.rirs for r in speakers]),
+        f"Derived from In-Car McVAMPIRE V1.0 by {CREDIT}",
+    )
 
 
 def sampling_report(
-    ppw: int, modes: ModeFields, hz: np.ndarray, points: np.ndarray, n_samples: int
+    ppw: int,
+    modes: ModeFields,
+    hz: np.ndarray,
+    points: np.ndarray,
+    n_samples: int,
+    *,
+    measurements: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> str:
     """Show missing stencils at every height. Score only the complete 1.21 m layout."""
     labels = [f"S{i + 1}" for i in range(8)] + [f"M{i + 1}" for i in range(14)]
@@ -106,4 +119,8 @@ def sampling_report(
         rows.append(f"- M1 at {z:.2f} m, unsupported points {', '.join(missing) or 'none'}")
         if z == 1.21 and not missing:
             rows.extend(["", report(hz, values[:8], values[8:], n_samples)])
+            if measurements is not None:
+                from _mode_prediction import prediction_report
+
+                rows.extend(["", prediction_report(hz, values[:8], values[8:], *measurements)])
     return "\n".join(rows)
