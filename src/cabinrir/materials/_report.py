@@ -24,11 +24,11 @@ class SweepReference:
     """One measurement convention shared by the primary sweep and any repeat."""
 
     air: Air
-    sweep_format: Literal["normalized", "reflection"] | None
+    sweep_format: Literal["normalized", "reflection", "pressure-velocity"] | None
     front_air_m: float = 0.0
 
     def __post_init__(self) -> None:
-        if self.sweep_format not in (None, "normalized", "reflection"):
+        if self.sweep_format not in (None, "normalized", "reflection", "pressure-velocity"):
             raise ValueError("unknown sweep format")
         _positive("--front-air-m", self.front_air_m, allow_zero=True)
         _positive("air.z0", self.air.z0)
@@ -39,9 +39,42 @@ class SweepReference:
             units = f"CSV input Z/Z0, scaled by Z0 = {self.air.z0} Pa·s/m."
         elif self.sweep_format == "reflection":
             units = f"CSV input complex pressure reflection R, Z0 = {self.air.z0} Pa·s/m."
+        elif self.sweep_format == "pressure-velocity":
+            units = (
+                "CSV input complex pressure p (Pa) and normal particle velocity u (m/s) "
+                "into the material. Z = p/u in Pa·s/m."
+            )
         if self.front_air_m:
             units += f" Removed {self.front_air_m} m of lossless air in front of the specimen."
         return units
+
+    def parse_row(self, row: list[str]) -> tuple[float, complex]:
+        """Convert one observation to specific impedance at the reported plane."""
+        if self.sweep_format == "pressure-velocity":
+            hz, pr, pi, ur, ui = map(float, row)
+            if not all(map(isfinite, (pr, pi, ur, ui))):
+                raise ValueError("expected finite pressure and velocity")
+            velocity = complex(ur, ui)
+            if not velocity:
+                raise ValueError("normal particle velocity must be nonzero")
+            # A purely reactive pair can round to a small positive resistance
+            # in complex division. Check active power separately, scaling both
+            # channels to avoid overflow or underflow in the products.
+            p_scale, u_scale = max(abs(pr), abs(pi)), max(abs(ur), abs(ui))
+            if (
+                not p_scale
+                or (pr / p_scale) * (ur / u_scale) + (pi / p_scale) * (ui / u_scale) <= 0
+            ):
+                raise ValueError("expected positive resistance from pressure and velocity")
+            return hz, complex(pr, pi) / velocity
+
+        hz, real, imag = map(float, row)
+        value = complex(real, imag)
+        if self.sweep_format == "reflection":
+            if not hypot(real, imag) < 1:
+                raise ValueError("expected finite pressure reflection with |R| < 1")
+            value = (1 + value) / (1 - value)
+        return hz, value * self.air.z0 if self.sweep_format else value
 
     def read(self, path: Path) -> tuple[list[float], NDArray[np.complex128], str]:
         """Return dimensional face impedance while fingerprinting the original bytes."""
@@ -67,22 +100,17 @@ class SweepReference:
 
 
 def _read_csv(path: Path, plane: SweepReference) -> tuple[list[float], NDArray[np.complex128], str]:
-    reflection = plane.sweep_format == "reflection"
-    columns = "Hz, Re R, Im R" if reflection else "Hz, Re Z, Im Z"
-    scale = plane.air.z0 if plane.sweep_format else 1.0
+    columns = {
+        "reflection": "Hz, Re R, Im R",
+        "pressure-velocity": "Hz, Re p, Im p, Re u, Im u",
+    }.get(plane.sweep_format, "Hz, Re Z, Im Z")
     raw = path.read_bytes()
     frequencies: list[float] = []
     values: list[complex] = []
     reader = csv.reader(StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
     try:
         for row in reader:
-            hz, real, imag = map(float, row)
-            value = complex(real, imag)
-            if reflection:
-                if not hypot(real, imag) < 1:
-                    raise ValueError("expected finite pressure reflection with |R| < 1")
-                value = (1 + value) / (1 - value)
-            z = value * scale
+            hz, z = plane.parse_row(row)
             if not isfinite(z.real) or not isfinite(z.imag) or z.real <= 0:
                 raise ValueError("expected finite values and positive resistance")
             if not isfinite(hz) or hz <= 0 or (frequencies and hz <= frequencies[-1]):
@@ -102,7 +130,14 @@ def _read_repeat(
     frequencies, repeat, digest = plane.read(path)
     if frequencies != grid:
         raise ValueError(f"{path}: the repeat must use the same frequencies as the first sweep")
-    if any(np.array_equal(previous, repeat) for previous in seen):
+
+    # A common complex gain on both channels leaves p/u unchanged up to roundoff.
+    def same(previous: NDArray[np.complex128]) -> bool:
+        if plane.sweep_format == "pressure-velocity":
+            return bool(np.allclose(previous, repeat, rtol=8 * np.finfo(float).eps, atol=0))
+        return np.array_equal(previous, repeat)
+
+    if any(same(previous) for previous in seen):
         raise ValueError(f"{path}: identical impedance values cannot establish a repeat")
     seen.append(repeat)
     return repeat, digest

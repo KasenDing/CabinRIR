@@ -596,6 +596,14 @@ def main() -> None:
             help="Read all CSVs as Hz, Re R, Im R for complex pressure reflection (|R| < 1). "
             "Requires --air.",
         )
+        formats.add_argument(
+            "--pressure-velocity",
+            dest="sweep_format",
+            action="store_const",
+            const="pressure-velocity",
+            help="Read all CSVs as Hz, Re p, Im p, Re u, Im u for simultaneous pressure (Pa) "
+            "and normal particle velocity into the material (m/s). Requires --air.",
+        )
         parser_with_sweep.add_argument(
             "--front-air-m",
             type=float,

@@ -313,7 +313,7 @@ To retain the scattering split, call `MaterialSpec.specular_gain(..., extended_r
 
 #### Fit a complex impedance sweep
 
-Supply normal-incidence specific impedance in Pa·s/m at the material surface. Use pressure divided by normal velocity **into the material** and exp(+*jωt*). The Python API requires dimensional values. The CLI can convert [normalized impedance](#read-an-air-normalized-sweep) or [complex pressure reflection](#read-a-complex-pressure-reflection-sweep) using the measurement air. Confirm the phase convention and reference plane from the instrument. A scalar absorption table lacks the required phase.
+Supply normal-incidence specific impedance in Pa·s/m at the material surface. Use pressure divided by normal velocity **into the material** and exp(+*jωt*). The Python API requires dimensional values. The CLI also reads [normalized impedance](#read-an-air-normalized-sweep), [complex pressure reflection](#read-a-complex-pressure-reflection-sweep) or [paired pressure and velocity](#read-paired-pressure-and-velocity). Confirm the phase convention and reference plane from the instrument. A scalar absorption table lacks the required phase.
 
 Install `python -m pip install -e ".[calibration]"`. This first example checks recovery of a synthetic resonator with known parameters.
 
@@ -485,7 +485,7 @@ python -m cabinrir compare-sweeps first.csv second.csv third.csv \
     --air 1.202 343.24 --reflection --max-reflection-error 0.10
 ```
 
-Supply at least two independent [same-site acquisitions](../context/MATERIAL_CHECKS.md#what-varies-between-measurements-in-a-car) on one frequency grid. Use the measured air density and sound speed. All CSVs share the [format and reference plane](#compare-a-profile-with-a-local-sweep). The default is dimensional impedance. Use `--normalized` for *Z* / (ρ₀*c*₀), `--reflection` for complex pressure reflection and `--front-air-m` for a known air path in front of the specimen. Identical impedance arrays are rejected.
+Supply at least two independent [same-site acquisitions](../context/MATERIAL_CHECKS.md#what-varies-between-measurements-in-a-car) on one frequency grid. Use the measured air density and sound speed. All CSVs share the [format and reference plane](#compare-a-profile-with-a-local-sweep). The default is dimensional impedance. Use `--normalized` for *Z* / (ρ₀*c*₀), `--reflection` for complex pressure reflection or [`--pressure-velocity`](#read-paired-pressure-and-velocity) for simultaneous channels. Use `--front-air-m` for a known air path in front of the specimen. Identical impedance arrays are rejected.
 
 For each pair the command reports the peak |*Rᵢ* − *Rⱼ*| and its frequency. If a common response is within *B* of both observations at the same frequency, the triangle inequality gives |*Rᵢ* − *Rⱼ*| ≤ 2*B*. Half the largest difference is therefore a **lower bound** on the necessary budget.
 
@@ -710,7 +710,7 @@ Add `--max-reflection-error 0.05` to reject the **saved model** in this example,
 
 #### Compare a profile with a local sweep
 
-To test an existing model **without fitting**, use the `materials` extra. Supply one UTF-8 CSV row per measured point, with no header or blank rows. Columns are frequency in Hz, resistance and reactance in Pa·s/m. For example, save these three synthetic resistor readings as `sweep.csv`.
+To test an existing model **without fitting**, use the `materials` extra. Supply one UTF-8 CSV row per measured point, with no header or blank rows. The default columns are frequency in Hz, resistance and reactance in Pa·s/m. For example, save these three synthetic resistor readings as `sweep.csv`.
 
 ```text
 500,375,0
@@ -846,6 +846,44 @@ python -m cabinrir check-materials configs/materials/illustrative_cabin.json \
 The reader converts *Z* = ρ₀*c*₀ (1 + *R*) / (1 − *R*) at the CSV plane before any [front air correction](#move-a-known-upstream-reference-plane-to-the-face). The example gives (375 + 375*j*) Pa·s/m. *R* = 0 is a matched load. Negative real parts are valid. The input must satisfy |*R*| < 1 because the fitter requires finite, strictly positive resistance. Investigate rejected rows and the instrument's usable band before fitting. The reader never clips them.
 
 For `fit-impedance`, the same flag applies to the primary file and any [repeat](#check-a-second-measurement-before-export). Choose only one input format per command. The report and fitted source record the pressure convention, reference impedance and digests of the original CSV bytes.
+
+##### Read paired pressure and velocity
+
+Use `--pressure-velocity --air RHO0 C0` for headerless `Hz, Re p, Im p, Re u, Im u` rows. Supply calibrated complex pressure *p* (Pa) and normal particle velocity *u* (m/s) at the same point with a common clock and phase reference. Velocity is positive **into the material**. Use exp(+*jωt*). The reader computes *Z* = *p* / *u* before any [front air correction](#move-a-known-upstream-reference-plane-to-the-face). It rejects nonfinite channels, zero velocity and nonfinite impedance or nonpositive resistance. The report and fitted source identify the original CSV bytes.
+
+The reader also checks for positive active intensity into the material, Re(*p* conj(*u*)) > 0. Division alone can round the real part of a purely reactive impedance above zero. Check channel alignment, probe orientation and signal quality near velocity nodes. In a car, nearby reflections or oblique incidence can change the ratio. Establish that it represents a normal-incidence boundary before fitting. A [reference sample in the footwell](../context/MATERIAL_CHECKS.md#what-varies-between-measurements-in-a-car) can help detect a setup problem.
+
+**Synthetic timing check.** With the `calibration` extra, compare a matched load with a small resistance change. Save the primary fit and check the second file again. The carpet tag is only a slot for this control.
+
+```bash
+d=$(mktemp -d)
+python - "$d" <<'PY'
+import sys
+from pathlib import Path
+import numpy as np
+
+f = np.arange(500, 4001, 500)
+p = np.exp(-2j * np.pi * f * 0.0003)
+for name, resistance, lag in [("first", 408, 0), ("second", 410, 0), ("late", 408, 1/48000)]:
+    u = p / resistance * np.exp(-2j * np.pi * f * lag)
+    rows = np.column_stack((f, p.real, p.imag, u.real, u.imag))
+    np.savetxt(Path(sys.argv[1]) / f"{name}.csv", rows, delimiter=",")
+PY
+python -m cabinrir compare-sweeps "$d/first.csv" "$d/second.csv" \
+    --pressure-velocity --air 1.2 340 --max-reflection-error 0.10
+python -m cabinrir fit-impedance configs/materials/illustrative_cabin.json carpet \
+    "$d/first.csv" --repeat "$d/second.csv" --pressure-velocity --air 1.2 340 \
+    --source-id control --kind illustrative --reference "Synthetic paired channels" \
+    --conditions "Matched load at the face, normal incidence" \
+    --max-reflection-error 0.10 --output "$d/control.json"
+python -m cabinrir check-materials "$d/control.json" --response carpet \
+    --compare-impedance "$d/second.csv" --pressure-velocity --air 1.2 340 \
+    --max-reflection-error 0.10
+```
+
+The second file differs by 2 Pa·s/m, giving a peak reflection error of 2/818 ≈ 0.002445. Replace `second.csv` with `late.csv` in the **comparison before fitting**. This delays velocity alone by one sample at 48 kHz. The apparent reflection is *j* tan(π*f*/48000). At 4 kHz its magnitude reaches 0.26795. The lower bound of 0.13397 rules out a shared response within 0.10. Check timing before changing the material.
+
+Changing the common drive can alter both channels without changing impedance. For paired inputs, the [repeat check](#check-a-second-measurement-before-export) rejects matching impedances within eight float64 epsilons relative to each repeat value. To avoid fitting spurious resonances, a training sweep within the same relative tolerance of its first resistance uses a single resistor across all input formats. The original observations still determine both fit and validation errors.
 
 ##### Move a known upstream reference plane to the face
 

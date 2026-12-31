@@ -61,6 +61,20 @@ def test_constant_resistance_and_training_endpoints(size: int) -> None:
         fit_impedance(f, z, **KW)
 
 
+def test_resistor_roundoff_does_not_hide_errors() -> None:
+    f = F[:7]
+    z = np.full(len(f), 375.0 + 0j)
+    z[2] += 1e-13j
+    z[3] += 1j  # Withheld. It must not trigger a more complex training model.
+    fit = fit_impedance(f, z, air=AIR, max_reflection_error=0.01)
+    assert fit.model.branches == ((0, 375, 0),)
+    assert 0 < fit.fit_error < 1e-15
+    assert fit.validation_error > 0.001
+    z[3] = 375
+    with pytest.raises(ValueError, match="fit reflection error"):
+        fit_impedance(f, z, air=AIR, max_reflection_error=1e-18)
+
+
 def test_layer_held_out_residuals_match_independent_calculation() -> None:
     f = F[:-1]
     z = MikiModel(16_000, 0.08).surface_impedance(f, air=AIR)

@@ -389,6 +389,8 @@ At an illustrative 0.10 limit the in-car roof still fails for ±0.3. The ±0.5 b
 
 ### What varies between measurements in a car?
 
+**Check the site with a reference sample.** [Tijs (2013), p. 161, Figs. 8-1 and 8-2](https://ris.utwente.nl/ws/portalfiles/portal/6033048/thesis_E_Tijs.pdf#page=162) describes measurements of the same 0.15 m square of rigid-backed melamine foam in the lab and at several sites inside a car. Opening the doors had little effect. In the footwell, absorption differed below 800 Hz, possibly because of nearby reflections. This threshold applies only to that setup. Record door state and check a reference sample near the target before interpreting [paired pressure and velocity](../specs/material_impedance_spec.md#read-paired-pressure-and-velocity) on installed carpet. Keep the reference separate from the carpet sweeps.
+
 E. H. G. Tijs, [*Study and development of an in situ acoustic absorption measurement method*](https://ris.utwente.nl/ws/portalfiles/portal/6033048/thesis_E_Tijs.pdf#page=163), University of Twente, 2013, §8.2.1, pp. 162–164, compares a reference car with 25 other cars of the same make. Before each car, the researchers measured the reference car again.
 
 - **Headliner** (Figs. 8-3 to 8-5). The reference spot was unmarked. Those 25 absorption measurements include position changes. Measurements at 25 positions across a larger area of an installed headliner varied more than the reference runs. Measurements on a typical felt sample varied little. The author suggests differences in the air gap or adhesive mounting. The experiment does not isolate either cause.
