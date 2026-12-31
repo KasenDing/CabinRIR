@@ -35,6 +35,24 @@ CARPET_TUBE = {
 }
 
 
+def cabin_trim_bands(profile: MaterialProfile) -> str:
+    """Compare center values with the range over each ideal octave at normal incidence."""
+    rows = [
+        "| Example | Center (Hz) | α at center | Sampled minimum | Sampled maximum |",
+        "| --- | ---: | ---: | ---: | ---: |",
+    ]
+    for tag in ("carpet", "headliner"):
+        for center in (500, 1000, 2000, 4000):
+            f = center * np.exp2(np.linspace(-0.5, 0.5, 257))
+            profile.check_source_bands(tag, f, include_scattering=False)
+            alpha = profile.surfaces[tag].model.absorption(f)
+            rows.append(
+                f"| {tag} | {center} | {alpha[len(f) // 2]:.3f} | "
+                f"{alpha.min():.3f} | {alpha.max():.3f} |"
+            )
+    return "\n".join(rows)
+
+
 def panel_comparison() -> str:
     """Yang et al., sample 12. Use Table 1 thickness and intact Table 2 fits."""
     headliner = load_material_profile(EXAMPLE).surfaces["headliner"].model
@@ -435,7 +453,8 @@ if __name__ == "__main__":
         "--cabin", action="store_true", help="include hatchback areas (geometry extra)"
     )
     args = parser.parse_args()
-    print(panel_comparison())
+    print(cabin_trim_bands(load_material_profile(EXAMPLE)))
+    print("\n" + panel_comparison())
     print("\n" + polyester_comparison())
     print("\n" + roof_comparison())
     print("\n" + seat_comparison())
