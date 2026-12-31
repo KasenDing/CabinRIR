@@ -3,6 +3,7 @@
 import hashlib
 import re
 import sys
+from itertools import permutations
 from pathlib import Path
 
 import pytest
@@ -11,7 +12,7 @@ pytest.importorskip("numpy")
 import numpy as np
 
 from cabinrir.__main__ import main
-from cabinrir.materials._reflection import covering_radius, plane_errors
+from cabinrir.materials._reflection import covering_radius, oblique_radius, plane_errors
 
 
 def _run(monkeypatch: pytest.MonkeyPatch, paths: list[Path], *options: str) -> None:
@@ -91,6 +92,42 @@ def test_support_can_exclude_one_end_of_the_longest_pair(
         assert f"Sweeps {support} | Covering radius" in report
         assert "1000 Hz" in report
         assert _bound(report) == pytest.approx(0.6)
+
+
+@pytest.mark.parametrize("cosine", [0.1, 1e-10])
+def test_only_oblique_triple_rules_out_budget(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    cosine: float,
+) -> None:
+    # At 1000 Hz the three reflections form an equilateral triangle at this
+    # cosine. Every pair admits a radius below 0.09, but the triple needs 0.1.
+    r = 0.1 * np.exp(2j * np.pi * np.arange(3) / 3)
+    z = (1 + r) / (cosine * (1 - r))
+    paths = [_csv(tmp_path / f"{i}.csv", [1, value]) for i, value in enumerate(z)]
+    args = ("--normalized", "--max-reflection-error")
+    _run(monkeypatch, paths, *args, "0.09")
+    assert _bound(capsys.readouterr().out) < 0.09
+
+    with pytest.raises(SystemExit) as exc:
+        _run(monkeypatch, paths, *args, "0.09", "--all-angles")
+    result = capsys.readouterr()
+    assert exc.value.code == 2 and not result.out
+    assert "incompatible" not in result.err and _bound(result.err) == pytest.approx(0.1)
+    prefix = "Local reaction | Sweeps 1-2-3 | Covering radius "
+    line = next(s for s in result.err.splitlines() if s.startswith(prefix))
+    radius, angle = line.removeprefix(prefix).split(" at 1000 Hz, cos(theta)=")
+    assert float(radius) == pytest.approx(0.1)
+    assert float(angle) == pytest.approx(cosine, rel=1e-8, abs=0)
+
+    # Adding the center of the disk changes the supporting indices only.
+    center = _csv(tmp_path / "center.csv", [1, 1 / cosine])
+    for runs, support in [(paths, "1-2-3"), ([center, *paths], "2-3-4")]:
+        _run(monkeypatch, runs, *args, "0.1", "--all-angles")
+        report = capsys.readouterr().out
+        assert f"Local reaction | Sweeps {support}" in report and "not ruled out" in report
+        assert _bound(report) == pytest.approx(0.1)
 
 
 def test_angular_pair_can_still_set_the_limit(
@@ -183,6 +220,41 @@ def test_covering_radius_handles_degenerate_triangles() -> None:
     with np.errstate(all="raise"):
         radii = covering_radius(x, y, z)
     np.testing.assert_allclose(radii, [0, 0.4, 0.4, 0.25, 0.5, 0.3, 1e-180 / np.sqrt(3)])
+
+
+def test_oblique_support_with_a_displaced_circle() -> None:
+    # At the peak the reflection circle's center is on the imaginary axis.
+    # Make a triangle around 0.25j, then vary the incidence cosine by scaling Y.
+    r = 0.25j + 0.2 * np.exp(2j * np.pi * np.arange(3) / 3)
+    u = np.array([1e-180, 0.1, 0.99, 1.1])
+    admittances = ((1 - r) / (1 + r))[:, None] * u
+    for order in permutations(admittances):
+        with np.errstate(all="raise"):
+            radius, cosine = oblique_radius(*order)
+        # The last stationary point lies outside the physical interval.
+        np.testing.assert_allclose(radius, [0.2, 0.2, 0.2, 0], rtol=1e-13)
+        np.testing.assert_allclose(cosine[:3], u[:3], rtol=1e-13)
+
+
+def test_large_admittance_spread_preserves_the_peak_in_any_order() -> None:
+    z = np.array([0.0006 - 0.0002j, 67 - 10000j, 441116 - 564218j])[:, None]
+    # Even this rounded cosine rules out a budget of 0.9999562.
+    uz = 0.037894 * z
+    lower = covering_radius(*((uz - 1) / (uz + 1)))
+    assert lower[0] > 0.9999562
+    for order in permutations(1 / z):
+        radius, _ = oblique_radius(*order)
+        np.testing.assert_allclose(radius, lower, atol=2e-14, rtol=0)
+
+
+def test_no_extra_oblique_candidate_for_degenerate_admittances() -> None:
+    # Coincident, two equal, collinear and on a circle enclosing the origin.
+    x = np.array([1, 1, 1, 1], dtype=complex)
+    y = np.array([1, 1, 1 + 1j, 0.5 + 1j])
+    z = np.array([1, 2, 1 + 2j, 0.5 - 1j])
+    with np.errstate(all="raise"):
+        radius, _ = oblique_radius(x, y, z)
+    np.testing.assert_array_equal(radius, 0)
 
 
 @pytest.mark.parametrize("normalized", [False, True])

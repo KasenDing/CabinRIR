@@ -27,6 +27,38 @@ def covering_radius(x: ComplexArray, y: ComplexArray, z: ComplexArray) -> RealAr
     return 0.5 * c / np.sqrt(1 - cosine**2)
 
 
+def oblique_radius(
+    x: ComplexArray, y: ComplexArray, z: ComplexArray
+) -> tuple[RealArray, RealArray]:
+    """Check the interior three-point extremum for normalized admittances.
+
+    The caller also checks normal incidence and all three pairwise maxima.
+    Zero radius marks frequencies without an interior candidate.
+    """
+    # Compute the circle power P = |center|² - radius² using scaled edge
+    # differences. Start at the smallest admittance: subtracting the largest
+    # from both smaller points can erase the separation between them.
+    points = np.stack((x, y, z))
+    order = np.argsort(np.abs(points), axis=0)
+    a, b, c = np.take_along_axis(points, order, axis=0)
+    scale = np.abs(c)
+    v, w = (b - a) / scale, (c - a) / scale
+    a = a / scale
+    area = (v.conj() * w).imag
+    offset = np.abs(v) ** 2 * (a.conj() * w).imag + np.abs(w) ** 2 * (v.conj() * a).imag
+    # Under r = (u - y)/(u + y) the circumradius is stationary only at
+    # u² = P in the original scale. Collinear triples need no extra test.
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        power = np.abs(a) ** 2 + offset / area
+        u = scale * np.sqrt(power)
+    interior = (area != 0) & (u > 0) & (u < 1)
+    u = np.where(interior, u, 1.0)
+    # Score the actual reflections: an obtuse triangle uses its diameter
+    # instead of the circumcircle, and even a rounded u gives a valid bound.
+    radius = covering_radius((u - x) / (u + x), (u - y) / (u + y), (u - z) / (u + z))
+    return np.where(interior, radius, 0.0), u
+
+
 def plane_errors(
     measured: ComplexArray, predicted: ComplexArray, phase_radius: RealArray
 ) -> RealArray:

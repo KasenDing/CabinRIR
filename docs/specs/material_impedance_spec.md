@@ -497,9 +497,29 @@ For each pair the command reports the peak |*Rᵢ* − *Rⱼ*| and its frequency
 
 For example, three reflections of magnitude 0.6 separated by 120° have pairwise half-distances of about 0.520. A budget of 0.55 passes each pair but the three runs require at least 0.6. The [tube check](../context/TUBE_IMPEDANCE.md#can-any-response-meet-the-limit) shows a smaller difference in measured data.
 
-Add `--all-angles` to retain the joint normal bound and also compare each pair at the same incidence cosine throughout the [local-reaction calculation](#check-a-fit-at-oblique-incidence). The oblique checks are pairwise predictions from normal measurements. The command takes the larger of these two bounds.
+Add `--all-angles` to check the runs together at each incidence cosine under [local reaction](#check-a-fit-at-oblique-incidence). This predicts oblique reflection from the same normal measurements. The report keeps each pair's peak and identifies a supporting triple if it sets a larger bound. Read the cosine on the triple's own line. The individual pairs can peak at other angles.
 
 Omit the budget to report the bound alone. With a budget, the command flags each incompatible pair and exits with status 2 if the overall bound exceeds the limit by more than 16 times float64 machine epsilon. The full report then goes to standard error. Even if an independent prediction exists at every frequency, a single causal model still needs verification across the band.
+
+##### Why three runs can disagree at an oblique angle
+
+Try three normalized impedances at 1000 Hz, 12.222222222222223 and 8.91891891891892 ± 1.560406132944935*j*. At *u* = cos θ = 0.1 the three reflections form an equilateral triangle of radius 0.10 around zero. The largest pairwise half-distance over **all** angles is only 0.086818. The joint check therefore rejects a 0.09 limit even though no pair does. See the [tube comparison](../context/TUBE_IMPEDANCE.md#can-any-response-meet-the-limit).
+
+<details>
+<summary>How the command finds the angle without sampling a grid</summary>
+
+At each frequency use normalized admittances *y* = ρ₀*c*₀ / *Z*. Three noncollinear admittances lie on a circle of center *C* and radius *r*. The local pressure reflection (*u* − *y*) / (*u* + *y*) maps that circle to another circle of radius
+
+$$
+\frac{2ur}{\left|u^2 + 2u\,\mathrm{Re}(C) + P\right|},
+\qquad P=|C|^2-r^2.
+$$
+
+Substitute the inverse map into |*y* − *C*|² = *r*² to obtain this radius. Its only possible interior stationary point is *u* = √*P* when 0 < *P* < 1. The [implementation](../../src/cabinrir/materials/_reflection.py) evaluates the actual three reflections there and takes their smallest enclosing disk. This avoids using the circumradius when the triangle is obtuse.
+
+At a right angle or a collinear image, a pair supports the disk. Collinear input admittances map to a line or a circle whose radius is monotone or constant between line crossings. Pairwise peaks and normal incidence cover those cases. As *u* approaches zero all three reflections tend to −1. This bound still allows the predicted center to vary independently at each angle and frequency.
+
+</details>
 
 #### Save a fitted profile from a CSV
 

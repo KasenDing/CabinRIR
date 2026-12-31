@@ -575,9 +575,8 @@ def main() -> None:
     sweeps = commands.add_parser(
         "compare-sweeps",
         help="Compare repeat measurements before fitting a boundary (materials extra)",
-        description="Bound the common peak reflection error from two or more normal-incidence "
-        "sweeps at one mounting and reference plane. Check all runs together at normal "
-        "incidence. No profile or fitting required.",
+        description="Bound the common peak reflection error across all normal-incidence "
+        "sweeps at one mounting and reference plane. No profile or fitting required.",
     )
     sweeps.add_argument(
         "csv", nargs="+", type=Path, metavar="CSV", help="Headerless Hz, Re Z, Im Z (Pa·s/m)"
@@ -588,7 +587,7 @@ def main() -> None:
     sweeps.add_argument(
         "--all-angles",
         action="store_true",
-        help="Also check pairs at all angles assuming local reaction",
+        help="Also check all runs together at oblique angles assuming local reaction",
     )
     for command in (fit, sweeps):
         command.add_argument(
