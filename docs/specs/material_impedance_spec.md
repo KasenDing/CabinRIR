@@ -226,7 +226,7 @@ The [carpet comparison](../context/MATERIAL_CHECKS.md#does-the-incidence-angle-m
 
 #### Fit a complex impedance sweep
 
-Supply normal-incidence specific impedance in Pa·s/m at the material surface. Use pressure divided by normal velocity **into the material** and exp(+*jωt*). The Python API requires dimensional values. The [CLI can convert a normalized sweep](#read-an-air-normalized-sweep) using the measurement air. Confirm the phase convention and reference plane from the instrument. A scalar absorption table lacks the required phase.
+Supply normal-incidence specific impedance in Pa·s/m at the material surface. Use pressure divided by normal velocity **into the material** and exp(+*jωt*). The Python API requires dimensional values. The CLI can convert [normalized impedance](#read-an-air-normalized-sweep) or [complex pressure reflection](#read-a-complex-pressure-reflection-sweep) using the measurement air. Confirm the phase convention and reference plane from the instrument. A scalar absorption table lacks the required phase.
 
 Install `python -m pip install -e ".[calibration]"`. This first example checks recovery of a synthetic resonator with known parameters.
 
@@ -493,7 +493,7 @@ A successful command computes the differences. Set acceptance limits separately 
 
 ##### Read an air-normalized sweep
 
-**Check the instrument's export setting.** Both commands read dimensional *Z* in Pa·s/m by default. If the file contains *Z* / *Z*₀, supply `--normalized --air RHO0 C0`. The reader multiplies both real and imaginary columns by *Z*₀ = ρ₀*c*₀ exactly once. Confirm that the instrument used this same reference impedance. Admittance and reflection coefficients require a separate conversion to impedance. Use the same units for the primary and `--repeat` files. Omit the flag if you already converted the data to SI. The option leaves the exp(+*jωt*) sign and the reference plane unchanged.
+**Check the instrument's export setting.** Both commands read dimensional *Z* in Pa·s/m by default. If the file contains *Z* / *Z*₀, supply `--normalized --air RHO0 C0`. The reader multiplies both real and imaginary columns by *Z*₀ = ρ₀*c*₀ exactly once. Confirm that the instrument used this same reference impedance. Convert admittance separately. Use the same units for the primary and `--repeat` files. Omit the flag if you already converted the data to SI. The option leaves the exp(+*jωt*) sign and the reference plane unchanged.
 
 For example, with ρ₀ = 1.25 kg/m³ and *c*₀ = 300 m/s, a synthetic row `1000,1,-0.5` represents (375 − 187.5*j*) Pa·s/m. To check it without fitting, run
 
@@ -506,6 +506,20 @@ python -m cabinrir check-materials configs/materials/illustrative_cabin.json \
 For a complete sweep, add the same flag to [`fit-impedance`](#save-a-fitted-profile-from-a-csv) and to any later comparison using the normalized file. The fitted source records the input units, scale and original CSV digests. The model and impedance differences remain in SI units.
 
 A small fitting error cannot verify the units. Sample the [synthetic fabric seat](#31-reproduce-the-fabric-seat-example) every 100 Hz from 200 through 3500 Hz in default air. With an error budget of 0.05, fitting its correctly scaled sweep gives α ≈ 0.938 at 1 kHz. Treating the normalized columns as Pa·s/m also passes the sampled checks but gives α ≈ 0.014. No magnitude threshold can reliably choose the scale.
+
+##### Read a complex pressure reflection sweep
+
+Use `--reflection --air RHO0 C0` for headerless `Hz, Re R, Im R` rows. Here *R* is reflected pressure divided by incident pressure at normal incidence, with exp(+*jωt*). Supply both signed components. Absorption, power reflection and magnitude alone lack the phase.
+
+```sh
+printf '1000,0.2,0.4\n' > reflection.csv
+python -m cabinrir check-materials configs/materials/illustrative_cabin.json \
+    --response dashboard_trim --compare-impedance reflection.csv --reflection --air 1.25 300
+```
+
+The reader converts *Z* = ρ₀*c*₀ (1 + *R*) / (1 − *R*) at the CSV plane before any [front air correction](#move-a-known-upstream-reference-plane-to-the-face). The example gives (375 + 375*j*) Pa·s/m. *R* = 0 is a matched load. Negative real parts are valid. The input must satisfy |*R*| < 1 because the fitter requires finite, strictly positive resistance. Investigate rejected rows and the instrument's usable band before fitting. The reader never clips them.
+
+For `fit-impedance`, the same flag applies to the primary file and any [repeat](#check-a-second-measurement-before-export). Choose only one input format per command. The report and fitted source record the pressure convention, reference impedance and digests of the original CSV bytes.
 
 ##### Move a known upstream reference plane to the face
 

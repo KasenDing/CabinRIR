@@ -4,7 +4,9 @@ import csv
 from dataclasses import dataclass
 from hashlib import sha256
 from io import StringIO
+from math import hypot, isfinite
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -18,17 +20,21 @@ class SweepReference:
     """One measurement convention shared by the primary sweep and any repeat."""
 
     air: Air
-    normalized: bool
+    sweep_format: Literal["normalized", "reflection"] | None
     front_air_m: float = 0.0
 
     def __post_init__(self) -> None:
+        if self.sweep_format not in (None, "normalized", "reflection"):
+            raise ValueError("unknown sweep format")
         _positive("--front-air-m", self.front_air_m, allow_zero=True)
         _positive("air.z0", self.air.z0)
 
     def describe(self) -> str:
         units = "CSV input Z in Pa·s/m."
-        if self.normalized:
+        if self.sweep_format == "normalized":
             units = f"CSV input Z/Z0, scaled by Z0 = {self.air.z0} Pa·s/m."
+        elif self.sweep_format == "reflection":
+            units = f"CSV input complex pressure reflection R, Z0 = {self.air.z0} Pa·s/m."
         if self.front_air_m:
             units += f" Removed {self.front_air_m} m of lossless air in front of the specimen."
         return units
@@ -36,7 +42,7 @@ class SweepReference:
     def read(self, path: Path) -> tuple[list[float], NDArray[np.complex128], str]:
         """Return dimensional face impedance while fingerprinting the original bytes."""
         z0 = self.air.z0
-        frequencies, z, digest = _read_csv(path, z0 if self.normalized else 1.0)
+        frequencies, z, digest = _read_csv(path, self)
         if self.front_air_m:
             # Propagate pressure and axial velocity toward the sample, exp(+jωt).
             # Using sine and cosine keeps quarter wavelengths regular.
@@ -44,7 +50,11 @@ class SweepReference:
                 with np.errstate(over="raise", divide="raise", invalid="raise"):
                     kd = 2 * np.pi * np.asarray(frequencies) * self.front_air_m / self.air.c0
                     c, js = np.cos(kd), 1j * np.sin(kd)
+                    # R = 0 at every plane. Preserve the exact resistor so
+                    # roundoff cannot create a spurious frequency dependence.
+                    matched = z == z0
                     z = (z * c - z0 * js) / (c - z / z0 * js)
+                    z[matched] = z0
             except ArithmeticError as exc:
                 raise ValueError(f"{path}: front air correction failed ({exc})") from exc
             if not np.all(np.isfinite(z) & (z.real > 0)):
@@ -52,24 +62,31 @@ class SweepReference:
         return frequencies, z, digest
 
 
-def _read_csv(path: Path, scale: float) -> tuple[list[float], NDArray[np.complex128], str]:
+def _read_csv(path: Path, plane: SweepReference) -> tuple[list[float], NDArray[np.complex128], str]:
+    reflection = plane.sweep_format == "reflection"
+    columns = "Hz, Re R, Im R" if reflection else "Hz, Re Z, Im Z"
+    scale = plane.air.z0 if plane.sweep_format else 1.0
     raw = path.read_bytes()
     frequencies: list[float] = []
     values: list[complex] = []
     reader = csv.reader(StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
     try:
         for row in reader:
-            hz, resistance, reactance = map(float, row)
-            resistance *= scale
-            reactance *= scale
-            if not np.isfinite([hz, resistance, reactance]).all() or resistance <= 0:
+            hz, real, imag = map(float, row)
+            value = complex(real, imag)
+            if reflection:
+                if not hypot(real, imag) < 1:
+                    raise ValueError("expected finite pressure reflection with |R| < 1")
+                value = (1 + value) / (1 - value)
+            z = value * scale
+            if not isfinite(z.real) or not isfinite(z.imag) or z.real <= 0:
                 raise ValueError("expected finite values and positive resistance")
-            if hz <= 0 or (frequencies and hz <= frequencies[-1]):
+            if not isfinite(hz) or hz <= 0 or (frequencies and hz <= frequencies[-1]):
                 raise ValueError("expected strictly increasing positive frequencies")
             frequencies.append(hz)
-            values.append(complex(resistance, reactance))
+            values.append(z)
     except (ValueError, csv.Error) as exc:
-        raise ValueError(f"{path} line {reader.line_num}: expected Hz, Re Z, Im Z ({exc})") from exc
+        raise ValueError(f"{path} line {reader.line_num}: expected {columns} ({exc})") from exc
     if not frequencies:
         raise ValueError(f"{path}: empty impedance sweep")
     return frequencies, np.asarray(values), sha256(raw).hexdigest()

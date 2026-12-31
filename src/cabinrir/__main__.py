@@ -257,7 +257,7 @@ def _fit_impedance(args: argparse.Namespace) -> None:
         raise ValueError(f"source ID {args.source_id!r} already exists")
     source = MaterialSource(kind=args.kind, reference=args.reference, conditions=args.conditions)
     air = Air(rho0=args.air[0], c0=args.air[1])
-    plane = SweepReference(air, args.normalized, args.front_air_m)
+    plane = SweepReference(air, args.sweep_format, args.front_air_m)
     f, z, digest = plane.read(args.csv)
     units = plane.describe()
     try:
@@ -320,8 +320,10 @@ def _check_materials(args: argparse.Namespace) -> None:
 
     profile = load_material_profile(args.path)
     if args.compare_impedance is None or args.air is None:
-        if args.normalized:
-            raise ValueError("--normalized requires --compare-impedance CSV and --air RHO0 C0")
+        if args.sweep_format:
+            raise ValueError(
+                f"--{args.sweep_format} requires --compare-impedance CSV and --air RHO0 C0"
+            )
         if args.front_air_m:
             raise ValueError("--front-air-m requires --compare-impedance CSV and --air RHO0 C0")
     if args.response is not None:
@@ -332,7 +334,7 @@ def _check_materials(args: argparse.Namespace) -> None:
             response_report(
                 profile,
                 args.response,
-                SweepReference(air, args.normalized, args.front_air_m),
+                SweepReference(air, args.sweep_format, args.front_air_m),
                 args.frequencies,
                 args.compare_impedance,
             )
@@ -412,10 +414,21 @@ def main() -> None:
         "Keep the existing scattering estimate. Check that it applies to this assembly.",
     )
     for parser_with_sweep in (materials, fit):
-        parser_with_sweep.add_argument(
+        formats = parser_with_sweep.add_mutually_exclusive_group()
+        formats.add_argument(
             "--normalized",
-            action="store_true",
+            dest="sweep_format",
+            action="store_const",
+            const="normalized",
             help="Read all impedance CSVs as Z/(ρ₀c₀) using explicit --air. Default is Z in Pa·s/m.",
+        )
+        formats.add_argument(
+            "--reflection",
+            dest="sweep_format",
+            action="store_const",
+            const="reflection",
+            help="Read all CSVs as Hz, Re R, Im R for complex pressure reflection (|R| < 1). "
+            "Requires --air.",
         )
         parser_with_sweep.add_argument(
             "--front-air-m",
