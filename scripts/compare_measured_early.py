@@ -422,6 +422,11 @@ def main(argv: list[str] | None = None) -> None:
         help="compare released onsets with the earliest specular arrival on blocked paths",
     )
     modes.add_argument(
+        "--yaw-occlusion",
+        action="store_true",
+        help="compare measured onset changes across adjacent angles where visibility changes",
+    )
+    modes.add_argument(
         "--scattering-limit",
         action="store_true",
         help="bound early window ratios when only scalar scattering changes",
@@ -449,6 +454,10 @@ def main(argv: list[str] | None = None) -> None:
         from _blocked_arrivals import compare as command
 
         description = "Released 24 kHz forward responses without additional filtering and simulated path times."
+    elif args.yaw_occlusion:
+        from _blocked_arrivals import compare_yaw as command
+
+        description = "Released 24 kHz mouth sweeps. Modeled visibility changes in a seated MPV."
     elif args.side_arrivals:
         from _side_arrivals import compare as command
 

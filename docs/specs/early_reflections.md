@@ -227,6 +227,8 @@ Each reflecting material and each directional gain used on a path must support *
 
 The [MPV experiment](../context/EARLY_WINDOWS.md) uses the same filter latency and passband for the model and the eight forward-facing McVAMPIRE mouth recordings. It compares the energy in two early windows for a fixed subset of 90 pairs, including sensitivity to the assumed installation height and the split time. The comparison cannot identify individual reflection orders in the measurements.
 
+For a timing check, run `python scripts/compare_measured_early.py --yaw-occlusion` with the [external archive](../context/EARLY_WINDOWS.md#reproduce-the-comparison). The [paired onset comparison](../context/EARLY_WINDOWS.md#does-turning-the-source-delay-a-blocked-arrival) uses all 88 native-rate mouth sweeps and compares adjacent angles on the same microphone. [Stable visibility](#can-placement-uncertainty-change-a-direct-path) constrains only the direct segment. It gives no bound on the reflected travel time or the measured onset.
+
 Before tuning a scattering fraction to the ratio, [bound the change from scattering alone](../context/EARLY_WINDOWS.md#can-changing-scattering-close-the-energy-gap). This check keeps the direct pressure fixed and lets each reflected path attenuate independently. A ratio outside this wider range cannot be matched by the allowed scalar fractions on these paths.
 
 ## Rotate ideal early patterns

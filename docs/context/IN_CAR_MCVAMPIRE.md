@@ -298,6 +298,8 @@ The [early energy comparison](EARLY_WINDOWS.md) selects the eight 0° mouth swee
 
 The [wave clearance report](VEHICLE_CHECKS.md#check-all-mouth-positions-against-the-wave-grid) uses all eleven angles per seat. It lists which channels are too close to a surface for each grid.
 
+The [turning-source comparison](EARLY_WINDOWS.md#does-turning-the-source-delay-a-blocked-arrival) pairs adjacent mouth angles on one microphone when a seat changes modeled visibility. It checks measured onset differences without fitting a delay to that channel.
+
 The [beamforming check](BEAMFORMING.md) uses the same three placements and retains all channels, including modeled obstructions. It measures how well simulated steering separates two seats using the measured responses.
 
 The [roof fit](HEADLINER_FIT.md) uses four seats to select one effective thickness and the other four to test it against the original profile and visible direct sound.

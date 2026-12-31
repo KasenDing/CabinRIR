@@ -200,6 +200,30 @@ At 10% of peak, the table gives medians in samples. Compute absolute timing erro
 
 At 1.21 m the specular route improved none of the 22 paths at 5%, 10% or 20%. At 1.24 m the specular route won on two of eight paths at 5%. A negative measured excess means the threshold crossed earlier than the reference microphones predict. The sweep offset includes device response and threshold bias.
 
+### Does turning the source delay a blocked arrival?
+
+**At 10% of peak, a specular detour improves none of the onset changes.** This comparison uses the same microphone and seat at two neighboring mouth angles. A fixed additive delay on that channel cancels. Run the [archive comparison](#reproduce-the-comparison) with
+
+```bash
+python scripts/compare_measured_early.py --yaw-occlusion
+```
+
+1. Keep all 88 native 24 kHz mouth sweeps and all 14 microphones. Use the [same three translations](#placement-assumptions) at 343.2 m/s. Check adjacent signed angles within each seat. The two outer steps span 30° and the other eight span 15°. Keep a pair only if the MPV predicts a clear direct path at one angle and a blocked path at the other.
+2. Subtract straight flight from each onset using the acoustic point at that angle. For each sweep subtract the median residual on microphones clear at **every angle and height** for that seat. The counts in seat order are 6, 6, 10, 14, 10, 12, 10 and 12. Every scored channel stays out of its own clock estimate.
+3. Subtract the clear residual from the blocked one, regardless of angle order. Straight flight predicts zero change. The specular prediction adds the shortest one- or two-bounce detour on the blocked side. Count missing routes separately and exclude them from both errors. Report medians in samples, taking absolute errors before the median. A win requires a strictly smaller absolute error.
+
+| M1 Z (m) | Changes | Measured | Predicted | Straight error | Specular error | Wins |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1.27 | 11 | −0.269 | 4.503 | 0.409 | 4.963 | 0 |
+| 1.24 | 23 | +0.515 | 3.000 | 0.863 | 3.950 | 0 |
+| 1.21 | 17 | +0.177 | 7.378 | 0.862 | 7.436 | 0 |
+
+Every change has a route. The 51 comparisons reuse 36 distinct seat, microphone and angle pairs on 20 seat–microphone combinations. At 5% of peak the specular prediction wins on 3 of 23 changes at 1.24 m only. At 20% it wins on none.
+
+**Placement check.** Restrict to 15° steps where [both visibility states persist](VEHICLE_CHECKS.md#which-direct-paths-need-another-position-check) under independent 0.5 mm endpoint displacements in the fixed mesh. This leaves 4, 15 and 16 changes respectively. At 1.21 m the 10% median measured change is +0.218 samples against +7.283 predicted. None of those 16 improve at any threshold. The displacement is a sensitivity assumption. The timing predictions use nominal positions.
+
+For a survey, check **S1 to M11 and M12 at +30° and +45°**. Both change from clear to blocked at all three heights and pass the displacement check. At 1.21 m the model predicts +12.983 and +12.832 samples. The measured changes are −0.392 and −0.382. Check the seat edge and mouth position before fitting delays. The comparison leaves the real sight lines, source directivity, diffraction and threshold bias unresolved.
+
 ### Filtered onsets on the same 22 paths
 
 The [wave comparison](#compare-the-wave-and-geometric-predictions-on-a-shared-band) also prints a table for 1.21 m. Apply the same 600–1600 Hz analysis filter to the measured, two-reflection and wave signals. Recompute the visible-only clock **separately** for each model, sweep and threshold. This removes a common delay, including model latency. Compare predicted and measured excess times on the 22 blocked paths. Straight flight again predicts zero excess.
