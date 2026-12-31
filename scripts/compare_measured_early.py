@@ -28,6 +28,7 @@ from cabinrir.geometry.shell import CabinShell
 from cabinrir.materials import Air, MaterialProfile, load_material_profile
 from cabinrir.rendering import EarlyBandResponse, early_impulses
 from cabinrir.rendering._early_signal import LATENCY_S, _bandpass
+from cabinrir.solvers.early_frequencies import DESIGN_BAND_HZ
 from cabinrir.solvers.pffdtd_adapter import C0, wave_clearance
 
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
@@ -340,6 +341,7 @@ def experiment(
     mpv: SeatedMPV | None = None,
     all_angles: bool = False,
     max_order: int = 2,
+    design_band_hz: tuple[int, int] = DESIGN_BAND_HZ,
 ) -> Experiment:
     """Use the dataset's seat order and one shared translation for each trial."""
     mouths = (
@@ -365,6 +367,7 @@ def experiment(
             sample_rate_hz=RATE,
             air=mpv.air,
             max_order=max_order,
+            design_band_hz=design_band_hz,
         )
         _, gaps, _ = closest_point_naive(shell.mesh, np.vstack([sources, mics]) + shift)
         runs.append((shift, float(gaps.min()), response))
@@ -424,12 +427,21 @@ def main(argv: list[str] | None = None) -> None:
         help="bound early window ratios when only scalar scattering changes",
     )
     modes.add_argument(
+        "--compare-trim",
+        action="store_true",
+        help="compare two fixed trim profiles with measured microphone responses",
+    )
+    modes.add_argument(
         "--third-order",
         action="store_true",
         help="add a third reflection and compare window errors and spatial loss",
     )
     args = parser.parse_args(argv)
-    if args.scattering_limit:
+    if args.compare_trim:
+        from _trim_arrivals import compare as command
+
+        description = "Fixed fabric MPV. Released microphone signs and native measurement clock."
+    elif args.scattering_limit:
         from _scattering_arrivals import compare as command
 
         description = "Fixed MPV impedance and placements. Independent reflected path attenuation."

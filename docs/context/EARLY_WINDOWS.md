@@ -74,6 +74,33 @@ Compare the [spatial loss](../specs/material_impedance_spec.md#5-in-situ-calibra
 
 The common sets contain 9, 9, 10, 14, 10, 12, 14 and 12 microphones in seat order. The second comparison keeps all 14 at every seat. Both show higher average loss at every height. Keep the lower-order baselines when testing steering. The missing diffuse field, uncertain mounting, omnidirectional transducers and later measured arrivals all limit what this one vehicle can establish.
 
+## Do the three trim changes improve the microphone response?
+
+**Only two of twelve comparisons favor the [combined trim](../specs/material_impedance_spec.md#run-the-trim-comparison) on average. Visible direct sound alone has lower spatial loss than either reflected model at every seat in all twelve.** Keep the direct control when testing relative microphone responses. This result concerns the direction of the complex microphone vector. It says little about how much reflected energy reaches the array.
+
+With the [same archive and installation](#reproduce-the-comparison), run
+
+```bash
+python scripts/compare_measured_early.py --compare-trim
+```
+
+The [comparison](../../scripts/_trim_arrivals.py) keeps the fabric MPV, three placements, eight forward mouths, scattering and [released channel polarities](IN_CAR_MCVAMPIRE.md#does-m13-have-the-same-relative-polarity). Change the fabric seat, headliner and carpet together without fitting. Both renders use a 1500–4000 Hz design interval. Sum pressure through the indicated order before scoring. Direct uses only the visible paths of order zero, with zeros at blocked microphones.
+
+Use the [spatial loss above](#relative-microphone-response) on the 211 passband frequencies from 1700 to 3800 Hz in 10 Hz steps. Zero-pad the full 85 ms measurement at 24 kHz and each 80 ms prediction at 16 kHz to 100 ms on their own clocks. A common gain or delay at each frequency cancels, including the renderer's filter latency. Average equally across seats. **Common** keeps the same 90 visible pairs at every placement. **All** keeps all 112 pairs, including the measured signal on blocked paths.
+
+| M1 height (m) | Mics | Direct | Illustrative ≤2 | Trim ≤2 | Illustrative ≤3 | Trim ≤3 |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1.27 | Common | 0.503590 | 0.662188 | 0.658628 | 0.672739 | 0.672845 |
+| 1.27 | All | 0.548077 | 0.695217 | 0.697495 | 0.710156 | 0.715810 |
+| 1.24 | Common | 0.503590 | 0.704909 | 0.709147 | 0.716027 | 0.716705 |
+| 1.24 | All | 0.545774 | 0.736523 | 0.740869 | 0.745541 | 0.746397 |
+| 1.21 | Common | 0.503590 | 0.669237 | 0.676164 | 0.681981 | 0.685181 |
+| 1.21 | All | 0.531785 | 0.707734 | 0.709020 | 0.717350 | 0.716545 |
+
+How much depends on one site? Remove each of the six microphone pairs (M1–2 through M11–12) and two singletons (M13, M14) in turn from both predictions and the measurement. Normalize again on the remaining channels. The range of mean loss differences (trim minus illustrative) spans both signs in **seven of twelve** comparisons. At 1.27 m through order two it stays negative for Common (−0.006281 to −0.001775) and positive for All (+0.000315 to +0.004312). The script counts seat wins only for differences above 10⁻¹⁰.
+
+These comparisons reuse the same recording set. A small change in the average cannot identify the installed materials. The three specimens come from different studies. Check the mounting and microphone registration independently before tuning reflections.
+
 ## Can changing scattering close the energy gap?
 
 **Through two reflections, the answer is no for the median paired difference.** Through three reflections the median test is inconclusive. Some individual channels still fall short at every placement and split. Use the same local archive and environment as [above](#reproduce-the-comparison).
@@ -240,4 +267,4 @@ In the forward-facing energy check, the visibility rule excludes 22 pairs based 
 
 ## Data credit
 
-Kaspar Müller and Tobias Wolff (Cerence GmbH), 2024. [In-Car McVAMPIRE V1.0](https://doi.org/10.5281/zenodo.12806684), Zenodo, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We transformed coordinates, resampled and filtered the 0° recordings for the energy comparison and computed onset and peak statistics on all 88 native-rate mouth sweeps. See the [dataset notes and reuse terms](IN_CAR_MCVAMPIRE.md#attribution-and-reuse).
+Kaspar Müller and Tobias Wolff (Cerence GmbH), 2024. [In-Car McVAMPIRE V1.0](https://doi.org/10.5281/zenodo.12806684), Zenodo, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We transformed coordinates, resampled and filtered the 0° recordings for the energy comparison and computed onset and peak statistics on all 88 native-rate mouth sweeps. The trim comparison uses spectra of the eight unresampled 0° sweeps. See the [dataset notes and reuse terms](IN_CAR_MCVAMPIRE.md#attribution-and-reuse).

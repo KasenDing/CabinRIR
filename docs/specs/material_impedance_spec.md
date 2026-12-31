@@ -630,6 +630,8 @@ PY
 
 Both runs retain 4 direct, 29 first-order and 69 second-order paths. The floor first contributes at second order. Across the eight channels the relative complex difference in the 1700–3800 Hz passband is **53.80%**. Include the transitions when checking source coverage. For example, adding 1499 Hz to the first command fails both the PET and C4 source checks even though their Miki equations still evaluate there. The profile cannot cover the CPU ray grid or the low-frequency branch of the hybrid example.
 
+For a [comparison with measured microphone responses](../context/EARLY_WINDOWS.md#do-the-three-trim-changes-improve-the-microphone-response), keep the MPV preset and the same frequency limits for both profiles. The change in simulated pressure alone cannot establish an improvement.
+
 #### Check a scattering fraction against paired losses
 
 Use the `materials` extra. Supply one UTF-8 CSV with three columns per row and no header. Keep one specimen, mounting and random-incidence protocol. Use strictly increasing positive frequencies in Hz, total absorption α and apparent specular absorption α_spec. The last column measures the fraction of incident energy missing from the specular reflection, including both absorption and scattering.
