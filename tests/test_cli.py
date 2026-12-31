@@ -345,6 +345,72 @@ def test_impedance_sweep_matches_resistor_and_weights_each_row_equally(
     assert "cos(theta)" not in normal
 
 
+@pytest.mark.parametrize("option", ["--compare-impedance", "--compare-absorption"])
+@pytest.mark.parametrize(
+    "runs",
+    [
+        ("match", "near"),
+        ("over", "match"),
+        ("match", "over"),
+        ("missing", "match"),
+        ("invalid", "over", "match"),
+    ],
+)
+def test_saved_model_checks_every_file_in_order(
+    materials: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    option: str,
+    runs: tuple[str, ...],
+) -> None:
+    # The model has R = 0.5 and α = 0.75. Each file has its own frequency grid.
+    data = json.loads(materials.read_bytes())
+    data["surfaces"]["door_panel"]["model"] = dict(type="resistive", resistance=1125)
+    materials.write_text(json.dumps(data), encoding="utf-8")
+    args = ["--response", "door_panel", "--air", "1.25", "300", "--max-reflection-error", "0.15"]
+    if option == "--compare-impedance":
+        args.append("--reflection")
+        rows = {"match": "500,0.5,0", "near": "600,0.4,0", "over": "700,0,0"}
+        passed = "meets the limit"
+    else:
+        header = "Hz,alpha_min,alpha_max\n"
+        rows = {
+            "match": header + "500,0.75,0.75",
+            "near": header + "600,0.84,0.84",
+            "over": header + "700,1,1",
+        }
+        passed = "not ruled out"
+    expected = []
+    for run in runs:
+        path = materials.with_name(f"{run}.csv")
+        args.extend([option, str(path)])
+        expected.append(str(path))
+        if run != "missing":
+            path.write_text(rows.get(run, "invalid") + "\n", encoding="utf-8")
+        if run in rows:
+            expected.append(hashlib.sha256(path.read_bytes()).hexdigest())
+            expected.append("exceeds the limit" if run == "over" else passed)
+        elif run == "invalid":
+            expected.append("line 1")
+
+    failures = sum(run not in {"match", "near"} for run in runs)
+    if failures == 0:
+        _check_materials(monkeypatch, materials, *args)
+        result = capsys.readouterr()
+        assert not result.err
+        report = result.out
+    else:
+        with pytest.raises(SystemExit) as exc:
+            _check_materials(monkeypatch, materials, *args)
+        result = capsys.readouterr()
+        assert exc.value.code == 2 and not result.out
+        report = result.err
+        assert f"{failures} of {len(runs)} comparisons failed" in report
+    for detail in expected:
+        assert detail in report
+        report = report.split(detail, 1)[1]
+
+
 def test_saved_model_air_values_reproduce_the_decision(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
