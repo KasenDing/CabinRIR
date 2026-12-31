@@ -266,3 +266,25 @@ def test_material_evaluation_overflow_keeps_other_failures(
     assert error.value.code == 2
     message = capsys.readouterr().err
     assert "carpet model at 100 Hz" in message and "headliner model at 100 Hz" in message
+
+
+def test_render_mics_without_extras(tmp_path: Path) -> None:
+    output = tmp_path / "recording.wav"
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-S",
+            "-m",
+            "cabinrir",
+            "render-mics",
+            "array.h5",
+            "input.wav",
+            "--output",
+            str(output),
+        ],
+        cwd=SEDAN.parents[2] / "src",
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 2 and ".[rendering]" in result.stderr
+    assert "Traceback" not in result.stderr and not output.exists()

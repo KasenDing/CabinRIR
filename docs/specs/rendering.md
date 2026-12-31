@@ -2,6 +2,31 @@
 
 Use [`render_microphones`](../../src/cabinrir/rendering/linear.py) to generate one signal per receiver from synchronized source tracks and a [stored impulse response](rir_tensor.md). Install `python -m pip install -e ".[rendering]"` for NumPy, SciPy and h5py. The [quickstart](../../README.md#render-microphone-signals) uses the two-microphone hatchback.
 
+## Render a microphone WAV
+
+Start with [the 16 kHz hatchback array](../../README.md#simulate-the-configured-array). Put one pulse on each speaker a quarter second apart. Each pair of microphone responses should appear in the same order, including the leading filter delay. Use new filenames for the example.
+
+```python
+import numpy as np
+from scipy.io import wavfile
+
+rate = 16000
+sources = np.zeros((rate, 4), dtype=np.float32)
+for i in range(4):
+    sources[i * rate // 4, i] = 0.5
+wavfile.write("sources.wav", rate, sources)
+```
+
+```bash
+python -m cabinrir render-mics array.h5 sources.wav --output mics.wav
+```
+
+The input WAV has one channel per physical source, in tensor order. Use mono for a single source. Supply synchronized tracks at the stored sample rate. The command rejects a mismatched rate or channel count. For integer PCM it centers unsigned 8-bit samples at 128 and divides centered or signed samples by $2^{b-1}$ for $b$ bits, including 24-bit PCM. Floating-point inputs keep their levels.
+
+WAV arrays use `[frame, channel]` order. The output stores one float32 channel per physical microphone, even for a reciprocal solve. All $N + L - 1$ frames are retained for $N$ input frames and $L$ response taps. Here this gives 17,279 frames. For [the experimental 48 kHz hybrid array](crossover.md#render-an-experimental-hybrid-array), regenerate the pulses with `rate = 48000` and use the hybrid HDF5 and a new output path. The result has 52,607 frames.
+
+The command refuses to overwrite files. It applies no resampling, normalization or clipping. Check the reported absolute peak before listening, especially if it exceeds 1.
+
 ## Place microphones on a device
 
 [`device_positions`](../../src/cabinrir/rendering/devices.py) transforms one row per acoustic point from a device's local frame to the [cabin frame](../adr/0002-cabin-coordinate-frame.md). Both arrays have shape `[channels, 3]` in meters. Supply offsets in physical channel order. A row of zeros selects the device origin. The same transform works for loudspeaker locations.
