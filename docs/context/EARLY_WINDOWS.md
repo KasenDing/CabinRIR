@@ -74,6 +74,33 @@ Compare the [spatial loss](../specs/material_impedance_spec.md#5-in-situ-calibra
 
 The common sets contain 9, 9, 10, 14, 10, 12, 14 and 12 microphones in seat order. The second comparison keeps all 14 at every seat. Both show higher average loss at every height. Keep the lower-order baselines when testing steering. The missing diffuse field, uncertain mounting, omnidirectional transducers and later measured arrivals all limit what this one vehicle can establish.
 
+## Can changing scattering close the energy gap?
+
+**Through two reflections, the answer is no for the median paired difference.** Through three reflections the median test is inconclusive. Some individual channels still fall short at every placement and split. Use the same local archive and environment as [above](#reproduce-the-comparison).
+
+```bash
+python scripts/compare_measured_early.py --scattering-limit
+```
+
+This [check](../../scripts/_scattering_arrivals.py) holds geometry, impedance, the direct path and the measurement clock fixed. It asks how much later energy can reach the microphone **relative to initial energy**. Setting all scattering fractions to their minimum need not maximize the ratio. A stronger reflection can cancel another path or add energy before the split.
+
+Start each path at the profile minimum scattering of 0.1. Each hit at scattering *s* then multiplies its pressure by √((1−s)/0.9). Multiply once per hit, even on the same material. To include every possible set of allowed scalar fractions, let each reflected path have its own gain between zero and one. This also admits combinations that no single profile could realize.
+
+- **Initial energy.** Project all paths in the first window onto the direct waveform of unit norm. Keep the direct contribution and all negative projections. If that sum is positive, its square is a lower bound on energy. If the sum can vanish within rounding error, keep the pair and report no finite limit.
+- **Later energy.** Sum the nonnegative entries of the matrix of pairwise inner products in the second window. Include the direct tail and both copies of every positive cross term. This bounds the energy from above because each product of path gains is between zero and one.
+
+Divide the later upper bound by the initial lower bound and convert to dB. The table gives the median of the 90 within-pair differences from the measurement at the 2.5 ms split. **Below** counts pairs whose upper limit is more than 10⁻⁹ dB below the recording. This margin handles numerical ties only. Measurement uncertainty is unknown.
+
+| Mic 1 Z (m) | Order ≤2 baseline | Upper limit | Below | Order ≤3 baseline | Upper limit | Below |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1.27 | −6.584 | −1.057 | 52 | −5.729 | +1.269 | 35 |
+| 1.24 | −5.567 | −0.490 | 48 | −4.234 | +1.280 | 33 |
+| 1.21 | −5.899 | −1.180 | 57 | −4.469 | +1.535 | 38 |
+
+Across the nine combinations of height and split, **43 of 90 pairs** fall short every time through order two. Through order three **19 pairs** still fall short every time. The command lists these pairs using one-based seat and microphone numbers. Here S3 means the mouth simulator at seat 3. It is independent of the preset's speaker numbering. Use these lists to investigate the discrepancy. These channels have already been used to evaluate the model.
+
+All limits are finite here. An upper limit above a measurement does not establish that any scattering fraction can reproduce it. The result applies only to these specular paths. Scattered energy returning to the array, higher orders, diffraction, source directivity and changes in impedance or placement lie outside this test.
+
 ## Compare the wave and geometric predictions on a shared band
 
 At a 2.5 ms split the wave response brings **55 of 90 paths at 10 PPW** and **53 at 12 PPW** closer to the measured energy ratio than the two-reflection MPV at the same height. Changing the assumed height by 60 mm brings 54 paths closer without changing solver. Threshold crossings in the filtered responses move considerably when the threshold changes.
