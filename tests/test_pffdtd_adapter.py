@@ -27,7 +27,7 @@ from cabinrir.solvers.pffdtd_adapter import (
     simulate_wave_band,
     wave_clearance,
 )
-from cabinrir.solvers.wave_gradient import simulate_wave_gradient
+from cabinrir.solvers.wave_gradient import simulate_wave_gradient, simulate_wave_gradient_pair
 
 if TYPE_CHECKING:
     from cabinrir.geometry.shell import CabinShell
@@ -493,6 +493,71 @@ def test_gradient_batch(
         result.gradient_at_rate(44100)
 
 
+@pytest.mark.parametrize("direction", ["auto", "forward"])
+def test_gradient_pair_batch(
+    sedan: tuple["CabinShell", dict[str, object]],
+    monkeypatch: pytest.MonkeyPatch,
+    direction: str,
+) -> None:
+    shell, settings = sedan
+    reverse = direction == "auto"  # Three sources and two receivers.
+    dt = 0.999 / (16000 * np.sqrt(3))
+    pulse = np.zeros(int(np.ceil(0.0815 / dt)))
+    pulse[100] = 1.0
+    # Distinct entries catch transposed derivatives even at equal XYZ coordinates.
+    matrix = np.arange(1.0, 10.0).reshape(3, 3)
+    fractions = np.arange(1, (14 if reverse else 21) + 1) / 30
+
+    def worker(cmd: list[str], *, cwd: Path, **kwargs: object) -> None:
+        assert "--wave-band" in cmd and "--fcc" not in cmd
+        assert ("--reciprocal" in cmd) == reverse
+        scene = json.loads((cwd / "scene.json").read_text(encoding="utf-8"))
+        s = np.array([p["xyz"] for p in scene["sources"]])
+        r = np.array([p["xyz"] for p in scene["receivers"]])
+        np.testing.assert_array_equal(s[::7], SOURCES)
+        np.testing.assert_array_equal(r[::7], RECEIVERS)
+        gain = s @ matrix @ r.T
+        np.savez(
+            cwd / "response.npz",
+            samples=(gain.T if reverse else gain)[..., None] * pulse,
+            time_step_s=dt,
+            sources=s,
+            receivers=r,
+            reciprocal=reverse,
+            energy_fraction=fractions,
+        )
+
+    monkeypatch.setattr(subprocess, "run", worker)
+    result = simulate_wave_gradient_pair(
+        shell,
+        **settings,
+        source_positions=SOURCES,
+        receiver_positions=RECEIVERS,
+        direction=direction,
+        all_angles=True,
+    )
+    assert result.step_m == pytest.approx(0.02145)
+    assert result.pressure.direction == ("reciprocal" if reverse else "forward")
+    np.testing.assert_array_equal(result.pressure.energy_fraction, fractions)
+    assert all(fit.all_angles for fit in result.pressure.boundary_fits.values())
+    amplitude = SOURCES @ matrix @ RECEIVERS.T
+    np.testing.assert_allclose(result.pressure.native_samples, amplitude[..., None] * pulse)
+    assert (
+        result.native_source_gradient.shape
+        == result.native_receiver_gradient.shape
+        == (3, 2, 3, pulse.size)
+    )
+    assert result.native_mixed_gradient.shape == (3, 2, 3, 3, pulse.size)
+    for actual, expected in (
+        (result.native_source_gradient, RECEIVERS @ matrix.T),
+        (result.native_receiver_gradient, (SOURCES @ matrix)[:, None]),
+        (result.native_mixed_gradient, matrix),
+    ):
+        np.testing.assert_allclose(
+            actual, np.broadcast_to(expected[..., None] * pulse, actual.shape), atol=2e-11
+        )
+
+
 def test_gradient_checks_offsets_before_launch(
     sedan: tuple["CabinShell", dict[str, object]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -503,6 +568,10 @@ def test_gradient_checks_offsets_before_launch(
     args = dict(**settings, source_positions=SOURCES, receiver_positions=receivers)
     with pytest.raises(ValueError, match=r"receiver\[13\] gap"):
         simulate_wave_gradient(shell, **args)
+    with pytest.raises(ValueError, match=r"receiver\[13\] gap"):
+        simulate_wave_gradient_pair(shell, **args)
+    with pytest.raises(ValueError, match="PPW"):
+        simulate_wave_gradient_pair(shell, **args, ppw=8.0)
     for bad in (dict(endpoint="both"), dict(ppw=8.0), dict(ppw=0), dict(direction="reverse")):
         with pytest.raises(ValueError):
             simulate_wave_gradient(shell, **args, **bad)

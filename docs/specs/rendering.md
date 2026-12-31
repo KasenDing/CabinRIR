@@ -172,7 +172,7 @@ At 8 PPW the three differences were 11.19, 12.03 and 11.44 dB, to two decimals a
 
 - [`first_order_wave`](../../src/cabinrir/rendering/wave_patterns.py) accepts one unit axis per differentiated microphone. With `endpoint="source"` in the wave experiment, supply one axis per **source** instead. A device's local +X is its forward axis. Rotation changes the pattern only. Moving a point, including an off-center microphone on a rotating device, requires a new field.
 - Set `sample_rate_hz=16000` (default) or `48000`. The complex `transfer` has shape `[source, receiver, 113]`. It retains the 15 ms latency of the 80 ms record. `frequencies_hz` runs from 400 through 1800 Hz in 12.5 Hz steps. Treat these bins as a finite-record diagnostic. Tail truncation can bias phase and amplitude. There is no DC value or extrapolated full-band impulse.
-- Set the pressure weight `alpha` between zero (dipole) and one (omnidirectional), with 0.5 for a cardioid. This ideal first-order model at a single endpoint has no measured device calibration. Simultaneous source and receiver patterns need additional information such as mixed spatial derivatives.
+- Set the pressure weight `alpha` between zero (dipole) and one (omnidirectional), with 0.5 for a cardioid. For [two directional endpoints](#rotate-the-source-and-microphone-together), capture mixed spatial derivatives as well. Both models use ideal patterns without measured device calibration.
 
 ### Check the near field and a rigid reflection
 
@@ -204,6 +204,76 @@ For each isolated path, divide the complex error by the magnitude of the corresp
 | 12 | Floor | 0.0819 | 0.0753 | 0.0727 |
 
 Removing the last 0.35 ms of each 3.5 ms record changed the normalized components by less than 2.32 × 10⁻⁷. At 12 PPW the 400 Hz rear magnitudes on the vertical pair were 0.769 direct and 0.206 reflected, against 0.759 and 0.207 analytically. The check isolates a single rigid reflection. It does not establish the accuracy of a directional cabin tail.
+
+## Rotate the source and microphone together
+
+Use the three-source `pair` from [Record gradients at both endpoints](pffdtd_scene.md#record-gradients-at-both-endpoints). Point the sources rearward (+X) and the microphone toward the front (−X), then turn the microphone around without another solve.
+
+```python
+import numpy as np
+
+from cabinrir.rendering import first_order_wave_pair
+
+sources = np.tile([1, 0, 0], (3, 1))
+mic = np.array([[-1, 0, 0]])
+toward = first_order_wave_pair(pair, sources, mic)
+away = first_order_wave_pair(pair, sources, -mic)
+reference = first_order_wave_pair(pair, sources, mic, receiver_alpha=1.0)
+np.testing.assert_allclose(toward.transfer + away.transfer, reference.transfer, atol=1e-14)
+level = np.linalg.norm(toward.transfer, axis=-1) / np.linalg.norm(away.transfer, axis=-1)
+print(20 * np.log10(level[:, 0]))
+```
+
+Each side takes one unit vector per device and a shared pressure weight (`source_alpha` or `receiver_alpha`, default 0.5). The [single-device clock and band](#rotate-a-first-order-wave-pattern) still apply. Setting the microphone weight to 1 keeps the source directional. For a new capture with one omnidirectional side use the less expensive single-endpoint solver.
+
+Turning the microphone changes the band norm by 12.46, 13.89 and 13.15 dB in source order, to two decimals at both 16 and 48 kHz. Compare the same three paths with the mixed term removed.
+
+```python
+dipoles = first_order_wave_pair(pair, sources, mic, source_alpha=0, receiver_alpha=0)
+omitted = dipoles.transfer / 4  # Both cardioids give their dipole component weight 1/2.
+print(np.linalg.norm(omitted, axis=-1) / np.linalg.norm(toward.transfer, axis=-1))
+```
+
+Omitting that term changes the complex response by 23.28%, 23.43% and 22.75% relative to the paired result. This tests the effect of an approximation in one simulated cabin. It gives no device calibration.
+
+### Why two gradients are insufficient
+
+Let **u** and **v** be the source and microphone axes. Apply the [first-order operator](#check-the-near-field-and-a-rigid-reflection) twice. With pressure weights *a*, *b*, derivatives Dₛ and Dᵣ along the two axes and pressure *P*, the transfer is
+
+```text
+a b P + (1 − a) b DₛP / (i k) + a (1 − b) DᵣP / (i k)
+      + (1 − a) (1 − b) DₛDᵣP / (i k)².
+```
+
+For a point wave over distance *r*, write **n** for the unit source-to-receiver vector and *x* = 1 / (i*k r*). The last derivative, normalized by (i*k*)² *P*, is
+
+```text
+(u · v) x (1 + x) − (u · n) (v · n) (1 + 3x + 3x²).
+```
+
+For two parallel dipoles perpendicular to the direct path, the two individual projections vanish while the pair retains *x*(1 + *x*). For a rigid floor, mirror both the source position and the source axis before computing the image term.
+
+### Check the paired near field
+
+Repeat the [rigid-floor experiment](#check-the-near-field-and-a-rigid-reflection) with seven source drives and seven probes per microphone in each scene. The offline control generates spherical pulses from the exact distance between each pair of probes, reflecting the microphone for the floor path.
+
+```bash
+python -m pytest -q tests/test_floor_patterns.py
+PYTHONPATH="$PWD/src:$trial/pffdtd/python" "$trial/env/bin/python" -B scripts/check_rigid_floor.py --paired-patterns --ppw 8 10 12
+```
+
+Divide each absolute complex error by the corresponding exact **omnidirectional** magnitude. Take the maximum over both receivers, all 113 frequencies and all 36 combinations of ±X, ±Y and ±Z at the two ends. The [pulse control](../../tests/test_floor_patterns.py) uses the same grid step as the solver and isolates the effect of centered differences. The [CPU experiment](../../scripts/_floor_patterns.py) includes grid propagation and interpolation.
+
+| PPW | Path | Dipoles, pulse | Dipoles, CPU | Cardioids, pulse | Cardioids, CPU |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 8 | Direct | 1.353157 | 0.862999 | 0.341520 | 0.219308 |
+| 8 | Floor | 0.151288 | 0.214298 | 0.077910 | 0.176361 |
+| 10 | Direct | 0.783095 | 0.887163 | 0.197956 | 0.224553 |
+| 10 | Floor | 0.098975 | 0.161681 | 0.050613 | 0.134437 |
+| 12 | Direct | 0.516926 | 0.414407 | 0.130787 | 0.105277 |
+| 12 | Floor | 0.069558 | 0.097710 | 0.035436 | 0.080204 |
+
+At 90 mm and 400 Hz the two axial dipoles have an exact magnitude of 4.71 times the omnidirectional magnitude. At 8 PPW the shortest probe distance is only 47.1 mm. Even exact pressures give a large difference error here. Reducing the step to 0.1 mm in the pulse control brings both pattern errors below 0.00004. The CPU direct error rises from 8 to 10 PPW before falling at 12 PPW. The two columns can peak at different paths or frequencies, so subtracting them cannot isolate propagation error. Removing the last 0.35 ms of each CPU record changes the normalized response by less than 5.1 × 10⁻⁷.
 
 ## Use SOFA directivity on a visible path
 

@@ -42,6 +42,29 @@ class WaveGradientResponse:
         return wave.resample(self.native_gradient, self.pressure.native_time_step_s, sample_rate_hz)
 
 
+@dataclass(frozen=True)
+class WaveGradientPair:
+    """Pressure and spatial derivatives at both physical endpoints.
+
+    The two first derivatives have axes [source, receiver, XYZ, sample]
+    and units of pressure response per meter. The mixed derivative has
+    axes [source, receiver, source XYZ, receiver XYZ, sample] and units
+    of pressure response per square meter. All share the native clock.
+    """
+
+    pressure: WaveBandResponse
+    native_source_gradient: NDArray[np.float64]
+    native_receiver_gradient: NDArray[np.float64]
+    native_mixed_gradient: NDArray[np.float64]
+    step_m: float
+
+
+def _step_m(ppw: int) -> float:
+    if type(ppw) is not int or ppw not in PPW_VALUES:
+        raise ValueError("expected 8, 10 or 12 PPW")
+    return C0 / (FMAX * ppw)
+
+
 def _probes(points: NDArray[np.float64], step_m: float) -> NDArray[np.float64]:
     """Group center, +X, -X, +Y, -Y, +Z, -Z for each point."""
     axes = step_m * np.eye(3)
@@ -52,6 +75,16 @@ def _probes(points: NDArray[np.float64], step_m: float) -> NDArray[np.float64]:
 def _centered_gradient(values: NDArray[_Scalar], step_m: float) -> NDArray[_Scalar]:
     """Differentiate the seven probes on the penultimate axis."""
     return (values[..., 1::2, :] - values[..., 2::2, :]) / (2 * step_m)
+
+
+def _paired_gradients(
+    values: NDArray[_Scalar], step_m: float
+) -> tuple[NDArray[_Scalar], NDArray[_Scalar], NDArray[_Scalar]]:
+    """Differentiate [S, M, 7, 7, T] in physical source then receiver order."""
+    source = _centered_gradient(values[..., 0, :], step_m)
+    receiver = _centered_gradient(values, step_m)
+    mixed = _centered_gradient(receiver.swapaxes(-3, -2), step_m).swapaxes(-3, -2)
+    return source, receiver[..., 0, :, :].copy(), mixed
 
 
 def simulate_wave_gradient(
@@ -77,9 +110,7 @@ def simulate_wave_gradient(
     """
     if not isinstance(endpoint, str) or endpoint not in ("source", "receiver"):
         raise ValueError("endpoint must be source or receiver")
-    if type(ppw) is not int or ppw not in PPW_VALUES:
-        raise ValueError("expected 8, 10 or 12 PPW")
-    step_m = C0 / (FMAX * ppw)
+    step_m = _step_m(ppw)
     sources = xyz_rows(source_positions, "source_positions")
     receivers = xyz_rows(receiver_positions, "receiver_positions")
     ns, nr = len(sources), len(receivers)
@@ -108,3 +139,43 @@ def simulate_wave_gradient(
         values = batch.native_samples.reshape(ns, nr, 7, -1)
     center = replace(batch, native_samples=values[:, :, 0].copy())
     return WaveGradientResponse(center, _centered_gradient(values, step_m), endpoint, step_m)
+
+
+def simulate_wave_gradient_pair(
+    shell: CabinShell,
+    *,
+    spec: CabinSpec,
+    profile: MaterialProfile,
+    source_positions: ArrayLike,
+    receiver_positions: ArrayLike,
+    python_executable: str | Path,
+    pffdtd_root: str | Path,
+    direction: Literal["auto", "forward", "reciprocal"] = "auto",
+    ppw: int = 8,
+    all_angles: bool = False,
+) -> WaveGradientPair:
+    """Capture both first derivatives and their mixed terms in one Cartesian batch.
+
+    Each physical pair needs 49 scalar traces. Auto excites seven points per
+    device on the smaller side, sources on ties. Use simulate_wave_gradient
+    when only one side is directional.
+    """
+    step_m = _step_m(ppw)
+    sources = xyz_rows(source_positions, "source_positions")
+    receivers = xyz_rows(receiver_positions, "receiver_positions")
+    batch = simulate_wave_band(
+        shell,
+        spec=spec,
+        profile=profile,
+        source_positions=_probes(sources, step_m),
+        receiver_positions=_probes(receivers, step_m),
+        python_executable=python_executable,
+        pffdtd_root=pffdtd_root,
+        direction=direction,
+        ppw=ppw,
+        fcc=False,
+        all_angles=all_angles,
+    )
+    values = batch.native_samples.reshape(len(sources), 7, len(receivers), 7, -1).swapaxes(1, 2)
+    center = replace(batch, native_samples=values[:, :, 0, 0].copy())
+    return WaveGradientPair(center, *_paired_gradients(values, step_m), step_m)

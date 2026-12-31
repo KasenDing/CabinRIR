@@ -1,13 +1,15 @@
-"""Ideal first-order pressure patterns at one physical wave endpoint."""
+"""Ideal first-order pressure patterns at either or both physical wave endpoints."""
 
 from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from ..solvers import _wave_signal as wave
 from ..solvers._arrays import finite_numbers
 from ..solvers._pffdtd_cpu import C0
-from ..solvers.wave_gradient import Endpoint, WaveGradientResponse
+from ..solvers.pffdtd_adapter import WaveBandResponse
+from ..solvers.wave_gradient import Endpoint, WaveGradientPair, WaveGradientResponse
 
 
 @dataclass(frozen=True, eq=False)
@@ -33,6 +35,57 @@ def _first_order(
     return alpha * pressure + (1 - alpha) * dipole
 
 
+def _first_order_pair(
+    pressure: NDArray[np.complex128],
+    source_gradient: NDArray[np.complex128],
+    receiver_gradient: NDArray[np.complex128],
+    mixed_gradient: NDArray[np.complex128],
+    frequencies_hz: NDArray[np.float64],
+    source_axes: NDArray[np.float64],
+    receiver_axes: NDArray[np.float64],
+    source_alpha: float,
+    receiver_alpha: float,
+) -> NDArray[np.complex128]:
+    """Apply the source operator to both pressure and its receiver gradient."""
+    emitted = _first_order(
+        pressure, source_gradient, frequencies_hz, source_axes, "source", source_alpha
+    )
+    ik = 2j * np.pi * frequencies_hz / C0
+    mixed = np.einsum("smijf,si->smjf", mixed_gradient, source_axes)
+    gradient = source_alpha * receiver_gradient + (1 - source_alpha) * mixed / ik
+    return _first_order(
+        emitted, gradient, frequencies_hz, receiver_axes, "receiver", receiver_alpha
+    )
+
+
+def _pattern(
+    axes: ArrayLike, alpha: float, endpoint: Endpoint, count: int
+) -> tuple[NDArray[np.float64], float]:
+    weight = finite_numbers(alpha, f"{endpoint} alpha")
+    if weight.ndim or not 0 <= weight <= 1:
+        raise ValueError(f"{endpoint} alpha must be a scalar between zero and one")
+    axis = finite_numbers(axes, f"{endpoint} axes")
+    if axis.shape != (count, 3) or not np.allclose(
+        np.linalg.norm(axis, axis=1), 1, rtol=0, atol=1e-8
+    ):
+        raise ValueError(f"expected one cabin-frame unit vector per {endpoint}")
+    return axis, float(weight)
+
+
+def _spectra(
+    pressure: WaveBandResponse, sample_rate_hz: int, *derivatives: NDArray[np.float64]
+) -> tuple[NDArray[np.float64], list[NDArray[np.complex128]]]:
+    samples = pressure.at_rate(sample_rate_hz)
+    frequencies = np.fft.rfftfreq(samples.shape[-1], 1 / sample_rate_hz)
+    lo, hi = pressure.passband_hz
+    band = (frequencies >= lo) & (frequencies <= hi)
+    spectra = [np.fft.rfft(samples)[..., band]]
+    for derivative in derivatives:
+        output = wave.resample(derivative, pressure.native_time_step_s, sample_rate_hz)
+        spectra.append(np.fft.rfft(output)[..., band])
+    return frequencies[band], spectra
+
+
 def first_order_wave(
     field: WaveGradientResponse,
     axes: ArrayLike,
@@ -48,30 +101,49 @@ def first_order_wave(
     """
     if not isinstance(field, WaveGradientResponse) or field.endpoint not in ("source", "receiver"):
         raise ValueError("expected a wave gradient at the source or receiver")
-    weight = finite_numbers(alpha, "alpha")
-    if weight.ndim or not 0 <= weight <= 1:
-        raise ValueError("alpha must be a scalar between zero and one")
     shape = field.pressure.native_samples.shape
     if len(shape) != 3 or field.native_gradient.shape != (*shape[:2], 3, shape[-1]):
         raise ValueError("expected matching pressure and XYZ gradient traces")
     count = shape[0] if field.endpoint == "source" else shape[1]
-    axis = finite_numbers(axes, "axes")
-    if axis.shape != (count, 3) or not np.allclose(
-        np.linalg.norm(axis, axis=1), 1, rtol=0, atol=1e-8
-    ):
-        raise ValueError(f"expected one cabin-frame unit vector per {field.endpoint}")
+    axis, weight = _pattern(axes, alpha, field.endpoint, count)
+    f, (p, g) = _spectra(field.pressure, sample_rate_hz, field.native_gradient)
+    transfer = _first_order(p, g, f, axis, field.endpoint, weight)
+    return WavePatternResponse(f, transfer, field.pressure.latency_s)
 
-    pressure = field.pressure.at_rate(sample_rate_hz)
-    gradient = field.gradient_at_rate(sample_rate_hz)
-    frequencies = np.fft.rfftfreq(pressure.shape[-1], 1 / sample_rate_hz)
-    lo, hi = field.pressure.passband_hz
-    band = (frequencies >= lo) & (frequencies <= hi)
-    transfer = _first_order(
-        np.fft.rfft(pressure)[..., band],
-        np.fft.rfft(gradient)[..., band],
-        frequencies[band],
-        axis,
-        field.endpoint,
-        float(weight),
+
+def first_order_wave_pair(
+    field: WaveGradientPair,
+    source_axes: ArrayLike,
+    receiver_axes: ArrayLike,
+    *,
+    source_alpha: float = 0.5,
+    receiver_alpha: float = 0.5,
+    sample_rate_hz: int = 16000,
+) -> WavePatternResponse:
+    """Rotate ideal first-order sources and microphones at fixed physical points.
+
+    Supply one cabin-frame unit axis per source and per receiver. Each side
+    shares a pressure weight from 0 (dipole) to 1 (omni). The default is a
+    cardioid on each side. The band and latency follow first_order_wave.
+    """
+    if not isinstance(field, WaveGradientPair):
+        raise ValueError("expected a wave gradient pair including mixed derivatives")
+    shape = field.pressure.native_samples.shape
+    if (
+        len(shape) != 3
+        or field.native_source_gradient.shape != (*shape[:2], 3, shape[-1])
+        or field.native_receiver_gradient.shape != (*shape[:2], 3, shape[-1])
+        or field.native_mixed_gradient.shape != (*shape[:2], 3, 3, shape[-1])
+    ):
+        raise ValueError("expected matching pressure, XYZ gradients and mixed derivatives")
+    s, a = _pattern(source_axes, source_alpha, "source", shape[0])
+    r, b = _pattern(receiver_axes, receiver_alpha, "receiver", shape[1])
+    f, (p, gs, gr, mixed) = _spectra(
+        field.pressure,
+        sample_rate_hz,
+        field.native_source_gradient,
+        field.native_receiver_gradient,
+        field.native_mixed_gradient,
     )
-    return WavePatternResponse(frequencies[band], transfer, field.pressure.latency_s)
+    transfer = _first_order_pair(p, gs, gr, mixed, f, s, r, a, b)
+    return WavePatternResponse(f, transfer, field.pressure.latency_s)

@@ -72,7 +72,7 @@ The [low-frequency comparison](context/IN_CAR_MCVAMPIRE.md#can-low-frequency-wav
 
 For scalar point responses with *S* sources and *M* microphones, the CPU adapter needs min(*S*, *M*) excitations. Each excitation records the opposite set. [Cartesian pressure gradients](specs/pffdtd_scene.md#record-a-pressure-gradient) expand the differentiated side to seven points per device before comparing the costs. The [physical endpoint](adr/0013-wave-gradients.md) stays fixed when excitation reverses.
 
-[First-order wave rendering](specs/rendering.md#rotate-a-first-order-wave-pattern) combines pressure and a projected gradient at one physical endpoint in the supported band. A fixed point can change orientation without another solve. GPU capture remains a target. General patterns need additional components, and directing both endpoints requires their joint response.
+[First-order wave rendering](specs/rendering.md#rotate-a-first-order-wave-pattern) combines pressure and a projected gradient. For [two directional endpoints](specs/rendering.md#rotate-the-source-and-microphone-together), record both stencils in one batch with 7 min(*S*, *M*) drives. The [nine mixed derivatives](adr/0018-paired-wave-gradients.md) retain the response to independent rotations at fixed points. GPU capture and measured device calibration remain open.
 
 ## 5. Calibration & Validation Strategy
 
