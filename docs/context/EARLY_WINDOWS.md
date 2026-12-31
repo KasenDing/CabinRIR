@@ -48,12 +48,59 @@ The synthetic cabin has seats and no occupants. We use omnidirectional points, 3
 | 3.0 | 1.24 | -1.41 | -13.00 | -10.54 | -8.49 | -6.30 | 83 |
 | 3.0 | 1.21 | -1.41 | -16.85 | -12.37 | -8.70 | -6.42 | 88 |
 
+## Can the side windows be identified by timing?
+
+**No side-window group stays half a millisecond away from all modeled two-bounce arrivals.** This limits what a peak can tell us about the [steering changes when glazing is omitted](BEAMFORMING.md#which-first-reflections-affect-steering).
+
+Use the archive and installation [above](#reproduce-the-comparison). Run the [timing check](../../scripts/_side_arrivals.py) separately.
+
+```sh
+python scripts/compare_measured_early.py --side-arrivals
+python -m pytest tests/test_side_arrivals.py
+```
+
+Use all 88 mouth sweeps, 14 microphones and the three translations. Keep the recordings at 24 kHz and use the steering comparison's 343.2 m/s. The acoustic point moves with the mouth angle. First check whether its motion matters for **direct timing**. For each sweep subtract the geometric flight times from the −20 dB onsets, then remove the median residual across the 14 microphones. Across 1232 channels the median absolute residual is 0.894 samples. Cyclically shifting predicted flight times by one through ten positions in the [archive angle order](IN_CAR_MCVAMPIRE.md#channel-order-and-coordinates) within each seat and recomputing the common offset gives 1.094–2.727 samples. This tests relative timing inside the array. Translating the whole array and sources leaves it unchanged.
+
+### Check competing paths
+
+Classify hits on `glass_side_rear` using the MPV's sloped panels. Negative Y is left. Keep rear hits as competitors. For each side, compute the extra travel time over the direct path between the same two points. Select groups by geometry alone.
+
+1. Require a visible direct path at every angle and height. This leaves 80 of 112 seat–microphone pairs.
+2. Require a visible reflection from the same side at all 33 settings. There are 78 left and 78 right groups.
+3. Require more than 12 samples (0.5 ms) of separation from the direct arrival and **every other first reflection** at all settings. This leaves 17 left and 17 right groups, or 374 predicted arrivals at each height.
+4. Count how many of those 374 have a two-bounce path within each stated distance in samples. Keep all 374 for the peak comparison.
+
+| Mic 1 Z (m) | Within 12 | Within 2 | Min lag (ms) | Max lag (ms) |
+| ---: | ---: | ---: | ---: | ---: |
+| 1.21 | 374 | 143 | 1.532 | 6.718 |
+| 1.24 | 374 | 210 | 1.507 | 6.689 |
+| 1.27 | 373 | 251 | 1.481 | 6.659 |
+
+Only eight groups clear the tighter ±2 sample window throughout. Neither spacing rule establishes acoustic resolution. The paths have no amplitude or phase weights in this check.
+
+### Compare peaks with mismatched yaw
+
+Divide each absolute response by its own maximum. Use SciPy `find_peaks` with minimum prominence 0.05, minimum spacing two samples and the minimum **Height** below. Count a match when a peak lies within ±2 samples of the fractional predicted time. **Onset** anchors the excess delay to that channel's −20 dB onset. **Shared** uses geometric flight plus the sweep's common offset. **Changed** counts individual match decisions that differ between these two clocks at the recorded angle.
+
+For each clock, hold the waveform and direct anchor fixed. Rotate **only the excess delays** within each group, using the same angle shift for all groups. Each **Shifted** column gives the minimum and maximum counts over the ten nonzero shifts.
+
+| Height | Z (m) | Onset | Shifted | Shared | Shifted | Changed |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.10 | 1.21 | 157 | 149–195 | 159 | 155–191 | 36 |
+| 0.10 | 1.24 | 163 | 148–197 | 154 | 152–196 | 37 |
+| 0.10 | 1.27 | 155 | 160–193 | 151 | 150–201 | 36 |
+| 0.15 | 1.21 | 96 | 89–113 | 95 | 91–113 | 17 |
+| 0.15 | 1.24 | 100 | 86–119 | 90 | 88–120 | 14 |
+| 0.15 | 1.27 | 92 | 91–115 | 91 | 87–117 | 17 |
+
+No recorded-angle count exceeds every mismatched count. Changing the timing reference changes up to 37 decisions even when the totals look close. The heights reuse the same recordings and the yaws share the same installation. These are descriptive comparisons. The matched peaks cannot establish side-window delay or reflectivity in the measured vehicle.
+
 ## Limits
 
 The windows cannot isolate individual reflections. The first includes nearby reflections and filter ringing. The second can contain residual direct energy, later reflections, scattering and noise. The ratio cancels overall gain but retains effects of directivity and spectral response. It cannot establish DRR, absolute sound pressure, modal spacing or a calibrated material loss.
 
-The visibility rule excludes 22 pairs based on the synthetic geometry. It makes no claim about measured obstructions. The smallest clearance is only 5.61 mm, so even small changes in mounting or trim geometry could affect the result. The true microphone locations relative to synthetic surfaces remain unknown. Differences in cabin shape, the measured mouth simulator and its stand, materials, diffraction and omitted higher orders could all contribute. These comparisons alone cannot assign a cause.
+In the forward-facing energy check, the visibility rule excludes 22 pairs based on the synthetic geometry. It makes no claim about measured obstructions. The smallest clearance is only 5.61 mm, so even small changes in mounting or trim geometry could affect the result. The true microphone locations relative to synthetic surfaces remain unknown. Differences in cabin shape, the measured mouth simulator and its stand, materials, diffraction and omitted higher orders could all contribute. These comparisons alone cannot assign a cause.
 
 ## Data credit
 
-Kaspar Müller and Tobias Wolff (Cerence GmbH), 2024. [In-Car McVAMPIRE V1.0](https://doi.org/10.5281/zenodo.12806684), Zenodo, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We selected the 0° recordings, transformed coordinates, resampled and filtered the measured responses and calculated the aggregate results above. See the [dataset notes and reuse terms](IN_CAR_MCVAMPIRE.md#attribution-and-reuse).
+Kaspar Müller and Tobias Wolff (Cerence GmbH), 2024. [In-Car McVAMPIRE V1.0](https://doi.org/10.5281/zenodo.12806684), Zenodo, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We transformed coordinates, resampled and filtered the 0° recordings for the energy comparison and computed onset and peak statistics on all 88 native-rate mouth sweeps. See the [dataset notes and reuse terms](IN_CAR_MCVAMPIRE.md#attribution-and-reuse).
