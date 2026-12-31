@@ -475,6 +475,43 @@ Average the axial cosine terms with the original corner weights. If *D* is the l
 
 </details>
 
+### Check propagation along each reflection leg
+
+**The grid delays waves differently along the glass and seat paths.** Test that effect in unbounded air before attributing a return's phase to the wall. Reuse the [export above](#isolate-the-two-inclined-rigid-returns).
+
+```sh
+python scripts/check_plane_returns.py "$base/scene" --legs
+```
+
+For each leg with displacement **d**, let *k* = 2π*f* / *c*₀. A Cartesian plane wave has phase steps **q** in radians per cell. The group velocity points along sin **q** (componentwise), which generally differs in direction from **q**. On the low branch, solve for the positive scale *a* by bisection.
+
+```text
+sin(qᵢ) = a dᵢ / maxⱼ |dⱼ|,    |qᵢ| < π/2
+4 Σᵢ sin²(qᵢ/2) = [2 sin(λkh/2) / λ]²
+phase relative to continuum = k |d| − q · d / h
+```
+
+Hold the continuum specular point fixed. Use it as a trilinear probe for the first free-air leg and a trilinear source for the second. Compare each record to its own continuum corner sum. For **return**, add the two phase predictions and use the original rigid-minus-air pressure and weighted image reference. No intermediate probe enters the reflection simulation.
+
+All phases are in radians. **Observed** is the simulated phase at 1524 Hz relative to its reference. **Residual** subtracts the prediction. Negative values mean extra lag. **Cut range** covers the residual at 1524 Hz for every cut from 14 to 18 ms. **Max residual** is the largest absolute wrapped residual on the 1 Hz grid from 1200 through 1800 Hz at 18 ms.
+
+| PPW | Plane | Path | Predicted | Observed | Residual | Cut range | Max residual |
+| ---: | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 10 | glass_side_rear | M1 to hit | -0.0847 | -0.0826 | +0.0021 | +0.0021 to +0.0021 | 0.0025 |
+| 10 | glass_side_rear | hit to S4 | -0.0962 | -0.0962 | -0.0001 | -0.0001 to -0.0001 | 0.0001 |
+| 10 | glass_side_rear | return | -0.1808 | -0.2420 | -0.0612 | -0.0743 to -0.0478 | 0.0989 |
+| 10 | seat_fabric | M1 to hit | -0.0098 | -0.0108 | -0.0010 | -0.0010 to -0.0010 | 0.0012 |
+| 10 | seat_fabric | hit to S4 | -0.0234 | -0.0221 | +0.0012 | +0.0012 to +0.0012 | 0.0015 |
+| 10 | seat_fabric | return | -0.0331 | -0.0438 | -0.0107 | -0.0109 to -0.0009 | 0.0845 |
+| 12 | glass_side_rear | M1 to hit | -0.0583 | -0.0568 | +0.0015 | +0.0015 to +0.0015 | 0.0018 |
+| 12 | glass_side_rear | hit to S4 | -0.0661 | -0.0662 | -0.0001 | -0.0001 to -0.0001 | 0.0001 |
+| 12 | glass_side_rear | return | -0.1244 | -0.0995 | +0.0249 | +0.0158 to +0.0313 | 0.0613 |
+| 12 | seat_fabric | M1 to hit | -0.0067 | -0.0074 | -0.0007 | -0.0007 to -0.0007 | 0.0008 |
+| 12 | seat_fabric | hit to S4 | -0.0161 | -0.0152 | +0.0009 | +0.0009 to +0.0009 | 0.0011 |
+| 12 | seat_fabric | return | -0.0228 | -0.0999 | -0.0771 | -0.0869 to -0.0771 | 0.1396 |
+
+The largest leg error stays below 0.003 rad. At 1524 Hz, refining the grid changes the glass return's residual from −0.0612 to +0.0249 rad and the seat's from −0.0107 to −0.0771 rad. Propagation alone does not explain the seat trend. This is a leading phase estimate at a fixed hit. The seat's last leg spans only about 1.16 wavelengths. Finite-distance effects, the reflection location and the stepped boundary can all contribute to the remainder. Do not use it as a material phase or a delay correction.
+
 ## Check a resistive floor
 
 A point source near a resistive plane produces a return that continues after the specular image pulse. The same [two-probe experiment](#isolate-one-rigid-reflection) now uses a constant local normal resistance *Z* = 2ρ₀*c*₀ on the air side of the floor. Its normalized admittance β = ρ₀*c*₀ / *Z* is 0.5. This is a synthetic reference. It has no scattering term or fitted vehicle parameters.
