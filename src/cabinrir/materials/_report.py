@@ -11,7 +11,7 @@ from typing import Literal
 import numpy as np
 from numpy.typing import NDArray
 
-from .library import MaterialProfile, _hz, _model_kind
+from .library import Facing, MaterialProfile, _hz, _model_kind
 from .models import Air, PassiveImpedance, _positive
 
 
@@ -164,6 +164,21 @@ def _errors(
     return rows
 
 
+def _required_facing(
+    model: Facing, grid: list[float], measured: NDArray[np.complex128], air: Air
+) -> list[str]:
+    """Subtract the fixed load at the contact plane, independently of the proposed sheet."""
+    with np.errstate(over="raise", divide="raise", invalid="raise"):
+        required = measured - model.backing.surface_impedance(grid, air=air)
+    if not np.isfinite(required).all():
+        raise ValueError("nonfinite required facing impedance")
+    rows = ["Required facing Z = measured Z − backing Z | Minimum (Pa·s/m) | Hz"]
+    for part, values in (("Resistance", required.real), ("Reactance", required.imag)):
+        i = int(np.argmin(values))
+        rows.append(f"{part} | {values[i]:.9g} | {_hz(grid[i])}")
+    return rows
+
+
 def response_report(
     profile: MaterialProfile,
     tag: str,
@@ -224,6 +239,8 @@ def response_report(
             raise ValueError(f"{tag} model at {_hz(hz)} Hz ({exc})") from exc
     if sweep is not None:
         try:
+            if isinstance(surface.model, Facing):
+                rows.extend(_required_facing(surface.model, grid, measured, air))
             rows.extend(_errors(grid, predicted, measured, z0))
         except ArithmeticError as exc:
             raise ValueError(f"{tag} impedance comparison failed ({exc})") from exc
