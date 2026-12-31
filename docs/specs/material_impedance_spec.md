@@ -743,6 +743,14 @@ Add `--all-angles` to check the peak over $0 < \cos\theta \le 1$ at every measur
 
 If the peak exceeds the limit, the command sends the full report to standard error and exits with status 2. Neither file changes. [Try the same saved profile on a repeat sweep](../context/TUBE_IMPEDANCE.md#check-a-saved-profile-on-a-repeat) before deciding whether to fit a new one.
 
+##### Check several files against one profile
+
+Repeat `--compare-impedance CSV` for each [complex sweep](../context/TUBE_IMPEDANCE.md#check-both-repeats-in-one-command), or repeat `--compare-absorption CSV` for [absorption intervals](#check-normal-absorption-intervals). Use only one input format and one set of air, plane and limit options per command. Each file uses its own frequency grid within the model and source bands.
+
+The command checks every file in order against the same saved surface. Each scored file has its own path, digest and result. If any file is missing, invalid or over the limit, the whole batch report goes to standard error with exit status 2. Otherwise the report goes to standard output. With absorption alone, a small lower bound still leaves the phase unknown.
+
+**Recheck older results** if a command before [#393](https://github.com/KasenDing/CabinRIR/issues/393) repeated either option. It checked only the last file. Single-file checks are unaffected. To compare the observations with each other on a common grid and reject identical copies, use [`compare-sweeps`](#compare-sweeps-before-fitting).
+
 ##### How much does the reference plane matter?
 
 For a normal plane wave in lossless air, add `--plane-tolerance-m E --air RHO0 C0` to `check-materials --response TAG --compare-impedance CSV`. Use a finite nonnegative bound *E* in meters on the **residual** error in the reported reference plane. First remove any [known front air path](#move-a-known-upstream-reference-plane-to-the-face). If the instrument already reports the specimen face, leave `--front-air-m` at zero. Use a tolerance supported by the measurement setup, or label it as a sensitivity test.

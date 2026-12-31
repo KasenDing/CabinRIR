@@ -428,20 +428,41 @@ def _check_materials(args: argparse.Namespace) -> None:
     _check_response_options(args)
     if args.response is not None:
         air = Air() if args.air is None else Air(rho0=args.air[0], c0=args.air[1])
-        print(
-            response_report(
+        plane = SweepReference(air, args.sweep_format, args.front_air_m)
+
+        def report(path: Path | None) -> str:
+            return response_report(
                 profile,
                 args.response,
-                SweepReference(air, args.sweep_format, args.front_air_m),
+                plane,
                 args.frequencies,
-                args.compare_impedance,
-                absorption=args.compare_absorption,
+                path if args.compare_impedance else None,
+                absorption=path if args.compare_absorption else None,
                 fixed_layers=args.fixed_layers,
                 all_angles=args.all_angles,
                 plane_tolerance_m=args.plane_tolerance_m,
                 budget=args.max_reflection_error,
             )
-        )
+
+        paths = args.compare_impedance or args.compare_absorption
+        if not paths or len(paths) == 1:
+            print(report(paths[0] if paths else None))
+            return
+
+        # Buffer the batch so a later failure never leaves a partial success on stdout.
+        rows = []
+        failed = 0
+        for i, path in enumerate(paths, 1):
+            rows.append(f"Comparison {i}/{len(paths)} | {path}")
+            try:
+                rows.append(report(path))
+            except (OSError, ValueError) as exc:
+                failed += 1
+                rows.append(str(exc))
+        if failed:
+            rows.append(f"{failed} of {len(paths)} comparisons failed.")
+            raise ValueError("\n".join(rows))
+        print("\n".join(rows))
         return
     requested = octave_centers(args.ray_rate) if args.ray_rate else args.frequencies
     grid = [] if requested is None else _frequency_grid(requested).tolist()
@@ -667,15 +688,18 @@ def main() -> None:
     check_grid.add_argument(
         "--compare-impedance",
         type=Path,
+        action="append",
         metavar="CSV",
-        help="Compare --response with rows of Hz, resistance and reactance (default Pa·s/m)",
+        help="Compare --response with rows of Hz, resistance and reactance (default Pa·s/m). "
+        "Repeat to check each file with the same settings.",
     )
     check_grid.add_argument(
         "--compare-absorption",
         type=Path,
+        action="append",
         metavar="CSV",
         help="Bound --response errors from normal absorption intervals. "
-        "Requires the header Hz,alpha_min,alpha_max. No phase or fitting.",
+        "Requires the header Hz,alpha_min,alpha_max. Repeat for more files. No phase or fitting.",
     )
     for grid in (check_grid, sample_grid):
         grid.add_argument(

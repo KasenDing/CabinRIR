@@ -391,6 +391,20 @@ The normal peak is 0.059300 at 612 Hz. Append `--all-angles` to the same command
 
 The 0.113387 value for r2 in the [table above](#does-the-normal-fit-hold-at-other-angles) comes from running `fit-impedance --all-angles`. That command can change the model using r1. Use `check-materials` to evaluate the profile already used for a simulation.
 
+#### Check both repeats in one command
+
+Prepare `sample=A6-D` with the [export example](#check-the-export-decision). Fit r1 at 0.15 and omit both `--repeat` options. Keep the coefficients fixed and check the two other acquisitions at 0.10.
+
+```sh
+python -m cabinrir check-materials "$data/$sample.json" --response headliner \
+    --compare-impedance "$data/$sample-r2.csv" --compare-impedance "$data/$sample-r3.csv" \
+    --reflection --air 1.202 343.24 --max-reflection-error 0.10
+```
+
+Read both results on standard error. The peak for r2 is 0.100450 at 878 Hz, just over the limit. For r3 it is 0.056050 at 904 Hz. Reversing the two files reverses the reports and still gives exit status 2.
+
+Across the [21 eligible assemblies](#reproduce-the-repeat-check), 18 pass r2, 16 pass r3 and **15 pass both**. Both file orders give the same 15 as checking each file separately. [Multiple comparisons](../specs/material_impedance_spec.md#check-several-files-against-one-profile) keep the original profile and never refit r1.
+
 ### What can absorption alone rule out?
 
 **For A1-D r3 the absorption intervals leave a limit of 0.15 possible. The complex sweep rejects the saved model at the same frequency.** Keep the [21 eligible specimens](#reproduce-the-repeat-check) from Chen and Ren v2. Fit only r1 with the [export example](#check-the-export-decision) at 0.15, omitting both `--repeat` arguments. Test each of the 42 repeats separately. For A1-D set `sample=A1-D` before fitting, then run
