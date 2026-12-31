@@ -42,6 +42,56 @@ For each curve use eight passive branches. Fit 153 even-indexed rows starting at
 | 14 | 0.109057 | 0.102508 |
 | 41 | 0.061406 | 0.053509 |
 
+## Check the backing with the same fitted model
+
+Keep the rigid-backed model for specimen 4 fixed and compare both backing conditions on the same 152 odd-indexed frequencies. Use the four verified CSVs in the fresh `$data` directory [above](#reproduce-locally). Run from the repository root. The temporary profile uses the `headliner` slot to exercise the [single-surface comparison](../specs/material_impedance_spec.md#compare-a-profile-with-a-local-sweep). This choice makes no claim about an installed headliner.
+
+```sh
+python - "$data" <<'PY'
+import json
+import sys
+from dataclasses import asdict
+from pathlib import Path
+
+import numpy as np
+
+from cabinrir.calibration.impedance import fit_impedance
+from cabinrir.materials import Air
+from scripts.check_tube_impedance import read_sweeps
+
+data = Path(sys.argv[1])
+f, z = read_sweeps(data)
+fit = fit_impedance(f, z["4"], air=Air(), max_branches=8, max_reflection_error=0.15)
+profile = json.loads(Path("configs/materials/illustrative_cabin.json").read_text(encoding="utf-8"))
+profile["sources"]["tube"] = dict(
+    kind="measurement",
+    reference="Prieto et al. (2019), doi:10.6084/m9.figshare.7898003.v2, sample 4",
+    conditions="45 mm fibrous layer, rigid termination, assumed default air",
+    frequency_range_hz=[f[0], f[-1]],
+)
+profile["surfaces"]["headliner"].update(
+    model=dict(type="passive_impedance", **asdict(fit.model)), model_source="tube"
+)
+with (data / "tube.json").open("x", encoding="utf-8") as out:
+    json.dump(profile, out)
+for key, name in [("4", "rigid"), ("4 gap", "gap")]:
+    rows = np.column_stack((f, z[key].real, z[key].imag))[1:-1:2]
+    with (data / f"{name}.csv").open("x", encoding="utf-8") as out:
+        np.savetxt(out, rows, delimiter=",")
+PY
+for name in rigid gap; do
+    python -m cabinrir check-materials "$data/tube.json" --response headliner \
+        --compare-impedance "$data/$name.csv"
+done
+```
+
+| Target | RMS impedance difference (Pa·s/m) | RMS complex reflection difference | Peak reflection difference | Peak (Hz) | RMS unreflected fraction difference |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Rigid | 17.963 | 0.016891 | 0.058174 | 371.448 | 0.016474 |
+| 20 mm air gap | 265.702 | 0.592175 | 0.762426 | 1921.838 | 0.096906 |
+
+The rigid result reproduces the withheld maximum above. Using the same model with the gap sweep raises RMS reflection error by a factor of about 35. This is a deliberate mounting mismatch. The fitted impedance represents the full rigid-backed assembly. Its coefficients alone cannot predict the effect of changing the gap.
+
 ## Predict both layer orders
 
 Assume a linear, symmetric reciprocal front layer with pressure reflection *r* and transmission *t*, referenced to the same air on both sides. Write *A* and *B* for its rigid and gap-backed reflections, *g* for the air gap's round trip, and *b* for the rigid-backed rear layer's reflection. Compute at each frequency separately.
