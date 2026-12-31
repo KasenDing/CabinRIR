@@ -9,6 +9,8 @@ import numpy as np
 
 from cabinrir.calibration import impedance
 from cabinrir.materials import Air, MikiModel, PorousStack
+from cabinrir.solvers import _pffdtd_cpu as cpu
+from cabinrir.solvers.pffdtd_boundary import fit_boundary
 
 AIR = Air()
 # SHA-256 of the four original CSV files in doi:10.6084/m9.figshare.7898003.v2.
@@ -68,6 +70,31 @@ def fit_layer(
     return MikiModel(float(candidates[i]), thickness_m), edge
 
 
+def stack_row(
+    f: np.ndarray, layers: tuple[MikiModel, MikiModel], fit_gap_m: float, target_41: np.ndarray
+) -> str:
+    """Score two frozen layers and their discrete realization on one rigid-backed target."""
+    test = f[1::2]
+    measured = reflection(target_41[1::2])
+    # The training air gap belongs to the single-layer fixture, never to the stack.
+    stack = PorousStack(layers)
+    predicted = reflection(stack.surface_impedance(test, air=AIR))
+    swapped = reflection(PorousStack(layers[::-1]).surface_impedance(test, air=AIR))
+    fit = fit_boundary(
+        stack,
+        air=AIR,
+        time_step_s=0.999 / (np.sqrt(3) * cpu.FMAX * 8),
+        frequency_range_hz=(float(f[0]), float(f[-1])),
+        max_reflection_error=cpu.ERROR_LIMIT,
+    )
+    discrete = fit.reflection(test)
+    errors = predicted - measured, swapped - measured, discrete - measured, discrete - predicted
+    scores = " | ".join(f"{np.sqrt(np.mean(abs(e) ** 2)):.6f}" for e in errors)
+    return (
+        f"| {f[-1]:.3f} | {len(test)} | {fit_gap_m * 1000:.0f} | {scores} | {fit.max_error:.6f} |"
+    )
+
+
 def backing_rows(f: np.ndarray, measured: dict[str, np.ndarray]) -> list[str]:
     """Evaluate a frozen layer at the other termination on odd rows only."""
     rows = [
@@ -77,12 +104,20 @@ def backing_rows(f: np.ndarray, measured: dict[str, np.ndarray]) -> list[str]:
         "| Last Hz | Held out | Specimen | Fit gap (mm) | σ (Pa·s/m²) | Grid | Same | Changed | Fixed |",
         "| ---: | ---: | --- | ---: | ---: | --- | ---: | ---: | ---: |",
     ]
+    stacks = [
+        "Rigid stack 41. Odd-row RMS complex reflection errors and peak boundary fit error.",
+        "",
+        "| Last Hz | Held out | Fit gap (mm) | 41 | Reversed | Discrete | Discrete vs 41 model | Fit peak |",
+        "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
     for stop in (len(f), int(np.searchsorted(f, 1500, side="right"))):
         test = f[1:stop:2]
+        layers = {}
         for specimen, thickness in (("1", 0.032), ("4", 0.045)):
             rigid, spaced = measured[specimen], measured[f"{specimen} gap"]
             for gap, source, other in ((0.0, rigid, spaced), (0.020, spaced, rigid)):
                 layer, edge = fit_layer(f[:stop], source[:stop], thickness, gap)
+                layers[specimen, gap] = layer
                 same = PorousStack((layer,), air_gap=gap)
                 changed = PorousStack((layer,), air_gap=0.020 - gap)
                 original = reflection(same.surface_impedance(test, air=AIR))
@@ -98,7 +133,10 @@ def backing_rows(f: np.ndarray, measured: dict[str, np.ndarray]) -> list[str]:
                     f"| {f[stop - 1]:.3f} | {len(test)} | {specimen} | {gap * 1000:.0f} | "
                     f"{layer.flow_resistivity:.0f} | {edge} | {scores} |"
                 )
-    return rows
+        for gap in (0.0, 0.020):
+            order = layers["4", gap], layers["1", gap]
+            stacks.append(stack_row(f[:stop], order, gap, measured["41"][:stop]))
+    return [*rows, "", *stacks]
 
 
 def predict(

@@ -155,6 +155,7 @@ def test_backing_comparison_scores_the_other_load_on_odd_rows(tube: ModuleType) 
     rigid = reflection(sweeps["1"][1::2])
     spaced = reflection(sweeps["1 gap"][1::2])
     sweeps["1 gap"][1::2] = Air().z0
+    sweeps["41"] = np.full(f.shape, Air().z0)
     rows = tube.backing_rows(f, sweeps)
     rms_spaced = np.sqrt(np.mean(abs(spaced) ** 2))
     rms_rigid = np.sqrt(np.mean(abs(rigid) ** 2))
@@ -165,3 +166,42 @@ def test_backing_comparison_scores_the_other_load_on_odd_rows(tube: ModuleType) 
     assert any(
         "| 1500.000 | 11 | 4 | 20 | 12000 | interior | 0.000000 | 0.000000 |" in row for row in rows
     )
+
+
+def test_frozen_stack_keeps_target_and_mounting_out_of_selection(tube: ModuleType) -> None:
+    f = np.linspace(400, 1800, 29)
+    front, back = MikiModel(4000, 0.045), MikiModel(21000, 0.032)
+    measured = {}
+    for name, layer in (("4", front), ("1", back)):
+        for suffix, gap in (("", 0.0), (" gap", 0.020)):
+            z = PorousStack((layer,), air_gap=gap).surface_impedance(f)
+            z[1::2] = 450 + 200j  # The single-layer test values cannot affect either fit.
+            measured[name + suffix] = z
+
+    truth = PorousStack((front, back)).surface_impedance(f)
+    reverse = PorousStack((back, front)).surface_impedance(f)
+    expected = abs(tube.reflection(truth) - tube.reflection(reverse))
+    measured["41"] = truth.copy()
+    measured["41"][::2] = 250 - 350j  # Even stack rows never enter the check.
+    # No "14" sweep. Reversing the prediction must keep exactly the same target.
+    rows = tube.backing_rows(f, measured)
+    scores = rows[-4:]
+    for row, stop, gap in zip(scores, (29, 29, 23, 23), (0, 20, 0, 20), strict=True):
+        swapped = np.sqrt(np.mean(expected[1:stop:2] ** 2))
+        assert row.startswith(
+            f"| {f[stop - 1]:.3f} | {stop // 2} | {gap} | 0.000000 | {swapped:.6f} |"
+        )
+        discrete, realization, peak = map(float, row.strip("|").split("|")[-3:])
+        assert discrete == realization and 0 < discrete <= peak <= 0.02
+    # Both fitting mounts recover the same stack without the training cavity.
+    assert scores[0].split("|")[4:] == scores[1].split("|")[4:]
+
+
+def test_stack_phase_error_survives_matched_absorption(tube: ModuleType) -> None:
+    f = np.linspace(400, 1800, 29)
+    layers = MikiModel(4000, 0.045), MikiModel(21000, 0.032)
+    z = PorousStack(layers).surface_impedance(f)
+    row = tube.stack_row(f, layers, 0.0, z.conj())
+    rms = np.sqrt(np.mean((2 * tube.reflection(z[1::2]).imag) ** 2))
+    assert rms > 0.1
+    assert f"| 0 | {rms:.6f} |" in row

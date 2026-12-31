@@ -131,6 +131,22 @@ def test_automotive_trim_predictions() -> None:
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
 
 
+def test_a1_pair_matches_one_continuous_layer_of_double_thickness() -> None:
+    table = SCRIPT["trim_comparison"]()
+    air = Air(rho0=1.20, c0=343.9)
+    single = JCAModel(0.97, 120207, 2.54, 147.5e-6, 147.5e-6, 0.01150)
+    double = replace(single, thickness=0.023)
+    for center in (500, 1000, 2000, 3150, 4000, 5000):
+        # Check the extrema on a denser linear grid, with the center in slot zero.
+        f = np.r_[center, np.linspace(center * 2 ** (-1 / 6), center * 2 ** (1 / 6), 4097)]
+        alpha = double.absorption(f, air=air)
+        delta = alpha - single.absorption(f, air=air)
+        assert (
+            f"| {center} | {alpha[0]:.4f} | {delta[0]:+.4f} | "
+            f"{delta.min():+.4f} | {delta.max():+.4f} |" in table
+        )
+
+
 def test_stack_predictions() -> None:
     table = SCRIPT["stack_comparison"]()
     assert "PU18 (10.14 mm) | 0.0498 | 0.0751 | 0.1302 | 0.2136 | 0.2877" in table

@@ -255,13 +255,25 @@ The controlled gap helps locate a dip. It does not fix the peak or the facing re
 
 The two impedance tubes cover 50–1600 and 500–6400 Hz (§3.2.1). Liu discusses low-frequency discrepancies and features near 1250 and 2490 Hz. For a rigid backing, run `python scripts/check_material_evidence.py` with NumPy. We use the [total-area JCA equations](../specs/material_impedance_spec.md#33-equivalent-fluids), ρ₀ = 1.20 kg/m³, *c*₀ = 343.9 m/s and the other `Air` defaults. For a locally reacting diffuse estimate, average 1 − |(*uz* − 1) / (*uz* + 1)|² over *u* = cos θ from 0 to 1 with weight 2*u*. Here *z* is the normalized surface impedance. The script uses 64-point Gauss–Legendre quadrature.
 
+For the thickness check, freeze the A1 fit from Table 3.2 and put two 11.50 mm layers in [perfect contact](../specs/material_impedance_spec.md#ordered-porous-layers-and-rear-air-gap) against the same rigid backing. The double-layer table gives normal-incidence predictions for this 23 mm stack. Compute Δα as double minus single at each of 129 log-spaced frequencies per ideal third octave, from *f* × 2^(−1/6) to *f* × 2^(1/6). The extrema show sensitivity within the band. The actual frequency weighting is unknown.
+
 | Predicted absorption | 500 Hz | 1 kHz | 2 kHz | 3150 Hz | 4 kHz | 5 kHz |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | A1 normal | 0.1210 | 0.3093 | 0.6113 | 0.8309 | 0.9075 | 0.9295 |
 | B1 normal | 0.0992 | 0.2711 | 0.6058 | 0.8856 | 0.9667 | 0.9693 |
 | A1 diffuse | 0.1886 | 0.4108 | 0.6823 | 0.8496 | 0.9109 | 0.9406 |
 
+| Center (Hz) | Double A1 α | Δα at center | Sampled min Δα | Sampled max Δα |
+| ---: | ---: | ---: | ---: | ---: |
+| 500 | 0.3863 | +0.2653 | +0.2445 | +0.2829 |
+| 1000 | 0.6071 | +0.2978 | +0.2840 | +0.3058 |
+| 2000 | 0.7389 | +0.1276 | +0.0818 | +0.1698 |
+| 3150 | 0.7805 | -0.0504 | -0.0829 | -0.0088 |
+| 4000 | 0.8051 | -0.1024 | -0.1049 | -0.0846 |
+| 5000 | 0.8436 | -0.0859 | -0.1032 | -0.0529 |
+
 - **Tube fit.** At 1 and 2 kHz, the measured curves in Fig. 3.5a,c read roughly 0.29 and 0.57 for A1, 0.28 and 0.54 for B1. Allow about 0.02 for reading the plot. The B1 prediction runs about 0.07 high at 2 kHz. These data informed the fit and cannot verify its reflection phase.
+- **Does the fit transfer to two layers?** Compare the red triangles in [Fig. 3.8a and b, p. 46](https://ndownloader.figshare.com/files/50766393#page=70). Liu combined two A1 specimens for the second tube measurement. At 1 kHz absorption rises from about 0.28 to 0.50, agreeing in direction with the prediction. At 3150 Hz it rises from about 0.81 to 0.95 and at 4 kHz from 0.90 to 0.97. Even allowing ±0.02 per plot reading, both changes remain positive. The model predicts a decrease at every sampled frequency in both bands. Actual compression and contact between the specimens are unresolved. This check cannot identify the cause of the discrepancy or establish complex reflection phase.
 - **Separate chamber check.** A 1 m × 1 m specimen from the same batch lay on the floor of a 2.588 m³ Alpha Cabin (§§3.2.2–3.2.3). The A1 random-incidence results in Fig. 3.8a read about 0.36, 0.80 and 0.96 at 1, 2 and 3.15 kHz. The diffuse estimate falls about 0.12 short at 2 kHz. The finite sample, chamber field and third-octave averaging differ from the angle integral at each center. The apparent value near 1.06 at 5 kHz cannot be used as a passive plane-wave coefficient.
 - **Mounting.** The later one-third-scale cabin experiments (§§6.2 and 7.2) attach treatments to a flexible 1.2 mm aluminium panel. They do not establish installed roof or floor impedance, an air gap or any scattering coefficient for our cabins. Neither specimen changes the default inputs.
 
