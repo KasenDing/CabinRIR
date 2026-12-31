@@ -33,7 +33,7 @@ The full contract covers the following inputs.
 
 - `body_class`: `sedan`, `hatchback`, `suv`, `mpv_3row`, `pickup`, or `coupe`.
 - `envelope`: cabin length/width/height, windshield rake, rear glass rake, roof curvature, and cargo coupling flag.
-- `interior` describes two or three rows of seats, optional [lateral centers](adr/0006-lateral-seat-centers.md), seat adjustments, headrest height, trim, console dimensions, dashboard depth, pillar width and optional trim depths at the [windshield](adr/0009-windshield-trim.md), [side windows](adr/0008-b-pillar-trim.md) and [rear glass](adr/0010-rear-glass-trim.md).
+- `interior` describes two or three rows of seats, optional [lateral centers](adr/0006-lateral-seat-centers.md), seat adjustments, headrest height and [width](adr/0022-headrest-width.md), trim, console dimensions, dashboard depth, pillar width and optional trim depths at the [windshield](adr/0009-windshield-trim.md), [side windows](adr/0008-b-pillar-trim.md) and [rear glass](adr/0010-rear-glass-trim.md).
 - `occupants` gives a per-seat mask, stature and head yaw/pitch.
 - `transducers` accepts channel presets or explicit positions and orientations for speakers and microphones, plus arbitrary device poses. The [layout resolver](specs/parametric_cabin_spec.md#resolve-channel-counts) expands counts without CAD dependencies or changes to the input. Grille and enclosure modeling is planned.
 - `target_transition_hz`: sets the minimum geometric feature floor (≥ *c*<sub>0</sub> / (4 · *f*<sub>trans</sub>)).

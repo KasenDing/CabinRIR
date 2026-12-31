@@ -61,12 +61,21 @@ def verify_shell(
     # A long, thin triangle can have three long edges but a tiny altitude.
     edge = float(mesh.edges_unique_length.min())
     longest = mesh.edges_unique_length[mesh.faces_unique_edges].max(axis=1)
-    altitude = float(np.min(2 * mesh.area_faces / longest))
+    altitudes = 2 * mesh.area_faces / longest
+    altitude = float(altitudes.min())
     floor = spec.minimum_feature_size_m(c0=c0)
     if spec.envelope.roof_arch_height < floor:
         raise ValueError(f"roof_arch_height is below minimum feature size {floor:g} m")
     if min(edge, altitude) < floor:
-        raise ValueError(f"mesh edge or triangle altitude below minimum feature size {floor:g} m")
+        # Even a headrest that clears the backrest ledges can leave a small
+        # triangle where a seated occupant joins the seat.
+        face = int(altitudes.argmin())
+        x, y, z = mesh.triangles_center[face]
+        raise ValueError(
+            f"mesh edge or triangle altitude below minimum feature size {floor:g} m. "
+            f"Smallest altitude {altitude:g} m on {tags[face]} near "
+            f"({x:g}, {y:g}, {z:g}) m"
+        )
 
     areas: dict[str, float] = defaultdict(float)
     for tag, area in zip(tags, mesh.area_faces, strict=True):

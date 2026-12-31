@@ -1,13 +1,12 @@
 """Separated synthetic seat solids in the cabin frame."""
 
-from math import atan, ceil, degrees, dist, isclose, radians, tan
+from math import atan, ceil, degrees, dist, hypot, isclose, radians, tan
 
 import cadquery as cq
 
 from ._seat_frame import BACK_DEPTH, FRONT, REAR, back_rise, cushion_height, headrest_front
 from .occupants import occupied_seat
 from .spec import (
-    HEADREST_WIDTH_M,
     SEAT_WIDTH_M,
     CabinEnvelope,
     InteriorSpec,
@@ -17,7 +16,7 @@ from .spec import (
 
 
 def _seat(
-    x: float, y: float, cushion: float, rise: float, recline: float, headrest: float
+    x: float, y: float, cushion: float, rise: float, recline: float, height: float, width: float
 ) -> cq.Solid:
     """A tapered floor mount, cushion, reclining back and narrower upright headrest."""
     base = cushion - 0.11
@@ -38,9 +37,9 @@ def _seat(
     seat = cq.Solid.extrudeLinear(side, [], (0, SEAT_WIDTH_M, 0))
     head = cq.Solid.makeBox(
         BACK_DEPTH,
-        HEADREST_WIDTH_M,
-        headrest,
-        (headrest_front(x, rise, recline), y - HEADREST_WIDTH_M / 2, top),
+        width,
+        height,
+        (headrest_front(x, rise, recline), y - width / 2, top),
     )
 
     mount = (
@@ -65,6 +64,7 @@ def _seat_solids(
     count = sum(layout.row_sizes)
     slides = iter(_seat_values("seat_fore_aft_offset", layout.seat_fore_aft_offset, count))
     angles = iter(_seat_values("seatback_recline_deg", layout.seatback_recline_deg, count))
+    widths = iter(layout.headrest_widths)
     seats = []
     surfaces = []
     cushion = cushion_height(env)
@@ -78,7 +78,17 @@ def _seat_solids(
         for y in centers:
             x = reference + next(slides)
             angle = next(angles)
-            seat = _seat(x, y, cushion, rise, angle, layout.headrest_height)
+            width = next(widths)
+            # The headrest top and the two exposed backrest ledges share the
+            # same depth. Check the shortest altitude after splitting a diagonal.
+            span = min(width, (SEAT_WIDTH_M - width) / 2)
+            altitude = BACK_DEPTH * span / hypot(BACK_DEPTH, span)
+            if altitude < floor:
+                raise ValueError(
+                    f"seat {len(seats) + 1} headrest_width {width:g} m gives triangle altitude "
+                    f"{altitude:g} m below minimum feature size {floor:g} m"
+                )
+            seat = _seat(x, y, cushion, rise, angle, layout.headrest_height, width)
             if occupants and occupants.occupant_mask[len(seats)]:
                 seat, faces, body = occupied_seat(
                     seat, occupants, len(seats), cushion, angle, floor

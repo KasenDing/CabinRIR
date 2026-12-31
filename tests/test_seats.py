@@ -98,6 +98,39 @@ def test_separate_floor_attached_seats(preset: str) -> None:
         assert top.any() and np.allclose(seat.face_normals[top], [0, 0, 1])
 
 
+def test_individual_headrest_widths_keep_the_seat_centers() -> None:
+    spec = load_cabin_spec(CONFIGS / "vehicles/sedan.json")
+    assert spec.interior is not None
+    widths = (0.13, 0.16, 0.19, 0.21, 0.20)
+    layout = replace(spec.interior, headrest_width=widths)
+    varied = replace(spec, interior=layout)
+    cabin = build_cabin(varied, seats=True)
+    _check_mesh(cabin, varied)
+    centers = (y for row in layout.seat_rows_y for y in row)
+    for seat, center, width in zip(_seat_patches(cabin, layout), centers, widths, strict=True):
+        y, z = seat.vertices[:, 1:].T
+        top = y[np.isclose(z, z.max())]
+        assert (top.min(), top.max()) == pytest.approx((center - width / 2, center + width / 2))
+
+
+@pytest.mark.parametrize(("width", "target"), [(0.06, 1420), (0.253, 1420), (0.253, 1650)])
+def test_headrest_top_and_backrest_ledges_must_resolve(width: float, target: int) -> None:
+    spec = load_cabin_spec(CONFIGS / "vehicles/sedan.json")
+    assert spec.interior is not None
+    layout = replace(spec.interior, headrest_width=(0.18, width, 0.18, 0.18, 0.18))
+    with pytest.raises(ValueError, match="seat 2 headrest_width.*altitude.*minimum feature size"):
+        build_cabin(replace(spec, interior=layout, target_transition_hz=target), seats=True)
+
+
+def test_occupant_panels_still_need_the_final_mesh_check() -> None:
+    spec = load_cabin_spec(CONFIGS / "vehicles/sedan.json")
+    assert spec.interior is not None
+    narrow = replace(spec, interior=replace(spec.interior, headrest_width=0.10))
+    _check_mesh(build_cabin(narrow, seats=True), narrow)
+    with pytest.raises(ValueError, match="minimum feature size.*altitude.*occupant near"):
+        build_cabin(narrow, occupants=True)
+
+
 def test_seat_displacement_and_single_seat_rows() -> None:
     spec = load_cabin_spec(CONFIGS / "vehicles/hatchback.json")
     assert spec.interior is not None

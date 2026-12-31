@@ -13,7 +13,6 @@ from download_mcvampire import ARCHIVE, CREDIT, verify_archive
 from cabinrir.calibration.mcvampire import SAMPLE_RATE_HZ, MeasuredResponse, iter_responses
 from cabinrir.calibration.metrics import evaluate_rirs
 from cabinrir.geometry import CabinEnvelope, InteriorSpec, load_cabin_spec
-from cabinrir.geometry.spec import HEADREST_WIDTH_M
 
 _Measures = dict[str, list[float | None]]
 
@@ -105,13 +104,15 @@ def _headrest_spans(forward: list[MeasuredResponse], layout: InteriorSpec) -> li
         "| --- | --- | ---: | ---: | ---: |",
     ]
     start = 0
+    widths = layout.headrest_widths
     for row, seats in enumerate(layout.seat_rows_y, 1):
         points = centers[start : start + len(seats)]
+        row_widths = widths[start : start + len(seats)]
         start += len(seats)
         offsets = ", ".join(f"{v * 1000:+.1f}" for v in points[:, 1] - seats)
         # No rotation can make the Y separation greater than the 3D distance.
         distance = np.linalg.norm(points[-1] - points[0])
-        gap = seats[-1] - seats[0] - HEADREST_WIDTH_M
+        gap = seats[-1] - seats[0] - (row_widths[0] + row_widths[-1]) / 2
         miss = max(0.0, (gap - distance) / 2)
         cells = " | ".join(f"{v * 1000:.3f}" for v in (distance, gap, miss))
         rows.append(f"| {row} | {offsets} | {cells} |")

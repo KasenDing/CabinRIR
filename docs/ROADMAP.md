@@ -130,6 +130,7 @@ All six vehicle classes have watertight, tagged cabin presets. [#15](https://git
 <summary>Vehicle dimensions, registration and device clearance</summary>
 
 - [x] Check [Camry v5a usage notes, axes, scale and front headrest spans](context/VEHICLE_CHECKS.md#front-headrests-in-the-camry). The synthetic sedan leaves a 33 mm wider projected gap ([#356](https://github.com/KasenDing/CabinRIR/issues/356)).
+- [x] Vary [headrest widths and seat spacing independently](context/VEHICLE_CHECKS.md#which-direct-paths-cross-a-wider-headrest). Wider front headrests block the same three direct paths at both spacings in the synthetic sedan ([#358](https://github.com/KasenDing/CabinRIR/issues/358)).
 - [x] Compare [published dimensions, channel counts and synthetic volumes](context/VEHICLE_CHECKS.md) with a reproducible offline command. The measurement and simulation channel counts differ. The pickup [row spacing](context/VEHICLE_CHECKS.md#crew-cab-row-spacing) is 34 mm shorter than the GM crew cab reference.
 - [x] Test [three-row seat spacing](context/VEHICLE_CHECKS.md#three-row-seat-spacing-and-headrest-clearance) at fixed volume and device positions. Two mouth paths change visibility between 24 and 25 mm of second-row slide ([#262](https://github.com/KasenDing/CabinRIR/issues/262)).
 - [x] [Check front and rear glass projections](context/VEHICLE_CHECKS.md#gm-ux-van-glass-projections) on the occupied MPV against the GM U/X van. The rear pillar cut can match the drawn width. The panes still share a height ([#214](https://github.com/KasenDing/CabinRIR/issues/214)).
