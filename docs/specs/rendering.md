@@ -224,7 +224,7 @@ level = np.linalg.norm(toward.transfer, axis=-1) / np.linalg.norm(away.transfer,
 print(20 * np.log10(level[:, 0]))
 ```
 
-Each side takes one unit vector per device and a shared pressure weight (`source_alpha` or `receiver_alpha`, default 0.5). The [single-device clock and band](#rotate-a-first-order-wave-pattern) still apply. Setting the microphone weight to 1 keeps the source directional. For a new capture with one omnidirectional side use the less expensive single-endpoint solver.
+Each side takes one unit vector per device and a shared pressure weight (`source_alpha` or `receiver_alpha`, default 0.5). The [single-device clock and band](#rotate-a-first-order-wave-pattern) still apply. Setting the microphone weight to 1 keeps the source directional. For a new capture with one omnidirectional side use the less expensive single-endpoint solver. For time samples with individual device weights and early reflections, use the [hybrid renderer](crossover.md#rotate-both-ends-of-a-hybrid-path).
 
 Turning the microphone changes the band norm by 12.46, 13.89 and 13.15 dB in source order, to two decimals at both 16 and 48 kHz. Compare the same three paths with the mixed term removed.
 
