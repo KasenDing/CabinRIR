@@ -170,7 +170,14 @@ class MaterialProfile:
             if not isinstance(spec, MaterialSpec):
                 raise ValueError(f"{tag} requires a MaterialSpec")
             if tag == "seat_leather" and not isinstance(spec.model, LimpMembrane):
-                raise ValueError("seat_leather requires a limp_membrane over a porous backing")
+                # A fit for the whole seat must not be a constant resistor in branch form.
+                if not isinstance(spec.model, PassiveImpedance) or not any(
+                    mass or stiffness for mass, _, stiffness in spec.model.branches
+                ):
+                    raise ValueError(
+                        "seat_leather requires a limp_membrane over a porous backing "
+                        "or a passive_impedance with mass or stiffness for the whole assembly"
+                    )
             for key in spec.source_ids():
                 if key not in self.sources:
                     raise ValueError(f"{tag} references unknown source {key!r}")
