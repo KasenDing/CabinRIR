@@ -286,6 +286,26 @@ def test_third_order_occupied_array(
     np.testing.assert_array_equal(counts[..., 3], [[16, 15], [22, 21], [15, 8], [12, 17]])
 
 
+def test_trim_comparison_on_the_occupied_hatchback(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    spectra = []
+    for profile in (PROFILE, PROFILE.with_name("trim_comparison.json")):
+        path = tmp_path / f"{profile.stem}.h5"
+        args = "--occupants --max-order 2 --design-band 1500 4000"
+        _simulate(monkeypatch, path, *args.split(), profile=profile)
+        tensor = load_hdf5(path)
+        meta = tensor.metadata
+        assert meta["material_spec"] == load_material_profile(profile).to_dict()
+        assert meta["passband_hz"] == [1700, 3800]
+        np.testing.assert_array_equal(np.sum(meta["path_counts"], axis=(0, 1)), [4, 29, 69])
+        f = np.fft.rfftfreq(tensor.rirs.shape[-1], 1 / tensor.sample_rate_hz)
+        h = np.fft.rfft(tensor.rirs.astype(float))
+        spectra.append(h[..., (1700 <= f) & (f <= 3800)])
+    x, y = spectra
+    assert np.linalg.norm(y - x) / np.linalg.norm(x) == pytest.approx(0.53804, abs=1e-5)
+
+
 def test_append_device_mics_in_argument_order(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

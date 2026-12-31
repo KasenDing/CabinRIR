@@ -419,6 +419,47 @@ def test_installed_seat_uses_complex_pressure_and_separate_backings() -> None:
     assert "| 500 | 0.118 | 0.099 | 0.69-1.98j | 1.44-1.06j |" in table
 
 
+def test_trim_comparison_matches_the_separate_specimens() -> None:
+    base = load_material_profile(SCRIPT["EXAMPLE"])
+    profile = load_material_profile(ROOT / "configs/materials/trim_comparison.json")
+    cutouts = SCRIPT["seat_cutouts"](base)
+    carpet = SCRIPT["carpet_bounds"](base, 0).profiles[1]
+    for tag in ("seat_fabric", "seat_leather"):
+        assert profile.surfaces[tag] == cutouts.surfaces[tag]
+    assert profile.sources["cutouts"] == cutouts.sources["cutouts"]
+    assert profile.surfaces["carpet"] == carpet.surfaces["carpet"]
+    assert profile.sources["lupescu"] == carpet.sources["lupescu"]
+    assert "C4" in profile.sources["lupescu"].reference
+    roof = profile.surfaces["headliner"]
+    assert roof.model == PorousStack(SCRIPT["PET_HEADLINER"])
+    pet = profile.sources[roof.model_source]
+    assert "001467.pdf" in pet.reference and pet.frequency_range_hz == (1500, 4000)
+
+    assert set(profile.sources) == {
+        key for s in profile.surfaces.values() for key in s.source_ids()
+    }
+    for tag, surface in profile.surfaces.items():
+        original = base.surfaces[tag]
+        assert surface.scattering == original.scattering
+        assert (
+            profile.sources[surface.scattering_source] == base.sources[original.scattering_source]
+        )
+        if tag not in {"seat_fabric", "seat_leather", "headliner", "carpet"}:
+            assert surface.model == original.model
+            assert profile.sources[surface.model_source].kind == "illustrative"
+
+
+def test_trim_comparison_checks_the_whole_design_interval() -> None:
+    profile = load_material_profile(ROOT / "configs/materials/trim_comparison.json")
+    MaterialBounds(profiles=[profile], frequencies_hz=np.arange(1500, 4001))
+    for tag in ("headliner", "carpet"):
+        for outside in (1499, 4001):
+            # The layer equations alone would allow both frequencies.
+            assert np.isfinite(profile.surfaces[tag].model.surface_impedance([outside])).all()
+            with pytest.raises(ValueError, match=f"{tag} source"):
+                profile.check_source_bands(tag, [outside])
+
+
 def test_seat_cutout_order_provenance_and_limits() -> None:
     table = SCRIPT["seat_comparison"]()
     assert "seat_fabric | 0.5434 | 0.9848 | 0.9118" in table

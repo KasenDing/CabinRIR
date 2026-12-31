@@ -111,7 +111,7 @@ Four pairs have a direct path. All eight receive sound when one reflection is al
 
 To test how speaker orientation affects the array, add [`--source-alpha 0.5`](docs/specs/early_reflections.md#rotate-ideal-early-patterns) for ideal cardioids. The default speakers and microphones are omnidirectional.
 
-Before comparing materials, add [`--show-surfaces`](docs/specs/early_reflections.md#which-paths-use-a-material). In this hatchback no first-order reflection reaches a microphone via the carpet. With `--max-order 2`, five pairs have a carpet reflection.
+Before comparing materials, add [`--show-surfaces`](docs/specs/early_reflections.md#which-paths-use-a-material). In this hatchback no first-order reflection reaches a microphone via the carpet. With `--max-order 2`, five pairs have a carpet reflection. [Run the trim comparison](docs/specs/material_impedance_spec.md#run-the-trim-comparison) to check how changing the seats, headliner and carpet together affects the array over 1700–3800 Hz.
 
 To [keep both overhead microphones and add a phone pair](docs/specs/rendering.md#add-device-microphones-to-the-installed-array), append `--device-mic 0 -0.06 0 0 --device-mic 0 0.06 0 0` to either simulation command and choose a new output path.
 

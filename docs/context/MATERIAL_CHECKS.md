@@ -48,6 +48,77 @@ python -m cabinrir check-scattering configs/materials/illustrative_cabin.json \
 
 The [scattering check](../specs/material_impedance_spec.md#check-a-scattering-fraction-against-paired-losses) should reject both files. Repeat the last command with `row1.csv`. Check mounting, support, usable bands and repeatability on the intended assembly before interpreting a fitted interval as a material range.
 
+## Can we add the effects of changing three surfaces?
+
+**A path can couple changes at different surfaces.** Try the [trim comparison profile](../../configs/materials/trim_comparison.json) on the occupied hatchback. For the fabric seats, adding three separate changes reproduces the joint result through first order. Through third order it misses by **24.80%** of the original array norm.
+
+Use these constructions on rigid backings, holding the geometry, scattering, hard surfaces and occupant fixed.
+
+| Change | Model and source | Comparison interval |
+| --- | --- | --- |
+| Seats | [Jain cutouts](#automotive-seat-cutouts), moving scrim or sealed sheet and their respective foams | 500–4000 Hz |
+| Roof | [Two PET layers](#can-one-layer-represent-a-two-layer-pet-headliner), decoration toward the cabin, no gap | 1500–4000 Hz for this experiment |
+| Floor | [Compressed C4 carpet](#compressed-carpets-with-and-without-a-rear-cavity), one equivalent layer, no gap | 1500–4000 Hz |
+
+C4 has the middle resistivity of the three carpet specimens. The PET inputs describe a prototype. The profile limits the PET model to the floor comparison band. The studies supply no common installed vehicle or measured scattering. The results quantify sensitivity to these choices.
+
+Start with the [two CLI runs](../specs/material_impedance_spec.md#run-the-trim-comparison). To isolate each change and both seat choices, run the following from the repository root in the same environment.
+
+```python
+from dataclasses import replace
+import numpy as np
+from cabinrir.geometry import load_cabin_spec, resolve_transducers
+from cabinrir.geometry.interior import build_cabin
+from cabinrir.materials import load_material_profile
+from cabinrir.rendering import directional_impulses
+
+base = load_material_profile("configs/materials/illustrative_cabin.json")
+joint = load_material_profile("configs/materials/trim_comparison.json")
+car = load_cabin_spec("configs/vehicles/hatchback.json")
+devices = resolve_transducers(car)
+rate = 16000
+for trim in ("fabric", "leather"):
+    spec = replace(car, interior=replace(car.interior, seat_trim_type=trim))
+    shell = build_cabin(spec, seats=True, occupants=True, seed=19)
+    cases = [base]
+    for tag in ("seat_" + trim, "headliner", "carpet"):
+        surface = joint.surfaces[tag]
+        key = surface.model_source
+        assert key not in base.sources
+        cases.append(replace(base, sources={**base.sources, key: joint.sources[key]},
+                             surfaces={**base.surfaces, tag: surface}))
+    spectra = []
+    for profile in [*cases, joint]:
+        r = directional_impulses(
+            shell, spec=spec, profile=profile, sample_rate_hz=rate,
+            sources=devices.speaker_layout, receivers=devices.mic_array_layout,
+            max_order=3, design_band_hz=(1500, 4000),
+        )
+        assert r.path_counts.sum(axis=(0, 1)).tolist() == [4, 29, 69, 126]
+        f = np.fft.rfftfreq(r.by_order.shape[-1], 1 / rate)
+        h = np.fft.rfft(r.by_order.cumsum(axis=2))
+        spectra.append(h[..., (1700 <= f) & (f <= 3800)])
+    for order in (1, 2, 3):
+        x, seat, roof, floor, y = (h[:, :, order] for h in spectra)
+        singles = [seat - x, roof - x, floor - x]
+        changes = [*singles, y - x, y - x - sum(singles)]
+        norm = np.linalg.norm
+        print(trim, order, *(f"{100 * norm(d) / norm(x):.2f}" for d in changes))
+```
+
+Compare **complex** spectra at the 169 bins from 1700 to 3800 Hz inclusive. Each row includes direct sound through the stated order. Divide every norm by the norm of the original eight channels with that trim and order. The last column subtracts the three separate complex changes from the joint change **before** taking the norm. Both 16 and 48 kHz give these percentages to the precision shown.
+
+| Trim | Order | Seats | Roof | Floor | Joint | Residual |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fabric | 1 | 20.08 | 26.50 | 0.00 | 27.46 | 0.00 |
+| Fabric | 2 | 38.89 | 22.68 | 22.07 | 53.80 | 17.96 |
+| Fabric | 3 | 35.63 | 23.82 | 39.53 | 66.94 | 24.80 |
+| Leather | 1 | 34.37 | 18.89 | 0.00 | 45.93 | 0.00 |
+| Leather | 2 | 52.02 | 41.94 | 14.83 | 72.22 | 23.14 |
+| Leather | 3 | 60.25 | 43.73 | 23.81 | 81.90 | 30.56 |
+
+A path reflecting from the seat and roof contains the product of their pressure gains. Adding the individual changes omits the product of the two gain changes. Count distinct changed tags in each [reflection sequence](../specs/early_reflections.md#which-paths-use-a-material). Of 69 second-order paths, 18 visit a seat and the roof and two visit the roof and floor. Another 50 of 126 third-order paths visit at least two changed tags. Recompute the complete profile when a path can encounter several changes.
+
 ## How seat trim changes the hatchback estimate
 
 Run `python scripts/check_material_evidence.py --cabin` with the `geometry` extra. Rebuild the [hatchback](../../configs/vehicles/hatchback.json) with seats, seed 37 and the indicated driver state. At 1 kHz, start with the [illustrative profile](../../configs/materials/illustrative_cabin.json) and default air. **Surface** is the total area facing the air. **A** is the [equivalent absorption area](../specs/material_impedance_spec.md#diffuse-absorption-area) for the indicated surfaces. Total A includes all exposed tags. Divide it by Surface to obtain Mean α.
