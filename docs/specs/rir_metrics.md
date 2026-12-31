@@ -72,6 +72,15 @@ Require nonzero power and at least two non-overlapping windows per channel contr
 
 The statistic describes the windowed transient and depends on the shared time origin, window and hop. Finite averaging biases MSC upward even for independent signals. A few strong early frames can dominate short RIRs, so the number of effectively independent observations may be small even in a long recording. The two-window check excludes trivial single observations but does not correct this bias. Compare results using the same recording and window conventions.
 
+## Pressure patterns across sources
+
+The [minivan peak check](../context/IN_CAR_MCVAMPIRE.md#do-the-peaks-share-a-pressure-pattern) compares whole microphone arrays across sources. Run it separately from `evaluate_rirs`. At each frequency form one complex array vector per source. Divide each microphone by the square root of the number of microphones at its site, then scale each source vector to unit norm. Reject a zero norm, including after omitting a site.
+
+- **Single-pattern share.** Stack the unit vectors of one family as columns of X. The largest squared singular value divided by the number of columns is the greatest mean squared projection onto one unit vector. Each family can choose its own pattern.
+- **Overlap.** For every built-in speaker vector *u* and mouth vector *v*, compute the squared magnitude of their Hermitian inner product. Average over all such pairs. Two families can each score 1 on share and 0 on overlap if their patterns are orthogonal. If both use the same two orthogonal patterns equally often, all three scores are 0.5.
+
+Average each score over frequency last. The best pattern can change with frequency. The scores are invariant to a nonzero complex gain per source and to a microphone phase change applied to every source. Unequal microphone sensitivities can change the result. The [offline controls](../../tests/test_measured_peaks.py) exercise these calculations without vehicle data.
+
 ## References
 
 - M. R. Schroeder (1965), [New Method of Measuring Reverberation Time](https://doi.org/10.1121/1.1909343).

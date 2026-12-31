@@ -134,6 +134,31 @@ A [two-pulse control](../../tests/test_measured_peaks.py) shows why the distinct
 
 A [spatial sampling check](../specs/wave_grid.md#can-the-microphone-layout-distinguish-nearby-modes) uses the fourteen microphones to separate simulated mode shapes. The most informative sites change when a third nearby mode is included. In a [separate pressure test](../specs/wave_grid.md#can-the-rigid-modes-predict-another-microphone-site), those three patterns predicted an omitted site better than zero in only two of eight forward mouth sweeps and one of six loudspeaker sweeps.
 
+### Do the peaks share a pressure pattern?
+
+**A single pressure pattern captured less than 40% of either family's normalized energy on average in each measured band.** Spherical spreading alone produced about as much overlap between built-in speakers and forward mouths at 140–160 Hz. The two spectral peaks still leave the mode spacing unresolved.
+
+Run this with the same local archive and `calibration` extra. The default command above still reports pooled power.
+
+```bash
+python scripts/check_measured_peaks.py --patterns
+```
+
+Use the two [four-path comparison](#what-remains-after-cancelling-microphone-and-source-gains) bands. Preserve relative microphone phase and amplitude in the untapered records. At each integer Hz, give each receiver site equal weight and normalize each source across the array. Compute the [best single-pattern share and cross-family overlap](../specs/rir_metrics.md#pressure-patterns-across-sources) before averaging the 21 scores in each band. The eight forward mouths give 48 comparisons with the six built-ins per frequency. Including all eleven angles gives 528.
+
+Direct uses exp(−2πi*f r* / *c*) / *r*, with *c* = 343.2 m/s and distance *r* from each [source reference point](#channel-order-and-coordinates) to each microphone. This analytical control has no walls or directivity. The measurements below use forward mouths. For the last column, omit each of the eight sites in turn, renormalize both fields and subtract Direct overlap from measured overlap.
+
+| Hz | Field | Built-in share | Mouth share | Overlap | Omit one site, overlap difference |
+| --- | --- | ---: | ---: | ---: | --- |
+| 140–160 | Direct | 0.39024 | 0.35697 | 0.20781 | — |
+| 140–160 | 85 ms | 0.37231 | 0.38148 | 0.20336 | −0.02626 to +0.02101 |
+| 140–160 | 60 ms | 0.36827 | 0.38068 | 0.19956 | −0.02955 to +0.01754 |
+| 293–313 | Direct | 0.40541 | 0.31608 | 0.16475 | — |
+| 293–313 | 85 ms | 0.31305 | 0.39511 | 0.14907 | −0.03545 to −0.00349 |
+| 293–313 | 60 ms | 0.31266 | 0.39513 | 0.14928 | −0.03528 to −0.00331 |
+
+At 140–160 Hz the sign of the difference depends on the omitted site. At 293–313 Hz measured overlap stays below Direct for every omission. Both findings hold with all mouth angles included (85 ms overlaps of 0.20460 and 0.14639). The ranges describe sensitivity to site selection in one vehicle. Several modes, early paths or source directivity could all spread energy across patterns. The scores cannot distinguish those causes or establish that Direct predicts individual paths.
+
 ## Can low-frequency wave responses predict an omitted site?
 
 **The reference MPV beat spherical spreading at all eight source positions. Its smaller advantage over the shoebox depended on the seat.** At 85 ms, both grids beat the shoebox at six of eight mouths, yet neither beat a zero prediction for any second-row mouth. A [single-channel polarity check](#does-m13-have-the-same-relative-polarity) changes that result. The receiver layout, seat geometry and walls still need independent checks.

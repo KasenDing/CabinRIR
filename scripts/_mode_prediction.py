@@ -1,12 +1,13 @@
 """Predict complex pressure at a withheld microphone site from the seven others."""
 
 import numpy as np
-from check_measured_peaks import SITES
 
 from cabinrir.calibration.mcvampire import SAMPLE_RATE_HZ
 
+SITES = ((0, 1), (2, 3), (4, 5), (6, 7), (8, 9), (10, 11), (12,), (13,))
 WEIGHTS = np.array([1 / np.sqrt(len(site)) for site in SITES for _ in site])
 FREQUENCIES_HZ = np.arange(140, 161)
+CROSS_HZ = np.r_[FREQUENCIES_HZ, 293:314]
 SAMPLES = 2040
 
 
@@ -23,13 +24,18 @@ def _check(x: np.ndarray, shape: tuple[int | None, ...], kinds: str = "fiu") -> 
         raise ValueError(f"expected finite array of shape {shape} and dtype kind in {kinds}")
 
 
-def spectra(records: np.ndarray, duration_ms: int) -> np.ndarray:
+def spectra(
+    records: np.ndarray, duration_ms: int, frequencies_hz: np.ndarray = FREQUENCIES_HZ
+) -> np.ndarray:
     """Evaluate the rectangular window at the original clock and time origin."""
     _check(records, (None, 14, SAMPLES))
+    _check(frequencies_hz, (None,))
+    if np.any(frequencies_hz <= 0) or np.any(frequencies_hz >= SAMPLE_RATE_HZ / 2):
+        raise ValueError("expected positive frequencies below Nyquist")
     if type(duration_ms) is not int or duration_ms not in (85, 60):
         raise ValueError("expected a duration of 85 or 60 ms")
     n = SAMPLE_RATE_HZ * duration_ms // 1000
-    phase = np.outer(np.arange(n) / SAMPLE_RATE_HZ, FREQUENCIES_HZ)
+    phase = np.outer(np.arange(n) / SAMPLE_RATE_HZ, frequencies_hz)
     return records[..., :n] @ np.exp(-2j * np.pi * phase)
 
 

@@ -4,12 +4,10 @@ from itertools import combinations, product
 
 import numpy as np
 from _field_prediction import direct_field, native_spectra
-from _mode_prediction import FREQUENCIES_HZ, SAMPLES, _check
-from check_measured_peaks import SITES
+from _mode_prediction import CROSS_HZ, FREQUENCIES_HZ, SAMPLES, SITES, _check
 
 from cabinrir.calibration.mcvampire import SAMPLE_RATE_HZ
 
-CROSS_HZ = np.r_[FREQUENCIES_HZ, 293:314]
 # Eight mouths and eight sites. Keep distinct microphones within a site together.
 PAIRS = np.array(list(combinations(range(8), 2)))
 

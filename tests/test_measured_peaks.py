@@ -112,13 +112,14 @@ def test_single_echo_can_mimic_recurring_peaks(cli: ModuleType) -> None:
             assert set(cli.peaks(spectrum, duration, 1.0)) == {150, 300}
 
 
+@pytest.mark.parametrize("options", [[], ["--patterns"]])
 def test_wrong_archive_fails_before_analysis(
-    cli: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    cli: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str], options: list[str]
 ) -> None:
     bad = tmp_path / "archive.zip"
     bad.write_bytes(b"not a measurement")
     with pytest.raises(SystemExit) as exc:
-        cli.main([str(bad)])
+        cli.main([*options, str(bad)])
     assert exc.value.code == 2
     assert "wrong size" in capsys.readouterr().err
 
@@ -159,3 +160,84 @@ def test_support_is_counted_on_averages_by_axis(cli: ModuleType) -> None:
     assert len(rows) == 1
     assert rows[0].startswith("| Mouth | 150 |")
     assert rows[0].endswith("| 1, 1 of 8 | 2, 2 of 8 | 3, 3 of 11 |")
+
+
+def test_equal_power_peaks_can_have_orthogonal_patterns(cli: ModuleType) -> None:
+    # The first pair and the first single have equal total weight. Reversing
+    # just that single in one family changes no individual power spectrum.
+    x = np.zeros((14, 14, 2), complex)
+    x[:, :2] = 1
+    x[:, 12] = 1j
+    gains = np.geomspace(1e-175, 1e175, 14)[:, None, None] * np.array([1j, -0.01])
+    x *= gains
+    assert cli.pattern_scores(x) == pytest.approx((1, 1, 1))
+    x[6:, 12] *= -1
+    assert cli.pattern_scores(x) == pytest.approx((1, 1, 0))
+    for site in ((12,), (0, 1)):
+        assert cli.pattern_scores(x, site) == pytest.approx((1, 1, 1))
+    # Both families now contain the same two equally frequent patterns.
+    x[3:10, 12] *= -1
+    assert cli.pattern_scores(x) == pytest.approx((0.5, 0.5, 0.5))
+    x[:, 12] *= -1
+    assert cli.pattern_scores(x) == pytest.approx((0.5, 0.5, 0.5))
+    x[:, 12, 0] = 0
+    assert cli.pattern_scores(x) == pytest.approx((0.75, 0.75, 0.75))
+
+
+def test_patterns_require_every_source_and_frequency_after_omission(cli: ModuleType) -> None:
+    x = np.ones((14, 14, 2))
+    for bad in (x[:-1], x[:, :-1], x * np.nan, np.ma.asarray(x)):
+        with pytest.raises(ValueError):
+            cli.pattern_scores(bad)
+    with pytest.raises(ValueError, match="whole site"):
+        cli.pattern_scores(x, (0,))
+    x[-1, 2:, 1] = 0
+    with pytest.raises(ValueError, match="energy"):
+        cli.pattern_scores(x, (0, 1))
+    for hz in (np.array([0]), np.array([12000]), np.array([np.nan])):
+        with pytest.raises(ValueError):
+            cli.spectra(np.ones((1, 14, 2040)), 85, hz)
+    with pytest.raises(ValueError, match="distance"):
+        cli.spherical_field(np.ones((6, 3)), np.ones((14, 3)), np.array([150]))
+
+
+def test_pattern_report_retains_timing_and_yaw(cli: ModuleType) -> None:
+    from types import SimpleNamespace
+
+    # Opposite sides give different phase slopes and exact delays in samples.
+    # Only turned mouths have an additional arrival at the 60 ms stop tick.
+    ticks = np.arange(14) * 20 + 320
+    axis = np.array([343.2 / 24000, 0, 0])
+    records = []
+    for i in range(14):
+        center = 800 - 10 * i if i < 6 else 10 * i
+        for angle in [None] if i < 6 else cli.ANGLES:
+            source = center + (1 if angle else 0)
+            delay = abs(ticks - source)
+            rirs = np.zeros((14, 2040))
+            rirs[np.arange(14), delay] = 1 / delay
+            if angle:
+                rirs[0, 1440] = 1
+            records.append(
+                SimpleNamespace(
+                    center_m=center * axis,
+                    mouth_angle_deg=angle,
+                    source_m=source * axis,
+                    microphones_m=ticks[:, None] * axis,
+                    rirs=rirs,
+                )
+            )
+    report = cli.pattern_report(reversed(records))
+    for band, expected in (("140–160", 0.02566), ("293–313", 0.00108)):
+        for yaw in ("0°", "All"):
+            direct, full, short = [
+                line.split(" | ")
+                for line in report.splitlines()
+                if line.startswith(f"| {band} | {yaw} |")
+            ]
+            assert [row[2] for row in (direct, full, short)] == ["Direct", "85", "60"]
+            if yaw == "0°":
+                assert float(direct[5]) == expected
+            assert short[3:6] == direct[3:6]
+            assert (direct[5] == full[5]) == (yaw == "0°")
+            assert all(float(x) == 0 for x in short[6].rstrip(" |").split(" to "))
