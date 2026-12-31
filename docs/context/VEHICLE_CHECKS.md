@@ -110,6 +110,51 @@ Derived from Müller and Wolff's [V1.0 `geometry.mat` and documentation](IN_CAR_
 
 These are nominal positions of built-in loudspeakers. The archive does not establish coordinate uncertainty or a displacement from each mounting surface to an equivalent point source. Do not use the span as a measured cabin width or move the points inward to pass validation. A comparison of the built-in channels needs documented speaker mounting and a compatible source representation.
 
+### Register a survey from paired landmarks
+
+If you have a local survey and independently identified points in the [cabin frame](../adr/0002-cabin-coordinate-frame.md), fit **one rigid transform** for the entire array. Convert both sets to meters and right-handed frames before fitting. Use corresponding landmarks in the same row order. Choose well-separated fixed points across the volume. Keep additional check points and the devices out of the fit.
+
+The [registration helper](../../src/cabinrir/geometry/registration.py) requires NumPy. The full example uses the `geometry` extra for the final [clearance check](../specs/parametric_cabin_spec.md#inspect-device-positions). All coordinates below are synthetic. The survey uses right, forward and up axes with its origin one meter rearward of the cabin origin. The 2 mm limit is a demonstration choice.
+
+```python
+import numpy as np
+
+from cabinrir.geometry import load_cabin_spec
+from cabinrir.geometry.clearance import inspect_points
+from cabinrir.geometry.interior import build_cabin
+from cabinrir.geometry.registration import fit_registration
+
+survey = [[0, 1, 0], [0.6, 1, 0], [0, -1, 0], [0, 0, 1.23]]
+cabin = [[0, 0, 0], [0, 0.6, 0], [2, 0, 0], [1, 0, 1.23]]
+fit = fit_registration(survey, cabin, max_error_m=0.002)
+assert not fit.coplanar
+print(np.round(fit.rotation, 6), np.round(fit.translation_m, 6))
+
+check = fit.apply([[-0.5, -0.401, 0.42]])
+error = np.linalg.norm(check[0] - [1.4, -0.5, 0.42])
+np.testing.assert_allclose(error, 0.001, atol=1e-12)
+
+devices = [[0, 0.15, 0.31], [-0.355, 0.215, 0.9], [0.735, -0.4, 0.42]]
+spec = load_cabin_spec("configs/vehicles/hatchback.json")
+shell = build_cabin(spec, seats=True, occupants=True)
+for point in inspect_points(shell, spec=spec, positions=fit.apply(devices)):
+    print(point.tag, round(1000 * point.gap_m, 2))
+```
+
+The four anchors map a survey point (x, y, z) to cabin coordinates (1 − y, x, z) to roundoff. The independent check point has a deliberate 1 mm offset. The three devices retain their order and pairwise distances.
+
+| Device | Transformed XYZ (m) | Nearest tag | Signed gap (mm) |
+| --- | --- | --- | ---: |
+| 1 | (0.85, 0, 0.31) | `dashboard_trim` | +20 |
+| 2 | (0.785, −0.355, 0.90) | `occupant` | −70 |
+| 3 | (1.40, 0.735, 0.42) | `door_panel` | −25 |
+
+The fit minimizes the sum of squared residuals with equal weights and a rotation of determinant +1. For column vectors it applies $R p + t$. It accepts at least three distinct noncollinear pairs and rejects a fit if any individual residual exceeds `max_error_m`. Choose that tolerance from your survey and landmark uncertainties. Inspect `residuals_m` in anchor order. A small training residual alone cannot establish the accuracy of a device far from the landmarks.
+
+If `coplanar` is true, the anchors alone cannot verify handedness. Check a point away from the plane and confirm the axis directions. Near-coplanar or noisy data can still be ambiguous. The transformation handles points only. Device axes need the rotation alone. A fit neither rescales coordinates nor moves an excluded point into air.
+
+The McVAMPIRE archive supplies relative positions. Without matched survey control points, the [two translations below](#locate-the-built-in-speakers-and-microphones) remain hypotheses. Keep the fitting errors, independent checks and actual mounting offsets with any future vehicle comparison.
+
 ### Locate the built-in speakers and microphones
 
 Use [the same verified archive](IN_CAR_MCVAMPIRE.md#download-and-inspect) to check **which** surfaces exclude each channel. The command reports all six speakers and all 14 microphones individually, including points outside the air. It accepts a local ZIP path before the flag.
