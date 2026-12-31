@@ -370,6 +370,33 @@ On R1 at 10 PPW the midpoint moves by 8.58 mm between the two trials. The image 
 
 Across all 12 cases the discrete return agrees with its free-air mirror within 7 × 10⁻¹⁵, yet the physical-image error reaches 0.482943. Changing the reference to the midpoint reduces the maximum error on each tested path. The remainder includes dispersion and endpoint interpolation. These two isolated rigid paths cannot establish an equivalent shift for sloping glass, a lossy panel or the [combined cabin response](crossover.md#resolve-the-s4m1-dip-by-reflection-order).
 
+## Locate grid links at two cabin reflections
+
+The [occupied hatchback S4/M1 path](crossover.md#resolve-the-s4m1-dip-by-reflection-order) has two first-order reflections. At the side glass and seat, some blocked grid links have midpoints in the air and others behind the panel. The signed mean can be small even when individual offsets are several millimeters.
+
+Run `python -m pytest tests/test_reflection_links.py` with the dev and materials extras for an offline sloping plane. To check the actual voxelizer, use a checkout with the geometry extra and the [CPU reference environment](pffdtd_scene.md#run-the-cpu-reference) in `$trial`. Run from the repository root. The external interpreter needs the local source tree and the pinned PFFDTD Python code. The voxelizer uses placeholder resistances for scene setup. This check runs without fitting materials or propagating a wave.
+
+```sh
+base=$(mktemp -d)
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 NUMBA_NUM_THREADS=1
+python scripts/check_reflection_links.py --export "$base/scene"
+PYTHONPATH="$trial/pffdtd/python:$PWD/src" "$trial/env/bin/python" -B \
+    scripts/check_reflection_links.py "$base/scene"
+```
+
+The [check](../../scripts/check_reflection_links.py) uses seed 19 and 343.2 m/s. Trace M1 to S4 and center a 40 mm radius disk on each specular hit. The glass hit is at (1.0173, −0.6342, 1.0412) m and the seat hit at (1.6911, 0.5390, 0.3475) m. Treat coplanar triangles with matching inward normals and tags as one patch. The nearest other triangle is 173.5 mm away at the glass and 81.0 mm away at the seat. Both exceed the radius plus two grid steps, even at 10 PPW.
+
+For every node within 40 mm plus one grid step of the hit, compare the six outgoing link states with independent plane crossings. Check the air-side material, reverse side and projected area factors. Count a crossing once from the air side if its **intersection** lies inside the disk. Measure the signed distance of the **midpoint** to the CAD plane, positive toward the air. Weight each link by *h*² |**n** · **e**| for step *h*, inward unit normal **n** and link direction **e**. Their sum approximates the disk area (5026.5 mm²). The mean and RMS use these weights. The extrema include every counted link.
+
+| PPW | Panel | cos θ | X/Y/Z links | Area mm² | Mean mm | RMS mm | Min mm | Max mm |
+| ---: | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 10 | glass_side_rear | 0.919936 | 0/17/5 | 5200.8 | -0.241 | 5.077 | -6.370 | 6.941 |
+| 10 | seat_fabric | 0.838305 | 16/0/5 | 4919.9 | -1.030 | 3.656 | -5.601 | 3.881 |
+| 12 | glass_side_rear | 0.919936 | 0/25/5 | 5213.3 | -1.155 | 3.992 | -6.188 | 4.904 |
+| 12 | seat_fabric | 0.838305 | 22/0/9 | 4860.6 | -0.823 | 3.635 | -6.244 | 4.470 |
+
+Increasing resolution reduced glass RMS offset but increased its absolute mean. At the seat the RMS barely changed. For scale, moving a continuous plane 1 mm toward the air shortens a stationary reflected path by about 2 cos θ mm. At 1524 Hz this corresponds to a phase advance of 0.051 rad for the glass and 0.047 rad for the seat, holding the reflection gain fixed. The actual links do not move as a single plane. These samples locate the geometry only. They cannot determine a pressure error, explain the cancellation or justify changing the crossover delay.
+
 ## Check a resistive floor
 
 A point source near a resistive plane produces a return that continues after the specular image pulse. The same [two-probe experiment](#isolate-one-rigid-reflection) now uses a constant local normal resistance *Z* = 2ρ₀*c*₀ on the air side of the floor. Its normalized admittance β = ρ₀*c*₀ / *Z* is 0.5. This is a synthetic reference. It has no scattering term or fitted vehicle parameters.
