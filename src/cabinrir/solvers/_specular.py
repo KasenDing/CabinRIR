@@ -186,3 +186,116 @@ def trace_pairs(
                     )
                 )
     return tuple(paths)
+
+
+def _outer_images(
+    mesh: trimesh.Trimesh,
+    planes: NDArray[np.float64],
+    offsets: NDArray[np.float64],
+    point: NDArray[np.float64],
+    margins: NDArray[np.float64],
+) -> tuple[NDArray[np.float64], NDArray[np.bool_]]:
+    """Find possible outer faces for each middle triangle, looking from one endpoint."""
+    normals = planes[:, 0]
+    height = margins[:, 0]
+    images = point - 2 * height[:, None] * normals
+    # Both the real endpoint and its image must face their respective mirrors.
+    possible = (height > _DISTANCE_M) & (normals @ images.T - offsets[:, :1] > _DISTANCE_M)
+    # Project the outer triangle's three edge tests from the image through the mirror.
+    # For a prospective middle hit q at depth d, the outer hit is (h*q + d*image)/(h+d).
+    # Each numerator is affine in q. Exclude a triangle only if all its vertices
+    # fail the same test. Work on the vertices once, independently of the other endpoint.
+    faces = np.asarray(mesh.faces)
+    vertices = np.asarray(mesh.vertices)
+    outer = np.flatnonzero(height > _DISTANCE_M)
+    depth = normals[outer] @ vertices.T - offsets[outer, :1]
+
+    def any_vertex(inside: NDArray[np.bool_]) -> NDArray[np.bool_]:
+        return (inside[:, faces[:, 0]] | inside[:, faces[:, 1]] | inside[:, faces[:, 2]]).T
+
+    # A real hit beyond the outer mirror must be on its inward side.
+    possible[:, outer] &= any_vertex(depth >= -_DISTANCE_M)
+    for side in range(2, 5):
+        edge = planes[outer, side]
+        offset = offsets[outer, side] - _DISTANCE_M
+        at_image = np.einsum("ij,ij->i", edge, images[outer]) - offset
+        test = (edge @ vertices.T - offset[:, None]) * height[outer, None]
+        test += at_image[:, None] * depth
+        possible[:, outer] &= any_vertex(test >= 0)
+    return images, possible
+
+
+def _outer_hits(
+    planes: NDArray[np.float64],
+    offsets: NDArray[np.float64],
+    faces: NDArray[np.intp],
+    images: NDArray[np.float64],
+    height: NDArray[np.float64],
+    middle: NDArray[np.float64],
+) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.bool_]]:
+    """Intersect each image-to-middle segment with its actual outer triangle."""
+    ray = middle - images[faces]
+    length = np.linalg.norm(ray, axis=1)
+    enter = np.einsum("ij,ij->i", ray, planes[faces, 0])
+    valid = enter > np.maximum(height[faces], _MIN_COSINE * length)
+    u = np.divide(height[faces], enter, out=np.zeros_like(enter), where=valid)
+    hits = images[faces] + u[:, None] * ray
+    margins = np.einsum("ijk,ik->ij", planes[faces], hits) - offsets[faces]
+    valid &= ((1 - u) * length > _DISTANCE_M) & (margins >= -_DISTANCE_M).all(axis=1)
+    cosine = np.divide(enter, length, out=np.zeros_like(enter), where=valid)
+    return hits, cosine, valid
+
+
+def trace_triples(
+    mesh: trimesh.Trimesh,
+    tags: Sequence[str],
+    source: NDArray[np.float64],
+    receiver: NDArray[np.float64],
+) -> tuple[tuple[Reflection, Reflection, Reflection], ...]:
+    """Unfold both outer legs, then solve one reflection between the two images."""
+    planes, offsets = _planes(mesh)
+    normals = planes[:, 0]
+    start = planes @ source - offsets
+    end = planes @ receiver - offsets
+    left, first = _outer_images(mesh, planes, offsets, source, start)
+    right, last = _outer_images(mesh, planes, offsets, receiver, end)
+    paths = []
+    for j in np.flatnonzero(first.any(axis=1) & last.any(axis=1)):
+        # The first and last mirrors may be the same. Never allocate a cube of triples.
+        i, k = np.flatnonzero(first[j]), np.flatnonzero(last[j])
+        i, k = np.repeat(i, len(k)), np.tile(k, len(i))
+        s = left[i] @ normals[j] - offsets[j, 0]
+        r = right[k] @ normals[j] - offsets[j, 0]
+        middle = (r[:, None] * left[i] + s[:, None] * right[k]) / (s + r)[:, None]
+        middle -= (2 * s * r / (s + r))[:, None] * normals[j]
+        cosine = (s + r) / np.sqrt(np.sum((left[i] - right[k]) ** 2, axis=1) + 4 * s * r)
+        valid = (cosine > _MIN_COSINE) & (middle @ planes[j].T - offsets[j] >= -_DISTANCE_M).all(
+            axis=1
+        )
+        if not valid.any():
+            continue
+        i, k, middle, cosine = i[valid], k[valid], middle[valid], cosine[valid]
+        a, ca, va = _outer_hits(planes, offsets, i, left, start[:, 0], middle)
+        b, cb, vb = _outer_hits(planes, offsets, k, right, end[:, 0], middle)
+        for m in np.flatnonzero(va & vb):
+            points = (a[m], middle[m], b[m])
+            faces = (i[m], j, k[m])
+            x, y, z = (planes @ p - offsets for p in points)
+            u = _contact(i[m], x, normals, tags)
+            v = _contact(j, y, normals, tags)
+            w = _contact(k[m], z, normals, tags)
+            if u is None or v is None or w is None:
+                continue
+            if (
+                _clear(start, x, u)
+                and _clear(x, y, u | v)
+                and _clear(y, z, v | w)
+                and _clear(z, end, w)
+            ):
+                paths.append(
+                    tuple(
+                        Reflection(tuple(p.tolist()), tags[face], min(1.0, float(c)))
+                        for p, face, c in zip(points, faces, (ca[m], cosine[m], cb[m]), strict=True)
+                    )
+                )
+    return tuple(paths)

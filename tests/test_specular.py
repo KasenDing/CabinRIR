@@ -7,7 +7,7 @@ pytest.importorskip("trimesh")
 import numpy as np
 import trimesh
 
-from cabinrir.solvers._specular import trace, trace_pairs
+from cabinrir.solvers._specular import trace, trace_pairs, trace_triples
 
 
 def _cube() -> trimesh.Trimesh:
@@ -93,20 +93,22 @@ def test_reflex_edge_is_neither_a_mirror_nor_a_clear_line_of_sight() -> None:
         assert not clear and paths
 
 
-def test_eighteen_two_bounce_box_images_and_reciprocity() -> None:
+@pytest.mark.parametrize(("order", "count"), [(2, 18), (3, 38)])
+def test_tiled_box_images_and_reciprocity(order: int, count: int) -> None:
     mesh = _cube()
     half = np.array([1.0, 0.75, 0.6])
     mesh.apply_scale(half)
     tags = ["xyz"[np.argmax(abs(c / half))] for c in mesh.triangles_center]
     # Work in units of half the side lengths, restoring meters for points and angles.
     s, r = np.array([-0.37, 0.19, 0.32]), np.array([0.16, -0.14, -0.43])
-    forward = trace_pairs(mesh, tags, s * half, r * half)
-    reverse = [(b, a) for a, b in trace_pairs(mesh, tags, r * half, s * half)]
-    assert len(forward) == len(reverse) == 18
-    # Tile space with reflected boxes. A cell two walls away has one receiver image.
-    for index in np.ndindex(5, 5, 5):
-        cell = np.array(index) - 2
-        if np.sum(abs(cell)) != 2:
+    solve = trace_pairs if order == 2 else trace_triples
+    forward = solve(mesh, tags, s * half, r * half)
+    reverse = [path[::-1] for path in solve(mesh, tags, r * half, s * half)]
+    assert len(forward) == len(reverse) == count
+    # Tile space with reflected boxes. Each cell has one receiver image.
+    for index in np.ndindex((2 * order + 1,) * 3):
+        cell = np.array(index) - order
+        if np.sum(abs(cell)) != order:
             continue
         ray = 2 * cell + (-1.0) ** cell * r - s
         crossings = sorted(
@@ -119,12 +121,12 @@ def test_eighteen_two_bounce_box_images_and_reciprocity() -> None:
         expected = half * (1 - abs((unfolded + 1) % 4 - 2))
         cosines = abs(ray * half) / np.linalg.norm(ray * half)
         for paths in (forward, reverse):
-            (pair,) = [
-                pair
-                for pair in paths
-                if np.allclose([p.point_m for p in pair], expected, atol=1e-13, rtol=0)
+            (match,) = [
+                path
+                for path in paths
+                if np.allclose([p.point_m for p in path], expected, atol=1e-13, rtol=0)
             ]
-            for p, (_, axis) in zip(pair, crossings, strict=True):
+            for p, (_, axis) in zip(match, crossings, strict=True):
                 assert p.tag == "xyz"[axis]
                 assert p.incidence_cosine == pytest.approx(cosines[axis])
 
@@ -151,3 +153,53 @@ def test_floor_ceiling_middle_leg_clear_tangent_or_blocked(offset: float, count:
     # the missing quadrant, along x + y = 1.5 + offset.
     pairs = trace_pairs(mesh, tags, s, r)
     assert sum({a.tag, b.tag} == {"floor", "ceiling"} for a, b in pairs) == count
+
+
+def test_three_bounces_can_return_to_the_same_seam() -> None:
+    mesh = _cube()
+    tags = ["wall"] * len(mesh.faces)
+    s, r = np.array([-0.5, 0.0, 0.0]), np.array([0.5, 0.0, 0.0])
+    # Eight XYZ and eight XYY/XZZ images have simultaneous wall crossings.
+    paths = trace_triples(mesh, tags, s, r)
+    assert len(paths) == 38 - 16
+    axial = [path for path in paths if all(p.incidence_cosine == 1 for p in path)]
+    x = sorted(tuple(p.point_m[0] for p in path) for path in axial)
+    np.testing.assert_allclose(x, [(-1, 1, -1), (1, -1, 1)], atol=1e-14, rtol=0)
+    # A material change at x = -1 invalidates either the middle or both outer hits.
+    left = np.flatnonzero((mesh.triangles[:, :, 0] == -1).all(axis=1))
+    tags[left[0]] = "glass"
+    remaining = trace_triples(mesh, tags, s, r)
+    assert len(remaining) == len(paths) - 2
+    assert all(path not in remaining for path in axial)
+
+
+def test_three_bounces_with_sloping_side_walls() -> None:
+    mesh = _cube()
+    tags = [
+        "roof" if z == 1 else "right" if x == 1 else "left" if x == -1 else "other"
+        for x, _, z in mesh.triangles_center
+    ]
+    mesh.vertices[:, 0] += 0.5 * mesh.vertices[:, 2]
+    # Launch along (3, 0, 4). After the roof, x - z/2 = 1 redirects the
+    # reflected ray along -X until it hits the parallel wall x - z/2 = -1.
+    paths = trace_triples(mesh, tags, np.zeros(3), np.array([-0.5, 0.0, 0.0]))
+    (path,) = [p for p in paths if [hit.tag for hit in p] == ["roof", "right", "left"]]
+    expected = [[0.75, 0, 1], [1.2, 0, 0.4], [-0.8, 0, 0.4]]
+    np.testing.assert_allclose([p.point_m for p in path], expected, atol=1e-13, rtol=0)
+    np.testing.assert_allclose(
+        [p.incidence_cosine for p in path], [0.8, 2 / np.sqrt(5), 2 / np.sqrt(5)]
+    )
+
+
+@pytest.mark.parametrize("t", [0.1, 0.3])
+@pytest.mark.parametrize(("offset", "count"), [(-0.02, 2), (0.0, 0), (0.02, 0)])
+def test_all_four_legs_clear_tangent_or_blocked(t: float, offset: float, count: int) -> None:
+    mesh = _elbow()
+    tags = ["floor"] * 4 + ["ceiling"] * 4 + ["wall"] * 12
+    s = np.array([1 + t, 1 - t + offset, 0.6])
+    r = np.array([t, 2 - t + offset, 0.6])
+    # Horizontal mirrors give hits at fractions 1/6, 1/2 and 5/6. At fraction t
+    # the ray passes (1, 1 + offset) on leg one or two, then four or three in reverse.
+    for a, b in ((s, r), (r, s)):
+        paths = trace_triples(mesh, tags, a, b)
+        assert sum(all(p.tag != "wall" for p in path) for path in paths) == count

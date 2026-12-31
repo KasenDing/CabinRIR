@@ -289,6 +289,17 @@ def test_receiver_selects_one_of_two_occluded_paths(tmp_path: Path, cabin: dict[
     scale = 1 / (4 * np.pi * ref.paths[0].distance_m)
     np.testing.assert_allclose(actual, expected, atol=1e-4 * scale, rtol=0)
 
+    # The two second-order directions cannot silently supply the new arrivals.
+    with pytest.raises(ValueError, match="measured direction"):
+        directional_impulses(
+            **cabin,
+            sources=[source],
+            receivers=[receiver],
+            receiver_patterns=[load_sofa_directivity(path, role="receiver")],
+            sample_rate_hz=16000,
+            max_order=3,
+        )
+
 
 def test_batch_requires_matching_devices_roles_and_coverage(
     tmp_path: Path, cabin: dict[str, Any]

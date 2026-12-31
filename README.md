@@ -107,7 +107,7 @@ Early only | (4, 2, 1280) at 16000 Hz | 400–6000 Hz | filter delay 240 samples
 Direct paths 4/8 | No path 0/8 | array.h5
 ```
 
-Four pairs have a direct path. All eight receive sound when one reflection is allowed. Try `--max-order 0` with a new filename to isolate direct sound. These 80 ms responses omit low-frequency modes, diffraction and the diffuse tail.
+Four pairs have a direct path. All eight receive sound when one reflection is allowed. With a new filename, try `--max-order 0` for direct sound or [`--max-order 3`](docs/specs/early_reflections.md#include-third-order-reflections) to include three reflections. These 80 ms responses omit low-frequency modes, diffraction and the diffuse tail.
 
 To [keep both overhead microphones and add a phone pair](docs/specs/rendering.md#add-device-microphones-to-the-installed-array), append `--device-mic 0 -0.06 0 0 --device-mic 0 0.06 0 0` to either simulation command and choose a new output path.
 

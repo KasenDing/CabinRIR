@@ -54,7 +54,10 @@ def _roof_band(band: tuple[int, int]) -> MaterialProfile:
 def test_batch_by_order_matches_complex_paths_and_reciprocity(
     shell: CabinShell, rate: int, band: tuple[int, int] | None
 ) -> None:
-    scene = dict(spec=SPEC, profile=_roof_band(band) if band else PROFILE, air=AIR, max_order=2)
+    highest = 2 if band else 3
+    scene = dict(
+        spec=SPEC, profile=_roof_band(band) if band else PROFILE, air=AIR, max_order=highest
+    )
     args = dict(**scene, sample_rate_hz=rate)
     if band:
         args["design_band_hz"] = band
@@ -63,10 +66,14 @@ def test_batch_by_order_matches_complex_paths_and_reciprocity(
     assert result.latency_s == 0.015 and result.design_band_hz == (band or (200, 7000))
     assert result.passband_hz == ((700, 3800) if band else (400, 6000))
     n = round(0.080 * rate)
-    assert result.samples.shape == (1, 3, n) and result.by_order.shape == (1, 3, 3, n)
+    assert result.samples.shape == (1, 3, n) and result.by_order.shape == (1, 3, highest + 1, n)
     assert result.samples.dtype == result.by_order.dtype == np.float64
     np.testing.assert_array_equal(result.samples, result.by_order.sum(axis=2))
-    np.testing.assert_array_equal(result.path_counts, [[[0, 3, 5], [1, 4, 6], [0, 0, 2]]])
+    counts = np.array([[[0, 3, 5, 5], [1, 4, 6, 15], [0, 0, 2, 11]]])
+    np.testing.assert_array_equal(result.path_counts, counts[..., : highest + 1])
+    if highest == 3:
+        lower = early_impulses(shell, **dict(BATCH, sample_rate_hz=rate, max_order=2))
+        np.testing.assert_array_equal(lower.by_order, result.by_order[:, :, :3])
 
     # The 80 ms DFT resolves the 49 overlap bins, including half-integer frequencies.
     f = np.arange(1200, 1801, 12.5)
@@ -80,7 +87,7 @@ def test_batch_by_order_matches_complex_paths_and_reciprocity(
             frequencies_hz=f,
             **scene,
         )
-        for order in range(3):
+        for order in range(highest + 1):
             paths = [p for p in ref.paths if len(p.reflections) == order]
             if not paths:
                 assert not result.by_order[0, i, order].any()
@@ -128,7 +135,7 @@ def test_invalid_batch_and_material_coverage(shell: CabinShell) -> None:
         {"sample_rate_hz": 44100},
         {"sample_rate_hz": 16000.0},
         {"max_order": True},
-        {"max_order": 3},
+        {"max_order": 4},
         {"source_positions": SOURCE},
         {"receiver_positions": []},
         {"receiver_positions": [MICS[0], SOURCE]},
