@@ -239,6 +239,34 @@ We examined the forward sweeps before choosing M13. The turned mouths and drivin
 
 Derived from Kaspar Müller and Tobias Wolff (Cerence GmbH), [In-Car McVAMPIRE V1.0](https://doi.org/10.5281/zenodo.12806684) and [Anechoic McVAMPIRE V1.0](https://doi.org/10.5281/zenodo.12818781), Zenodo 2024, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Only aggregate comparisons are reproduced here.
 
+## What remains after cancelling microphone and source gains?
+
+**The reference MPV beats Direct near the lower peak and loses near the upper one.** This comparison keeps all fourteen recorded channels. Reversing M13 has no effect on the score. It asks whether the *change* in relative microphone pressure between two mouths agrees with the model.
+
+Append `--cross-ratios` to each [Box and wave command](#can-low-frequency-wave-responses-predict-an-omitted-site) to run this diagnostic in place of the omitted-site prediction. Use the same eight forward mouths, points, wall settings and clocks. Compare the original 140–160 Hz band and a second 21-point band around the [weaker peak near 303 Hz](#which-low-frequency-peaks-recur). Both bands were informed by these recordings.
+
+For each frequency take two mouths *s*, *t* and two microphones *i*, *j* at different sites. Form the two products A = H(*s*, *i*) H(*t*, *j*) and B = H(*s*, *j*) H(*t*, *i*). A fixed complex response per mouth and microphone multiplies both products by the same factor. Any such nonzero factor cancels in the ratio A/B, including a polarity reversal.
+
+The [script](../../scripts/_cross_ratios.py) normalizes (A, B) to unit length separately for model and measurement. Call the resulting pairs (*a*, *b*) and (*c*, *d*). Their chordal distance is |*ad* − *bc*|. Zero is a match and one is the maximum. A single zero product is valid because no individual path is a denominator. If both products vanish, the comparison stops. The [offline tests](../../tests/test_cross_ratios.py) check arbitrary complex gains, a single reversed path and zero responses.
+
+Average distances over 21 frequencies and all microphone combinations for the two sites. Give each of the 28 mouth pairs and 28 site pairs equal weight. The last two columns count combinations with a smaller error than Direct at 85 ms. The 784 combinations share paths and the frequency samples share a short record.
+
+| Model | 140–160 Hz, 85 ms | 60 ms | 293–313 Hz, 85 ms | 60 ms | Below Direct, lower | Upper |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Uniform | 0.65769 | 0.65731 | 0.62483 | 0.62481 | 153 | 186 |
+| Direct | 0.38951 | 0.38828 | 0.39541 | 0.39542 | — | — |
+| Box | 0.54270 | 0.54230 | 0.55641 | 0.55646 | 183 | 227 |
+| 16 PPW, 1× | 0.34236 | 0.34158 | 0.41666 | 0.41662 | 603 | 328 |
+| 20 PPW, 1× | 0.34592 | 0.34533 | 0.41212 | 0.41244 | 595 | 334 |
+| 16 PPW, 10× | 0.51326 | 0.51178 | 0.61190 | 0.61216 | 266 | 179 |
+| 20 PPW, 10× | 0.53882 | 0.54710 | 0.61181 | 0.61307 | 250 | 178 |
+
+Remove every pair involving one mouth or one site in turn. Both reference grids still beat Direct in the lower band and lose in the upper band at both durations. For example, at 20 PPW and 85 ms the mean advantage over Direct after omitting one site ranges from +0.04001 to +0.04721 below and −0.03486 to −0.00481 above. Increasing wall resistance tenfold removes the lower-band advantage.
+
+These ratios use all four paths. They cannot predict a missing measurement or establish the physical polarity of M13. The cancellation assumes separable gains on the windowed spectra. Truncation, noise on weak paths, source orientation and placement errors can all affect the result. This single vehicle cannot establish modal spacing or wall parameters.
+
+Derived from Kaspar Müller and Tobias Wolff (Cerence GmbH), [In-Car McVAMPIRE V1.0](https://doi.org/10.5281/zenodo.12806684), 2024, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
 ## Compare the early response with the MPV
 
 The [early energy comparison](EARLY_WINDOWS.md) selects the eight 0° mouth sweeps, keeps all 14 microphones and tests three assumed placements of the entire array. It reports which paths share direct visibility in the model and compares first and second reflections using the same windows. A match in relative geometry leaves the distance to each cabin surface uncertain.
