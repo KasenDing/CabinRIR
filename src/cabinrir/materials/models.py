@@ -236,10 +236,11 @@ class LimpSheet(_PositiveParameters):
 
 @dataclass(frozen=True)
 class PorousStack(_Boundary):
-    """Porous layers and internal sheets in cabin-to-wall order with an optional rear gap."""
+    """Layers in cabin-to-wall order, then an optional air gap and a rigid or passive load."""
 
     layers: tuple[PorousLayer | LimpSheet, ...]
     air_gap: float = 0.0  # m
+    termination: "PassiveImpedance | None" = None
 
     def __post_init__(self) -> None:
         if (
@@ -249,11 +250,13 @@ class PorousStack(_Boundary):
         ):
             raise ValueError("layers must be a tuple starting with a porous layer")
         object.__setattr__(self, "air_gap", _positive("air_gap", self.air_gap, allow_zero=True))
+        if self.termination is not None and type(self.termination) is not PassiveImpedance:
+            raise ValueError("stack termination must be a PassiveImpedance")
         for i, layer in enumerate(self.layers):
             if type(layer) is LimpSheet:
                 if not isinstance(self.layers[i - 1], PorousLayer):
                     raise ValueError("combine adjacent sheets into a single surface mass")
-                if i == len(self.layers) - 1 and not self.air_gap:
+                if i == len(self.layers) - 1 and not self.air_gap and self.termination is None:
                     raise ValueError("a sheet against the rigid wall cannot move")
             elif not isinstance(layer, PorousLayer):
                 raise ValueError("expected porous layers or internal limp sheets")
@@ -274,6 +277,8 @@ class PorousStack(_Boundary):
     def _reflection(
         self, f_hz: ArrayLike, incidence_cosine: float, air: Air, facing: "_Facing | None"
     ) -> NDArray[np.complex128]:
+        if self.termination is not None:
+            raise ValueError("extended reaction requires a rigid termination")
         cosine = _positive("incidence_cosine", incidence_cosine)
         if cosine > 1:
             raise ValueError("incidence_cosine must be at most 1")
@@ -291,10 +296,17 @@ class PorousStack(_Boundary):
     def _normal_impedance(
         self, f: NDArray[np.float64], air: Air, cosine: float
     ) -> NDArray[np.complex128]:
-        # Propagate (pressure, Z0 * normal velocity) from a rigid wall. Keeping both
+        # Propagate (pressure, Z0 * normal velocity) from the rear load. Keeping both
         # components avoids divisions at pressure or velocity nodes in the gap.
         phase = 2 * np.pi * f * self.air_gap / air.c0 * cosine
-        p, u = np.cos(phase), 1j * cosine * np.sin(phase)
+        c, js = np.cos(phase), 1j * np.sin(phase)
+        if self.termination is None:
+            p, u = c, cosine * js
+        else:
+            # Normal incidence only. Apply the gap matrix to (Z_load / Z0, 1)
+            # instead of its first column alone, which represents a rigid wall.
+            z = self.termination.surface_impedance(f, air=air) / air.z0
+            p, u = c * z + js, js * z + c
         tangent = None
         if cosine != 1:
             tangent = (2 * np.pi * f / air.c0) * np.sqrt((1 - cosine) * (1 + cosine))

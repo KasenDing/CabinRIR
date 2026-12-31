@@ -14,6 +14,7 @@ from cabinrir.materials import (
     LimpMembrane,
     LimpSheet,
     MikiModel,
+    PassiveImpedance,
     PermeableFacing,
     PorousStack,
     ResistiveMaterial,
@@ -59,6 +60,7 @@ def _matched(
     mu: float = 1,
     *,
     sheets: dict[int, float] | None = None,
+    termination: complex | None = None,
 ) -> complex:
     waves = []
     k0 = 2 * np.pi * f / AIR.c0
@@ -85,7 +87,8 @@ def _matched(
             front[0] = front[0] + 2j * np.pi * f * (sheets or {}).get(i, 0) * front[1]
             matrix[j - 1 : j + 1, j : j + 2] = -front
         if j + 2 == n:
-            matrix[-1, -2:] = rear[1]  # Rigid wall.
+            # A rigid wall sets v = 0. A finite load sets p - Z v = 0.
+            matrix[-1, -2:] = rear[1] if termination is None else rear[0] - termination * rear[1]
         else:
             matrix[j + 1 : j + 3, j : j + 2] = rear  # Match pressure and velocity.
     return np.linalg.solve(matrix, np.eye(n)[0])[:2].sum()
@@ -110,6 +113,31 @@ def test_interface_continuity_and_order(gap: float) -> None:
             np.testing.assert_allclose(actual, (face - load) / (face + load), atol=1e-12, rtol=0)
         results.append(z)
     assert not np.allclose(*results)
+
+
+@pytest.mark.parametrize("gap", [0.0, AIR.c0 / (4 * 2000)])
+@pytest.mark.parametrize("film", [False, True])
+def test_finite_load_at_rear_plane(gap: float, film: bool) -> None:
+    f = np.array([250, 1000, 2000, 4000])
+    load = PassiveImpedance(branches=((0.03, 310, 2e6),), frequency_range_hz=(250, 4000))
+    layers = (MIKI, JCA, LimpSheet(0.08)) if film else (MIKI, JCA)
+    stack = PorousStack(layers, air_gap=gap, termination=load)
+    s = 2j * np.pi * f
+    rear = 310 + 0.03 * s + 2e6 / s
+    if film and not gap:
+        rear += 0.08 * s  # Sheet and terminal load share the same velocity.
+    sheets = {2: 0.08} if film and gap else None
+    expected = [
+        _matched((MIKI, JCA), gap, hz, sheets=sheets, termination=z) for hz, z in zip(f, rear)
+    ]
+    actual = stack.surface_impedance(f, air=AIR)
+    np.testing.assert_allclose(actual, expected, rtol=1e-12)
+    assert np.all(actual.real > 0)
+    with pytest.raises(ValueError, match="impedance"):
+        stack.surface_impedance([249, 1000], air=AIR)
+    for mu in (1, 0.6):
+        with pytest.raises(ValueError, match="termination"):
+            stack.plane_wave_reflection(f, incidence_cosine=mu, air=AIR)
 
 
 @pytest.mark.parametrize("mu", [1.0, 0.6, 0.04])

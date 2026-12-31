@@ -19,6 +19,7 @@ from cabinrir.materials import (
     MaterialBounds,
     MaterialProfile,
     MikiModel,
+    PassiveImpedance,
     PermeableFacing,
     PorousStack,
     load_material_profile,
@@ -152,14 +153,62 @@ def test_covered_seats_retain_backing_and_source_band(
         MaterialBounds(profiles=[draw], frequencies_hz=(250, 8001))
 
 
+def test_terminal_load_replay_and_limits(tmp_path: Path, covered: dict[str, Any]) -> None:
+    # All three surfaces share the stack, including both kinds of cover.
+    stack = covered["surfaces"]["headliner"]["model"]
+    stack["termination"] = dict(
+        type="passive_impedance", branches=[[0.1, 410, 0]], frequency_range_hz=[250, 4000]
+    )
+    profile = _load(tmp_path, covered)
+    assert profile.to_dict() == covered
+    bounds = MaterialBounds(
+        profiles=[profile],
+        frequencies_hz=(250, 1000, 4000),
+        limits={"headliner.model.termination.branches.0.0": (0.1, 0.1)},
+    )
+    draw = sample_material_profile(19, bounds=bounds)
+    assert _load(tmp_path, draw.to_dict()) == draw
+    for tag in ("headliner", "seat_fabric", "seat_leather"):
+        surface = draw.surfaces[tag]
+        assert not surface.supports_extended_reaction
+        with pytest.raises(ValueError, match="termination"):
+            surface.specular_gain([1000], incidence_cosine=0.5, extended_reaction=True)
+        assert abs(surface.specular_gain([1000], incidence_cosine=0.5)[0]) <= 1
+    with pytest.raises(ValueError, match="impedance requires"):
+        MaterialBounds(profiles=[draw], frequencies_hz=(250, 4001))
+
+
+def test_stack_termination_accepts_only_a_passive_load(
+    tmp_path: Path, data: dict[str, Any]
+) -> None:
+    class CustomLoad(PassiveImpedance):
+        pass
+
+    for bad in (LAYERS[0], CustomLoad(branches=((0, 410, 0),), frequency_range_hz=(250, 4000))):
+        with pytest.raises(ValueError, match="termination"):
+            PorousStack(LAYERS, termination=bad)
+    stack = data["surfaces"]["headliner"]["model"]
+    for item in (None, stack["layers"][0], {"type": "passive_impedance", "branches": []}):
+        stack["termination"] = item
+        with pytest.raises(ValueError, match="headliner"):
+            _load(tmp_path, data)
+
+
 @pytest.mark.parametrize("internal_sheet", [False, True])
-def test_stack_wave_export(tmp_path: Path, covered: dict[str, Any], internal_sheet: bool) -> None:
+@pytest.mark.parametrize("loaded", [False, True])
+def test_stack_wave_export(
+    tmp_path: Path, covered: dict[str, Any], internal_sheet: bool, loaded: bool
+) -> None:
     pytest.importorskip("scipy")
     h5py = pytest.importorskip("h5py")
     from cabinrir.solvers.pffdtd_boundary import fit_profile
 
+    stack = covered["surfaces"]["headliner"]["model"]
+    if loaded:
+        stack["termination"] = dict(
+            type="passive_impedance", branches=[[0.03, 410, 0]], frequency_range_hz=[200, 2000]
+        )
     if internal_sheet:
-        stack = covered["surfaces"]["headliner"]["model"]
         stack["layers"].insert(1, {"type": "limp_sheet", "surface_mass": 0.075})
     tags = ("headliner", "seat_fabric", "seat_leather")
     fits = fit_profile(

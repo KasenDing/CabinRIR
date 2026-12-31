@@ -79,7 +79,9 @@ def _check_settings(
         raise ValueError("duplicate surface in extended_reaction_tags")
     for tag in selected:
         if not profile.surfaces[tag].supports_extended_reaction:
-            raise ValueError(f"{tag}: extended reaction requires a porous layer or stack")
+            raise ValueError(
+                f"{tag}: extended reaction requires a porous layer or stack with a rigid termination"
+            )
     return tuple(selected)
 
 

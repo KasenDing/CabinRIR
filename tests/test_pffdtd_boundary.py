@@ -19,6 +19,7 @@ from cabinrir.materials import (
     LimpMembrane,
     MikiModel,
     PassiveImpedance,
+    PorousStack,
     ResistiveFacing,
     ResistiveMaterial,
 )
@@ -205,6 +206,24 @@ def test_check_continuous_target_resonance_between_samples(all_angles: bool, cov
     error = abs(wide.reflection([1700])[0] + (1 / 7 if covered else 1 / 3))
     assert error > (0.25 if covered else 0.3)
     assert wide.max_error == pytest.approx(error)
+
+
+def test_stack_load_resonance_rechecked_under_a_facing() -> None:
+    mass = 30_000
+    load = PassiveImpedance(
+        branches=((0, AIR.z0, 0), (mass, AIR.z0, mass * (2 * np.pi * 1700) ** 2)),
+        frequency_range_hz=(200, 2000),
+    )
+    stack = PorousStack((MikiModel(16000, 0.001),), termination=load)
+    model = ResistiveFacing(AIR.z0 / 4, stack)
+    fit = fit_boundary(model, **dict(SETTINGS, frequency_range_hz=(200, 1500)))
+    with pytest.raises(ValueError, match="complex reflection error"):
+        replace(fit, frequency_range_hz=(200, 2000))
+    wide = replace(fit, frequency_range_hz=(200, 2000), max_reflection_error=0.5)
+    z = model.surface_impedance([1700], air=AIR)[0]
+    error = abs(wide.reflection([1700])[0] - (z - AIR.z0) / (z + AIR.z0))
+    assert error > fit.max_reflection_error
+    assert wide.max_error >= error - 1e-12
 
 
 def test_incidence_peak_is_inside_the_interval_even_near_grazing() -> None:
