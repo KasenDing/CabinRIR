@@ -132,6 +132,65 @@ A [two-pulse control](../../tests/test_measured_peaks.py) shows why the distinct
 
 A [spatial sampling check](../specs/wave_grid.md#can-the-microphone-layout-distinguish-nearby-modes) uses the fourteen microphones to separate simulated mode shapes. The most informative sites change when a third nearby mode is included. In a [separate pressure test](../specs/wave_grid.md#can-the-rigid-modes-predict-another-microphone-site), those three patterns predicted an omitted site better than zero in only two of eight forward mouth sweeps and one of six loudspeaker sweeps.
 
+## Can low-frequency wave responses predict an omitted site?
+
+**The reference MPV beat spherical spreading at all eight source positions. Its smaller advantage over the shoebox depended on the seat.** At 85 ms, both grids beat the shoebox at six of eight mouths, yet neither beat a zero prediction for any second-row mouth. The receiver layout, seat geometry and walls still need independent checks.
+
+Use the [verified local archive](#download-and-inspect), [MPV export](../specs/wave_grid.md#check-the-rigid-mpv-spectrum) and [pinned Python CPU environment](../specs/pffdtd_scene.md#run-the-cpu-reference). Run the shoebox in the CabinRIR environment with the `solvers-cpu` and `calibration` extras. It needs only the archive. The wave comparison also needs the export and isolated engine. Keep Python assertions enabled. The [offline tests](../../tests/test_field_prediction.py) use synthetic fields without the archive or external solver.
+
+```sh
+archive=data/mcvampire/In-Car_McVAMPIRE_V1.0.zip
+python scripts/compare_low_frequency.py --box "$archive"
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 NUMBA_NUM_THREADS=1 PYTHONPATH="$trial/pffdtd/python:$PWD/src" \
+    "$trial/env/bin/python" -B scripts/compare_low_frequency.py --wave "$trial/mpv-scenes" "$archive"
+```
+
+### What the engine computes
+
+The [CPU run](../../scripts/compare_low_frequency.py) uses the seated MPV, eight forward mouth positions and all fourteen microphones. Keep the [assumed translation](../specs/wave_grid.md#can-the-microphone-layout-distinguish-nearby-modes) placing M1 at (0.635, −0.420, 1.21) m. Only the 16 and 20 PPW grids at 500 Hz support every point. Check all interpolation corners against the enclosed air region and exclude wall nodes. Use 343.2 m/s and omnidirectional points in both directions.
+
+Keep the [reference resistors](../specs/pffdtd_scene.md#what-the-experiment-checks) at 1000 + 100*i* Pa·s/m for alphabetical tag index *i* starting at zero. Repeat with **ten times** those values on identical links. Both sets are synthetic. These resistances exceed the air impedance, so increasing them reduces normal-incidence absorption. Neither setting uses the measured paths for tuning.
+
+Drive the first two updates with opposite signs and the original point weights. Record from time zero through 85 ms. Step the pinned engine one update per call so the energy calculation reads the correct previous field. Check work, losses, stored energy, both exterior fields and the worst reciprocal waveform error among all 112 pairs. Each setting needs eight forward and fourteen reverse drives. The energy fraction compares the last sample with the first after excitation and takes the maximum over all drives.
+
+| MPV | Maximum final energy fraction | Worst reciprocal error (dB) |
+| --- | ---: | ---: |
+| 16 PPW, 1× | 0.000582 | -272.74 |
+| 16 PPW, 10× | 0.045082 | -268.14 |
+| 20 PPW, 1× | 0.001271 | -272.12 |
+| 20 PPW, 10× | 0.059975 | -263.30 |
+
+### How the comparison works
+
+Reuse the [rigid pattern experiment](../specs/wave_grid.md#can-the-rigid-modes-predict-another-microphone-site) frequency grid, windows and eight receiver sites. Evaluate complex pressure every 1 Hz from 140 to 160 Hz on each signal's own clock with 0 ≤ *t* < 85 or 60 ms. The measured interval was selected after examining the spectra. Frequency bins and windows overlap.
+
+For each source and frequency, predict one whole site from the other seven. Let *x* be the modeled pressures and *y* the measured pressures. Weight each member of a pair by ½ and each singleton by 1. The [fit](../../scripts/_field_prediction.py) uses one complex gain
+
+```text
+g = Σ w conjugate(x) y / Σ w |x|²
+```
+
+over the retained microphones. Predict *g x* on the omitted site. After holding out every site once, divide the weighted residual norm across microphones and frequencies by the measured norm for that source. Average the eight relative errors. A zero prediction scores 1. **Direct** uses exp(−2πi *f r* / *c*₀) / *r* at the same points. **Box** reuses the [second-order image reference](../../scripts/_shoebox.py) with the MPV length, shoulder width and height (3.32 × 1.60 × 1.42 m). Use 25 images including the direct path and a retained energy fraction of 0.56 per reflection. **Magnitude only** replaces *x* with |*x*| before fitting. The gain stays complex and the target keeps its phase. This removes relative phase across microphones from the model while leaving the source free to change gain and phase.
+
+Both commands print per-source errors. The table gives mean relative error. Counts compare each source with zero and with the direct field at 85 ms using complex predictions.
+
+| Model | 85 ms | 60 ms | Magnitude only 85 ms | Below 1 | Below direct |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Uniform | 1.10282 | 1.10239 | 1.10282 | 0/8 | 3/8 |
+| Direct | 0.97392 | 0.97358 | 1.22613 | 5/8 | 0/8 |
+| Box | 0.83414 | 0.83346 | 1.16775 | 5/8 | 7/8 |
+| 16 PPW, 1× | 0.81778 | 0.81837 | 1.24211 | 5/8 | 8/8 |
+| 20 PPW, 1× | 0.82389 | 0.82361 | 1.23713 | 5/8 | 8/8 |
+| 16 PPW, 10× | 0.97529 | 0.97346 | 1.23037 | 2/8 | 5/8 |
+| 20 PPW, 10× | 0.98983 | 0.98879 | 1.25319 | 2/8 | 5/8 |
+
+- **Seat sensitivity.** Subtract the 1× error from Box at each seat. At 20 PPW and 85 ms, the largest gain is +0.10815 at S7 (third-row center), the largest loss −0.09553 at S4 (second-row center). Drop one source at a time and average over the other seven. The range is −0.00374 to +0.02536. Dropping S7 reverses the ranking, also at 60 ms. At 16 PPW the 85 ms range stays positive at +0.00320 to +0.03013. This is a sensitivity check on eight positions in one car.
+- **Wall and phase sensitivity.** Multiplying resistance by ten erases the mean advantage over Box on both grids. The 1× models retain their advantage over Direct at all eight sources in both windows. Removing relative phase from either 1× model leaves just one source below 1 at 85 ms. The comparison changes both the wall and propagation model relative to Box, so the small mean difference cannot isolate the effect of geometry.
+
+The gain can absorb a common source response at each frequency. It cannot undo truncation, the broadband drive's spectral leakage, directionality, relative microphone phase errors or incorrect registration. These are held-out sites from one minivan, with the measured source available at other sites. The comparison cannot validate absolute pressure, identify an installed material or infer adjacent modes.
+
+Derived from Kaspar Müller and Tobias Wolff (Cerence GmbH), [In-Car McVAMPIRE V1.0](https://doi.org/10.5281/zenodo.12806684), 2024, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
 ## Compare the early response with the MPV
 
 The [early energy comparison](EARLY_WINDOWS.md) selects the eight 0° mouth sweeps, keeps all 14 microphones and tests three assumed placements of the entire array. It reports which paths share direct visibility in the model and compares first and second reflections using the same windows. A match in relative geometry leaves the distance to each cabin surface uncertain.
