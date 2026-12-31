@@ -313,6 +313,8 @@ The [beamforming comparison](docs/context/BEAMFORMING.md) uses all 14 measured m
 
 [Run both benchmarks in one report](docs/context/SPEECH_BENCHMARK.md) to compare steering and echo reduction against the same shoebox baseline at a fixed placement. Start with the CPU early reflections or opt into the hybrid solver. The report records the inputs and all six speech splits.
 
+[Train a spoken-digit classifier](docs/context/SPOKEN_DIGITS.md) on simulated responses and test it on eight measured seat paths. With each speaker held out in turn, the third-order MPV got four more decisions right than the shoebox across 2400 replays of 300 clips. Three speakers improved and three regressed.
+
 The [echo cancellation experiment](docs/context/ECHO_REPLAY.md) uses 250 ms of speech to adapt a filter and a second utterance to test it on 28 measured loudspeaker paths. The shoebox model gave the highest median echo reduction in both splits.
 
 To evaluate synchronized impulse responses from a single source, install `python -m pip install -e ".[calibration]"` and try the [100 ms synthetic decay](docs/specs/rir_metrics.md#reproduce-a-short-decay). The report includes octave-band decay times, clarity, direct-to-reverberant ratio and inter-microphone coherence.

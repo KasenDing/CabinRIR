@@ -2,6 +2,8 @@
 
 Run [one command](../../scripts/benchmark_speech_ml.py) to compare predictions with the measured MPV in two tasks. It holds placement and sound speed fixed across tasks in each report. At the wave placement the 10 PPW hybrid beat the shoebox on **19 of 56** steering pairs. Its median echo reduction relative to the shoebox was **negative in all six speech splits**. Keep the shoebox as a control.
 
+For a trained recognizer, run the separate [spoken-digit comparison](SPOKEN_DIGITS.md). It holds out a speaker and tests all five training conditions on identical measured paths.
+
 ## Run from a checkout
 
 Use Python 3.12 and a POSIX shell. Install from the repository root, obtain the [verified vehicle archive](IN_CAR_MCVAMPIRE.md#download-and-inspect) and download the [five original LibriTTS clips](ECHO_REPLAY.md#hold-the-test-utterances-fixed) with the loop there. The five filenames run from `gt1_orig.wav` through `gt5_orig.wav`. Skip the separate echo runs.
