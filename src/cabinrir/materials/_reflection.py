@@ -7,6 +7,26 @@ RealArray = NDArray[np.float64]
 ComplexArray = NDArray[np.complex128]
 
 
+def covering_radius(x: ComplexArray, y: ComplexArray, z: ComplexArray) -> RealArray:
+    """Smallest disk containing three pressure reflections at each frequency."""
+    a, b, c = np.sort([np.abs(x - y), np.abs(y - z), np.abs(z - x)], axis=0)
+    # For largest angle C >= 90 degrees, the longest side is a diameter.
+    # Otherwise the radius is c / (2 sin C), with 60 <= C < 90 degrees.
+    # Scale before squaring, including when all three coincide. Factoring
+    # b² - c² avoids subtracting two nearly equal squares.
+    scale = np.where(c > 0, c, 1.0)
+    a, b = a / scale, b / scale
+    numerator = a * a - (1 - b) * (1 + b)
+    denominator = 2 * a * b
+    cosine = np.divide(
+        numerator,
+        denominator,
+        out=np.zeros_like(c),
+        where=(numerator > 0) & (denominator > 0),
+    )
+    return 0.5 * c / np.sqrt(1 - cosine**2)
+
+
 def angular_peak(target: ComplexArray, actual: ComplexArray) -> tuple[RealArray, RealArray]:
     """Maximize the absolute reflection difference at each frequency over 0 < u <= 1."""
     a, b = np.abs(target), np.abs(actual)

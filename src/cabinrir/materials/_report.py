@@ -13,7 +13,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ._backing import ROUND_OFF, backing_errors
-from ._reflection import reflection_errors
+from ._reflection import covering_radius, reflection_errors
 from .library import Boundary, Facing, MaterialProfile, _hz, _model_kind
 from .models import Air, PassiveImpedance, PorousLayer, PorousStack, _positive
 
@@ -158,6 +158,24 @@ def sweep_report(
         bound = max(bound, error / 2)
         conflict = " | incompatible" if error / 2 > limit else ""
         rows.append(f"Pair {i}-{j} | Peak |ΔR| {peak}{conflict}")
+
+    # A minimum enclosing disk is supported by a diameter or three points.
+    # Test triples at normal incidence even when a pair can peak off axis.
+    if len(runs) >= 3:
+        z0 = plane.air.z0
+        reflections = [(z - z0) / (z + z0) for z in runs]
+        triple = ""
+        for i, j, k in combinations(range(len(runs)), 3):
+            radii = covering_radius(reflections[i], reflections[j], reflections[k])
+            index = int(np.argmax(radii))
+            if radii[index] > bound:
+                bound = float(radii[index])
+                triple = (
+                    f"Normal incidence | Sweeps {i + 1}-{j + 1}-{k + 1} | "
+                    f"Covering radius {bound} at {_hz(grid[index])} Hz"
+                )
+        if triple:
+            rows.append(triple)
     rows.append(f"Common peak |ΔR| lower bound {bound}.")
     if budget is not None:
         if bound > limit:

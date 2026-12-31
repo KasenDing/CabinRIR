@@ -319,7 +319,7 @@ For a failure followed by a pass, use `sample=A6-D` with `--max-reflection-error
 
 ### Can any response meet the limit?
 
-Use the three CSVs from [the export example](#check-the-export-decision). Set `sample=A1-G` for the first comparison. This [pairwise check](../specs/material_impedance_spec.md#compare-sweeps-before-fitting) requires no profile.
+Use the three CSVs from [the export example](#check-the-export-decision). Set `sample=A1-G` for the first comparison. This [comparison of all runs](../specs/material_impedance_spec.md#compare-sweeps-before-fitting) requires no profile.
 
 ```sh
 python -m cabinrir compare-sweeps "$data/$sample-r1.csv" "$data/$sample-r2.csv" \
@@ -328,7 +328,9 @@ python -m cabinrir compare-sweeps "$data/$sample-r1.csv" "$data/$sample-r2.csv" 
 
 Halve each reported peak difference to get the lower bound for that pair. At normal incidence A1-G gives 0.012171 (r1/r2), 0.018425 (r1/r3) and 0.020447 (r2/r3). Adding `--max-reflection-error 0.020` rules out a common response **only because of the last pair**, at 604 Hz. Comparing each run with r1 alone would miss this conflict.
 
-Repeat the extraction and comparison for the [21 eligible assemblies](#reproduce-the-repeat-check). Run again with `--all-angles` to check the same budget across angles assuming local reaction. Count assemblies for which at least one pair rules out the stated peak error.
+**A6-G needs all three runs.** Repeat the extraction with `sample=A6-G` and add `--max-reflection-error 0.0587` to the command. The largest half-distance is 0.058589 at 596 Hz. The smallest disk covering all three normal reflections there has radius 0.058744. The command names the three runs and exits with status 2. This limit was chosen after inspection to separate the decisions.
+
+Across the [21 eligible assemblies](#reproduce-the-repeat-check) the disk radius exceeds the largest half-distance at 2,750 of 13,251 specimen-frequency combinations. Only A6-G changes the peak over the full band. The counts below are unchanged at both original limits. Run again with `--all-angles` to include pairwise oblique predictions assuming local reaction.
 
 | Limit | Normal incidence | All angles under local reaction |
 | ---: | ---: | ---: |
