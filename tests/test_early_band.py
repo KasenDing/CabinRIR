@@ -1,6 +1,7 @@
 """Batch impulse checks against complex early paths in generated cabins."""
 
-from dataclasses import replace
+import pickle
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import pytest
@@ -169,6 +170,18 @@ def test_default_order_and_silent_channels(shell: CabinShell) -> None:
     )
     np.testing.assert_array_equal(poses.by_order, first.by_order)
     np.testing.assert_array_equal(poses.path_counts, first.path_counts)
+
+
+def test_worker_result_serialization(shell: CabinShell) -> None:
+    result = early_impulses(shell, **BATCH)
+    # Process workers serialize the entire response, including the per-tag counts.
+    restored = pickle.loads(pickle.dumps(result))
+    fields = asdict(result)
+    np.testing.assert_array_equal(restored.by_order, result.by_order)
+    np.testing.assert_array_equal(restored.path_counts, result.path_counts)
+    for tag, counts in result.surface_path_counts.items():
+        np.testing.assert_array_equal(restored.surface_path_counts[tag], counts)
+        np.testing.assert_array_equal(fields["surface_path_counts"][tag], counts)
 
 
 def test_invalid_batch_and_material_coverage(shell: CabinShell) -> None:
