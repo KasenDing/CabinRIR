@@ -23,7 +23,7 @@ class ImpedanceFit:
 def _unresolved_resonance(
     omega: NDArray[np.float64], normalized: NDArray[np.float64], budget: float
 ) -> float | None:
-    """Return the first influential in-band peak missed by the training grid, in Hz."""
+    """Return the in-band peak of the first unresolved influential branch, in Hz."""
     m, r, k = normalized.T
     for i, (mass, resistance, stiffness) in enumerate(normalized):
         if mass == 0 or stiffness == 0:
@@ -31,27 +31,31 @@ def _unresolved_resonance(
         inertial, elastic = mass * omega, stiffness / omega
         reactance = inertial - elastic
         rounding = 4 * np.finfo(float).eps * (inertial + elastic)
-        # X increases through zero at the center. Include peaks on either band edge.
-        if reactance[0] > rounding[0] or reactance[-1] < -rounding[-1]:
-            continue
-        # A sample at the peak alone says nothing about the width. Require two
-        # distinct training frequencies bracketing zero within |X| <= R.
         inside = np.flatnonzero(np.abs(reactance) <= resistance + rounding)
-        if (
+        # X increases through zero. For a center outside the sweep the largest
+        # in-band admittance is at the nearer edge, always a training point.
+        if reactance[0] > rounding[0] or reactance[-1] < -rounding[-1]:
+            if inside.size != 1:  # No overlap, or at least two samples on the tail.
+                continue
+            edge = inside[0]
+            peak = omega[edge]
+            branch = resistance + 1j * reactance[edge]
+        elif (
             inside.size >= 2
             and reactance[inside[0]] <= rounding[inside[0]]
             and reactance[inside[-1]] >= -rounding[inside[-1]]
         ):
             continue
+        else:
+            peak = np.sqrt(stiffness / mass)
+            branch = resistance
 
-        center = np.sqrt(stiffness / mass)
-        # At resonance this branch adds 1/R to the other normalized admittances.
         # Difference of (1-Y)/(1+Y) with and without it, avoiding cancellation.
-        y = 1 / (r + 1j * (center * m - k / center))
+        y = 1 / (r + 1j * (peak * m - k / peak))
         y[i] = 0
         other = 1 + y.sum()
-        if 2 / (abs(other) * abs(1 + resistance * other)) > budget:
-            return float(center / (2 * np.pi))
+        if 2 / (abs(other) * abs(1 + branch * other)) > budget:
+            return float(peak / (2 * np.pi))
     return None
 
 
@@ -67,7 +71,7 @@ def fit_impedance(
 
     Supply increasing frequencies and pressure divided by velocity into the material.
     Reserve odd interior indices for validation. Both endpoints enter the fit.
-    Retry with fewer branches if the training grid misses either side of an influential peak.
+    Retry with fewer branches if the training grid misses an influential peak or its tail.
     The caller must establish the usable measurement band and mounting conditions.
     """
     if not isinstance(air, Air):
@@ -111,7 +115,7 @@ def fit_impedance(
             if limit == 0:
                 raise ValueError(
                     f"unresolved resonance at {missed:g} Hz: need two training frequencies "
-                    "bracketing the peak in the half-power band. "
+                    "in the half-power interval, bracketing the center if in band. "
                     f"Reflection change exceeds {budget:g}. "
                     "Supply a denser sweep near this frequency."
                 )
