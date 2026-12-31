@@ -144,10 +144,13 @@ def test_wave_band(fcc: bool) -> None:
         assert difference < 1e-9
 
 
-def test_hybrid_rir_tensor() -> None:
+@pytest.mark.parametrize("leather_fcc", [False, True], ids=["fabric-cartesian", "leather-fcc"])
+def test_hybrid_rir_tensor(leather_fcc: bool) -> None:
     from cabinrir.rendering import hybrid_rir_tensor
 
     spec = load_cabin_spec(ROOT / "configs/vehicles/hatchback.json")
+    if leather_fcc:
+        spec = replace(spec, interior=replace(spec.interior, seat_trim_type="leather"))
     sources = ((0.81, -0.05, 0.77), (0.855, 0.05, 0.80))
     receiver = (1.24, 0.045, 0.86)
     settings = dict(
@@ -157,10 +160,11 @@ def test_hybrid_rir_tensor() -> None:
         occupants=True,
         seed=19,
         ppw=8,
+        fcc=leather_fcc,
         sample_rate_hz=16000,
     )
-    forward = hybrid_rir_tensor(spec, direction="forward", **settings)
-    reverse = hybrid_rir_tensor(spec, **settings)
+    forward = hybrid_rir_tensor(spec, direction="forward", all_angles=leather_fcc, **settings)
+    reverse = hybrid_rir_tensor(spec, all_angles=leather_fcc, **settings)
     for result, direction, drives in ((forward, "forward", 2), (reverse, "reciprocal", 1)):
         assert result.sample_rate_hz == 16000 and result.rirs.shape == (2, 1, 1536)
         meta = result.metadata
@@ -179,6 +183,21 @@ def test_hybrid_rir_tensor() -> None:
         assert np.all(peak > 1e-3 * spectrum.max(axis=-1))
     error = np.linalg.norm(forward.rirs - reverse.rirs, axis=-1)
     assert np.all(error < 0.01 * np.linalg.norm(forward.rirs, axis=-1))
+
+    if leather_fcc:
+        normal = hybrid_rir_tensor(spec, **settings)
+        base = normal.metadata["wave"]["boundary_fits"]
+        checked = reverse.metadata["wave"]["boundary_fits"]
+        assert checked == forward.metadata["wave"]["boundary_fits"]
+        assert all(fit["all_angles"] and fit["max_error"] <= 0.02 for fit in checked.values())
+        changed = {
+            tag for tag in checked if checked[tag]["coefficients"] != base[tag]["coefficients"]
+        }
+        assert changed == {"seat_leather"}
+        delta = np.linalg.norm(reverse.rirs - normal.rirs, axis=-1)
+        relative = delta / np.linalg.norm(normal.rirs, axis=-1)
+        print("Relative change from the normal fit", relative.ravel())
+        assert np.all(np.isfinite(relative) & (relative > 0))
 
 
 def test_door_probe_clearance() -> None:

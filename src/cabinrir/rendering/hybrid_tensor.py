@@ -90,6 +90,7 @@ def hybrid_rir_tensor(
     direction: Literal["auto", "forward", "reciprocal"] = "auto",
     ppw: int = 10,
     fcc: bool = False,
+    all_angles: bool = False,
     max_order: int = 2,
     design_band_hz: tuple[int, int] = DESIGN_BAND_HZ,
 ) -> RIRTensor:
@@ -101,7 +102,8 @@ def hybrid_rir_tensor(
     [source, receiver, sample] order. The 96 ms record includes 23 ms latency.
     max_order (0 for direct only through 3) and design_band_hz apply only
     to early sound. Its passband must cover 1200–1800 Hz. Wave boundaries
-    still require 200–2000 Hz.
+    still require 200–2000 Hz. Set all_angles to check the discrete wave
+    fits over incidence angle under local reaction at each sampled frequency.
     Inspect path_counts and overlap before using a channel for rendering.
     """
     from ..geometry.interior import build_cabin
@@ -111,6 +113,8 @@ def hybrid_rir_tensor(
         raise ValueError("expected a CabinSpec and MaterialProfile")
     if type(sample_rate_hz) is not int or sample_rate_hz not in (16000, 48000):
         raise ValueError("sample_rate_hz must be 16000 or 48000")
+    if type(all_angles) is not bool:
+        raise ValueError("all_angles must be a boolean")
     for devices in (sources, receivers):
         if (
             not isinstance(devices, Sequence)
@@ -163,6 +167,7 @@ def hybrid_rir_tensor(
         direction=direction,
         ppw=ppw,
         fcc=fcc,
+        all_angles=all_angles,
     )
     if wave.direction != ("reciprocal" if reciprocal else "forward"):
         raise ValueError("wave and early excitation directions disagree")
@@ -222,6 +227,7 @@ def hybrid_rir_tensor(
                     "coefficients": [list(row) for row in fit.coefficients],
                     "max_error": fit.max_error,
                     "max_reflection_error": fit.max_reflection_error,
+                    **({"all_angles": True} if fit.all_angles else {}),
                 }
                 for tag, fit in wave.boundary_fits.items()
             },

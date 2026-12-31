@@ -101,6 +101,11 @@ def test_hybrid_array_report_and_handoff(
         path_counts=counts.tolist(),
         overlap=overlap.tolist(),
     )
+    if occupied:
+        meta["wave"]["boundary_fits"] = {
+            "headliner": {"max_error": 0.00002, "all_angles": True},
+            "seat_fabric": {"max_error": 0.012345, "all_angles": True},
+        }
     samples = np.zeros((*shape, 96 * rate // 1000), dtype=np.float32)
     samples[..., meta["latency_samples"]] = np.arange(1, overlap.size + 1).reshape(shape)
     solve = Mock(return_value=RIRTensor(samples, rate, meta))
@@ -113,7 +118,7 @@ def test_hybrid_array_report_and_handoff(
     )
     expected = meta.copy()
     if occupied:
-        flags.extend(["--design-band", "200", "4000", "--max-order", str(order)])
+        flags.extend(["--design-band", "200", "4000", "--max-order", str(order), "--all-angles"])
     if direction == "reciprocal":
         flags.extend(["--device-mic", "0", "-0.06", "0", "0"])
         expected["device_mics"] = [
@@ -136,6 +141,7 @@ def test_hybrid_array_report_and_handoff(
         pffdtd_root=trial / "pffdtd",
         direction=direction,
         ppw=ppw,
+        all_angles=occupied,
     )
     stored = load_hdf5(path)
     assert stored.metadata == expected
@@ -145,10 +151,13 @@ def test_hybrid_array_report_and_handoff(
     assert f"Cartesian {ppw} PPW | filter delay {meta['latency_samples']} samples" in out
     if occupied:
         assert "Wave 400–1800 Hz | Early 400–3800 Hz" in out
+        assert "All angles under local reaction" in out
+        assert "Peak sampled reflection error 0.012345 on seat_fabric" in out
         n = overlap.size
         assert f"Direct paths 1/{n} | No specular path {n - 2}/{n}" in out
         assert "Minimum overlap ratio 0.000000 at 1524 Hz on S4/M1" in out
     else:
+        assert "Wave boundaries" not in out
         assert "No specular path 8/8" in out and "Minimum overlap ratio unavailable" in out
 
 
@@ -463,6 +472,42 @@ def test_hybrid_still_requires_wave_coverage(
     message = capsys.readouterr().err
     assert error.value.code == 2 and "200 Hz outside" in message and not path.exists()
     worker.assert_not_called()
+
+
+def test_hybrid_angular_rejection_before_worker_or_output(
+    trial: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from cabinrir.materials import Air
+    from cabinrir.solvers.pffdtd_boundary import fit_boundary
+
+    # This synthetic facing passes at normal incidence on the default Cartesian clock.
+    data = json.loads(PROFILE.read_text(encoding="utf-8"))
+    data["surfaces"]["door_panel"]["model"] = {
+        "type": "limp_membrane",
+        "surface_mass": 2.0,
+        "backing": {"type": "miki", "flow_resistivity": 8000, "thickness": 0.01},
+    }
+    profile = tmp_path / "facing.json"
+    profile.write_text(json.dumps(data), encoding="utf-8")
+    fit = fit_boundary(
+        load_material_profile(profile).surfaces["door_panel"].model,
+        air=Air(c0=343.2),
+        time_step_s=0.999 / (20000 * np.sqrt(3)),
+        frequency_range_hz=(200, 2000),
+        max_reflection_error=0.02,
+    )
+    assert fit.max_error < 0.02 < fit.angular_error(np.arange(200, 2001))[0].max()
+    output = tmp_path / "hybrid.h5"
+    worker = Mock()
+    monkeypatch.setattr("subprocess.run", worker)
+    with pytest.raises(SystemExit) as error:
+        _simulate(
+            monkeypatch, output, "--max-order", "0", "--all-angles", profile=profile, trial=trial
+        )
+    message = capsys.readouterr().err
+    assert error.value.code == 2 and "door_panel: complex reflection error" in message
+    worker.assert_not_called()
+    assert not output.exists()
 
 
 def test_explicit_design_band_and_missing_transition(

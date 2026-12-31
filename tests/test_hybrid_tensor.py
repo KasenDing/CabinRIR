@@ -152,6 +152,8 @@ def test_clock_order_and_replay(
     band: tuple[int, int] | None,
 ) -> None:
     settings.update(sample_rate_hz=rate, direction="auto" if reverse else "forward")
+    if reverse:
+        settings["all_angles"] = True
     if band is not None:
         settings["design_band_hz"] = band
     src, mic = settings["sources"], settings["receivers"]
@@ -165,7 +167,7 @@ def test_clock_order_and_replay(
 
     def wave(shell: object, **kwargs: Any) -> SimpleNamespace:
         assert builds == [shell]
-        assert "design_band_hz" not in kwargs
+        assert "design_band_hz" not in kwargs and kwargs["all_angles"] is reverse
         assert kwargs["spec"] is SPEC and kwargs["profile"] is PROFILE
         assert kwargs["direction"] == settings["direction"]
         assert kwargs["ppw"] == 10 and kwargs["fcc"] is False
@@ -183,6 +185,7 @@ def test_clock_order_and_replay(
 
     def paths(shell: object, **kwargs: Any) -> EarlyBandResponse:
         builds.append(shell)
+        assert "all_angles" not in kwargs
         assert kwargs["profile"] is PROFILE
         assert kwargs["spec"] is SPEC and kwargs["air"].c0 == 343.2 and kwargs["max_order"] == 2
         assert kwargs["sources"] == (mic if reverse else src)
@@ -285,8 +288,9 @@ def test_third_order_opens_an_occluded_channel(
         np.testing.assert_allclose(saved.rirs[0], expected, rtol=1e-7, atol=1e-14)
 
 
+@pytest.mark.parametrize("all_angles", [False, True])
 def test_saved_boundaries_match_worker_files(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, all_angles: bool
 ) -> None:
     pytest.importorskip("cadquery")
     upstream = tmp_path / "python/fdtd"
@@ -322,6 +326,8 @@ def test_saved_boundaries_match_worker_files(
                     "max_error": file.attrs["max_error"],
                     "max_reflection_error": file.attrs["max_reflection_error"],
                 }
+                if "all_angles" in file.attrs:
+                    sent[tag]["all_angles"] = bool(file.attrs["all_angles"])
         np.savez(
             cwd / "response.npz",
             sources=[source.position_m],
@@ -345,9 +351,12 @@ def test_saved_boundaries_match_worker_files(
         python_executable="unused",
         pffdtd_root=tmp_path,
     )
-    with pytest.raises(ValueError, match="headliner.*4001 Hz outside"):
-        hybrid_rir_tensor(SPEC, **options)
-    solve.assert_not_called()
+    if all_angles:
+        options["all_angles"] = True
+    else:
+        with pytest.raises(ValueError, match="headliner.*4001 Hz outside"):
+            hybrid_rir_tensor(SPEC, **options)
+        solve.assert_not_called()
     tensor = hybrid_rir_tensor(SPEC, **options, design_band_hz=band)
     solve.assert_called_once()
     path = tmp_path / "hybrid.h5"
@@ -362,6 +371,7 @@ def test_saved_boundaries_match_worker_files(
     air = Air(**meta["air"])
     f = np.array([200, 675, 1100, 2000])
     for tag, record in wave["boundary_fits"].items():
+        assert ("all_angles" in record) is all_angles
         model = profile.surfaces[tag].model
         fit = BoundaryFit(
             model=model,
@@ -370,21 +380,28 @@ def test_saved_boundaries_match_worker_files(
             frequency_range_hz=tuple(wave["design_band_hz"]),
             coefficients=tuple(map(tuple, record["coefficients"])),
             max_reflection_error=record["max_reflection_error"],
+            all_angles=record.get("all_angles", False),
         )
+        assert fit.all_angles is all_angles
         assert fit.max_error == pytest.approx(record["max_error"], abs=1e-12)
         z = model.surface_impedance(f, air=air)
-        error = np.abs(fit.reflection(f) - (z - air.z0) / (z + air.z0))
-        assert error.max() <= fit.max_reflection_error
+        for u in (1.0, 0.05) if all_angles else (1.0,):
+            target = (u * z - air.z0) / (u * z + air.z0)
+            error = np.abs(fit.reflection(f, incidence_cosine=u) - target)
+            assert error.max() <= fit.max_error + 1e-12
 
 
-@pytest.mark.parametrize("order", [True, 1.0, -1, 4])
-def test_invalid_order_before_build(
-    settings: dict[str, Any], monkeypatch: pytest.MonkeyPatch, order: object
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [("max_order", x) for x in (True, 1.0, -1, 4)] + [("all_angles", 1), ("all_angles", None)],
+)
+def test_invalid_option_before_build(
+    settings: dict[str, Any], monkeypatch: pytest.MonkeyPatch, key: str, value: object
 ) -> None:
     build = Mock()
     monkeypatch.setattr("cabinrir.geometry.interior.build_cabin", build)
-    with pytest.raises(ValueError, match="max_order"):
-        hybrid_rir_tensor(**settings, max_order=order)
+    with pytest.raises(ValueError, match=key):
+        hybrid_rir_tensor(**settings, **{key: value})
     build.assert_not_called()
 
 

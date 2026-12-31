@@ -133,6 +133,22 @@ The default output rate is 16000 Hz. Seats are always installed. Add `--occupant
 
 The Cartesian grid accepts `--ppw 8`, `10` (default) or `12`. The hatchback door sources have 50 mm wall clearance, which rules out 8 PPW. Check [positions](pffdtd_scene.md#check-point-clearance-offline) before a long run.
 
+### Check wave boundaries at oblique incidence
+
+Add `--all-angles` to the hybrid command above with a new output path, or pass `all_angles=True` to [the Python renderer](#use-the-python-renderer). By default the wave fit checks normal incidence. The option checks the **same 0.02 reflection error limit** over all positive incidence cosines at each sampled frequency from 200 to 2000 Hz. It assumes local reaction. The [fitter](pffdtd_boundary.md#check-oblique-incidence) retains passing coefficients and retries failing surfaces. If an exposed surface still exceeds the limit, the command names it and stops before starting PFFDTD or writing the output.
+
+The comparison is between the **continuous material model and its discrete wave boundary**. A [measurement fit](material_impedance_spec.md#check-a-fit-at-oblique-incidence) has a separate error budget. Enable each check where needed. Neither check supplies measured oblique data. The hybrid option leaves the specular branch and crossover unchanged.
+
+The command reports the largest sampled error and its surface. To [recheck the stored fits](pffdtd_boundary.md#recover-the-actual-fits-from-a-hybrid-response), use the scope saved with each surface, even when the coefficients did not change. In the 48 kHz hatchback example, all 36 branches passed unchanged. The reported peak rose from 0.006718 to 0.006837 on the fabric seat. All eight channels retained identical samples.
+
+For a case that **changes the waveform**, use the [external test](../../tests/test_pffdtd_external.py) with two interior sources and one microphone. This Python case uses FCC at 8 PPW, leather seats, occupants and a 16 kHz output. The installed door speakers would fail the wall clearance check on this grid.
+
+```sh
+CABINRIR_PFFDTD_TRIAL="$trial" python -m pytest -qs 'tests/test_pffdtd_external.py::test_hybrid_rir_tensor[leather-fcc]'
+```
+
+In a local CPU run, only the leather coefficients changed. The [worst angular error](pffdtd_boundary.md#check-oblique-incidence) dropped from 0.03551 to 0.01667. The normal error increased from 0.00320 to 0.00997. On the two reciprocal channels the relative ℓ₂ changes in the full hybrid records were 0.222% and 0.210%, using the normal fit as denominator. This checks sensitivity to the numerical approximation. It does not validate the installed seat model.
+
 ### Choose the early reflection order
 
 Repeat the command above with `--max-order 3` and a new output path, or pass `max_order=3` to [the Python renderer](#use-the-python-renderer). Both accept 0 (direct only), 1, 2 (default) or 3. The limit applies to the early branch. Even at zero, the wave branch includes reflections. Keep the grid, direction, material profile and sample rate fixed when comparing orders.

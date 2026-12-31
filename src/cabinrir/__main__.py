@@ -130,6 +130,7 @@ def _simulate_array(spec: CabinSpec, args: argparse.Namespace) -> None:
                 pffdtd_root=checkout,
                 direction=args.direction,
                 ppw=args.ppw,
+                all_angles=args.all_angles,
             )
         else:
             from .rendering import early_rir_tensor
@@ -179,6 +180,13 @@ def _simulate_array(spec: CabinSpec, args: argparse.Namespace) -> None:
         wave_low, wave_high = meta["wave"]["passband_hz"]
         early_low, early_high = meta["early"]["passband_hz"]
         print(f"Wave {wave_low}–{wave_high} Hz | Early {early_low}–{early_high} Hz")
+    if args.all_angles:
+        fits = meta["wave"]["boundary_fits"]
+        tag = max(fits, key=lambda name: fits[name]["max_error"])
+        print(
+            f"Wave boundaries | All angles under local reaction | "
+            f"Peak sampled reflection error {fits[tag]['max_error']:.6f} on {tag}"
+        )
     print(f"{paths} | No specular path {missing}/{len(pairs)} | {args.output}")
     ratios = [
         (entry["minimum_ratio"], i, j, entry["frequency_hz"])
@@ -764,6 +772,12 @@ def main() -> None:
         choices=(8, 10, 12),
         default=10,
         help="Cartesian points per wavelength at 2 kHz (default 10)",
+    )
+    hybrid.add_argument(
+        "--all-angles",
+        action="store_true",
+        help="Check wave boundary fits over all incidence angles assuming local reaction "
+        "(default normal incidence). Early reflections are unchanged.",
     )
     hybrid.add_argument(
         "--direction",
