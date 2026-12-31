@@ -52,6 +52,7 @@ def early_impulses(
     sample_rate_hz: int,
     air: Air = Air(),
     max_order: int = 1,
+    extended_reaction_tags: Sequence[str] = (),
     design_band_hz: tuple[int, int] = signal.DESIGN_BAND_HZ,
 ) -> EarlyBandResponse:
     """Render 80 ms of early sound for omnidirectional points at 16 or 48 kHz.
@@ -76,6 +77,7 @@ def early_impulses(
         sample_rate_hz=sample_rate_hz,
         air=air,
         max_order=max_order,
+        extended_reaction_tags=extended_reaction_tags,
         design_band_hz=design_band_hz,
     )
 
@@ -113,6 +115,7 @@ def directional_impulses(
     receiver_patterns: Sequence[SofaDirectivity | None] | None = None,
     air: Air = Air(),
     max_order: int = 1,
+    extended_reaction_tags: Sequence[str] = (),
     design_band_hz: tuple[int, int] = signal.DESIGN_BAND_HZ,
 ) -> EarlyBandResponse:
     """Render early sound forward from ordered source poses to receiver poses.
@@ -126,7 +129,7 @@ def directional_impulses(
     """
     from ..solvers._cavity import verify_points
 
-    _check_settings(profile, air, max_order)
+    tags = _check_settings(profile, air, max_order, extended_reaction_tags)
     if type(sample_rate_hz) is not int or sample_rate_hz not in (16000, 48000):
         raise ValueError("sample_rate_hz must be 16000 or 48000")
     f = signal.frequencies_hz(design_band_hz)
@@ -142,7 +145,15 @@ def directional_impulses(
         for j, receiver in enumerate(receivers):
             pair = DirectPath(source, receiver, c0=air.c0)
             response = _evaluate_pair(
-                shell, pair, profile, air, max_order, f, source_gains[i], receiver_gains[j]
+                shell,
+                pair,
+                profile,
+                air,
+                max_order,
+                f,
+                source_gains[i],
+                receiver_gains[j],
+                extended_reaction_tags=tags,
             )
             for path in response.paths:
                 order = len(path.reflections)

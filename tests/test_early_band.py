@@ -50,14 +50,17 @@ def _roof_band(band: tuple[int, int]) -> MaterialProfile:
 
 
 @pytest.mark.parametrize("rate", [16000, 48000])
-@pytest.mark.parametrize("band", [None, (500, 4000)])
+@pytest.mark.parametrize(
+    "band,tags", [(None, ()), ((500, 4000), ()), ((500, 4000), ("headliner",))]
+)
 def test_batch_by_order_matches_complex_paths_and_reciprocity(
-    shell: CabinShell, rate: int, band: tuple[int, int] | None
+    shell: CabinShell, rate: int, band: tuple[int, int] | None, tags: tuple[str, ...]
 ) -> None:
     highest = 2 if band else 3
     scene = dict(
         spec=SPEC, profile=_roof_band(band) if band else PROFILE, air=AIR, max_order=highest
     )
+    scene["extended_reaction_tags"] = tags
     args = dict(**scene, sample_rate_hz=rate)
     if band:
         args["design_band_hz"] = band
@@ -106,6 +109,8 @@ def test_reflected_paths_need_the_full_design_band(shell: CabinShell) -> None:
         args = dict(BATCH, profile=_roof_band(bounds), design_band_hz=(500, 4000))
         with pytest.raises(ValueError, match=f"headliner.*nonwoven.*{missing} Hz"):
             early_impulses(shell, **args)
+        with pytest.raises(ValueError, match=f"headliner.*nonwoven.*{missing} Hz"):
+            early_impulses(shell, extended_reaction_tags=["headliner"], **args)
         # Direct-only paths never evaluate the roof.
         assert early_impulses(shell, **args, max_order=0).samples.any()
 
@@ -135,6 +140,9 @@ def test_invalid_batch_and_material_coverage(shell: CabinShell) -> None:
         {"sample_rate_hz": 44100},
         {"sample_rate_hz": 16000.0},
         {"max_order": True},
+        {"extended_reaction_tags": "carpet"},
+        {"extended_reaction_tags": None},
+        {"extended_reaction_tags": [False]},
         {"max_order": 4},
         {"source_positions": SOURCE},
         {"receiver_positions": []},

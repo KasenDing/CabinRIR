@@ -66,6 +66,7 @@ def early_rir_tensor(
     seats: bool = False,
     occupants: bool = False,
     max_order: int = 1,
+    extended_reaction_tags: Sequence[str] = (),
     air: Air = Air(),
     design_band_hz: tuple[int, int] = signal.DESIGN_BAND_HZ,
 ) -> RIRTensor:
@@ -79,7 +80,7 @@ def early_rir_tensor(
 
     if not isinstance(spec, CabinSpec):
         raise ValueError("expected a CabinSpec")
-    _check_settings(profile, air, max_order)
+    tags = _check_settings(profile, air, max_order, extended_reaction_tags)
     signal.passband_hz(design_band_hz)
     if not isinstance(sources, Sequence) or not isinstance(receivers, Sequence):
         raise ValueError("sources and receivers must be sequences of DeviceSpec poses")
@@ -97,6 +98,7 @@ def early_rir_tensor(
         sample_rate_hz=sample_rate_hz,
         air=air,
         max_order=max_order,
+        extended_reaction_tags=tags,
         design_band_hz=design_band_hz,
     )
     metadata = {
@@ -124,4 +126,6 @@ def early_rir_tensor(
         "passband_hz": list(response.passband_hz),
         "design_band_hz": list(response.design_band_hz),
     }
+    if tags:
+        metadata["extended_reaction_tags"] = list(tags)
     return RIRTensor(response.samples.astype(np.float32), sample_rate_hz, metadata)

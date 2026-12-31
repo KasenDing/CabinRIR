@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 from typing import TYPE_CHECKING
@@ -12,6 +12,7 @@ from numpy.typing import ArrayLike, NDArray
 
 from ..geometry import CabinSpec, DeviceSpec
 from ..materials import Air, MaterialProfile
+from ..materials.models import PorousBacking
 from ..solvers._arrays import finite_numbers
 from ..solvers._specular import Reflection, trace, trace_pairs, trace_triples
 from .devices import _rotation
@@ -58,11 +59,29 @@ class EarlyResponse:
     total: NDArray[np.complex128]
 
 
-def _check_settings(profile: MaterialProfile, air: Air, max_order: int) -> None:
+def _check_settings(
+    profile: MaterialProfile, air: Air, max_order: int, extended_reaction_tags: Sequence[str]
+) -> tuple[str, ...]:
     if type(max_order) is not int or max_order not in (0, 1, 2, 3):
         raise ValueError("max_order must be 0, 1, 2 or 3")
     if not isinstance(profile, MaterialProfile) or not isinstance(air, Air):
         raise ValueError("expected a MaterialProfile and Air")
+    if isinstance(extended_reaction_tags, (str, bytes)) or not isinstance(
+        extended_reaction_tags, Sequence
+    ):
+        raise ValueError("extended_reaction_tags must be a sequence of surface tags")
+    tags = tuple(extended_reaction_tags)
+    if not tags:
+        return ()
+    if max_order == 0:
+        raise ValueError("extended reaction requires at least one reflection order")
+    selected = profile.exposed_tags(tags)
+    if len(selected) != len(tags):
+        raise ValueError("duplicate surface in extended_reaction_tags")
+    for tag in selected:
+        if not isinstance(profile.surfaces[tag].model, PorousBacking):
+            raise ValueError(f"{tag}: extended reaction requires a porous layer or stack")
+    return tuple(selected)
 
 
 def early_response(
@@ -75,6 +94,7 @@ def early_response(
     frequencies_hz: ArrayLike,
     air: Air = Air(),
     max_order: int = 1,
+    extended_reaction_tags: Sequence[str] = (),
     source_gain: Gain | None = None,
     receiver_gain: Gain | None = None,
 ) -> EarlyResponse:
@@ -82,11 +102,12 @@ def early_response(
 
     Each gain function receives a local unit bearing and a frequency vector
     in Hz. It returns one pressure ratio or a vector in frequency order.
-    The default is omnidirectional. Requires the geometry extra at call time.
+    The default is omnidirectional. Only tags in extended_reaction_tags use
+    lateral propagation in porous layers. Requires the geometry extra at call time.
     """
     from ..solvers._cavity import verify_points
 
-    _check_settings(profile, air, max_order)
+    tags = _check_settings(profile, air, max_order, extended_reaction_tags)
     if any(g is not None and not callable(g) for g in (source_gain, receiver_gain)):
         raise ValueError("directional gains must be callable")
     f = finite_numbers(frequencies_hz, "frequencies_hz").copy()
@@ -95,7 +116,17 @@ def early_response(
     f.flags.writeable = False
     pair = DirectPath(source, receiver, c0=air.c0)
     verify_points(shell, spec, [source.position_m], [receiver.position_m], air.c0)
-    return _evaluate_pair(shell, pair, profile, air, max_order, f, source_gain, receiver_gain)
+    return _evaluate_pair(
+        shell,
+        pair,
+        profile,
+        air,
+        max_order,
+        f,
+        source_gain,
+        receiver_gain,
+        extended_reaction_tags=tags,
+    )
 
 
 def _evaluate_pair(
@@ -107,6 +138,8 @@ def _evaluate_pair(
     f: NDArray[np.float64],
     source_gain: Gain | None = None,
     receiver_gain: Gain | None = None,
+    *,
+    extended_reaction_tags: tuple[str, ...] = (),
 ) -> EarlyResponse:
     """Evaluate one pair after checking the mesh and all endpoints in the batch."""
     source, receiver = pair.source, pair.receiver
@@ -132,7 +165,10 @@ def _evaluate_pair(
                 profile.check_source_bands(reflection.tag, f)
                 checked_tags.add(reflection.tag)
             transfer *= profile.surfaces[reflection.tag].specular_gain(
-                f, incidence_cosine=reflection.incidence_cosine, air=air
+                f,
+                incidence_cosine=reflection.incidence_cosine,
+                air=air,
+                extended_reaction=reflection.tag in extended_reaction_tags,
             )
         transfer.flags.writeable = False
         paths.append(

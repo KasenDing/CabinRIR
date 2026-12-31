@@ -422,3 +422,35 @@ def test_pickup_phone_array(
     silent = ~counts.any(axis=-1)
     np.testing.assert_array_equal(silent.sum(axis=0), missing)
     np.testing.assert_array_equal(~tensor.rirs.any(axis=-1), silent)
+
+
+def test_extended_reaction_selection_and_replay(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    option = "--extended-reaction"
+    path = tmp_path / "array.h5"
+    for args, message in (
+        ((option, "carpets"), "unknown surface"),
+        ((option, "door_panel"), "porous layer or stack"),
+        ((option, "carpet", option, "carpet"), "duplicate surface"),
+        ((option, "carpet", "--max-order", "0"), "reflection order"),
+    ):
+        with pytest.raises(SystemExit) as exc:
+            _simulate(monkeypatch, path, *args)
+        assert exc.value.code == 2 and message in capsys.readouterr().err
+        assert not path.exists()
+    _simulate(monkeypatch, path, option, "headliner", option, "carpet")
+    first = load_hdf5(path)
+    tags = first.metadata["extended_reaction_tags"]
+    assert tags == ["carpet", "headliner"]
+    replay = tmp_path / "replay.h5"
+    _simulate(monkeypatch, replay, *(arg for tag in tags for arg in (option, tag)))
+    second = load_hdf5(replay)
+    assert first.metadata == second.metadata
+    np.testing.assert_array_equal(first.rirs, second.rirs)
+    local = tmp_path / "local.h5"
+    _simulate(monkeypatch, local)
+    baseline = load_hdf5(local)
+    assert "extended_reaction_tags" not in baseline.metadata
+    assert first.metadata["path_counts"] == baseline.metadata["path_counts"]
+    assert not np.array_equal(first.rirs, baseline.rirs)

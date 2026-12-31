@@ -80,6 +80,40 @@ At order three the same pair has **13 paths**. The additional 11 include a 1.571
 
 For the [configured hatchback array](../../README.md#simulate-the-configured-array), add `--max-order 3` and use a new output path. At both 16 and 48 kHz the four door speakers and two microphones give 4 direct paths, 29 single, 69 double and 126 triple reflections with the driver present and seed 19. The [saved counts](rir_tensor.md#filtered-early-responses) include each order separately. The hybrid example still uses order two.
 
+### Compare local and extended reaction
+
+By default each surface uses its normal-incidence impedance at every angle. A continuous porous layer or air cavity can also support propagation parallel to the panel. Use [extended reaction](material_impedance_spec.md#plane-waves-in-continuous-porous-layers) on selected surfaces to test this assumption. The path geometry, direct sound, spreading, endpoint gains and scattering fractions stay fixed.
+
+Pass `extended_reaction_tags=("carpet", "headliner")` to `early_response`, `early_impulses`, `directional_impulses` or `early_rir_tensor`. Use unique tags with a Miki, JCA, JCAL or porous stack model and a nonzero reflection order. The selection applies only when a ray hits that surface. Each hit uses its own incidence cosine. Other tags keep local reaction. The [decision](../adr/0011-extended-reaction.md) leaves wave and hybrid calculations unchanged.
+
+Prepare the [C4 profile](material_impedance_spec.md#save-a-draw-for-an-array) with `gap=0.030` using the first code block there. Run the following commands in the same shell. The CLI accepts one `--extended-reaction TAG` per surface.
+
+```bash
+for mode in local extended; do
+    flags=()
+    if [ "$mode" = extended ]; then flags=(--extended-reaction carpet); fi
+    python -m cabinrir simulate-early configs/vehicles/hatchback.json \
+        --materials "$d/C4.json" --seed 19 --occupants --max-order 3 \
+        --design-band 1500 4000 --output "$d/$mode.h5" "${flags[@]}"
+done
+python - "$d" <<'PY'
+import sys
+from pathlib import Path
+import numpy as np
+from cabinrir.solvers.rir_tensor import load_hdf5
+
+def spectrum(name):
+    rir = load_hdf5(Path(sys.argv[1]) / name)
+    f = np.fft.rfftfreq(rir.rirs.shape[-1], 1 / rir.sample_rate_hz)
+    return np.fft.rfft(rir.rirs.astype(float))[..., (1700 <= f) & (f <= 3800)]
+
+x, y = spectrum("local.h5"), spectrum("extended.h5")
+print(np.linalg.norm(y - x) / np.linalg.norm(x))
+PY
+```
+
+Over the full 80 ms records the relative difference is **2.327%** across the eight channels. The largest channel difference is 5.670% at S1→M2. Repeat in a new directory with `gap=0` and the differences drop to 0.749% and 1.537%. Both rates give these values to the precision shown. Path counts remain 4 direct, 29 first, 69 second and 126 third order. The 30 mm gap is behind the fixed face. The comparison does not establish whether an installed cavity is continuous or partitioned.
+
 ## Render finite early impulses
 
 For omnidirectional point batches use [`early_impulses`](../../src/cabinrir/rendering/early_band.py). This example uses the occupied hatchback, speaker, microphone and far-side point above. The calculation goes forward from each source to all receivers. It takes positions in meters and ignores device orientations.
@@ -216,7 +250,7 @@ The direct path comes first when visible, followed by single reflections and the
 
 Each gain function receives the local unit vector toward the other endpoint or the reflection point and the requested frequency vector. Return one complex pressure ratio or a vector in that order. Both ends default to unity. For [SOFA patterns](rendering.md#use-sofa-directivity-on-a-visible-path), pass `source_gain=mouth.gain` and `receiver_gain=capsule.gain` only when the files cover every required bearing and bin. The function fails on missing entries.
 
-Use the [point transfer](rendering.md#check-a-direct-path) over the **total** broken-ray length, with the two directional pressure gains. Multiply once per hit by its [locally reacting specular coefficient](material_impedance_spec.md#specular-pressure-gain-at-oblique-incidence), using the local incidence cosine at that hit. Apply spreading once over the whole path. Each encountered model must cover the requested frequencies. `result.total` sums the complex values in 1/m, preserving interference.
+Use the [point transfer](rendering.md#check-a-direct-path) over the **total** broken-ray length, with the two directional pressure gains. Multiply once per hit by its [specular coefficient](material_impedance_spec.md#specular-pressure-gain-at-oblique-incidence), using the local incidence cosine at that hit. Apply spreading once over the whole path. Each encountered model must cover the requested frequencies. `result.total` sums the complex values in 1/m, preserving interference.
 
 The plane-wave coefficient approximates a finite panel and can be inaccurate near a surface or edge. There is no diffuse tail, diffraction, reflection above third order, low-frequency mode model or absolute transducer calibration. Adding an early response to a stored RIR that already includes early arrivals could count the same paths twice.
 

@@ -133,17 +133,34 @@ class MaterialSpec:
         return tuple(ids)
 
     def specular_gain(
-        self, f_hz: ArrayLike, *, incidence_cosine: float, air: Air = Air()
+        self,
+        f_hz: ArrayLike,
+        *,
+        incidence_cosine: float,
+        air: Air = Air(),
+        extended_reaction: bool = False,
     ) -> NDArray[np.complex128]:
-        """Complex specular pressure gain for one locally reacting plane-wave reflection."""
-        cosine = _positive("incidence_cosine", incidence_cosine)
-        if cosine > 1:
-            raise ValueError("incidence_cosine must be at most 1")
-        if not isinstance(air, Air):
-            raise ValueError("air must be an Air instance")
-        z0 = _positive("air.z0", air.z0)
-        z = self.model.surface_impedance(f_hz, air=air) * cosine
-        reflection = (z - z0) / (z + z0)
+        """Complex pressure gain after scattering, with optional propagation along the layers."""
+        if type(extended_reaction) is not bool:
+            raise ValueError("extended_reaction must be a boolean")
+        if extended_reaction:
+            model = self.model
+            if isinstance(model, PorousLayer):
+                model = PorousStack((model,))
+            if not isinstance(model, PorousStack):
+                raise ValueError("extended reaction requires a porous layer or stack")
+            reflection = model.plane_wave_reflection(
+                f_hz, incidence_cosine=incidence_cosine, air=air
+            )
+        else:
+            cosine = _positive("incidence_cosine", incidence_cosine)
+            if cosine > 1:
+                raise ValueError("incidence_cosine must be at most 1")
+            if not isinstance(air, Air):
+                raise ValueError("air must be an Air instance")
+            z0 = _positive("air.z0", air.z0)
+            z = self.model.surface_impedance(f_hz, air=air) * cosine
+            reflection = (z - z0) / (z + z0)
         # Pressure scales with the square root of the retained specular energy fraction.
         return np.sqrt(1 - self.scattering) * reflection
 
