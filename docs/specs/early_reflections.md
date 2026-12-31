@@ -338,6 +338,25 @@ Third order is opt-in. The search keeps face-pair masks and processes one middle
 
 The direct path comes first when visible, followed by single reflections and then pairs in mesh face order. Triples follow in middle, first and last face index order. Use `path.reflections` for the tuple in source-to-receiver order. The original `path.reflection` gives the first hit or `None` for direct sound. Paths remain inspectable even if their gain is zero. No visible paths gives an empty tuple and zero total. Reversing a geometric path exchanges its endpoints and reverses its reflection tuple. Match the points in reverse order when comparing paths across runs. To reproduce a directional transfer, swap the gain functions along with the device poses.
 
+### Can placement uncertainty change a direct path?
+
+Use [`direct_visibility`](../../src/cabinrir/solvers/visibility.py) with the original `shell`, `spec` and build sound speed `c0`. Give one displacement radius in meters per source and per receiver. Both read-only Boolean arrays follow `[source, receiver]` order. Swapping the two sets of points and radii transposes both arrays.
+
+- `visible` uses the direct ray test at the supplied coordinates.
+- `stable` means that the pair stays distinct, both endpoints stay in air and visibility stays the same throughout both closed displacement balls. Zero radii fix the pair. Possible contact between the balls or with the mesh leaves a moving pair unresolved.
+
+For a **clear** path, add each endpoint radius to its signed margins against the five unit half-space normals of every triangle. Add a further 10⁻⁹ m to guard against rounding near the nominal contact threshold. These upper bounds interpolate linearly along the segment. If clipping with the enlarged margins still misses every triangle, so does every allowed segment.
+
+For a **blocked** path, first rule out contact between either endpoint ball and any triangle by the same margin check. Then look for one triangle whose plane strictly separates the balls. Let the nominal distances to its plane be $u,v$ and the radii $a,b$ in source and receiver order. The crossing fraction from the source lies in
+
+$$
+\left[\frac{u-a}{u-a+v+b},\ \frac{u+a}{u+a+v-b}\right].
+$$
+
+Subtract each radius from the corresponding endpoint's three inward edge margins. At **both** ends of the fraction interval, all three interpolated lower bounds must exceed the plane and edge tolerance. Since each is affine in the fraction, all allowed segments then cross this triangle.
+
+The test can leave a path unresolved even if it never changes. A crossing can move between adjacent faces, and a rigid array couples motions that the balls allow independently. The [survey example](../context/VEHICLE_CHECKS.md#which-direct-paths-need-another-position-check) holds the cabin fixed. The masks say nothing about diffraction, reflected paths, path length or received level.
+
 ## Pressure and limitations
 
 Each gain function receives the local unit vector toward the other endpoint or the reflection point and the requested frequency vector. Return one complex pressure ratio or a vector in that order. Both ends default to unity. For [SOFA patterns](rendering.md#use-sofa-directivity-on-a-visible-path), pass `source_gain=mouth.gain` and `receiver_gain=capsule.gain` only when the files cover every required bearing and bin. The function fails on missing entries.
