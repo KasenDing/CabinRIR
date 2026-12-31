@@ -12,7 +12,15 @@ pytest.importorskip("h5py")
 import h5py
 import numpy as np
 
-from cabinrir.materials import Air, JCALModel, JCAModel, LimpMembrane, MikiModel, ResistiveMaterial
+from cabinrir.materials import (
+    Air,
+    JCALModel,
+    JCAModel,
+    LimpMembrane,
+    MikiModel,
+    PassiveImpedance,
+    ResistiveMaterial,
+)
 from cabinrir.solvers.pffdtd_boundary import fit_boundary
 
 AIR = Air(c0=343.2)
@@ -172,6 +180,28 @@ def test_refine_narrow_peak_between_log_samples() -> None:
     assert peak <= fit.max_error + 1e-7
     with pytest.raises(ValueError, match="complex reflection error"):
         replace(fit, max_reflection_error=peak * 0.999)
+
+
+@pytest.mark.parametrize("all_angles", [False, True])
+def test_check_continuous_target_resonance_between_samples(all_angles: bool) -> None:
+    # Synthetic high-Q branch. At 1700 Hz two parallel Z0 resistors give R = -1/3.
+    # A one-branch wave fit sees almost a matched resistor on the training grid.
+    mass = 30_000
+    model = PassiveImpedance(
+        branches=((0, AIR.z0, 0), (mass, AIR.z0, mass * (2 * np.pi * 1700) ** 2)),
+        frequency_range_hz=(200, 2000),
+    )
+    settings = dict(SETTINGS, max_branches=1, all_angles=all_angles)
+    with pytest.raises(ValueError, match="complex reflection error"):
+        fit_boundary(model, **settings)
+
+    # A narrower design band excludes the peak. Extending it must recheck the
+    # same coefficients against the physical center, independent of the clock.
+    fit = fit_boundary(model, **dict(settings, frequency_range_hz=(200, 1500)))
+    wide = replace(fit, frequency_range_hz=(200, 2000), max_reflection_error=0.5)
+    error = abs(wide.reflection([1700])[0] + 1 / 3)
+    assert error > 0.3
+    assert wide.max_error == pytest.approx(error)
 
 
 def test_incidence_peak_is_inside_the_interval_even_near_grazing() -> None:
