@@ -218,6 +218,17 @@ def coupling_rows(
     return rows
 
 
+def read_export(folder: Path) -> tuple[Path, list[dict[str, Any]]]:
+    """Load the two traced patches with the exact scene used for voxelization."""
+    path = folder / "scene.json"
+    data = json.loads((folder / "patches.json").read_text(encoding="utf-8"))
+    if hashlib.sha256(path.read_bytes()).hexdigest() != data["sha256"]:
+        raise ValueError("CAD scene changed after tracing")
+    if sorted(p["tag"] for p in data["patches"]) != PANELS:
+        raise ValueError("expected both traced reflection patches")
+    return path, data["patches"]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
@@ -234,12 +245,7 @@ def main() -> None:
         export(args.folder)
         return
 
-    path = args.folder / "scene.json"
-    data = json.loads((args.folder / "patches.json").read_text(encoding="utf-8"))
-    if hashlib.sha256(path.read_bytes()).hexdigest() != data["sha256"]:
-        raise ValueError("CAD scene changed after tracing")
-    if sorted(p["tag"] for p in data["patches"]) != PANELS:
-        raise ValueError("expected both traced reflection patches")
+    path, patches = read_export(args.folder)
     room = cpu.read_scene(path)
     rows = []
     coupling = []
@@ -247,8 +253,8 @@ def main() -> None:
         with cpu.scratch_directory():
             grid, scene, _, _ = cpu.voxelize(room, ppw, False, None)
             if args.coupling:
-                coupling.extend(coupling_rows(room, grid, scene, data["patches"], ppw))
-        for patch in data["patches"]:
+                coupling.extend(coupling_rows(room, grid, scene, patches, ppw))
+        for patch in patches:
             tag = patch["tag"]
             result = inspect_patch(
                 grid,

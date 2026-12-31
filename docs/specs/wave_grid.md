@@ -427,7 +427,53 @@ Report 20 log₁₀|*C*| and arg *C* at the [original dip frequency](crossover.m
 | 12 | glass_side_rear | -0.30405 | -0.000072 | 0.047715 | 0.000121 | 13.19 |
 | 12 | seat_fabric | -0.30768 | +0.000361 | 0.048266 | 0.000582 | 16.30 |
 
-Refining the grid reduces the peak complex error on the direct and seat paths but increases it at the glass. These are per-path controls. Even small level changes can affect a sum near cancellation. The calculation omits finite-panel visibility, material response, grid evolution, other boundaries and multiple reflections. It supplies no common delay correction. Compare the isolated discrete return with the same free-air stencils before attributing a phase change to either sloping surface.
+Refining the grid reduces the peak complex error on the direct and seat paths but increases it at the glass. These are per-path controls. Even small level changes can affect a sum near cancellation. The calculation omits finite-panel visibility, material response, grid evolution, other boundaries and multiple reflections. It supplies no common delay correction.
+
+### Isolate the two inclined rigid returns
+
+**At 1524 Hz, going from 10 to 12 PPW reduces the glass return's phase lag and increases the seat return's lag.** The result holds for every sample cut between 14 and 18 ms. It does not establish which reflection lags more at 12 PPW.
+
+Use the same geometry checkout and exported scene as in the [link check](#locate-grid-links-at-two-cabin-reflections). This [calculation](../../scripts/check_plane_returns.py) runs locally with NumPy once the CAD export is complete. It needs no external solver.
+
+```sh
+base=$(mktemp -d)
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python scripts/check_reflection_links.py --export "$base/scene"
+python scripts/check_plane_returns.py "$base/scene"
+python -m pytest tests/test_rigid_plane.py
+```
+
+Keep M1 and S4 in place. Replace each surface separately by an infinite rigid plane through its specular hit. Tags identify the original surfaces only. The image paths measure 2.1402 m and 1.5320 m. Use the scene minimum minus 3.5 grid steps as the origin on each axis, *h* = 343.2 / (2000 × PPW) m and *Δt* = λ*h* / 343.2 s with λ = 0.999 / √3. Use the [unit-sum Gaussian](../../scripts/check_free_field.py) with σ = 0.16 ms. Record pressure before each update for 18 ms.
+
+Subtract the free-air waveform from the plane waveform before evaluating the spectrum. Divide by the drive spectrum times the [interpolated image pressure](#isolate-the-hatchback-endpoint-weights). Use the corresponding direct reference for free air. No time or level adjustment is fitted.
+
+| PPW | Plane | Air (rad) | Image (dB) | Image (rad) | Max phase | Max error | Cut | Phase range | Reverse |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | glass_side_rear | -0.0033 | +0.175 | -0.2420 | 0.3704 | 0.3620 | 0.0816 | -0.2551 to -0.2287 | 1.17e-13 |
+| 10 | seat_fabric | -0.0033 | +0.772 | -0.0438 | 0.1051 | 0.1694 | 0.0245 | -0.0440 to -0.0340 | 6.11e-14 |
+| 12 | glass_side_rear | -0.0023 | +0.347 | -0.0995 | 0.2285 | 0.2381 | 0.0326 | -0.1086 to -0.0930 | 3.89e-14 |
+| 12 | seat_fabric | -0.0023 | +0.266 | -0.0999 | 0.1734 | 0.2116 | 0.0254 | -0.1097 to -0.0999 | 9.11e-14 |
+
+- **Air** and **Image** give the phase and, for the image, level of the complex ratio at 1524 Hz. **Max phase** (absolute radians) and **Max error** (distance from unity) cover the reflection from 1200 to 1800 Hz at 1 Hz intervals.
+- **Cut** is the maximum absolute change in either complex ratio when shortening the record one sample at a time down to 14 ms. **Phase range** covers the reflected phase at 1524 Hz over these windows, including 18 ms. The changes measure sensitivity to truncation. They do not bound the omitted tail.
+- **Reverse** is the largest relative L2 waveform difference after exchanging the two omnidirectional points, across air, plane and their difference.
+
+The image residual includes propagation along two legs and scattering by the grid steps. The direct path has a different length and direction. Its small phase error cannot remove dispersion from the reflected path. The infinite planes omit finite edges, losses, other surfaces and interactions between paths. Keep the [full cabin dip](crossover.md#resolve-the-s4m1-dip-by-reflection-order) separate.
+
+<details>
+<summary>How the finite three-dimensional update is evaluated</summary>
+
+The [reference calculation](../../scripts/_rigid_plane.py) uses the six-neighbor pressure update
+*u*ₙ₊₁ = (2*I* + λ²*L*)*u*ₙ − *u*ₙ₋₁ + (λ²/*h*)*x*ₙ **s**.
+Here *L* sums neighbor differences without a spacing factor. Remove both directions of every link crossing the plane. **s** is the trilinear source stencil and *x* the drive. Sample with the receiver's trilinear weights.
+
+Each plane is parallel to one grid axis. Fourier modes along that axis contribute 2 cos *q* − 2. The remaining two-dimensional difference operator *L*₂ has spectrum in [−8, 0]. Compute the first *N* Chebyshev moments of *B* = *I* + *L*₂ / 4 between the two bilinear stencils, where *N* is the sample count. A walk of length *k* visiting index *i* must satisfy |*i* − *s*| + |*i* − *r*| ≤ *k* on each coordinate for some source and receiver corners *s* and *r*. The finite section includes that range and a halo.
+
+For each Chebyshev root cos θ, evolve the scalar recurrence with coefficient *A* = 2 + λ²(4 cos θ + 2 cos *q* − 6) and load *b*ₙ = λ²*x*ₙ / *h*. Check the final modal energy *v*ₙ² + *v*ₙ₋₁² − *A v*ₙ*v*ₙ₋₁ against accumulated work Σ (*v*ₖ₊₁ − *v*ₖ₋₁)*b*ₖ to within 10⁻⁹ of peak modal work.
+
+Average the axial cosine terms with the original corner weights. If *D* is the largest axial corner separation in cells, use *Q* = floor((*N* + *D*) / 2) + 1 equally spaced midpoints on [0, π]. All terms have cosine order below 2*Q*, so the midpoint sum integrates them exactly up to roundoff. Each recorded sample has degree below *N* in cos θ. A cosine transform gives its polynomial coefficients to contract with the moments. The [independent tests](../../tests/test_rigid_plane.py) step a full three-dimensional array, check both tilted orientations and verify a half-cell floor against the mirrored stencil.
+
+</details>
 
 ## Check a resistive floor
 
