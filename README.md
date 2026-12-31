@@ -194,7 +194,7 @@ print(seat.surface_impedance([1000])[0])  # ≈ 610.47 − 166.34j Pa·s/m
 print(seat.absorption([1000])[0])  # ≈ 0.938
 ```
 
-The [model notes](docs/specs/material_impedance_spec.md#31-reproduce-the-fabric-seat-example) explain the strict frequency bounds, phase convention and independent checks for Miki and JCA. For this example Miki accepts frequencies strictly between 160 and 16,000 Hz. These results describe a synthetic layer at normal incidence. For measured resistance and reactance, [fit a passive surface and check withheld frequencies](docs/specs/material_impedance_spec.md#fit-a-complex-impedance-sweep).
+The [model notes](docs/specs/material_impedance_spec.md#31-reproduce-the-fabric-seat-example) explain the strict frequency bounds, phase convention and independent checks for Miki and JCA. For this example Miki accepts frequencies strictly between 160 and 16,000 Hz. These results describe a synthetic layer at normal incidence. With measured resistance and reactance, [check whether a different backing could explain the result](docs/specs/material_impedance_spec.md#can-changing-the-backing-explain-the-sweep) or [fit a passive surface and check withheld frequencies](docs/specs/material_impedance_spec.md#fit-a-complex-impedance-sweep).
 
 ## Background & Vision
 

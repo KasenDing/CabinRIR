@@ -4,6 +4,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from cabinrir.materials import Air, JCAModel, PorousStack
+from cabinrir.materials._backing import reflection_disk
 
 # NAG/DAGA 2009, p. 1681, Table 2. Incident side to hard wall, all units SI.
 # https://pub.dega-akustik.de/NAG_DAGA_2009/data/articles/000089.pdf#page=3
@@ -20,25 +21,7 @@ def absorption_bounds(
     layers: tuple[JCAModel, ...],
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     """Bound 1 − |R|² over passive rear loads at each of the five frequencies."""
-    air = Air()
-    # R = (p − Z0 u) / (p + Z0 u). Append the transfer matrix of each
-    # successive layer on the right, using the normalized state (p, Z0 u).
-    transfer = np.array([[1, -1], [1, 1]], dtype=complex)
-    for layer in layers:
-        zc, k = layer._waves(FREQUENCIES_HZ, air)
-        z = zc / air.z0
-        phase = k * layer.thickness
-        co, js = np.cos(phase), 1j * np.sin(phase)
-        transfer = transfer @ np.array([[co, js * z], [js / z, co]]).transpose(2, 0, 1)
-
-    # R = (a L + b) / (c L + d). The right half-plane Re(L) >= 0 maps
-    # to a disk. Its nearest point to zero can be in the interior.
-    a, b, c, d = transfer.reshape(-1, 4).T
-    scale = 2 * (c * d.conj()).real
-    if not np.all(np.isfinite(scale) & (scale > 0)):
-        raise ValueError("expected a bounded reflection disk for the lossy lining")
-    center = (a * d.conj() + b * c.conj()) / scale
-    radius = np.abs(a * d - b * c) / scale
+    center, radius = reflection_disk(layers, FREQUENCIES_HZ, air=Air())
     far = np.abs(center) + radius
     near = np.maximum(np.abs(center) - radius, 0)
     return 1 - far**2, 1 - near**2
