@@ -131,3 +131,50 @@ def test_cannot_overwrite_candidate(
     with pytest.raises(SystemExit):
         _draw(monkeypatch, candidates, path, "--seed", "19", "--frequencies", "500")
     assert path.read_bytes() == before
+
+
+def test_limits_check_unselected_seat_before_writing(
+    candidates: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    args = ("--seed", "19", "--frequencies", "250", "1000", "8000")
+    field = "seat_leather.model.backing.thickness"
+    limits = ("--limit", field, "0.08", "0.08", "--limit", "occupant.scattering", "0.1", "0.3")
+    native, checked = tmp_path / "native.json", tmp_path / "checked.json"
+    _draw(monkeypatch, candidates, native, *args)
+    _draw(monkeypatch, candidates, checked, *args, *limits)
+    assert checked.read_bytes() == native.read_bytes()
+
+    # Seed 19 selects the first seat. The second mistakenly uses mm in a meter field.
+    data = json.loads(candidates[1].read_text(encoding="utf-8"))
+    data["surfaces"]["seat_leather"]["model"]["backing"]["thickness"] = 80
+    candidates[1].write_text(json.dumps(data), encoding="utf-8")
+    out = tmp_path / "rejected.json"
+    with pytest.raises(SystemExit) as error:
+        _draw(monkeypatch, candidates, out, *args, *limits)
+    assert error.value.code == 2 and not out.exists()
+    assert f"profiles[1].{field}" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("--limit", "occupant.scattering", "0.3", "0.2"),
+        ("--limit", "occupant.scattering", "0", "nan"),
+        ("--limit", "occupant.scattering", "bad", "0.3"),
+        ("--limit", "occupant.scattering", "0", "1") * 2,
+        ("--limit", "carpet.model.layers.0.thickness", "0.01", "0.10"),
+    ],
+)
+def test_invalid_limit_leaves_no_file(
+    candidates: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    args: tuple[str, ...],
+) -> None:
+    out = tmp_path / "invalid.json"
+    with pytest.raises(SystemExit) as error:
+        _draw(monkeypatch, candidates, out, "--seed", "19", "--frequencies", "500", *args)
+    assert error.value.code == 2 and not out.exists()

@@ -533,6 +533,16 @@ Only model and backing source bands constrain this estimate. Scattering redistri
 
 Use [`MaterialBounds`](../../src/cabinrir/materials/randomizer.py) to define a finite set of allowed constructions for each zone. Supply an ordered sequence of complete profiles, the frequencies required by the experiment in Hz and optionally `air=Air(...)`. There is no default population. The design ranges in Section 2 still need verification.
 
+### Check limits for one experiment
+
+An absorption check can accept 80 m where a seat description meant 80 mm. To guard against unit errors or mixed mountings, give `MaterialBounds` a `limits` mapping or repeat `--limit FIELD LOW HIGH` on `sample-materials`. For a test requiring exactly 80 mm of foam, use `limits={"seat_fabric.model.thickness": (0.08, 0.08)}`.
+
+- Start at the surface tag under `surfaces` in the [profile format](#36-material-profiles). Use dots for nested objects and zero-based indices for arrays. Examples include `seat_leather.model.backing.thickness` in m, `carpet.model.layers.0.flow_resistivity` in Pa·s/m² and dimensionless `occupant.scattering`.
+- Supply a pair of finite, nonnegative numbers in the field's units. Endpoints are inclusive. Equal endpoints require an exact value. Declare each field once.
+- Every candidate must have a numeric value at that path within the interval. A missing layer, a different model without the field or an out-of-range value stops the draw. The error identifies the zero-based profile index and field.
+
+Limits leave the ordered candidate list, sampling weights and saved profile unchanged. Keep them with the experimental settings. Unlisted fields retain their usual model checks. The example below fixes the mounting and compressed thickness and bounds resistivity by the three prototype readings. These values apply only to that comparison.
+
 ### Save a draw for an array
 
 With the `materials` extra, run `python -m cabinrir sample-materials` with one or more ordered JSON profiles, a nonnegative `--seed`, a new `--output` file and one grid option. The command uses default `Air()`. Use Python for other air conditions.
@@ -568,6 +578,9 @@ Use the [array environment](../../README.md#simulate-the-configured-array) for t
 ```bash
 for seed in 19 1 37; do
     python -m cabinrir sample-materials "$d/C3.json" "$d/C4.json" "$d/C5.json" \
+        --limit carpet.model.air_gap "$gap" "$gap" \
+        --limit carpet.model.layers.0.thickness 0.00865 0.00865 \
+        --limit carpet.model.layers.0.flow_resistivity 75000 121000 \
         --design-band 1500 4000 --seed "$seed" --output "$d/draw-$seed.json"
     python -m cabinrir simulate-early configs/vehicles/hatchback.json \
         --materials "$d/draw-$seed.json" --design-band 1500 4000 \

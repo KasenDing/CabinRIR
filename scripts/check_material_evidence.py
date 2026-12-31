@@ -296,7 +296,15 @@ def carpet_bounds(base: MaterialProfile, gap_m: float) -> MaterialBounds:
                 sources={**base.sources, source_id: source},
             )
         )
-    return MaterialBounds(profiles=profiles, frequencies_hz=CARPET_GRID)
+    return MaterialBounds(
+        profiles=profiles,
+        frequencies_hz=CARPET_GRID,
+        limits={
+            "carpet.model.air_gap": (gap_m, gap_m),
+            "carpet.model.layers.0.thickness": (0.00865, 0.00865),
+            "carpet.model.layers.0.flow_resistivity": (75_000, 121_000),
+        },
+    )
 
 
 def carpet_comparison() -> str:

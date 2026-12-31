@@ -226,7 +226,15 @@ def _sample_materials(args: argparse.Namespace) -> None:
         except (ValueError, ArithmeticError) as exc:
             raise ValueError(f"{path}: {exc}") from exc
 
-    bounds = MaterialBounds(profiles=profiles, frequencies_hz=grid)
+    limits = {}
+    for field, low, high in args.limit:
+        if field in limits:
+            raise ValueError(f"duplicate limit for {field}")
+        try:
+            limits[field] = (float(low), float(high))
+        except ValueError as exc:
+            raise ValueError(f"expected numeric limits for {field}") from exc
+    bounds = MaterialBounds(profiles=profiles, frequencies_hz=grid, limits=limits)
     draw = sample_material_profile(args.seed, bounds=bounds)
     _write_profile(args.output, draw.to_dict())
     print(f"Seed {args.seed} | {len(profiles)} profiles | {len(grid)} frequencies | {args.output}")
@@ -451,6 +459,15 @@ def main() -> None:
     sample.add_argument("profiles", type=Path, nargs="+", help="Ordered JSON material profiles")
     sample.add_argument("--seed", type=int, required=True, help="Nonnegative sampling seed")
     sample.add_argument("--output", type=Path, required=True, help="New JSON material profile")
+    sample.add_argument(
+        "--limit",
+        nargs=3,
+        action="append",
+        default=[],
+        metavar=("FIELD", "LOW", "HIGH"),
+        help="Inclusive SI limits for every candidate, e.g. seat_fabric.model.thickness 0.04 0.08. "
+        "Repeat for other fields.",
+    )
     sample_grid = sample.add_mutually_exclusive_group(required=True)
     check_grid = materials.add_mutually_exclusive_group()
     check_grid.add_argument(
