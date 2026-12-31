@@ -162,6 +162,23 @@ def test_panel_predictions() -> None:
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
 
 
+def test_pet_headliner_keeps_the_order_and_checks_the_band() -> None:
+    decoration, base = SCRIPT["PET_HEADLINER"]
+    assert decoration == MikiModel(48_000, 0.003)
+    assert base == MikiModel(132_000, 0.0035)
+    for f in (1000, 1320, 48_000):
+        with pytest.raises(ValueError, match="Miki"):
+            PorousStack((decoration, base)).absorption([f])
+
+    table = SCRIPT["pet_headliner_comparison"](load_material_profile(SCRIPT["EXAMPLE"]))
+    assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
+    # Independent 4 kHz check from pressure waves reflected at each interface.
+    assert "| Decoration first | 4000 | 0.4675 | 0.3170-0.6573j | 0.0000 |" in table
+    assert "| Base first | 4000 | 0.5871 | 0.3349-0.5484j | 0.1104 |" in table
+    assert "| Single layer | 4000 | 0.5474 | 0.3146-0.5946j | 0.0627 |" in table
+    assert "| Example | 4000 | 0.7524 | -0.3466-0.3571j | 0.7283 |" in table
+
+
 @pytest.mark.parametrize("gap_m", [0, 0.015, 0.030, 0.045])
 def test_polyester_reflection_with_rigid_backing(gap_m: float) -> None:
     jca, song = SCRIPT["_polyester_reflections"](gap_m)
