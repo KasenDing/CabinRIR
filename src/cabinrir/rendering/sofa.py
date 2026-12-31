@@ -1,4 +1,4 @@
-"""Single-radius, on-axis-referenced SOFA transfer functions for known bearings."""
+"""Single-radius SOFA pressure ratios with optional interpolation on elevation rings."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,16 +13,58 @@ from ..solvers._arrays import finite_numbers
 
 Role = Literal["source", "receiver"]
 _TOL = 1e-8  # chord distance on a unit sphere
+_ANGLE_TOL = 1e-12  # radians, for matching ring coordinates at roundoff
 
 
-def _row(directions: NDArray[np.float64], bearing: ArrayLike) -> int:
+def _bracket(offsets: NDArray[np.float64], *, azimuth: bool) -> list[tuple[int, float]]:
+    """Find the nearest signed offsets on either side and their linear weights."""
+    exact = np.flatnonzero(abs(offsets) <= _ANGLE_TOL)
+    if exact.size:
+        return [(int(exact[0]), 1.0)]
+    left, right = np.flatnonzero(offsets < 0), np.flatnonzero(offsets > 0)
+    if not left.size or not right.size:
+        raise ValueError("SOFA directions do not bracket the requested bearing")
+    lo = int(left[offsets[left].argmax()])
+    hi = int(right[offsets[right].argmin()])
+    span = offsets[hi] - offsets[lo]
+    if azimuth and span >= np.pi - _ANGLE_TOL:
+        raise ValueError("SOFA azimuth gap must be less than 180 degrees")
+    return [(lo, offsets[hi] / span), (hi, -offsets[lo] / span)]
+
+
+def _weights(
+    directions: NDArray[np.float64], bearing: ArrayLike, max_angle_deg: float | None = None
+) -> list[tuple[int, float]]:
+    """Use one exact sample or up to two neighbors on each bracketing ring."""
     vector = finite_numbers(bearing, "bearing_xyz")
     if vector.shape != (3,) or not np.isclose(np.linalg.norm(vector), 1, rtol=0, atol=_TOL):
         raise ValueError("bearing_xyz must be a local unit vector")
     matches = np.flatnonzero(np.linalg.norm(directions - vector, axis=1) <= _TOL)
-    if matches.size != 1:
+    if matches.size == 1:
+        return [(int(matches[0]), 1.0)]
+    if matches.size or max_angle_deg is None:
         raise ValueError("expected exactly one measured direction at this bearing")
-    return int(matches[0])
+
+    vector = vector / np.linalg.norm(vector)
+    az = np.arctan2(vector[1], vector[0])
+    el = np.arctan2(vector[2], np.hypot(*vector[:2]))
+    x, y, z = directions.T
+    elevations = np.arctan2(z, np.hypot(x, y))
+    limit = 2 * np.sin(np.deg2rad(max_angle_deg) / 2)
+    weights = []
+    for i, vertical in _bracket(elevations - el, azimuth=False):
+        if abs(elevations[i]) >= np.pi / 2 - _ANGLE_TOL:
+            # At a measured pole every azimuth denotes the same point.
+            weights.append((i, vertical))
+            continue
+        ring = np.flatnonzero(abs(elevations - elevations[i]) <= _ANGLE_TOL)
+        offsets = (np.arctan2(y[ring], x[ring]) - az + np.pi) % (2 * np.pi) - np.pi
+        for j, horizontal in _bracket(offsets, azimuth=True):
+            weights.append((int(ring[j]), vertical * horizontal))
+    # Check the great-circle distance to every contributing sample via its chord.
+    if any(np.linalg.norm(directions[k] - vector) > limit + 1e-14 for k, _ in weights):
+        raise ValueError(f"SOFA interpolation exceeds max_angle_deg={max_angle_deg}")
+    return weights
 
 
 @dataclass(frozen=True, eq=False)
@@ -33,6 +75,7 @@ class SofaDirectivity:
     frequencies_hz: NDArray[np.float64]
     directions_xyz: NDArray[np.float64]
     _ratios: NDArray[np.complex128]
+    max_angle_deg: float | None = None
 
     def __post_init__(self) -> None:
         # Check the lookup axes even for a pattern assembled outside the file reader.
@@ -48,10 +91,20 @@ class SofaDirectivity:
             or self._ratios.shape != (len(xyz), len(f))
         ):
             raise ValueError("expected SOFA ratios indexed by direction and frequency")
+        if self.max_angle_deg is not None:
+            angle = finite_numbers(self.max_angle_deg, "max_angle_deg")
+            if angle.ndim or not 0 < angle < 90:
+                raise ValueError("max_angle_deg must be a scalar strictly between 0 and 90")
+            object.__setattr__(self, "max_angle_deg", float(angle))
+        points = finite_numbers(xyz, "directions_xyz")
+        if not np.allclose(np.linalg.norm(points, axis=1), 1, rtol=0, atol=_TOL):
+            raise ValueError("expected SOFA unit directions")
+        if np.any(cKDTree(points).query(points, k=2)[0][:, 1] <= 2 * _TOL):
+            raise ValueError("duplicate or indistinguishable SOFA directions")
 
     def gain(self, bearing_xyz: ArrayLike, frequencies_hz: ArrayLike) -> NDArray[np.complex128]:
-        """Look up one measured local bearing and exact bins in the requested order."""
-        row = _row(self.directions_xyz, bearing_xyz)
+        """Use a measured bearing if available. Frequencies must always match exactly."""
+        weights = _weights(self.directions_xyz, bearing_xyz, self.max_angle_deg)
         f = finite_numbers(frequencies_hz, "frequencies_hz")
         if f.ndim != 1 or f.size == 0:
             raise ValueError("frequencies_hz must be a nonempty vector")
@@ -60,7 +113,9 @@ class SofaDirectivity:
             self.frequencies_hz[indices], f
         ):
             raise ValueError("requested frequency is absent from the SOFA file")
-        return self._ratios[row, indices]
+        if len(weights) == 1:
+            return self._ratios[weights[0][0], indices]
+        return np.sum([w * self._ratios[i, indices] for i, w in weights], axis=0)
 
 
 def _attrs(item: h5py.File | h5py.Dataset, **expected: str) -> None:
@@ -120,17 +175,17 @@ def _positions(file: h5py.File, source: bool) -> NDArray[np.float64]:
     if np.any(abs(el) > 90) or radius[0] <= 0 or not np.all(radius == radius[0]):
         raise ValueError("expected valid elevations at a single positive radius")
     a, e = np.deg2rad(az), np.deg2rad(el)
-    directions = np.column_stack((np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)))
-    if np.any(cKDTree(directions).query(directions, k=2)[0][:, 1] <= 2 * _TOL):
-        raise ValueError("duplicate or indistinguishable SOFA directions")
-    return directions
+    return np.column_stack((np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)))
 
 
-def load_sofa_directivity(path: str | Path | BinaryIO, *, role: Role) -> SofaDirectivity:
+def load_sofa_directivity(
+    path: str | Path | BinaryIO, *, role: Role, max_angle_deg: float | None = None
+) -> SofaDirectivity:
     """Read a canonical FreeFieldDirectivityTF source or GeneralTF microphone.
 
     The caller confirms a common free-field reference at all bearings and
-    a fixed device with local +X forward and +Z up. No spatial interpolation.
+    a fixed device with local +X forward and +Z up. Supply max_angle_deg to
+    interpolate complex ratios on elevation rings within this angular distance.
     """
     if role not in ("source", "receiver"):
         raise ValueError("role must be source or receiver")
@@ -161,7 +216,9 @@ def load_sofa_directivity(path: str | Path | BinaryIO, *, role: Role) -> SofaDir
     if real.shape[:2] != shape:
         raise ValueError("expected one transfer function per direction")
     responses = (real + 1j * imag).reshape(len(directions), -1)
-    reference = responses[_row(directions, [1, 0, 0])]
+    # Never synthesize the normalization reference, even with interpolation enabled.
+    [(front, _)] = _weights(directions, [1, 0, 0])
+    reference = responses[front]
     if np.any(reference == 0):
         raise ValueError("on-axis response is zero")
     with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
@@ -170,4 +227,4 @@ def load_sofa_directivity(path: str | Path | BinaryIO, *, role: Role) -> SofaDir
         raise ValueError("nonfinite on-axis normalization")
     for values in (frequencies, directions, ratios):
         values.flags.writeable = False
-    return SofaDirectivity(role, frequencies, directions, ratios)
+    return SofaDirectivity(role, frequencies, directions, ratios, max_angle_deg=max_angle_deg)

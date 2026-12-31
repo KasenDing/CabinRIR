@@ -247,7 +247,7 @@ The signed pressure gain is `alpha + (1 - alpha) * cos(theta)`. The angle runs f
 
 For individual channels, import `FirstOrderDirectivity` from `cabinrir.rendering`. Pass `source_gain=FirstOrderDirectivity(0.5).gain` to `early_response`, or mix ideal patterns, role-matched SOFA patterns and `None` in the `directional_impulses` lists below. For example, `receiver_patterns=[FirstOrderDirectivity(0), None]` gives a dipole followed by an omnidirectional microphone.
 
-For [HDF5 output](rir_tensor.md), supply one weight or `None` per channel to `early_rir_tensor`. For two sources, `source_alpha=[0.5, None]` and `source_sofa=[None, "source.sofa"]` apply a cardioid to the first and file data to the second. Use `receiver_alpha` and `receiver_sofa` for microphones. Each channel accepts one pattern. Missing SOFA bearings or bins still fail the run.
+For [HDF5 output](rir_tensor.md), supply one weight or `None` per channel to `early_rir_tensor`. For two sources, `source_alpha=[0.5, None]` and `source_sofa=[None, "source.sofa"]` apply a cardioid to the first and file data to the second. Use `receiver_alpha` and `receiver_sofa` for microphones. Each channel accepts one pattern. By default, missing SOFA bearings or bins fail the run. To allow [bounded interpolation on elevation rings](rendering.md#interpolate-between-measured-bearings), set `sofa_max_angle_deg`. The frequency grid must still cover every bin.
 
 ## Apply SOFA patterns to an early batch
 

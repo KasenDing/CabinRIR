@@ -286,8 +286,8 @@ At 90 mm and 400 Hz the two axial dipoles have an exact magnitude of 4.71 times 
 
 The listener, emitter and fixed device positions must be at the origin in Cartesian meters. Use a canonical local frame with +X forward and +Z up. For a source, both source and listener view and up vectors must declare those axes. GeneralTF alone cannot identify a microphone or its orientation. Pass `role="receiver"` only after checking that the file describes one fixed microphone in this frame, with sources at known incident bearings.
 
-- The moving position uses spherical azimuth, elevation and radius in degrees, degrees and meters. Azimuth increases from +X toward +Y. Positive elevation points up. A bearing must match one sampled direction within a unit-sphere chord distance of 10⁻⁸. Check the [device pose](#place-microphones-on-a-device) before looking up a bearing.
-- Use unpacked floating-point `Data.Real` and `Data.Imag` with netCDF dimension scales in `[M,R,N]` order and increasing positive `N` in hertz. Requests can repeat or reorder exact bins. The reader rejects missing directions, frequencies and separate delay variables. It performs no interpolation.
+- The moving position uses spherical azimuth, elevation and radius in degrees, degrees and meters. Azimuth increases from +X toward +Y. Positive elevation points up. By default a bearing must match one sampled direction within a unit-sphere chord distance of 10⁻⁸. Check the [device pose](#place-microphones-on-a-device) before looking up a bearing or [enabling interpolation](#interpolate-between-measured-bearings).
+- Use unpacked floating-point `Data.Real` and `Data.Imag` with netCDF dimension scales in `[M,R,N]` order and increasing positive `N` in hertz. Requests can repeat or reorder exact bins. The reader rejects missing frequencies and separate delay variables.
 - Each complex response is divided by the response on local +X at the same frequency. An on-axis null is invalid. Check that the reference is above the measurement noise floor. This ratio removes common propagation and on-axis coloration, so the [direct path](#check-a-direct-path) applies distance and phase once. Absolute transducer sensitivity needs separate calibration.
 
 For the facing pair `front` above, supply two compatible files that both include the requested frequencies. A different pose requires the corresponding bearings in both files.
@@ -309,6 +309,32 @@ np.testing.assert_allclose(response, front.transfer(bins))
 For several devices, [apply patterns to early paths](early_reflections.md#apply-sofa-patterns-to-an-early-batch) before summation. Each reflection has its own bearings. A stored scalar channel does not retain them.
 
 Run `python -m pytest tests/test_sofa.py` for [synthetic file and propagation checks](../../tests/test_sofa.py). For the optional writer round trips install `sofar==1.3.1` on Python 3.12 with the `dev` and `rendering` extras. The tests generate and validate both conventions in temporary files. They establish format compatibility only. No measured speech pattern or microphone recording is included.
+
+### Interpolate between measured bearings
+
+**Exact lookup is the default.** When the file samples rings of constant elevation, you can opt into linear interpolation of complex pressure ratios. Choose a maximum angular distance in degrees after testing withheld bearings from the device. This limits the distance to **every** sample used. It cannot bound the error in phase or level.
+
+Generate the [synthetic microphone file](#render-an-array-through-directional-hdf5) below. Its first two samples are 90° apart, so this midpoint check needs a 45° limit. Use the wide gap only for the arithmetic check.
+
+```python
+import numpy as np
+from cabinrir.rendering import load_sofa_directivity
+
+capsule = load_sofa_directivity("outputs/patterns/mic.sofa", role="receiver", max_angle_deg=45)
+f = np.array([500, 1000, 2000])
+gain = capsule.gain([np.sqrt(0.5), np.sqrt(0.5), 0], f)
+side = 0.5 * np.exp(-2j * np.pi * f * 0.00005)
+np.testing.assert_allclose(gain, (1 + side) / 2)
+```
+
+For example, a horizontal ring with samples at 0° and 10° gives the mean of their complex ratios at 5°. The result can be zero for equal and opposite gains. Interpolating at 1° still requires both neighbors to pass the distance check. A limit of 8° rejects the 10° sample in that case.
+
+- Supply a finite scalar strictly between 0° and 90°. Exact directions take precedence. The +X normalization measurement remains mandatory.
+- Within each of the two bracketing elevations, use the azimuths immediately to either side, wrapping across 0°. Interpolate linearly in azimuth, then in elevation. An exact coordinate needs only one sample on that axis. A measured pole serves every azimuth.
+- Each nonzero weight must pass the great-circle distance check. Missing elevation coverage, a missing side of an azimuth interval or an azimuth gap of 180° or more stops the calculation. A ring alone covers only its own elevation. Use the original samples for irregular clouds that do not form rings.
+- For [early HDF5](#render-an-array-through-directional-hdf5), pass `sofa_max_angle_deg=12` to `early_rir_tensor` with at least one SOFA file. The same limit applies to both roles on each direct and reflected path. The [metadata](rir_tensor.md#filtered-early-responses) records this choice. The hybrid renderer supports [first-order patterns](crossover.md#rotate-a-hybrid-source-or-microphone) only.
+
+[ADR-0028](../adr/0028-sofa-rings.md) describes the choice. Run [the offline checks](../../tests/test_sofa_rings.py) with `python -m pytest tests/test_sofa_rings.py tests/test_sofa.py`. For measured errors see [the six-ring test](#hold-out-entire-elevation-rings).
 
 ### Hold out measured receiver bearings
 
@@ -343,6 +369,27 @@ Keep 0°, 10°, …, 350° as the only inputs. Predict 5°, 15°, …, 355° wit
 Relative L₂ divides the complex error norm by the measured gain norm across all bins of one direction. The median and maximum cover 36 withheld bearings per ear. The level and phase columns pool all direction-frequency pairs and give median and 95th percentile absolute differences. Floor both magnitudes at 0.001 for dB. Omit a phase comparison if either magnitude is at or below that threshold, and wrap phase differences to ±180°. The threshold is a numerical guard. All bins enter L₂.
 
 The mean reduced the 95th percentile phase error from about 52° to 8° on both ears. It raised the left ear's 95th percentile level error above both nearest choices. This single horizontal ring gives no general guarantee for other elevations, mouths or bare vehicle microphones. These measurements already include head and pinna effects. Applying them to a receiver behind a modeled head could count the obstruction twice.
+
+### Hold out entire elevation rings
+
+**Phase cancellation matters.** On the original MIT ears, linear interpolation reduces the median relative complex error but more than doubles the 95th percentile level error compared with the nearest measured bearing. Use the [same verified files and credits](#hold-out-measured-receiver-bearings) and run
+
+```sh
+python scripts/check_receiver_bearings.py "$d/full.zip" "$d/normal.sofa" --elevations
+```
+
+Keep the original 512 taps at 44.1 kHz. Zero-pad to 4410 points and take 400–6000 Hz in 10 Hz steps, normalizing each ear to its own front measurement at zero elevation. The experiment builds direction and ratio arrays for `SofaDirectivity` from the two measured ears. The mirrored SOFA conversion checks coordinates only.
+
+Train on 377 directions at −40°, −20°, 0°, 20°, 40°, 60°, 80° and 90°. Predict the other 333 directions at −30°, −10°, 10°, 30°, 50° and 70° without time alignment. Linear uses a 16° limit with all targets covered. Nearest maximizes the unit-vector dot product over the training set. For ties within 10⁻¹², take the lowest elevation and then the smallest MIT azimuth. Apply the same error definitions and phase mask as above.
+
+| Ear | Estimate | Median rel. L₂ | Max rel. L₂ | Worst MIT elevation, azimuth | Abs dB P50/P95 | Abs ° P50/P95 | Phase omitted |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| L | Linear | 0.555607 | 1.571512 | 70°, 90° | 1.3023/11.3377 | 23.3367/147.2524 | 0/186813 |
+| L | Nearest | 0.580267 | 1.827535 | 50°, 336° | 1.1906/4.7888 | 29.2255/153.0169 | 0/186813 |
+| R | Linear | 0.516273 | 1.536158 | 70°, 270° | 1.3689/11.7414 | 24.2859/146.6930 | 2/186813 |
+| R | Nearest | 0.589918 | 1.790834 | 50°, 24° | 1.2186/5.2094 | 30.7354/150.7165 | 0/186813 |
+
+The horizontal trial uses neighbors at the same elevation. Across rings, neighboring complex gains can have very different phases. Check the time reference and the error distribution before using interpolation for a new pattern. These results describe one dummy head and this split. They cannot establish transducer accuracy in a car.
 
 ## Render a configured array
 

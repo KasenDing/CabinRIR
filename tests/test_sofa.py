@@ -206,6 +206,7 @@ def test_directional_batch_preserves_order_phase_and_nulls(
     assert meta["source_sofa_sha256"] == [sha256(mouth.read_bytes()).hexdigest(), None]
     checksum = sha256(capsule.read_bytes()).hexdigest()
     assert meta["receiver_sofa_sha256"] == [None, checksum, checksum]
+    assert "sofa_interpolation" not in meta
     np.testing.assert_array_equal(meta["path_counts"], np.ones((2, 3, 1)))
     actual = np.fft.rfft(stored.rirs.astype(float), rate)[..., lo : hi + 1] * (4 * np.pi * r)
     np.testing.assert_allclose(actual, target, atol=1e-4, rtol=0)
@@ -239,6 +240,8 @@ def test_tensor_requires_one_file_per_device(tmp_path: Path, cabin: dict[str, An
             early_rir_tensor(**args, source_sofa=invalid)
     with pytest.raises(ValueError, match="SOFAConventions"):
         early_rir_tensor(**args, source_sofa=[_sofa(tmp_path, "receiver")])
+    with pytest.raises(ValueError, match="at least one SOFA file"):
+        early_rir_tensor(**args, source_sofa=[None], sofa_max_angle_deg=20)
     result = early_rir_tensor(**args, air=Air(c0=343.2, rho0=1.20))
     assert result.metadata["c0"] == result.metadata["air"]["c0"] == 343.2
     assert result.metadata["air"]["rho0"] == 1.20
@@ -347,6 +350,65 @@ def test_receiver_selects_one_of_two_occluded_paths(tmp_path: Path, cabin: dict[
         )
 
 
+def test_interpolate_both_ends_of_each_reflection(tmp_path: Path, cabin: dict[str, Any]) -> None:
+    source, receiver = _pose(0.785, 90), _pose(0.785, -90, 0.55)
+    ref = early_response(
+        **cabin, source=source, receiver=receiver, max_order=2, frequencies_hz=FREQ
+    )
+    # Both reflected paths fall inside these cells. Source gain varies with
+    # elevation and has a 100 µs delay. Microphone gain varies with azimuth.
+    f = np.arange(200.0, 7001.0)
+    one, zero = np.ones_like(f), np.zeros_like(f)
+    delayed = np.exp(-2j * np.pi * f * 0.0001)
+    src = np.array([[0, 0, 1], [160, 35, 1], [180, 35, 1], [160, 45, 1], [180, 45, 1]])
+    mic = np.array([[0, 0, 1], [-15, 15, 1], [0, 15, 1], [-15, 25, 1], [0, 25, 1]])
+    mouth = _write_sofa(tmp_path, "source", f, src, np.stack([one, delayed, delayed, zero, zero]))
+    capsule = _write_sofa(tmp_path, "receiver", f, mic, np.stack([one, zero, one, zero, one]))
+    bearing = ref.paths[0].departure_xyz
+    with pytest.raises(ValueError, match="measured direction"):
+        load_sofa_directivity(mouth, role="source").gain(bearing, FREQ)
+    with pytest.raises(ValueError, match="max_angle_deg"):
+        load_sofa_directivity(mouth, role="source", max_angle_deg=5).gain(bearing, FREQ)
+
+    pattern = load_sofa_directivity(mouth, role="source", max_angle_deg=20)
+    expected = np.zeros_like(ref.total)
+    for path in ref.paths:
+        elevation = np.degrees(np.arcsin(path.departure_xyz[2]))
+        x, y, _ = path.arrival_xyz
+        azimuth = np.degrees(np.arctan2(y, x))
+        gain = (45 - elevation) / 10 * np.exp(-2j * np.pi * FREQ * 0.0001)
+        np.testing.assert_allclose(pattern.gain(path.departure_xyz, FREQ), gain, atol=1e-12)
+        expected += path.transfer * gain * (1 + azimuth / 15)
+
+    tensor = early_rir_tensor(
+        cabin["spec"],
+        profile=cabin["profile"],
+        sources=[source],
+        receivers=[receiver],
+        source_sofa=[mouth],
+        receiver_sofa=[capsule],
+        sofa_max_angle_deg=20,
+        sample_rate_hz=16000,
+        occupants=True,
+        max_order=2,
+        seed=0,
+    )
+    output = tmp_path / "reflections.h5"
+    save_hdf5(output, tensor)
+    stored = load_hdf5(output)
+    meta = stored.metadata
+    assert meta["path_counts"] == [[[0, 0, 2]]]
+    assert meta["sofa_interpolation"] == {
+        "method": "complex_linear_azimuth_elevation",
+        "max_angle_deg": 20.0,
+    }
+    assert str(tmp_path) not in str(meta)
+    assert meta["source_sofa_sha256"] == [sha256(mouth.read_bytes()).hexdigest()]
+    assert meta["receiver_sofa_sha256"] == [sha256(capsule.read_bytes()).hexdigest()]
+    actual = np.fft.rfft(stored.rirs[0, 0], 16000)[FREQ.astype(int)]
+    np.testing.assert_allclose(actual, expected * np.exp(-2j * np.pi * FREQ * 0.015), atol=5e-6)
+
+
 def test_batch_requires_matching_devices_roles_and_coverage(
     tmp_path: Path, cabin: dict[str, Any]
 ) -> None:
@@ -440,6 +502,13 @@ def test_rejects_invalid_file(tmp_path: Path, field: str, key: object, value: ob
             f[field][key] = value
     with pytest.raises(ValueError):
         load_sofa_directivity(path, role="source")
+
+
+def test_interpolation_still_requires_a_measured_reference(tmp_path: Path) -> None:
+    points = np.array([[-5, 0, 1], [5, 0, 1]])
+    path = _write_sofa(tmp_path, "receiver", FREQ, points, GAIN[:2])
+    with pytest.raises(ValueError, match="measured direction"):
+        load_sofa_directivity(path, role="receiver", max_angle_deg=10)
 
 
 def test_rejects_wrong_tf_shape(tmp_path: Path) -> None:
