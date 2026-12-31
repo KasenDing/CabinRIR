@@ -219,18 +219,28 @@ def test_direct_occupied_array(
     assert info["latency_samples"] == 240 and info["passband_hz"] == [400, 6000]
     direct = np.array([[0, 0], [1, 1], [0, 1], [1, 0]])
     np.testing.assert_array_equal(info["path_counts"], direct[..., None])
+    assert all(not np.any(a) for a in info["surface_path_counts"].values())
     np.testing.assert_array_equal(tensor.rirs.any(axis=-1), direct)
 
 
-def test_third_order_occupied_array(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_third_order_occupied_array(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     path = tmp_path / "triple.h5"
-    _simulate(monkeypatch, path, "--occupants", "--max-order", "3")
+    _simulate(monkeypatch, path, "--occupants", "--max-order", "3", "--show-surfaces")
     tensor = load_hdf5(path)
     assert tensor.rirs.shape == (4, 2, 1280)
     assert tensor.metadata["max_order"] == 3
     assert tensor.metadata["source_normalization"] == "green"
     counts = np.asarray(tensor.metadata["path_counts"])
     np.testing.assert_array_equal(counts.sum(axis=(0, 1)), [4, 29, 69, 126])
+    carpet = np.asarray(tensor.metadata["surface_path_counts"]["carpet"])
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines[2:]) == len(tensor.metadata["material_spec"]["surfaces"])
+    assert "Visible reflections on seat_leather | 0/8 pairs" in lines
+    assert f"Visible reflections on carpet | {carpet.any(axis=-1).sum()}/8 pairs" in lines
+    assert not carpet[..., :2].any()
+    np.testing.assert_array_equal(carpet[..., 2], [[0, 1], [1, 1], [0, 1], [1, 0]])
     np.testing.assert_array_equal(counts[..., 3], [[16, 15], [22, 21], [15, 8], [12, 17]])
 
 
@@ -440,17 +450,25 @@ def test_extended_reaction_selection_and_replay(
         assert exc.value.code == 2 and message in capsys.readouterr().err
         assert not path.exists()
     _simulate(monkeypatch, path, option, "headliner", option, "carpet")
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[-2:] == [
+        "Visible reflections on carpet | 0/8 pairs",
+        "Visible reflections on headliner | 4/8 pairs",
+    ]
     first = load_hdf5(path)
     tags = first.metadata["extended_reaction_tags"]
     assert tags == ["carpet", "headliner"]
     replay = tmp_path / "replay.h5"
     _simulate(monkeypatch, replay, *(arg for tag in tags for arg in (option, tag)))
     second = load_hdf5(replay)
+    assert capsys.readouterr().out.splitlines()[-2:] == lines[-2:]
     assert first.metadata == second.metadata
     np.testing.assert_array_equal(first.rirs, second.rirs)
     local = tmp_path / "local.h5"
     _simulate(monkeypatch, local)
+    assert len(capsys.readouterr().out.splitlines()) == 2
     baseline = load_hdf5(local)
     assert "extended_reaction_tags" not in baseline.metadata
+    assert first.metadata["surface_path_counts"] == baseline.metadata["surface_path_counts"]
     assert first.metadata["path_counts"] == baseline.metadata["path_counts"]
     assert not np.array_equal(first.rirs, baseline.rirs)

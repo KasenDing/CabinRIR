@@ -283,6 +283,10 @@ def test_receiver_selects_one_of_two_occluded_paths(tmp_path: Path, cabin: dict[
         seed=0,
     )
     assert tensor.metadata["path_counts"] == [[[0, 0, 2]]]
+    # The receiver null silences the second path but leaves it visible.
+    visible = tensor.metadata["surface_path_counts"]
+    assert visible["glass_side_rear"] == [[[0, 0, 2]]]
+    assert visible["glass_windshield"] == visible["headliner"] == [[[0, 0, 1]]]
     np.testing.assert_array_equal(tensor.rirs, result.samples.astype(np.float32))
     actual = np.fft.rfft(result.samples[0, 0], 16000)[FREQ.astype(int)]
     expected = 0.5 * ref.paths[0].transfer * np.exp(-2j * np.pi * FREQ * 0.015)
