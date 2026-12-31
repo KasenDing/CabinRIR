@@ -27,14 +27,32 @@ def _records(shift: int = 0) -> list[bytes]:
         4: (240, 600, 420),
         5: (780, 100, 760),
         6: (660, -300, 700),
-        7: (600, -400, 0),
-        8: (850, 600, 0),
-        9: (1400, 600, 0),
-        10: (1400, -400, 0),
+        # Two floor panels share a raised seam ending ahead of the side edges.
+        7: (600, -500, 20),
+        8: (850, 600, 30),
+        9: (1650, 600, 30),
+        10: (1650, -500, 20),
+        11: (700, 0, 120),
+        12: (1400, 0, 120),
+        13: (900, -500, 1200),
+        14: (900, 500, 1200),
+        15: (1700, 500, 1280),
+        16: (1700, -500, 1280),
     }
     glass = [(1, 2, 6, 6), (2, 3, 5, 6), (3, 4, 5, 5)]
     shells = [b"*ELEMENT_SHELL\n"]
-    parts = {2000290: glass, 2000647: glass, 2000648: glass, 2000125: [(7, 8, 9, 10)]}
+    parts = {
+        2000290: glass,
+        2000647: glass,
+        2000648: glass,
+        2000125: [(7, 11, 12, 10), (11, 8, 9, 12)],
+        2000222: [(13, 14, 15, 16)],
+    }
+    # Four overlapping triangles below the roof at the first station only.
+    for part, z in ((2000277, 1200), (2000624, 1180), (2000286, 1190), (2000287, 1195)):
+        i = len(points) + 1
+        points[i], points[i + 1], points[i + 2] = (950, -100, z), (950, 100, z), (1100, 0, z)
+        parts[part] = [(i, i + 1, i + 2, i + 2)]
     for part, faces in parts.items():
         for face in faces:
             fields = (100 + len(shells), part, *face)
@@ -73,12 +91,37 @@ def test_glass_section_and_floor_gap(camry: ModuleType, shift: int) -> None:
     assert result.section_gap_m == pytest.approx((700 - 30) / 1000)
 
 
+@pytest.mark.parametrize("shift", [0, 1200])
+def test_matched_roof_and_floor_sections(camry: ModuleType, shift: int) -> None:
+    cuts = camry._camry_dimensions(_records(shift)).sections
+    assert [cut.x_m for cut in cuts] == [1.0, 1.25, 1.4, 1.5, 1.55, 1.6]
+    # X = 30 + 1000 mm. The roof is at 1213 mm, the floor at 40, 120 and 60 mm.
+    assert cuts[0].spans_m == pytest.approx((1.173, 1.093, 1.153))
+    assert cuts[0].floor_rise_m == pytest.approx(0.070)
+    part, drop = cuts[0].member
+    assert part == 2000624 and drop == pytest.approx(0.033)
+    assert cuts[1].member is None
+    # The center floor ends 30 mm before this cut. Preserve both side samples.
+    assert cuts[2].spans_m == pytest.approx((1.213, None, 1.193))
+    assert cuts[2].floor_rise_m is None
+
+
+def test_warped_quad_and_multiple_heights(camry: ModuleType) -> None:
+    nodes = {1: (0, 0, 0), 2: (1, 0, 0), 3: (1, 1, 2), 4: (0, 1, 0)}
+    faces = [(1, 2, 3, 4)]
+    # The 1–3 diagonal gives 1 m at the center. The other diagonal would give 0.
+    assert camry._height(faces, nodes, 0.5, 0.5) == pytest.approx(1)
+    faces.append((1, 2, 4, 4))
+    with pytest.raises(ValueError, match="multiple Camry sheet heights"):
+        camry._height(faces, nodes, 0.25, 0.25)
+
+
 def test_missing_part_or_referenced_node(camry: ModuleType) -> None:
     records = _records()
     with pytest.raises(ValueError):
         camry._camry_dimensions(records[:-1])
-    # Leave all coordinates but remove a solid, a laminate or the front floor.
-    for part in (b" 2001053", b" 2000647", b" 2000125"):
+    # Leave all coordinates but remove a required part.
+    for part in (b" 2001053", b" 2000647", b" 2000125", b" 2000222", b" 2000624"):
         with pytest.raises(ValueError):
             camry._camry_dimensions(line for line in records if line[8:16] != part)
 

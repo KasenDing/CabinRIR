@@ -19,9 +19,22 @@ VEHICLE = "2012-toyota-camry-detailed-v5a/camry-detailed-v5a.key"
 LEFT, RIGHT = 2005052, 2001053  # foam solids, excluding the support bars
 WINDSHIELD = (2000290, 2000647, 2000648)  # midlayer, top and bottom reference shells
 FLOOR = 2000125  # 116_floorfront
+ROOF = 2000222  # 301_roofouter
+MEMBERS = (2000277, 2000624, 2000286, 2000287)  # front header bracket, crossmembers and bow
 Spans = tuple[tuple[float, float], tuple[float, float]]
 Point = tuple[float, float, float]
 Edge = tuple[int, int]
+Faces = list[tuple[int, ...]]
+
+
+@dataclass(frozen=True)
+class StructuralSection:
+    """Vertical shell separations, independent of trim and the translation to cabin axes."""
+
+    x_m: float
+    spans_m: tuple[float | None, ...]  # left, middle, right
+    floor_rise_m: float | None
+    member: tuple[int, float] | None  # part and drop below the roof at mid-width
 
 
 @dataclass(frozen=True)
@@ -31,9 +44,10 @@ class CamryDimensions:
     rise_m: float
     floor_gap_m: float
     section_gap_m: float
+    sections: tuple[StructuralSection, ...]
 
 
-def _boundary(faces: list[tuple[int, ...]]) -> list[Edge]:
+def _boundary(faces: Faces) -> list[Edge]:
     """Keep edges used by one shell element, dropping the repeated corner of a triangle."""
     counts: Counter[Edge] = Counter()
     for face in faces:
@@ -91,10 +105,65 @@ def _section(edges: Iterable[Edge], nodes: dict[int, Point], y: float) -> list[t
     return cuts
 
 
+def _height(faces: Faces, nodes: dict[int, Point], x: float, y: float) -> float | None:
+    """Intersect a vertical line with one reference sheet, splitting quads along 1–3."""
+    height = None
+    for face in faces:
+        a, b, c, d = (nodes[i] for i in face)
+        if not min(a[0], b[0], c[0], d[0]) <= x <= max(a[0], b[0], c[0], d[0]):
+            continue
+        if not min(a[1], b[1], c[1], d[1]) <= y <= max(a[1], b[1], c[1], d[1]):
+            continue
+        dx, dy = x - a[0], y - a[1]
+        cx, cy = c[0] - a[0], c[1] - a[1]
+        for side in (b, d):
+            sx, sy = side[0] - a[0], side[1] - a[1]
+            det = cx * sy - cy * sx
+            if det == 0:  # Edge-on triangle or repeated last node.
+                continue
+            u = (dx * sy - dy * sx) / det
+            v = (cx * dy - cy * dx) / det
+            if min(u, v, 1 - u - v) < -1e-10:
+                continue
+            z = a[2] + u * (c[2] - a[2]) + v * (side[2] - a[2])
+            if height is not None and abs(z - height) > 1e-9:
+                raise ValueError("multiple Camry sheet heights at one station")
+            height = z
+    return height
+
+
+def _structural_section(
+    shells: dict[int, Faces], nodes: dict[int, Point], x0: float, y0: float, offset: float
+) -> StructuralSection:
+    x = x0 + offset
+
+    def heights(part: int) -> tuple[float | None, ...]:
+        return tuple(_height(shells[part], nodes, x, y0 + dy) for dy in (-0.4, 0.0, 0.4))
+
+    floor = heights(FLOOR)
+    roof = heights(ROOF)
+    spans = tuple(
+        top - bottom if top is not None and bottom is not None else None
+        for top, bottom in zip(roof, floor, strict=True)
+    )
+    left, middle, right = floor
+    rise = None
+    if left is not None and middle is not None and right is not None:
+        rise = middle - (left + right) / 2
+
+    member = None
+    if roof[1] is not None:
+        for pid in MEMBERS:
+            z = _height(shells[pid], nodes, x, y0)
+            if z is not None and (member is None or roof[1] - z > member[1]):
+                member = pid, roof[1] - z
+    return StructuralSection(offset, spans, rise, member)
+
+
 def _camry_dimensions(lines: Iterable[bytes]) -> CamryDimensions:
     # Element connectivity precedes the nodes in this release.
     parts: dict[int, set[int]] = {LEFT: set(), RIGHT: set()}
-    shells: dict[int, list[tuple[int, ...]]] = {pid: [] for pid in (*WINDSHIELD, FLOOR)}
+    shells: dict[int, Faces] = {pid: [] for pid in (*WINDSHIELD, FLOOR, ROOF, *MEMBERS)}
     wanted: set[int] = set()
     nodes: dict[int, Point] = {}
     card = b""
@@ -148,6 +217,10 @@ def _camry_dimensions(lines: Iterable[bytes]) -> CamryDimensions:
         rise_m=z1 - z0,
         floor_gap_m=floor_start - max(nodes[i][0] for i in lower),
         section_gap_m=section_start - x0,
+        sections=tuple(
+            _structural_section(shells, nodes, x0, y, dx)
+            for dx in (1.0, 1.25, 1.40, 1.50, 1.55, 1.60)
+        ),
     )
 
 

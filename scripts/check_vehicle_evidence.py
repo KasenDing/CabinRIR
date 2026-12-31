@@ -4,8 +4,12 @@ import argparse
 from dataclasses import replace
 from math import atan2, degrees, radians, tan
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from cabinrir.geometry import CabinSpec, load_cabin_spec
+
+if TYPE_CHECKING:
+    from _camry import StructuralSection
 
 VEHICLES = Path(__file__).resolve().parents[1] / "configs/vehicles"
 # GM U/X drawing ANB01673b, front and rear views, projected Y and Z spans in meters.
@@ -63,6 +67,25 @@ def windshield_table(run_m: float, rise_m: float) -> str:
             compare("Rake from horizontal (°)", rake, degrees(atan2(rise_m, run_m))),
         ]
     )
+
+
+def section_table(sections: tuple["StructuralSection", ...]) -> str:
+    """Report distances between structural sheets without inferring interior air space."""
+    rows = [
+        "Camry structural sections (m), referenced to the lower glass at mid-width.",
+        "Outer roof to front floor at Y offsets −0.40, 0 and +0.40 m. "
+        "A dash marks a missing intersection.",
+        "",
+        "| X offset | Left | Middle | Right | Floor rise | Roof member | Drop at middle |",
+        "| ---: | ---: | ---: | ---: | ---: | --- | ---: |",
+    ]
+    for section in sections:
+        distances = (*section.spans_m, section.floor_rise_m)
+        cells = ["—" if x is None else f"{x:.6f}" for x in distances]
+        part, drop = section.member or (None, None)
+        cells += [str(part), f"{drop:.6f}"] if drop is not None else ["—", "—"]
+        rows.append(f"| {section.x_m:.2f} | " + " | ".join(cells) + " |")
+    return "\n".join(rows)
 
 
 def _mpv_glass(spec: CabinSpec) -> tuple[float, float]:
@@ -186,7 +209,7 @@ if __name__ == "__main__":
         "--camry",
         type=Path,
         metavar="ZIP",
-        help="check headrests, windshield and front floor with a local CCSA v5a ZIP",
+        help="check headrests, windshield, roof and front floor with a local CCSA v5a ZIP",
     )
     parser.add_argument(
         "--glazing", action="store_true", help="check MPV glass projections with the geometry extra"
@@ -217,6 +240,7 @@ if __name__ == "__main__":
                 f"\nLower glass edge to front floor along X (m) | "
                 f"Extent gap {model.floor_gap_m:g} | Mid-width section {model.section_gap_m:g}"
             )
+            print("\n" + section_table(model.sections))
         if args.row_spacing:
             from _row_spacing import row_spacing_report
 
