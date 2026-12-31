@@ -117,3 +117,51 @@ def test_local_files_and_full_report(
     monkeypatch.setitem(tube.SHA256, "41", hashlib.sha256(modified.read_bytes()).hexdigest())
     with pytest.raises(ValueError, match="identical frequencies"):
         tube.read_sweeps(tmp_path)
+
+
+@pytest.mark.parametrize("gap", [0.0, 0.020])
+def test_layer_selection_and_gap_transfer(tube: ModuleType, gap: float) -> None:
+    f = np.linspace(350, 1900, 61)
+    layer = MikiModel(12000, 0.032)
+    z = PorousStack((layer,), air_gap=gap).surface_impedance(f)
+    selected, location = tube.fit_layer(f, z, layer.thickness, gap)
+    assert (selected, location) == (layer, "interior")
+    # Even a different complex curve on all withheld rows must leave selection unchanged.
+    z[1::2] = 350 - 100j
+    assert tube.fit_layer(f, z, layer.thickness, gap) == (layer, "interior")
+
+
+def test_layer_search_obeys_both_strict_miki_limits(tube: ModuleType) -> None:
+    f = np.linspace(300, 2000, 21)
+    for sigma, expected in [(2050, "lower"), (29950, "upper")]:
+        layer = MikiModel(sigma, 0.045)
+        assert tube.fit_layer(f, layer.surface_impedance(f), 0.045, 0.0) == (layer, expected)
+    with pytest.raises(ValueError, match="Miki interval"):
+        tube.fit_layer(np.array([20, 800, 2000]), np.full(3, 300j), 0.045, 0.0)
+
+
+def test_backing_comparison_scores_the_other_load_on_odd_rows(tube: ModuleType) -> None:
+    f = np.linspace(400, 1800, 29)
+    sweeps = {}
+    for name, h in (("1", 0.032), ("4", 0.045)):
+        layer = MikiModel(12000, h)
+        sweeps[name] = layer.surface_impedance(f)
+        sweeps[f"{name} gap"] = PorousStack((layer,), air_gap=0.020).surface_impedance(f)
+
+    def reflection(z: np.ndarray) -> np.ndarray:
+        return (z - Air().z0) / (z + Air().z0)
+
+    # Change only the opposite mounting's withheld points. Same-load RMS must stay zero.
+    rigid = reflection(sweeps["1"][1::2])
+    spaced = reflection(sweeps["1 gap"][1::2])
+    sweeps["1 gap"][1::2] = Air().z0
+    rows = tube.backing_rows(f, sweeps)
+    rms_spaced = np.sqrt(np.mean(abs(spaced) ** 2))
+    rms_rigid = np.sqrt(np.mean(abs(rigid) ** 2))
+    assert (
+        f"| 1800.000 | 14 | 1 | 0 | 12000 | interior | 0.000000 | {rms_spaced:.6f} | {rms_rigid:.6f} |"
+        in rows
+    )
+    assert any(
+        "| 1500.000 | 11 | 4 | 20 | 12000 | interior | 0.000000 | 0.000000 |" in row for row in rows
+    )

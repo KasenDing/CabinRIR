@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from cabinrir.calibration import impedance
-from cabinrir.materials import Air
+from cabinrir.materials import Air, MikiModel, PorousStack
 
 AIR = Air()
 # SHA-256 of the four original CSV files in doi:10.6084/m9.figshare.7898003.v2.
@@ -44,6 +44,61 @@ def read_sweeps(directory: Path) -> tuple[np.ndarray, dict[str, np.ndarray]]:
 
 def reflection(z: np.ndarray) -> np.ndarray:
     return (z - AIR.z0) / (z + AIR.z0)
+
+
+def fit_layer(
+    f: np.ndarray, z: np.ndarray, thickness_m: float, gap_m: float
+) -> tuple[MikiModel, str]:
+    """Select a layer using only even rows. Check Miki's open interval on the full grid."""
+    # The two verified bands have odd lengths, with both endpoints in training.
+    target = reflection(z[::2])
+    candidates = np.arange(50, 100 * f.min(), 50)
+    candidates = candidates[candidates > f.max()]
+    if len(candidates) < 2:
+        raise ValueError("insufficient candidates inside the Miki interval")
+
+    def loss(sigma: float) -> float:
+        layer = MikiModel(sigma, thickness_m)
+        stack = PorousStack((layer,), air_gap=gap_m)
+        fitted = reflection(stack.surface_impedance(f[::2], air=AIR))
+        return float(np.mean(abs(fitted - target) ** 2))
+
+    i = min(range(len(candidates)), key=lambda j: loss(float(candidates[j])))
+    edge = "lower" if i == 0 else "upper" if i == len(candidates) - 1 else "interior"
+    return MikiModel(float(candidates[i]), thickness_m), edge
+
+
+def backing_rows(f: np.ndarray, measured: dict[str, np.ndarray]) -> list[str]:
+    """Evaluate a frozen layer at the other termination on odd rows only."""
+    rows = [
+        "Miki layer transfer. Odd-row RMS complex reflection errors.",
+        "Same uses the fitting mount. Changed and Fixed share the opposite target.",
+        "",
+        "| Last Hz | Held out | Specimen | Fit gap (mm) | σ (Pa·s/m²) | Grid | Same | Changed | Fixed |",
+        "| ---: | ---: | --- | ---: | ---: | --- | ---: | ---: | ---: |",
+    ]
+    for stop in (len(f), int(np.searchsorted(f, 1500, side="right"))):
+        test = f[1:stop:2]
+        for specimen, thickness in (("1", 0.032), ("4", 0.045)):
+            rigid, spaced = measured[specimen], measured[f"{specimen} gap"]
+            for gap, source, other in ((0.0, rigid, spaced), (0.020, spaced, rigid)):
+                layer, edge = fit_layer(f[:stop], source[:stop], thickness, gap)
+                same = PorousStack((layer,), air_gap=gap)
+                changed = PorousStack((layer,), air_gap=0.020 - gap)
+                original = reflection(same.surface_impedance(test, air=AIR))
+                updated = reflection(changed.surface_impedance(test, air=AIR))
+                target = reflection(other[1:stop:2])
+                errors = (
+                    original - reflection(source[1:stop:2]),
+                    updated - target,
+                    original - target,
+                )
+                scores = " | ".join(f"{np.sqrt(np.mean(abs(e) ** 2)):.6f}" for e in errors)
+                rows.append(
+                    f"| {f[stop - 1]:.3f} | {len(test)} | {specimen} | {gap * 1000:.0f} | "
+                    f"{layer.flow_resistivity:.0f} | {edge} | {scores} |"
+                )
+    return rows
 
 
 def predict(
@@ -105,6 +160,7 @@ def report(directory: Path) -> str:
             f"{fit.validation_error:.6f} |"
         )
 
+    rows.extend(["", *backing_rows(f, measured)])
     rows.extend(
         [
             "",

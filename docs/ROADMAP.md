@@ -46,6 +46,7 @@ For a small contribution, [trace one material input or test one dimension](../CO
 - [x] [Check a complete material profile](specs/material_impedance_spec.md#check-a-profile-before-simulation) before installing a solver. List each source and distinguish unsupported model frequencies, declared limits and unknown bands ([#101](https://github.com/KasenDing/CabinRIR/issues/101)).
 - [x] [Save a fitted profile from a local CSV](specs/material_impedance_spec.md#save-a-fitted-profile-from-a-csv). Keep the measurement conditions, digest and error budget with the selected assembly ([#200](https://github.com/KasenDing/CabinRIR/issues/200)).
 - [x] [Fit a passive surface to complex impedance](specs/material_impedance_spec.md#fit-a-complex-impedance-sweep), test withheld frequencies and retain the dimensional model and its band through sampling and wave export ([#123](https://github.com/KasenDing/CabinRIR/issues/123)).
+- [x] [Predict the other backing](context/TUBE_IMPEDANCE.md#predict-a-second-mounting-with-the-same-layer) from each tube specimen. Check for a search limit before treating a fitted layer as a physical bound ([#204](https://github.com/KasenDing/CabinRIR/issues/204)).
 - [x] Compare [six public tube sweeps](context/TUBE_IMPEDANCE.md) with passive fits. Check for algebraic dependence and test both layer orders, air gaps and scattering matrix passivity ([#125](https://github.com/KasenDing/CabinRIR/issues/125)).
 
 </details>
