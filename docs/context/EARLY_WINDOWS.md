@@ -103,11 +103,11 @@ Find the first sample reaching 10% or 20% of each filtered trace's absolute peak
 | Wave 10 | 27 | 59 | 11.5 | 42.5 |
 | Wave 12 | 28 | 61 | 12 | 41.5 |
 
-As a separate geometry check, the original **unfiltered** 10% crossings against exact flight differences give a median error of 1.2 samples and a 90th percentile of 3.7. Filtering spreads a short pulse across many samples. Both pre-ringing and later peak energy can move the first crossing. The filtered errors describe waveform differences and cannot justify shifting individual microphones.
+As a separate geometry check, the 10% crossings on the released responses without additional filtering against exact flight differences give a median error of 1.2 samples and a 90th percentile of 3.7. Filtering spreads a short pulse across many samples. Both pre-ringing and later peak energy can move the first crossing. The filtered errors describe waveform differences and cannot justify shifting individual microphones.
 
 ### Energy near the direct arrival
 
-Reuse the [two windows](#timing-and-energy) at 24 kHz. Estimate one offset per sweep from all 14 unfiltered channels before selecting the visible paths. Keep fractional arrivals and account for both FIR delays where applicable. Δ is model minus measured for each path. **Closer** counts strictly smaller absolute errors than MPV at 1.21 m.
+Reuse the [two windows](#timing-and-energy) at 24 kHz. Estimate one offset per sweep from all 14 released channels before analysis filtering and selecting the visible paths. Keep fractional arrivals and account for both FIR delays where applicable. Δ is model minus measured for each path. **Closer** counts strictly smaller absolute errors than MPV at 1.21 m.
 
 | Split (ms) | Model | Measured | Predicted | Median Δ | Median absolute Δ | Closer |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: |
@@ -119,6 +119,44 @@ Reuse the [two windows](#timing-and-energy) at 24 kHz. Estimate one offset per s
 | 2.5 | Wave 12 | -2.87 | -7.37 | -4.79 | 6.22 | 53 |
 
 At a 2 ms split Wave 10 improves 50 paths but increases the median absolute error from 6.42 to 6.52 dB. Wave 12 improves 50 paths and reduces it to 6.13 dB. At 3 ms the median absolute errors are 6.89, 6.56 and 6.62 dB for MPV at 1.21 m, Wave 10 and Wave 12. The sign of a small aggregate change depends on the window. These results leave the placement, transducer response and modal spacing unresolved.
+
+## When the model blocks direct sound
+
+At the lowest placement, 22 paths lost direct visibility in the seat-only MPV. Does the extra distance of the earliest specular route predict the first measured energy on those channels? Keep the [same positions](#placement-assumptions) and set the sound speed to 343.2 m/s for both checks below.
+
+### Onset versus path length without additional filtering
+
+Run the geometry check without the wave solver after [preparing the archive](#reproduce-the-comparison).
+
+```bash
+python scripts/compare_measured_early.py --blocked-arrivals
+```
+
+1. Use the eight 0° sweeps as released at 24 kHz without additional filtering. The [dataset authors](IN_CAR_MCVAMPIRE.md) already limited the bandwidth and resampled from 48 kHz. In each channel find the first absolute sample reaching a fixed fraction of its own absolute peak. Subtract straight flight in fractional samples.
+2. Estimate one offset per seat and threshold from the median residual of microphones visible at **every** height. In seat order these counts are 9, 9, 10, 14, 10, 12, 14 and 12. Subtract this offset from every residual in the sweep. The 22 held-out paths never enter the clock estimate.
+3. For each blocked pair compare two predicted excess times, zero for straight flight and the extra travel time of the shortest valid one- or two-bounce path. Exclude and count missing routes. Every blocked pair here had a route. At 1.21 m also search third-order paths. None advanced the earliest prediction.
+
+At 10% of peak, the table gives medians in samples. Compute absolute timing errors per pair **before** taking the median. A win requires strictly smaller error than straight flight.
+
+| M1 Z (m) | Blocked | Measured excess | Specular excess | Straight error | Specular error | Specular wins |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1.27 | 2 | −1.268 | 4.255 | 1.268 | 5.523 | 0 |
+| 1.24 | 8 | −0.355 | 5.337 | 1.052 | 5.657 | 0 |
+| 1.21 | 22 | −1.211 | 9.131 | 1.277 | 9.966 | 0 |
+
+At 1.21 m the specular route improved none of the 22 paths at 5%, 10% or 20%. At 1.24 m the specular route won on two of eight paths at 5%. A negative measured excess means the threshold crossed earlier than the reference microphones predict. The sweep offset includes device response and threshold bias.
+
+### Filtered onsets on the same 22 paths
+
+The [wave comparison](#compare-the-wave-and-geometric-predictions-on-a-shared-band) also prints a table for 1.21 m. Apply the same 600–1600 Hz analysis filter to the measured, two-reflection and wave signals. Recompute the visible-only clock **separately** for each model, sweep and threshold. This removes a common delay, including model latency. Compare predicted and measured excess times on the 22 blocked paths. Straight flight again predicts zero excess.
+
+| Threshold | Straight | Two reflections | Wave 10 PPW | Wave 12 PPW |
+| ---: | ---: | ---: | ---: | ---: |
+| 5% | 1.73 | 11.92 (6) | 31.45 (5) | 29.72 (3) |
+| 10% | 15.89 | 19.41 (4) | 25.86 (5) | 28.15 (4) |
+| 20% | 2.18 | 12.01 (3) | 13.01 (2) | 11.93 (3) |
+
+Entries are median absolute errors in samples with wins over straight flight in parentheses. Filtering makes this timing proxy highly threshold dependent. Neither solver improves the median here. These paths challenge the assumed placement and obstruction model. A threshold crossing cannot establish a real line of sight, isolate diffraction or locate a specific reflector. Record the actual seat, headrest and microphone positions before fitting losses to these arrivals.
 
 ## Can the side windows be identified by timing?
 

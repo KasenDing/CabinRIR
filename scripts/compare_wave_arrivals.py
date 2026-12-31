@@ -1,4 +1,4 @@
-"""Compare intermicrophone delays and early energy on visible MPV paths."""
+"""Check MPV arrival timing and early energy, including held-out blocked onsets."""
 
 import argparse
 import os
@@ -7,6 +7,7 @@ from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
 import numpy as np
+from _blocked_arrivals import excess_samples
 from compare_measured_early import (
     LATENCY_S,
     RATE,
@@ -34,7 +35,7 @@ def analysis_band(samples: Array, rate: int) -> Array:
     elif rate != SAMPLE_RATE_HZ:
         raise ValueError("expected 16 or 24 kHz impulse weights")
     taps = firwin(721, [600, 1600], window=("kaiser", 8.6), pass_zero=False, fs=SAMPLE_RATE_HZ)
-    return fftconvolve(samples, taps[None, :], axes=-1)
+    return fftconvolve(samples, taps.reshape((1,) * (samples.ndim - 1) + (-1,)), axes=-1)
 
 
 def lags(samples: Array, seat: NDArray[np.intp], fraction: float) -> Array:
@@ -57,6 +58,42 @@ def _differences(values: Array, seat: NDArray[np.intp]) -> Array:
     return values[i[same]] - values[j[same]]
 
 
+def blocked_timing(
+    measured: Array,
+    models: dict[str, Array],
+    flight_samples: Array,
+    visible: NDArray[np.bool_],
+    blocked: NDArray[np.bool_],
+) -> list[str]:
+    """Score the lowest placement with a separate visible-only clock for each filtered sweep."""
+    if blocked.dtype != bool or blocked.shape != visible.shape or (visible & blocked).any():
+        raise ValueError("expected disjoint reference and blocked masks")
+    if not blocked.any():
+        return ["No blocked paths at the lowest placement."]
+    rows = [
+        f"Filtered onsets on {blocked.sum()} blocked paths, in samples at {SAMPLE_RATE_HZ} Hz.",
+        "Closer counts strictly smaller errors than straight flight.",
+        "",
+        "| Fraction | Model | Median absolute error | P90 | Closer |",
+        "| ---: | --- | ---: | ---: | ---: |",
+    ]
+    for fraction in (0.05, 0.10, 0.20):
+        target = excess_samples(measured, flight_samples, visible, fraction)[blocked]
+        straight = abs(target)
+        rows.append(
+            f"| {fraction:.2f} | Straight | {np.median(straight):.2f} | "
+            f"{np.percentile(straight, 90):.2f} | — |"
+        )
+        for key, samples in models.items():
+            predicted = excess_samples(samples, flight_samples, visible, fraction)[blocked]
+            error = abs(predicted - target)
+            rows.append(
+                f"| {fraction:.2f} | {key} | {np.median(error):.2f} | "
+                f"{np.percentile(error, 90):.2f} | {np.count_nonzero(error < straight)} |"
+            )
+    return rows
+
+
 def summarize(data: Experiment, waves: dict[int, Array]) -> str:
     """Use the same visibility mask for all models, grids and placements."""
     visible = np.logical_and.reduce([r.path_counts[..., 0] > 0 for _, _, r in data.runs])
@@ -64,16 +101,18 @@ def summarize(data: Experiment, waves: dict[int, Array]) -> str:
     flight = np.linalg.norm(data.sources[:, None] - data.microphones, axis=-1) / data.c0
     # Estimate the emission offset on the original full sweep, before any masking or filtering.
     arrival = measured_arrivals(data.raw, flight)[visible]
-    measured = analysis_band(data.raw[visible], SAMPLE_RATE_HZ)
+    filtered = analysis_band(data.raw, SAMPLE_RATE_HZ)
+    measured = filtered[visible]
     expected = flight[visible] + LATENCY_S
     ordered = sorted(data.runs, key=lambda r: r[0][2], reverse=True)
-    models = {"Direct": ordered[-1][2].by_order[..., 0, :][visible]}
+    models = {"Direct": ordered[-1][2].by_order[..., 0, :]}
     for shift, _, response in ordered:
-        models[f"MPV {shift[2]:.2f} m"] = response.samples[visible]
+        models[f"MPV {shift[2]:.2f} m"] = response.samples
     reference = f"MPV {ordered[-1][0][2]:.2f} m"
     for ppw, pressure in waves.items():
-        models[f"Wave {ppw}"] = pressure[visible]
-    traces = {key: analysis_band(x, RATE) for key, x in models.items()}
+        models[f"Wave {ppw}"] = pressure
+    full = {key: analysis_band(x, RATE) for key, x in models.items()}
+    traces = {key: x[visible] for key, x in full.items()}
 
     raw_error = abs(
         lags(data.raw[visible], seat, 0.1) - _differences(flight[visible] * SAMPLE_RATE_HZ, seat)
@@ -117,6 +156,16 @@ def summarize(data: Experiment, waves: dict[int, Array]) -> str:
                 f"| {split:.1f} | {key} | {np.median(target):.2f} | {np.median(level):.2f} | "
                 f"{np.median(delta):+.2f} | {np.median(abs(delta)):.2f} | {closer} |"
             )
+    rows.append("")
+    rows.extend(
+        blocked_timing(
+            filtered,
+            {k: full[k] for k in (reference, *(f"Wave {ppw}" for ppw in waves))},
+            flight * SAMPLE_RATE_HZ,
+            visible,
+            ordered[-1][2].path_counts[..., 0] == 0,
+        )
+    )
     return "\n".join(rows)
 
 
