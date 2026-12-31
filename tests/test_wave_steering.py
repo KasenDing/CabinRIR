@@ -35,6 +35,41 @@ def test_band_retains_timing_and_full_record(cli: ModuleType, rate: int) -> None
         cli.band(np.zeros((2, 2, rate // 10 + 1)), rate)
 
 
+def test_array_loss_matches_complex_projection_per_bin(cli: ModuleType) -> None:
+    rng = np.random.default_rng(237)
+    shape = (2, 3, 4, 351)
+    predicted, measured = rng.normal(size=shape) + 1j * rng.normal(size=shape)
+    errors = np.empty((3, 61))
+    for seat, k in np.ndindex(errors.shape):
+        a, m = predicted[seat, :, 70 + k], measured[seat, :, 70 + k]
+        gain = np.linalg.lstsq(a[:, None], m, rcond=None)[0]
+        errors[seat, k] = (np.linalg.norm(m - gain * a) / np.linalg.norm(m)) ** 2
+    # One common gain and delay per seat preserve the relative microphone response.
+    phase = np.exp(1j * np.arange(1, 4)[:, None, None] * np.arange(351))
+    for model in (predicted, predicted * (2 - 3j) * phase):
+        loss = cli.array_loss(model, measured)
+        assert loss.shape == (3,)
+        np.testing.assert_allclose(loss, errors.mean(axis=1), rtol=0, atol=1e-14)
+
+
+def test_array_loss_counts_both_edges_and_rejects_silent_vectors(cli: ModuleType) -> None:
+    hz = np.arange(500, 4001, 10)
+    model = np.zeros((2, 2, len(hz)), dtype=complex)
+    model[:, 0] = 1
+    # Swapping the microphones makes each affected vector orthogonal.
+    measured = np.where((hz <= 1200) | (hz >= 1800), model[:, ::-1], model)
+    measured[1, :, hz == 1200] = model[1, :, hz == 1200]
+    np.testing.assert_allclose(cli.array_loss(model, measured), [2 / 61, 1 / 61])
+    silent = model.copy()
+    silent[0, :, hz == 1800] = 0
+    for a, b in ((silent, model), (model, silent), (model, model[:1])):
+        with pytest.raises(ValueError):
+            cli.array_loss(a, b)
+    for bad in (model[0], model[:, :1], model[..., :-1]):
+        with pytest.raises(ValueError):
+            cli.array_loss(bad, bad)
+
+
 def test_reciprocity_checks_the_worst_seat_on_mic_one(cli: ModuleType) -> None:
     forward = np.array([[[300.0, 400.0, 0], [0, 0, 50]], [[0, 0, 1], [-20, 0, 0]]])
     reverse = forward[:, :1].copy()
@@ -79,6 +114,9 @@ def test_trial_and_archive_required_before_simulation(
     monkeypatch.setattr(subprocess, "run", lambda *a, **kw: pytest.fail("unexpected simulation"))
     archive = tmp_path / "invalid.zip"
     archive.write_bytes(b"synthetic")
+    with pytest.raises(SystemExit):
+        cli.main([str(archive), "--spatial"])
+    assert "--hybrid" in capsys.readouterr().err
     monkeypatch.delenv("CABINRIR_PFFDTD_TRIAL", raising=False)
     with pytest.raises(SystemExit):
         cli.main([str(archive)])
@@ -242,7 +280,9 @@ def test_hybrid_uses_full_band_and_reverses_early_paths(
     monkeypatch.setattr(
         cli,
         "steering_models",
-        lambda *args, **kwargs: dict.fromkeys(("Nearest", "Free", "Box", "MPV"), controls),
+        lambda *args, **kwargs: dict.fromkeys(
+            ("Nearest", "Free", "Box", "MPV direct", "MPV"), controls
+        ),
     )
     import _steering_yaw as yaw
 
@@ -252,7 +292,7 @@ def test_hybrid_uses_full_band_and_reverses_early_paths(
     monkeypatch.setattr(cli, "iter_responses", lambda archive: iter(()))
     monkeypatch.setattr(yaw, "ordered_sweeps", lambda records: turns)
     scores = tmp_path / "scores.csv"
-    report = cli.compare(None, tmp_path, [10], hybrid=True, yaw_csv=scores)
+    report = cli.compare(None, tmp_path, [10], hybrid=True, yaw_csv=scores, spatial=True)
     rows = scores.read_text().splitlines()
     assert len(rows) == 1 + 2 * 11 * 11
     assert rows[0].endswith("hybrid_10_at_16_khz_db,hybrid_10_at_48_khz_db")
@@ -265,6 +305,9 @@ def test_hybrid_uses_full_band_and_reverses_early_paths(
     for rate in (16, 48):
         assert f"Hybrid 10 at {rate} kHz | +3.01 | +1.94 | 2/2" in report
     assert "| 10 | Box | -4.08 |" in report
+    for name in ("Wave 10", "Hybrid 10"):
+        assert f"| {name} | 0.000000 | 2/2 | 2/2 |" in report
+    assert "| MPV direct | 0.200000 |" in report
     # A silent vector at the upper endpoint must invalidate the wideband control.
     controls[..., -1] = 0
     with pytest.raises(ValueError, match="steering vector"):

@@ -22,6 +22,7 @@ from compare_beamforming import (
 from download_mcvampire import ARCHIVE, CREDIT, verify_archive
 
 from cabinrir.calibration.mcvampire import SAMPLE_RATE_HZ, iter_responses
+from cabinrir.calibration.spatial import spatial_loss
 
 if TYPE_CHECKING:
     from _steering_overlap import Overlap
@@ -35,6 +36,38 @@ COMMON = (500 <= FREQUENCIES) & (FREQUENCIES <= 1800)
 def band(samples: Real, rate: int) -> Complex:
     """Use the common frequencies at each record's own output clock."""
     return spectrum(samples, rate)[..., COMMON]
+
+
+def array_loss(predicted: Complex, measured: Complex) -> Real:
+    """Equal weight per crossover bin, one relative field loss per forward seat."""
+    if (
+        predicted.ndim != 3
+        or predicted.shape != measured.shape
+        or predicted.shape[-1] != len(FREQUENCIES)
+    ):
+        raise ValueError("expected matching seat, microphone and full steering frequency axes")
+    overlap = (1200 <= FREQUENCIES) & (FREQUENCIES <= 1800)
+    return spatial_loss(predicted[..., overlap], measured[..., overlap])
+
+
+def _array_table(losses: dict[str, dict[int, Real]]) -> list[str]:
+    rows = [
+        "Relative array loss, 1200–1800 Hz at 10 Hz intervals. Lower is better. "
+        "Compare the 16 kHz results by seat. Clock is the largest absolute seat change at 48 kHz.",
+        "",
+        "| Model | Mean | Beats MPV | Beats Box | Clock | Loss by seat |",
+        "| --- | ---: | ---: | ---: | ---: | --- |",
+    ]
+    for name, rates in losses.items():
+        values = rates[16_000]
+        counts = [improvements(losses[key][16_000] - values) for key in ("MPV", "Box")]
+        clock = f"{abs(values - rates[48_000]).max():.3e}" if 48_000 in rates else "—"
+        seats = ", ".join(f"{value:.6f}" for value in values)
+        rows.append(
+            f"| {name} | {values.mean():.6f} | {counts[0]}/{values.size} | "
+            f"{counts[1]}/{values.size} | {clock} | {seats} |"
+        )
+    return rows
 
 
 def reciprocity(forward: Real, reverse: Real) -> float:
@@ -148,12 +181,15 @@ def compare(
     *,
     hybrid: bool = False,
     yaw_csv: Path | None = None,
+    spatial: bool = False,
 ) -> str:
     from compare_measured_early import experiment, seated_mpv
 
     from cabinrir.materials import Air
     from cabinrir.solvers.pffdtd_adapter import C0
 
+    if spatial and not hybrid:
+        raise ValueError("--spatial requires --hybrid")
     mpv = seated_mpv(Air(c0=C0))
     records = list(iter_responses(archive)) if yaw_csv is not None else None
     data = experiment(
@@ -186,6 +222,11 @@ def compare(
         "| Array step (dB) | Steering step (°) | Worst channel |",
         "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
     ]
+    losses: dict[str, dict[int, Real]] = {}
+    if spatial:
+        for key in ("Free", "Box", "MPV direct", "MPV"):
+            losses[key] = {16_000: array_loss(models[key], measured)}
+        losses["MPV"][48_000] = array_loss(spectrum(pairs[48_000][0], 48_000), measured)
     for ppw in grids:
         forward, reverse = run_grid(mpv, data, trial, ppw)
         if hybrid and (
@@ -200,6 +241,11 @@ def compare(
             samples = forward.at_rate(rate)
             back = reverse.at_rate(rate)
             errors.append(reciprocity(samples, back))
+            if spatial:
+                # Use the complete wave record before the low-pass FIR suppresses its upper edge.
+                losses.setdefault(f"Wave {ppw}", {})[rate] = array_loss(
+                    spectrum(samples, rate), measured
+                )
             if hybrid:
                 samples, error, check = cross(samples, back, pairs[rate], rate)
                 levels = " | ".join(f"{v:.4f}" for v in check[:4])
@@ -208,6 +254,8 @@ def compare(
                 )
             name = f"{method} {ppw} at {rate // 1000} kHz"
             models[name] = transform(samples, rate)
+            if spatial:
+                losses.setdefault(f"Hybrid {ppw}", {})[rate] = array_loss(models[name], measured)
             target, changes[rate] = evaluate(models[name], measured)
             scores[name] = (target, changes[rate])
         delta = changes[16_000]
@@ -238,6 +286,8 @@ def compare(
             f"| {improvements(delta)}/{delta.size} |"
         )
     lines.extend(["", *paired])
+    if spatial:
+        lines.extend(["", *_array_table(losses)])
     if yaw_csv is not None and records is not None:
         from _steering_yaw import ordered_sweeps, yaw_report
 
@@ -268,7 +318,14 @@ def main(argv: list[str] | None = None) -> None:
         metavar="FILE",
         help="also score all measured target and interferer angles and save to a new CSV",
     )
+    parser.add_argument(
+        "--spatial",
+        action="store_true",
+        help="also compare 0° microphone vectors at 1200–1800 Hz (requires --hybrid)",
+    )
     args = parser.parse_args(argv)
+    if args.spatial and not args.hybrid:
+        parser.error("--spatial requires --hybrid")
     if args.yaw_csv is not None:
         if args.yaw_csv.exists() or args.yaw_csv.is_symlink():
             parser.error("choose a new file for --yaw-csv")
@@ -286,6 +343,7 @@ def main(argv: list[str] | None = None) -> None:
                 sorted(set(args.ppw)),
                 hybrid=args.hybrid,
                 yaw_csv=args.yaw_csv,
+                spatial=args.spatial,
             )
     except (OSError, ValueError, BadZipFile, RuntimeError) as exc:
         parser.error(str(exc))

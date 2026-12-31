@@ -232,6 +232,29 @@ For each 16 kHz hybrid, subtract the named control **within each pair** before s
 
 The hybrid falls behind Box at both resolutions. Its median paired difference against geometric MPV steering changes sign between grids. Moving from 10 to 12 PPW changes one pair by 0.24 dB. The [wave-only scores](#band-limited-wave-steering) use a narrower band, so comparing their medians directly would also change the evaluation frequencies. This test uses measured transfer functions from one array. Live speech, directional devices, measured mounting and a calibrated high-frequency tail remain open.
 
+### Compare the measured array at the crossover
+
+At both grids **Hybrid comes closer than Box at only two seats**. The direct paths alone give a smaller loss at every seat. This comparison needs no interferer. Add `--spatial` to the same run to reuse its forward fields and obtain all eight seat values.
+
+```bash
+python scripts/compare_wave_steering.py --hybrid --spatial --ppw 10 12
+```
+
+For each forward mouth, compare all 14 complex pressures with the measured vector at each of 61 frequencies from 1200 to 1800 Hz inclusive, 10 Hz apart. Use the complete Wave trace before the crossover filters and the combined Hybrid trace after convolution. For predicted vector *a* and measurement *m*, the [spatial loss](../../src/cabinrir/calibration/spatial.py) is the minimum of ‖*m* − *a x*‖² / ‖*m*‖² over one complex scalar *x* per bin. An independent complex least-squares calculation gives the same seat values to six decimals. Average equally over bins, then seats. Lower is better. Count a win for a seat if loss falls by more than 10⁻¹⁰.
+
+| Model at 16 kHz | Mean loss | Beats MPV | Beats Box | Largest absolute seat change at 48 kHz |
+| --- | ---: | ---: | ---: | ---: |
+| Free | 0.552775 | 8/8 | 8/8 | — |
+| Box | 0.657541 | 6/8 | 0/8 | — |
+| MPV direct | 0.551522 | 8/8 | 8/8 | — |
+| MPV | 0.699639 | 0/8 | 2/8 | 3.021e-09 |
+| Wave 10 | 0.707612 | 4/8 | 2/8 | 6.026e-07 |
+| Hybrid 10 | 0.693393 | 4/8 | 2/8 | 3.370e-07 |
+| Wave 12 | 0.705957 | 3/8 | 2/8 | 1.434e-06 |
+| Hybrid 12 | 0.692748 | 3/8 | 2/8 | 9.441e-07 |
+
+Free and Box use analytic spectra. The MPV direct control uses the visible direct paths at 16 kHz. MPV includes both reflection orders. Moving from 10 to 12 PPW changes the first seat's Hybrid loss from 0.715606 to 0.750005, crossing MPV at 0.748937. This difference far exceeds the output clock effect. A common gain or delay cancels in each bin, so this score cannot verify absolute level or arrival time. Keep it separate from the paired broadband SIR results above.
+
 ## Hold the beam fixed while either passenger turns
 
 Run the [hybrid command](#wave-and-early-steering-through-the-crossover) with a fresh CSV path. This adds no wave excitations. Keep the terminal report with the CSV for attribution, placement, frequency band and solver diagnostics.
