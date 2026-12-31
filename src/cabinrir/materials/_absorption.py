@@ -1,4 +1,4 @@
-"""Screen a saved boundary against pointwise normal-incidence absorption intervals."""
+"""Compare pointwise normal-incidence absorption intervals with a boundary or each other."""
 
 import csv
 from decimal import Decimal, InvalidOperation
@@ -42,6 +42,35 @@ def _read(path: Path) -> tuple[list[float], NDArray[np.float64], str]:
     if not grid:
         raise ValueError(f"{path}: no absorption intervals")
     return grid, np.sqrt(intervals), sha256(raw).hexdigest()
+
+
+def common_absorption_bound(paths: list[Path]) -> tuple[list[str], float]:
+    """Find the gap between the extreme reflection magnitude intervals on each row."""
+    grid, first, digest = _read(paths[0])
+    runs = [first]
+    rows = [
+        f"Normal absorption | {len(grid)} points | Phase unknown | No fit",
+        f"Sweep 1 | {paths[0]} | SHA-256 {digest}",
+    ]
+    for i, path in enumerate(paths[1:], 2):
+        frequencies, intervals, digest = _read(path)
+        if frequencies != grid:
+            raise ValueError(f"{path}: expected the same frequencies as the first sweep")
+        if any(np.array_equal(run, intervals) for run in runs):
+            raise ValueError(f"{path}: identical absorption intervals cannot establish a repeat")
+        runs.append(intervals)
+        rows.append(f"Sweep {i} | {path} | SHA-256 {digest}")
+
+    # A common magnitude within B of every interval requires max(lo) - min(hi) <= 2B.
+    low, high = np.stack(runs).T  # each has shape (frequencies, sweeps)
+    gaps = low.max(axis=1) - high.min(axis=1)
+    k = int(np.argmax(gaps))
+    if gaps[k] <= 0:
+        rows.append("Magnitude intervals overlap at every frequency.")
+        return rows, 0.0
+    i, j = sorted((low[k].argmax() + 1, high[k].argmin() + 1))
+    rows.append(f"Pair {i}-{j} | Peak magnitude gap {float(gaps[k])} at {_hz(grid[k])} Hz")
+    return rows, float(gaps[k]) / 2
 
 
 def absorption_bounds(

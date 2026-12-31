@@ -12,7 +12,7 @@ from typing import Literal
 import numpy as np
 from numpy.typing import NDArray
 
-from ._absorption import absorption_bounds
+from ._absorption import absorption_bounds, common_absorption_bound
 from ._backing import ROUND_OFF, Layers, backing_errors, shared_gap_report
 from ._reflection import covering_radius, oblique_radius, plane_errors, reflection_errors
 from .library import Boundary, Facing, MaterialProfile, _hz, _model_kind
@@ -227,13 +227,32 @@ def _describe_peak(
 
 
 def sweep_report(
-    paths: list[Path], plane: SweepReference, budget: float | None, *, all_angles: bool
+    paths: list[Path], plane: SweepReference | None, budget: float | None, *, all_angles: bool
 ) -> str:
-    """Bound the common peak error without choosing a primary run or fitting a model."""
+    """Bound the common peak error. A missing complex reference selects absorption intervals."""
     if len(paths) < 2:
         raise ValueError("expected at least two sweeps")
     if budget is not None:
         budget = _positive("--max-reflection-error", budget)
+    # Avoid ruling out equality due to roundoff in unit-scale pressure ratios.
+    limit = float("inf") if budget is None else budget + 16 * np.finfo(float).eps
+    if plane is None:
+        if all_angles:
+            raise ValueError("--absorption cannot be combined with --all-angles")
+        rows, bound = common_absorption_bound(paths)
+    else:
+        rows, bound = _complex_sweep_bound(paths, plane, limit, all_angles)
+    rows.append(f"Common peak |ΔR| lower bound {bound}.")
+    if budget is not None:
+        if bound > limit:
+            raise ValueError("\n".join([*rows, f"No common response can meet the limit {budget}."]))
+        rows.append(f"Limit {budget} not ruled out. A common fit still needs verification.")
+    return "\n".join(rows)
+
+
+def _complex_sweep_bound(
+    paths: list[Path], plane: SweepReference, limit: float, all_angles: bool
+) -> tuple[list[str], float]:
     first = plane.read_sweep(paths[0])
     grid = first.grid
     runs = [first]
@@ -247,8 +266,6 @@ def sweep_report(
         repeat = _read_repeat(path, runs, plane)
         rows.append(f"Sweep {i} | {path} | SHA-256 {repeat.digest}")
 
-    # Avoid ruling out equality due to roundoff in unit-scale pressure ratios.
-    limit = float("inf") if budget is None else budget + 16 * np.finfo(float).eps
     bound = 0.0
     for (i, a), (j, b) in combinations(enumerate(runs, 1), 2):
         try:
@@ -285,12 +302,7 @@ def sweep_report(
                 )
         if triple:
             rows.append(triple)
-    rows.append(f"Common peak |ΔR| lower bound {bound}.")
-    if budget is not None:
-        if bound > limit:
-            raise ValueError("\n".join([*rows, f"No common response can meet the limit {budget}."]))
-        rows.append(f"Limit {budget} not ruled out. A common fit still needs verification.")
-    return "\n".join(rows)
+    return rows, bound
 
 
 def repeat_report(

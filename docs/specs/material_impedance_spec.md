@@ -501,6 +501,25 @@ Add `--all-angles` to check the runs together at each incidence cosine under [lo
 
 Omit the budget to report the bound alone. With a budget, the command flags each incompatible pair and exits with status 2 if the overall bound exceeds the limit by more than 16 times float64 machine epsilon. The full report then goes to standard error. Even if an independent prediction exists at every frequency, a single causal model still needs verification across the band.
 
+##### Compare absorption intervals before fitting
+
+If the only observations are [normal absorption intervals](#check-normal-absorption-intervals), use `--absorption` in place of `--air`. No profile is needed. Try the [headliner comparison](../context/MATERIAL_CHECKS.md#can-three-laminates-share-one-response) or the [tube repeats](../context/TUBE_IMPEDANCE.md#which-repeat-conflict-needs-phase).
+
+```sh
+python -m cabinrir compare-sweeps first.csv second.csv third.csv \
+    --absorption --max-reflection-error 0.10
+```
+
+Use the header `Hz,alpha_min,alpha_max` in each file. Supply at least two distinct interval series on the same increasing frequency grid. Use one measured value in both columns for a point estimate. Identical series are rejected, even if formatted differently. Keep independent acquisition records, since rounding can hide differences. The mode excludes complex formats, front-air correction and angular extrapolation.
+
+At each frequency, convert every absorption interval [*a*, *b*] to a reflection magnitude interval [√(1 − *b*), √(1 − *a*)]. Let *L* be the **largest lower endpoint** and *U* the **smallest upper endpoint** across files. A prediction within *B* of all complex reflections must have magnitude at least *L* − *B* and at most *U* + *B*. Therefore
+
+$$
+B \ge \frac{1}{2}\max_f\max(0,L(f)-U(f)).
+$$
+
+The report names a limiting file pair and frequency for a positive bound. Overlap or contact everywhere gives zero. A bound above the requested limit rules out a common response under these assumptions. Even a zero bound leaves the phase and the existence of a causal fit unresolved. No impedance is estimated or saved.
+
 ##### Why three runs can disagree at an oblique angle
 
 Try three normalized impedances at 1000 Hz, 12.222222222222223 and 8.91891891891892 ± 1.560406132944935*j*. At *u* = cos θ = 0.1 the three reflections form an equilateral triangle of radius 0.10 around zero. The largest pairwise half-distance over **all** angles is only 0.086818. The joint check therefore rejects a 0.09 limit even though no pair does. See the [tube comparison](../context/TUBE_IMPEDANCE.md#can-any-response-meet-the-limit).
