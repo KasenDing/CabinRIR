@@ -13,7 +13,7 @@ CORNERS = np.indices((2, 2, 2)).reshape(3, 8).T
 
 
 @dataclass
-class ModePair:
+class ModeFields:
     axes: tuple[np.ndarray, np.ndarray, np.ndarray]
     values: np.ndarray  # [x, y, z, mode], NaN on exterior and boundary nodes
 
@@ -40,12 +40,12 @@ class ModePair:
         weights = np.where(CORNERS, offsets[:, None, :], 1 - offsets[:, None, :]).prod(axis=2)
         # A missing corner invalidates the entire stencil, even when its weight is zero.
         supported = np.isfinite(cube).all(axis=(1, 2))
-        result = np.full((len(points), 2), np.nan)
+        result = np.full((len(points), self.values.shape[-1]), np.nan)
         result[supported] = np.einsum("ij,ijk->ik", weights[supported], cube[supported])
         return result
 
 
-def common_samples(pairs: list[ModePair]) -> np.ndarray:
+def common_samples(pairs: list[ModeFields]) -> np.ndarray:
     """Use the same physical cube centers of the first (coarsest) grid for all fields."""
     if not pairs:
         raise ValueError("expected mode pairs on Cartesian grids")
@@ -76,7 +76,7 @@ def overlap(x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return cross**2, np.linalg.svd(qx.T @ qy, compute_uv=False)
 
 
-def participation(pair: ModePair, grid: Any, scene: Any, points: np.ndarray) -> np.ndarray:
+def participation(pair: ModeFields, grid: Any, scene: Any, points: np.ndarray) -> np.ndarray:
     """Check the point projections against both roles of the pinned CPU interpolator."""
     values = pair.sample(points)
     if values.shape != (2, 2) or not np.isfinite(values).all():

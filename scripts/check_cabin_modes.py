@@ -7,7 +7,7 @@ from itertools import combinations
 from pathlib import Path
 
 import numpy as np
-from _mode_shapes import ModePair, common_samples, overlap, participation
+from _mode_shapes import ModeFields, common_samples, overlap, participation
 from scipy.sparse import coo_matrix, csgraph, csr_matrix
 from scipy.sparse.linalg import eigsh
 
@@ -99,7 +99,7 @@ def export(folder: Path) -> None:
         )
 
 
-def measure(path: Path, ppw: int) -> tuple[str, str, ModePair]:
+def measure(path: Path, ppw: int) -> tuple[str, str, ModeFields, np.ndarray]:
     """Use the pinned voxelizer in isolation. Ignore all material admittances."""
     from fdtd.sim_consts import SimConsts
     from voxelizer.cart_grid import CartGrid
@@ -123,35 +123,54 @@ def measure(path: Path, ppw: int) -> tuple[str, str, ModePair]:
     operator, inside = interior_operator(tuple(grid.Nxyz), scene.bn_ixyz, scene.adj_bn, scene.VV)
     volume = operator.shape[0] * grid.h**3
     freq, fields, residual = eigenmodes(operator, grid.h, sim.Ts, 12)
-    modes = ", ".join(f"{f:.2f}" for f in freq)
+    frequencies = ", ".join(f"{f:.2f}" for f in freq)
     spectrum = (
         f"| {path.stem} | {ppw} | {operator.shape[0]} | {-room.vol:.5f} | {volume:.5f} "
-        f"| {residual:.2e} | {modes} | {np.min(np.diff(freq)):.3f} |"
+        f"| {residual:.2e} | {frequencies} | {np.min(np.diff(freq)):.3f} |"
     )
 
     # Keep the original normalization, but exclude all wall nodes from interpolation.
-    data = np.full((*inside.shape, 2), np.nan)
-    data[inside] = fields[:, 6:8]
-    data.reshape(-1, 2)[scene.bn_ixyz] = np.nan
-    pair = ModePair((grid.xv, grid.yv, grid.zv), data)
+    data = np.full((*inside.shape, 3), np.nan)
+    data[inside] = fields[:, 6:9]
+    data.reshape(-1, 3)[scene.bn_ixyz] = np.nan
+    modes = ModeFields((grid.xv, grid.yv, grid.zv), data)
+    pair = ModeFields(modes.axes, data[..., :2])
     sim.save(Path.cwd())
     grid.save(Path.cwd())
     s, r = participation(pair, grid, scene, POINTS_M)
     products = s * r
     entries = [*abs(s), *abs(r), *products, products.sum(), np.linalg.norm(s), np.linalg.norm(r)]
     coupling = f"| {path.stem} | {ppw} | " + " | ".join(f"{v:.5f}" for v in entries) + " |"
-    return spectrum, coupling, pair
+    return spectrum, coupling, modes, freq[6:9]
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path, help="Path for the two JSON scenes")
-    parser.add_argument("--export", action="store_true", help="Create scenes in a new folder")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--export", action="store_true", help="Create scenes in a new folder")
+    action.add_argument(
+        "--array",
+        type=Path,
+        metavar="ZIP",
+        help="Sample modes 7–9 at measured MPV positions on the seated grid only",
+    )
     args = parser.parse_args()
     if args.export:
         export(args.folder)
         return
     folder = args.folder.resolve()
+    if args.array:
+        from _modal_array import load_layout, sampling_report
+
+        points, count, credit = load_layout(args.array)
+        results = [credit]
+        for ppw in PPWS:
+            with cpu.scratch_directory():
+                _, _, modes, hz = measure(folder / "seats.json", ppw)
+            results.append(sampling_report(ppw, modes, hz, points, count))
+        print("\n\n".join(results))
+        return
     rows = [
         "| State | PPW | Cells | Mesh (m³) | Grid (m³) | Residual | Modes (Hz) | Min gap (Hz) |",
         "| --- | ---: | ---: | ---: | ---: | ---: | --- | ---: |",
@@ -164,7 +183,8 @@ def main() -> None:
     for ppw in PPWS:
         for state in STATES:
             with cpu.scratch_directory():
-                spectrum, coupling, pairs[state, ppw] = measure(folder / f"{state}.json", ppw)
+                spectrum, coupling, modes, _ = measure(folder / f"{state}.json", ppw)
+            pairs[state, ppw] = ModeFields(modes.axes, modes.values[..., :2])
             rows.append(spectrum)
             participation_rows.append(coupling)
     common = common_samples(list(pairs.values()))
