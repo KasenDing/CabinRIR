@@ -1,6 +1,6 @@
 # Simulated steering on measured minivan responses
 
-Which simulated transfer functions help an overhead array isolate a passenger? In this test the **nearest microphone** gives the largest median improvement in signal-to-interference ratio (SIR) at **8.15 dB**. Free-space steering gives 7.77 dB. At the nominal placement the rectangular room gives 5.64 dB and the seated MPV through two reflections gives 4.90 dB. The MPV beats the box on 17 of 56 ordered seat pairs. These are frequency-domain calculations on measured impulse responses in one vehicle. The [turning test](#hold-the-beam-fixed-while-either-passenger-turns) checks what changes when the target or interferer faces another direction.
+Which simulated transfer functions help an overhead array isolate a passenger? In this test the **nearest microphone** gives the largest median improvement in signal-to-interference ratio (SIR) at **8.15 dB**. Free-space steering gives 7.77 dB. At the nominal placement the rectangular room gives 5.64 dB and the seated MPV through two reflections gives 4.90 dB. The MPV beats the box on 17 of 56 ordered seat pairs. These are frequency-domain calculations on measured impulse responses in one vehicle. The [turning test](#hold-the-beam-fixed-while-either-passenger-turns) checks what changes when the target or interferer faces another direction. [Updating the target point](#update-the-target-mouth-position) tests how much a known position helps.
 
 ## Reproduce the comparison
 
@@ -259,6 +259,38 @@ The table uses 500–4000 Hz and the 16 kHz hybrid. Median gains use all rows in
 With both turned, Hybrid improves SIR in 5249 of 5600 cases and Nearest in 5503. The lowest Hybrid result is −2.27 dB for target seat 5 at +45° against seat 4 at −30°. The largest loss against Box is 3.11 dB at seat 8 (−60°) against seat 1 (−15°). Hybrid occasionally beats Nearest once a mouth turns, but its median paired difference against Box remains negative in every group.
 
 The 6776 rows reuse **88 sweeps from one vehicle**. Each source was measured separately. The mouth reference point moves with yaw on a 70 mm radius. These results combine that motion with directional radiation and cabin reflections. They cannot isolate a source pattern, establish performance on simultaneous speech or predict word error rate.
+
+## Update the target mouth position
+
+**Knowing the position helped Free in 540 of 560 target–interferer comparisons.** Recomputing just the free-space phase gave a paired median improvement of 1.59 dB. Updating just the magnitude gave −0.01 dB. Updating the target point also helped the two-reflection MPV in 469 comparisons. Adding reflections to matched MPV direct reduced the paired median score by 2.59 dB.
+
+Use the [same verified archive and extras](#reproduce-the-comparison). The optional mode needs no wave installation.
+
+```bash
+python scripts/compare_beamforming.py --target-position
+python -m pytest tests/test_steering_yaw.py
+```
+
+Use microphone 1 at 1.21 m, sound speed 343.2 m/s and the [same 500–4000 Hz scoring rule](#evaluate-all-ordered-seat-pairs) as the fixed hybrid comparison. Keep the physical array and the translation from eight mouth centers unchanged. For each seat, order the acoustic points and measured sweeps together by [signed angle](IN_CAR_MCVAMPIRE.md#channel-order-and-coordinates). Use the recorded unit vector to move each point 70 mm from its center. Compare three omnidirectional steering calculations for the **same** measured target at angle *a* and interferer at 0°.
+
+- **Fixed** uses the target point at 0°. **Matched** uses the point at *a*. **Reversed** uses the point at −*a*, preserving the fore-aft position while reversing the lateral shift.
+- The target beam acts on both measured sources. The measured waveforms never enter the steering calculation. For the two Free controls, update only the named part of each complex pressure and keep the other part at its forward value before normalization.
+- Check all 56 forward cases for equality. Summarize the remaining 56 ordered pairs × 10 nonzero target angles. The first three columns give median ΔSIR. Take differences within each task before the median. Count differences within 10⁻¹⁰ dB as ties. Losses compare Matched with Fixed. The last column always uses **fixed** Nearest as the opponent.
+
+| Steering | Fixed | Matched | Reversed | Matched − fixed | Beats fixed | Losses | Matched − reversed | Beats reversed | Beats fixed Nearest |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Nearest | +7.99 | +8.01 | +7.83 | +0.00 | 37 | 26 | +0.00 | 91 | 37 |
+| Free | +5.84 | +7.37 | +5.50 | +1.51 | 540 | 20 | +1.69 | 559 | 189 |
+| Box | +4.47 | +5.39 | +3.88 | +1.02 | 493 | 67 | +1.35 | 535 | 66 |
+| MPV direct | +6.24 | +7.54 | +5.85 | +1.60 | 530 | 30 | +1.74 | 544 | 233 |
+| MPV through one | +4.85 | +5.86 | +4.87 | +0.99 | 480 | 80 | +1.17 | 459 | 76 |
+| MPV | +4.24 | +5.43 | +4.40 | +1.00 | 469 | 91 | +1.18 | 466 | 51 |
+| Free phase only | +5.84 | +7.23 | +5.52 | +1.59 | 543 | 17 | +1.58 | 555 | 186 |
+| Free level only | +5.84 | +5.90 | +5.67 | -0.01 | 268 | 292 | +0.05 | 326 | 35 |
+
+The nearest microphone changed at just 9 of 80 turned target positions. Free with the matched point beat fixed Nearest on 189 tasks. The two-reflection MPV beat it on 51. Although matched MPV and Box have similar overall medians, their paired difference (MPV minus Box) has a median of −0.28 dB with 214 wins for MPV. Against matched MPV direct, adding up to two reflections gave −2.59 dB with only 3 wins.
+
+These tasks reuse the same 88 measured sweeps. Each of the 80 turned target sweeps appears against seven different interferers. The angles are known and the imposed translation is approximate. The result tests position information with the existing illustrative reflections. It cannot estimate a mouth pattern, separate registration error from material error, or establish performance for a tracker, a hybrid solver or simultaneous speech.
 
 ## Data credit
 

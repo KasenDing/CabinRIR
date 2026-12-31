@@ -95,11 +95,21 @@ def test_signed_angle_order_per_seat(yaw: ModuleType) -> None:
     mics = np.zeros((14, 3))
     records = [
         MeasuredResponse(
-            "synthetic", np.full(3, i), np.zeros(3), mics, angle, np.full((14, 1), i * 1000 + angle)
+            "synthetic",
+            np.full(3, i),
+            np.array([-np.cos(np.deg2rad(angle)), -np.sin(np.deg2rad(angle)), 0]),
+            mics,
+            angle,
+            np.full((14, 1), i * 1000 + angle),
         )
         for i in range(8)
         for angle in (ANGLES if i % 2 else reversed(ANGLES))
     ]
+    from compare_measured_early import ordered_mouths
+
+    points = np.stack([r.source_m for r in ordered_mouths(records)]).reshape(8, len(ANGLES), 3)
+    expected_y = np.arange(8)[:, None] - 0.07 * np.sin(np.deg2rad(ANGLES))
+    np.testing.assert_allclose(points[:, :, 1], expected_y, rtol=0, atol=1e-14)
     raw = yaw.ordered_sweeps(records)
     np.testing.assert_array_equal(raw[:, :, 0, 0], np.arange(8)[:, None] * 1000 + ANGLES)
     with pytest.raises(ValueError, match="angles"):
@@ -132,3 +142,66 @@ def test_no_overwrite_or_output_for_unverified_archive(
     with pytest.raises(SystemExit):
         cli.main(command)
     assert "new file" in capsys.readouterr().err and dest.read_bytes() == b"keep"
+
+
+def test_target_position_changes_only_the_beam(yaw: ModuleType) -> None:
+    from compare_beamforming import evaluate
+
+    rng = np.random.default_rng(223)
+    shape = (3, len(ANGLES), 4, 5)
+    measured = rng.normal(size=shape) + 1j * rng.normal(size=shape)
+    beams = rng.normal(size=shape) + 1j * rng.normal(size=shape)
+    fixed, matched, reversed_sign = yaw.target_scores(beams, measured)
+    zero = ANGLES.index(0)
+    reference = yaw.yaw_scores(beams[:, zero], measured)[:, :, zero]
+    np.testing.assert_allclose(fixed, reference, atol=1e-12)
+    for values in (matched, reversed_sign):
+        assert values.shape == reference.shape
+        np.testing.assert_allclose(values[:, zero], fixed[:, zero], atol=1e-12)
+
+    for k, (t, i) in enumerate(permutations(range(3), 2)):
+        for j, angle in enumerate(ANGLES):
+            pair = np.stack([measured[t, j], measured[i, zero]])
+            for scores, selected in ((matched, angle), (reversed_sign, -angle)):
+                # The same target weights act on both measured sources.
+                steering = np.stack([beams[t, ANGLES.index(selected)], beams[i, zero]])
+                _, expected = evaluate(steering, pair)
+                assert scores[k, j] == pytest.approx(expected[0, 0], abs=1e-12)
+
+
+def test_invalid_target_positions_or_measurements(yaw: ModuleType) -> None:
+    good = np.ones((2, len(ANGLES), 3, 4), dtype=complex)
+    for bad in (good[:1], good[:, 0], good[:, :-1], good[:, :, :0]):
+        with pytest.raises(ValueError):
+            yaw.target_scores(bad, bad)
+    with pytest.raises(ValueError):
+        yaw.target_scores(good[..., :-1], good)
+    for value in (0, np.nan):
+        bad = good.copy()
+        bad[1, ANGLES.index(-30)] = value
+        with pytest.raises(ValueError):
+            yaw.target_scores(bad, good)
+        with pytest.raises(ValueError):
+            yaw.target_scores(good, bad)
+
+
+def test_phase_and_level_controls_preserve_each_microphone(yaw: ModuleType) -> None:
+    from compare_beamforming import free_controls
+
+    # Change only one channel of a two-microphone beam away from forward.
+    free = np.ones((2, len(ANGLES), 2, 1), dtype=complex)
+    free[:, :, 1] = 2j
+    free[1, ANGLES.index(-45), 1] = -3
+    phase, level = free_controls(free)
+    expected = free.copy()
+    expected[1, ANGLES.index(-45), 1] = -2
+    np.testing.assert_allclose(phase, expected)
+    expected[1, ANGLES.index(-45), 1] = 3j
+    np.testing.assert_allclose(level, expected)
+
+    # Identical positions give no wins, including against a fixed nearest beam.
+    flat = np.ones_like(free)
+    models = dict.fromkeys(("Nearest", "Box", "MPV direct", "MPV"), flat)
+    report = yaw.position_report(models, flat)
+    assert report.count("| +0.00 | 0 | 0 | +0.00 | 0 | 0 |") == 4
+    assert report.count("median of +0.00 dB, 0/20 better") == 2

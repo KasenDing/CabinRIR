@@ -1,4 +1,4 @@
-"""Evaluate fixed forward beams on independently turned McVAMPIRE mouths."""
+"""Evaluate fixed and position-dependent beams on independently turned McVAMPIRE mouths."""
 
 from __future__ import annotations
 
@@ -13,17 +13,10 @@ from cabinrir.calibration.mcvampire import MOUTH_ANGLES_DEG, MeasuredResponse
 
 def ordered_sweeps(records: list[MeasuredResponse]) -> Real:
     """Keep archive seat order and index each seat by the same signed angles."""
-    from compare_measured_early import mouth_groups
+    from compare_measured_early import ordered_mouths
 
-    groups = mouth_groups(records)
-    mics = groups[0][0].microphones_m
-    sweeps = []
-    for group in groups:
-        if any(not np.array_equal(r.microphones_m, mics) for r in group):
-            raise ValueError("microphone positions changed across mouth sweeps")
-        by_angle = {r.mouth_angle_deg: r.rirs for r in group}
-        sweeps.append(np.stack([by_angle[a] for a in MOUTH_ANGLES_DEG]))
-    return np.stack(sweeps)
+    raw = np.stack([r.rirs for r in ordered_mouths(records)])
+    return raw.reshape(-1, len(MOUTH_ANGLES_DEG), *raw.shape[1:])
 
 
 def yaw_scores(steering: Complex, measured: Complex) -> Real:
@@ -108,3 +101,55 @@ def yaw_report(models: dict[str, Complex], measured: Complex, path: Path) -> str
                         ]
                     )
     return report
+
+
+def target_scores(steering: Complex, measured: Complex) -> tuple[Real, Real, Real]:
+    """Keep the interferer forward. Return fixed, matched and reversed [pair, target yaw]."""
+    if steering.shape != measured.shape or measured.ndim != 4:
+        raise ValueError("expected matching [seat, yaw, microphone, frequency] arrays")
+    zero = MOUTH_ANGLES_DEG.index(0)
+    fixed = yaw_scores(steering[:, zero], measured)[:, :, zero]
+    # A target's beam applies to both measured powers. Only the beam index changes.
+    reverse = [MOUTH_ANGLES_DEG.index(-a) for a in MOUTH_ANGLES_DEG]
+    weights = unit_weights(steering.reshape(-1, *steering.shape[2:])).reshape(steering.shape)
+    target, other = np.where(~np.eye(len(steering), dtype=bool))
+
+    def scores(w: Complex) -> Real:
+        signal = gains_db(w, measured)
+        interference = gains_db(w[:, None], measured[None, :, zero, None])
+        return signal[target] - interference[target, other]
+
+    return fixed, scores(weights), scores(weights[:, reverse])
+
+
+def position_report(models: dict[str, Complex], measured: Complex) -> str:
+    """Compare known positions with fixed forward beams and a wrong-sign control."""
+    zero = MOUTH_ANGLES_DEG.index(0)
+    turned = np.asarray(MOUTH_ANGLES_DEG) != 0
+    scores = {name: target_scores(beam, measured) for name, beam in models.items()}
+    nearest = scores["Nearest"][0][:, turned]
+    lines = [
+        "Target turns with the interferer facing forward. All scores in dB.",
+        "",
+        "| Steering | Fixed | Matched | Reversed | Matched − fixed | Beats fixed | Losses "
+        "| Matched − reversed | Beats reversed | Beats fixed Nearest |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for name, (fixed, matched, wrong) in scores.items():
+        if any(np.max(abs(x[:, zero] - fixed[:, zero])) > 1e-10 for x in (matched, wrong)):
+            raise ValueError("forward scores changed when updating target position")
+        f, m, w = fixed[:, turned], matched[:, turned], wrong[:, turned]
+        lines.append(
+            f"| {name} | {np.median(f):+.2f} | {np.median(m):+.2f} | {np.median(w):+.2f} "
+            f"| {np.median(m - f):+.2f} | {improvements(m - f)} | {improvements(f - m)} "
+            f"| {np.median(m - w):+.2f} | {improvements(m - w)} | {improvements(m - nearest)} |"
+        )
+
+    lines.append("")
+    for control in ("Box", "MPV direct"):
+        diff = scores["MPV"][1][:, turned] - scores[control][1][:, turned]
+        lines.append(
+            f"Matched MPV minus matched {control} has a median of {np.median(diff):+.2f} dB, "
+            f"{improvements(diff)}/{diff.size} better."
+        )
+    return "\n".join(lines)

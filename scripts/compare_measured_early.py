@@ -168,6 +168,19 @@ def mouth_groups(responses: Iterable[MeasuredResponse]) -> list[list[MeasuredRes
     return groups
 
 
+def ordered_mouths(responses: Iterable[MeasuredResponse]) -> list[MeasuredResponse]:
+    """Align acoustic points and waveforms by seat, then by signed mouth angle."""
+    groups = mouth_groups(responses)
+    mics = groups[0][0].microphones_m
+    ordered = []
+    for group in groups:
+        if any(not np.array_equal(r.microphones_m, mics) for r in group):
+            raise ValueError("microphone positions changed across mouth sweeps")
+        by_angle = {r.mouth_angle_deg: r for r in group}
+        ordered.extend(by_angle[a] for a in MOUTH_ANGLES_DEG)
+    return ordered
+
+
 def clearance(responses: Iterable[MeasuredResponse]) -> str:
     """Check all alternate mouth positions and the same array before voxelization."""
     groups = mouth_groups(responses)
@@ -242,9 +255,14 @@ def experiment(
     *,
     drops_m: tuple[float, ...] = DROPS_M,
     mpv: SeatedMPV | None = None,
+    all_angles: bool = False,
 ) -> Experiment:
     """Use the dataset's seat order and one shared translation for each trial."""
-    mouths = [r for r in responses if r.mouth_angle_deg == 0]
+    mouths = (
+        ordered_mouths(responses)
+        if all_angles
+        else [r for r in responses if r.mouth_angle_deg == 0]
+    )
     if mpv is None:
         mpv = seated_mpv()
     spec, shell = mpv.spec, mpv.shell
