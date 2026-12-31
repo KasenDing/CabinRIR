@@ -1,7 +1,7 @@
 """Load complete, traceable material profiles without importing CAD libraries."""
 
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -154,6 +154,28 @@ class MaterialSpec:
         """Only a porous body with known internal waves can propagate along the face."""
         return self._continuous_layers() is not None
 
+    def _reaction_layers(self, extended_reaction: bool) -> tuple[PorousStack, Facing | None] | None:
+        if type(extended_reaction) is not bool:
+            raise ValueError("extended_reaction must be a boolean")
+        if not extended_reaction:
+            return None
+        layers = self._continuous_layers()
+        if layers is None:
+            raise ValueError(
+                "extended reaction requires a porous layer or stack with a rigid termination"
+            )
+        return layers
+
+    def diffuse_absorption(
+        self, f_hz: ArrayLike, *, air: Air = Air(), extended_reaction: bool = False
+    ) -> NDArray[np.float64]:
+        """Fraction of diffuse incident energy absorbed before any scattering split."""
+        layers = self._reaction_layers(extended_reaction)
+        if layers is None:
+            return self.model.diffuse_absorption(f_hz, air=air)
+        body, facing = layers
+        return body._extended_diffuse(f_hz, air, facing)
+
     def specular_gain(
         self,
         f_hz: ArrayLike,
@@ -163,14 +185,8 @@ class MaterialSpec:
         extended_reaction: bool = False,
     ) -> NDArray[np.complex128]:
         """Complex pressure gain after scattering, with optional propagation along the layers."""
-        if type(extended_reaction) is not bool:
-            raise ValueError("extended_reaction must be a boolean")
-        if extended_reaction:
-            layers = self._continuous_layers()
-            if layers is None:
-                raise ValueError(
-                    "extended reaction requires a porous layer or stack with a rigid termination"
-                )
+        layers = self._reaction_layers(extended_reaction)
+        if layers is not None:
             body, facing = layers
             reflection = body._reflection(f_hz, incidence_cosine, air, facing)
         else:
@@ -262,19 +278,46 @@ class MaterialProfile:
                     f"[{_hz(low)}, {_hz(high)}] Hz"
                 )
 
+    def _extended_tags(self, tags: Sequence[str]) -> tuple[str, ...]:
+        """Check the same continuous-layer selection for area estimates and early paths."""
+        if isinstance(tags, (str, bytes)) or not isinstance(tags, Sequence):
+            raise ValueError("extended_reaction_tags must be a sequence of surface tags")
+        if not tags:
+            return ()
+        selected = self.exposed_tags(tags)
+        if len(selected) != len(tags):
+            raise ValueError("duplicate surface in extended_reaction_tags")
+        for tag in selected:
+            if not self.surfaces[tag].supports_extended_reaction:
+                raise ValueError(
+                    f"{tag}: extended reaction requires a porous layer or stack with a rigid termination"
+                )
+        return tuple(selected)
+
     def absorption_areas(
-        self, area_by_tag_m2: Mapping[str, float], frequencies_hz: ArrayLike, *, air: Air = Air()
+        self,
+        area_by_tag_m2: Mapping[str, float],
+        frequencies_hz: ArrayLike,
+        *,
+        air: Air = Air(),
+        extended_reaction_tags: Sequence[str] = (),
     ) -> dict[str, NDArray[np.float64]]:
-        """Equivalent absorption area in m² per exposed tag under diffuse incidence."""
+        """Equivalent absorption area in m², using local reaction unless a tag is selected."""
         if not isinstance(area_by_tag_m2, Mapping):
             raise ValueError("area_by_tag_m2 must map exposed tags to positive areas")
         grid = _frequency_grid(frequencies_hz)
+        selected = self._extended_tags(extended_reaction_tags)
+        for tag in selected:
+            if tag not in area_by_tag_m2:
+                raise ValueError(f"{tag}: extended reaction requires an exposed surface area")
         contributions = {}
         for tag in self.exposed_tags(area_by_tag_m2):
             area = _positive(f"{tag} area in m²", area_by_tag_m2[tag])
             self.check_source_bands(tag, grid, include_scattering=False)
             try:
-                alpha = self.surfaces[tag].model.diffuse_absorption(grid, air=air)
+                alpha = self.surfaces[tag].diffuse_absorption(
+                    grid, air=air, extended_reaction=tag in selected
+                )
             except ValueError as exc:
                 raise ValueError(f"{tag}: {exc}") from exc
             if not np.all((0 <= alpha) & (alpha <= 1)):

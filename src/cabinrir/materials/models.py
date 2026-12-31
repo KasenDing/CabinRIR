@@ -65,12 +65,14 @@ class Air(_PositiveParameters):
 
 
 @cache
-def _diffuse_rule() -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+def _diffuse_rule(
+    order: int = 64, panels: int = 1
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     # Integrate 2u (1 - |R|²) du, u = cos(theta). Use u = t² to resolve
     # the narrow grazing-angle peak of a nearly rigid boundary.
-    nodes, weights = np.polynomial.legendre.leggauss(64)
-    t = (nodes + 1) / 2
-    return t**2, 2 * weights * t**3
+    nodes, weights = np.polynomial.legendre.leggauss(order)
+    t = ((nodes + 1) / 2 + np.arange(panels)[:, None]) / panels
+    return (t**2).ravel(), (2 * weights * t**3 / panels).ravel()
 
 
 def _frequencies(f_hz: ArrayLike) -> NDArray[np.float64]:
@@ -317,13 +319,48 @@ class PorousStack(_Boundary):
         if not isinstance(air, Air):
             raise ValueError("air must be an Air instance")
         z0 = _positive("air.z0", air.z0)
-        f = _frequencies(f_hz)
+        z = self._projected_impedance(_frequencies(f_hz), air, cosine, facing)
+        return (z - z0) / (z + z0)
+
+    def _projected_impedance(
+        self, f: NDArray[np.float64], air: Air, cosine: float, facing: "_Facing | None"
+    ) -> NDArray[np.complex128]:
         z = _passive(self._normal_impedance(f, air, cosine))
         if facing is not None:
             # The sheet and stack share normal velocity. Project their sum only once.
             z = _passive(z + facing._sheet_impedance(f))
-        z = z * cosine
-        return (z - z0) / (z + z0)
+        return z * cosine
+
+    def _extended_diffuse(
+        self, f_hz: ArrayLike, air: Air, facing: "_Facing | None"
+    ) -> NDArray[np.float64]:
+        """Refine the angular integral independently at each requested frequency."""
+        if not isinstance(air, Air):
+            raise ValueError("air must be an Air instance")
+        z0 = _positive("air.z0", air.z0)
+        f = _frequencies(f_hz)
+        result = np.full_like(f, np.inf)
+        pending = np.arange(f.size)
+        stable = np.zeros(f.size, dtype=bool)
+        # Two coarse rules can miss the same narrow sheet or cavity resonance.
+        # Require two consecutive refinements to agree at each frequency.
+        for panels in (1, 2, 4, 8, 16, 32, 64):
+            grid = f[pending]
+            estimate = np.zeros_like(grid)
+            cosines, weights = _diffuse_rule(order=32, panels=panels)
+            for cosine, weight in zip(cosines, weights, strict=True):
+                z = self._projected_impedance(grid, air, cosine, facing) / z0
+                # Evaluate 1 - |R|² without subtracting nearly equal numbers.
+                absorbed = 4 * z.real
+                estimate += weight * (absorbed / (absorbed + np.abs(z - 1) ** 2))
+            close = np.abs(estimate - result[pending]) <= 1e-8
+            settled = stable[pending] & close
+            stable[pending] = close
+            result[pending] = estimate
+            pending = pending[~settled]
+            if not pending.size:
+                return result
+        raise ValueError(f"extended diffuse absorption did not converge at {f[pending[0]]} Hz")
 
     def _normal_impedance(
         self, f: NDArray[np.float64], air: Air, cosine: float

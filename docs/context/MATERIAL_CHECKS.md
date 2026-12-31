@@ -634,6 +634,19 @@ Both rows for each gap are **predictions**. Read the experimental points in Figu
 
 The controlled gap helps locate a dip. It does not fix the peak or the facing response. The authors associate a lower experimental peak frequency with partial disruption of the adhesive film during forming. Transferring this board to a passenger car still requires its installed mounting, a verified frequency band and a complex pressure reference. Keep the [illustrative headliner](../specs/material_impedance_spec.md#what-the-example-establishes) separate.
 
+## Diffuse absorption of automotive pads
+
+[A. Zent and J. T. Long (2007), *Automotive Sound Absorbing Material Survey Results*](https://doi.org/10.4271/2007-01-2186), [pp. 2–4, Tables 2–4](https://cdn.mediavalet.com/usva/roush/gXhR2rI1N0ymWfnqk3XGPQ/LJN0CPlegkmoZFIxErm0sQ/Original/AutomotiveSoundAbsorbing.pdf#page=4), report Alpha Cabin averages for selected pads from a survey of 128. Among the individually tabulated samples, keep those without scrim or film, with specific airflow resistance σh in the nominal CARE+ range of 200–4000 Pa·s/m and with every ideal third octave inside the strict Miki range σ/100 < *f* < σ. Multiply mks rayls/mm by 1000 to obtain σ in Pa·s/m². A3 and C17 have σh of 276.8 and 945 Pa·s/m respectively.
+
+Run `python scripts/check_material_evidence.py` with the `materials` extra. Model each pad as one Miki layer on a rigid wall with default air and no rear gap. This simplifies the dual-layer shoddy in C17. Average the [diffuse absorption](../specs/material_impedance_spec.md#diffuse-absorption-area) at 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000 and 10000 Hz with equal weights.
+
+| Pad | σ (Pa·s/m²) | Depth (m) | Chamber mean | Local mean | Extended mean |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A3 | 34600 | 0.008 | 0.482 | 0.3205 | 0.4211 |
+| C17 | 35000 | 0.027 | 0.897 | 0.7526 | 0.7792 |
+
+Allowing propagation along the layer brings both means closer to the chamber averages. Both remain low even in a [sensitivity check on input rounding and frequency](https://github.com/KasenDing/CabinRIR/issues/4#issuecomment-8263624598). The chamber procedure includes a size correction and finite edges can diffract sound. These two pads come from opposite performance tails. Their means cannot establish sampling weights, reflection phase or installed behavior.
+
 ## Two commercial automotive trims
 
 [Zhengqing Liu, RMIT PhD thesis (2018)](https://doi.org/10.25439/rmt.27599475) identifies A1 and B1 as commercial vehicle interior treatments in §6.2.2. [Table 6.1, p. 95](https://ndownloader.figshare.com/files/50766393#page=119) combines measured depths with the five parameters fitted to tube absorption in §3.3. Keep each row together. B1 already includes the double scrim.
@@ -652,6 +665,7 @@ For the thickness check, freeze the A1 fit from Table 3.2 and put two 11.50 mm l
 | A1 normal | 0.1210 | 0.3093 | 0.6113 | 0.8309 | 0.9075 | 0.9295 |
 | B1 normal | 0.0992 | 0.2711 | 0.6058 | 0.8856 | 0.9667 | 0.9693 |
 | A1 diffuse | 0.1886 | 0.4108 | 0.6823 | 0.8496 | 0.9109 | 0.9406 |
+| A1 diffuse, extended | 0.1974 | 0.4274 | 0.6998 | 0.8583 | 0.9146 | 0.9413 |
 
 | Center (Hz) | Double A1 α | Δα at center | Sampled min Δα | Sampled max Δα |
 | ---: | ---: | ---: | ---: | ---: |
@@ -664,7 +678,7 @@ For the thickness check, freeze the A1 fit from Table 3.2 and put two 11.50 mm l
 
 - **Tube fit.** At 1 and 2 kHz, the measured curves in Fig. 3.5a,c read roughly 0.29 and 0.57 for A1, 0.28 and 0.54 for B1. Allow about 0.02 for reading the plot. The B1 prediction runs about 0.07 high at 2 kHz. These data informed the fit and cannot verify its reflection phase.
 - **Does the fit transfer to two layers?** Compare the red triangles in [Fig. 3.8a and b, p. 46](https://ndownloader.figshare.com/files/50766393#page=70). Liu combined two A1 specimens for the second tube measurement. At 1 kHz absorption rises from about 0.28 to 0.50, agreeing in direction with the prediction. At 3150 Hz it rises from about 0.81 to 0.95 and at 4 kHz from 0.90 to 0.97. Even allowing ±0.02 per plot reading, both changes remain positive. The model predicts a decrease at every sampled frequency in both bands. Actual compression and contact between the specimens are unresolved. This check cannot identify the cause of the discrepancy or establish complex reflection phase.
-- **Separate chamber check.** A 1 m × 1 m specimen from the same batch lay on the floor of a 2.588 m³ Alpha Cabin (§§3.2.2–3.2.3). The A1 random-incidence results in Fig. 3.8a read about 0.36, 0.80 and 0.96 at 1, 2 and 3.15 kHz. The diffuse estimate falls about 0.12 short at 2 kHz. The finite sample, chamber field and third-octave averaging differ from the angle integral at each center. The apparent value near 1.06 at 5 kHz cannot be used as a passive plane-wave coefficient.
+- **Separate chamber check.** A 1 m × 1 m specimen from the same batch lay on the floor of a 2.588 m³ Alpha Cabin (§§3.2.2–3.2.3). The A1 random-incidence results in Fig. 3.8a read about 0.36, 0.80 and 0.96 at 1, 2 and 3.15 kHz. Extended reaction moves the prediction closer at 2 kHz (0.6823 to 0.6998) and farther away at 1 kHz (0.4108 to 0.4274). The finite sample, chamber field and third-octave averaging differ from the angle integral at each center. The apparent value near 1.06 at 5 kHz cannot be used as a passive plane-wave coefficient.
 - **Mounting.** The later one-third-scale cabin experiments (§§6.2 and 7.2) attach treatments to a flexible 1.2 mm aluminium panel. They do not establish installed roof or floor impedance, an air gap or any scattering coefficient for our cabins. Neither specimen changes the default inputs.
 
 ## Layer order in automotive absorbers
