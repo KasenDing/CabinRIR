@@ -681,6 +681,31 @@ Here $Z$ is the dimensional surface impedance, $R=(Z-Z_0)/(Z+Z_0)$ is the pressu
 
 Try `--response dashboard_trim` on the same grid. The [dashboard measurement](../context/MATERIAL_CHECKS.md#dashboard-transmission-and-reflection) illustrates why a transmission loss curve alone cannot calibrate this result.
 
+#### Check normal absorption intervals
+
+**Use absorption to rule out a model when phase is missing.** For example, compare the saved C4 carpet to the [direct mounting in Figure 7e](../context/MATERIAL_CHECKS.md#compressed-carpets-with-and-without-a-rear-cavity). These intervals allow ±0.02 for reading the plot. The example uses illustrative air. Install the `materials` extra and run from the repository root.
+
+```sh
+data=$(mktemp -d)
+cat > "$data/carpet.csv" <<'CSV'
+Hz,alpha_min,alpha_max
+1500,0.26,0.30
+2000,0.46,0.50
+3000,0.69,0.73
+4000,0.84,0.88
+CSV
+python -m cabinrir check-materials configs/materials/trim_comparison.json \
+    --response carpet --compare-absorption "$data/carpet.csv" --air 1.204 343 --fixed-layers 1
+```
+
+Keep the header exactly as shown. It prevents accidental use of this file in the headerless impedance reader. Supply at least one **point frequency** in Hz, strictly increasing, and two finite fractions with 0 ≤ *a* ≤ *b* ≤ 1. Repeat a value in both columns for an exact reading. Use normal-incidence measurements on the same exposed face and mounting. Exclude octave averages, diffuse-field measurements and transmission losses. The report includes the file SHA-256 and checks the model and backing bands before scattering.
+
+For absorption in [*a*, *b*], the pressure reflection magnitude lies in [√(1 − *b*), √(1 − *a*)]. The distance of the predicted magnitude to that interval is the smallest complex reflection error over all possible measured phases. Take the largest such distance across frequencies. At 4 kHz C4 predicts 0.46586 against an upper magnitude of 0.4, so even the most favorable phase leaves an error of at least 0.06586.
+
+With `--fixed-layers N`, also check [any passive rear load](#can-changing-the-backing-explain-the-sweep). For a disk of possible front reflections with center *C* and radius *r*, the allowed magnitudes range from max(0, |*C*| − *r*) to |*C*| + *r*. Report the gap between the two intervals, treating gaps up to 10⁻¹² as zero. A different load may be needed at each frequency.
+
+Add `--max-reflection-error 0.05` to reject the **saved model** in this example, even though the free backing gives a zero lower bound. A bound above the limit by more than 16 times float64 machine epsilon sends the report to standard error and exits with status 2. Otherwise the limit remains possible. [One tube repeat](../context/TUBE_IMPEDANCE.md#what-can-absorption-alone-rule-out) shows why a complex measurement can still reject the model. Only complex sweeps support phase corrections and angular checks. The command never fits or exports impedance from absorption.
+
 #### Compare a profile with a local sweep
 
 To test an existing model **without fitting**, use the `materials` extra. Supply one UTF-8 CSV row per measured point, with no header or blank rows. Columns are frequency in Hz, resistance and reactance in Pa·s/m. For example, save these three synthetic resistor readings as `sweep.csv`.
@@ -711,6 +736,8 @@ By default the command reports differences without a pass criterion. The [tube c
 ##### Check a saved model against a reflection limit
 
 Choose the limit before inspecting the sweep. Add `--max-reflection-error B` to the comparison above to require a peak $|\Delta R| \le B$ at normal incidence. Use a finite positive number. The limit applies to the complete saved model before scattering, even when the report also analyzes a facing or an alternative backing.
+
+**Supply `--air RHO0 C0` whenever using a limit**, including for dimensional impedance. For scripts that previously relied on the default, add `--air 1.204 343` to reproduce that assumption. Inspecting dimensional data without a limit still uses those defaults when omitted. Use the full density and speed printed in the report to replay a decision near the threshold.
 
 Add `--all-angles` to check the peak over $0 < \cos\theta \le 1$ at every measured frequency. Both predictions use [local reaction](#check-a-fit-at-oblique-incidence) with the normal impedance at the specimen face. The three error rows remain at normal incidence. The extra line reports the angular peak, frequency and incidence cosine. Omit the limit to inspect this peak without rejecting the model.
 

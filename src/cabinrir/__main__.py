@@ -368,6 +368,40 @@ def _check_scattering(args: argparse.Namespace) -> None:
     print(scattering_report(profile, args.tag, args.csv, args.max_specular_error))
 
 
+def _check_response_options(args: argparse.Namespace) -> None:
+    """Keep phase-dependent operations exclusive to complex measurements."""
+    comparing = args.compare_impedance is not None or args.compare_absorption is not None
+    if args.response is None and (comparing or args.air is not None):
+        raise ValueError(
+            "--compare-impedance, --compare-absorption and --air require --response TAG"
+        )
+    if not comparing:
+        for flag, value in (
+            ("--fixed-layers", args.fixed_layers),
+            ("--max-reflection-error", args.max_reflection_error),
+        ):
+            if value is not None:
+                raise ValueError(
+                    f"{flag} requires --response TAG and --compare-impedance or --compare-absorption"
+                )
+        if args.response is not None and args.frequencies is None:
+            raise ValueError(
+                "--response requires --frequencies, --compare-impedance or --compare-absorption"
+            )
+    if args.all_angles and args.compare_impedance is None:
+        raise ValueError("--all-angles requires --response TAG and --compare-impedance CSV")
+    if args.compare_impedance is None or args.air is None:
+        for flag, used in (
+            (f"--{args.sweep_format}", args.sweep_format),
+            ("--front-air-m", args.front_air_m),
+            ("--plane-tolerance-m", args.plane_tolerance_m is not None),
+        ):
+            if used:
+                raise ValueError(f"{flag} requires --compare-impedance CSV and --air RHO0 C0")
+    if args.air is None and args.max_reflection_error is not None:
+        raise ValueError("--max-reflection-error requires --air RHO0 C0")
+
+
 def _check_materials(args: argparse.Namespace) -> None:
     """Check the complete library or inspect the response of a single surface."""
     try:
@@ -381,27 +415,8 @@ def _check_materials(args: argparse.Namespace) -> None:
         ) from exc
 
     profile = load_material_profile(args.path)
-    if args.response is None or args.compare_impedance is None:
-        for flag, used in (
-            ("--fixed-layers", args.fixed_layers is not None),
-            ("--all-angles", args.all_angles),
-            ("--plane-tolerance-m", args.plane_tolerance_m is not None),
-            ("--max-reflection-error", args.max_reflection_error is not None),
-        ):
-            if used:
-                raise ValueError(f"{flag} requires --response TAG and --compare-impedance CSV")
-    if args.compare_impedance is None or args.air is None:
-        if args.sweep_format:
-            raise ValueError(
-                f"--{args.sweep_format} requires --compare-impedance CSV and --air RHO0 C0"
-            )
-        if args.front_air_m:
-            raise ValueError("--front-air-m requires --compare-impedance CSV and --air RHO0 C0")
-        if args.plane_tolerance_m is not None:
-            raise ValueError("--plane-tolerance-m requires --air RHO0 C0")
+    _check_response_options(args)
     if args.response is not None:
-        if args.frequencies is None and args.compare_impedance is None:
-            raise ValueError("--response requires --frequencies or --compare-impedance")
         air = Air() if args.air is None else Air(rho0=args.air[0], c0=args.air[1])
         print(
             response_report(
@@ -410,6 +425,7 @@ def _check_materials(args: argparse.Namespace) -> None:
                 SweepReference(air, args.sweep_format, args.front_air_m),
                 args.frequencies,
                 args.compare_impedance,
+                absorption=args.compare_absorption,
                 fixed_layers=args.fixed_layers,
                 all_angles=args.all_angles,
                 plane_tolerance_m=args.plane_tolerance_m,
@@ -417,8 +433,6 @@ def _check_materials(args: argparse.Namespace) -> None:
             )
         )
         return
-    if args.compare_impedance is not None or args.air is not None:
-        raise ValueError("--compare-impedance and --air require --response TAG")
     requested = octave_centers(args.ray_rate) if args.ray_rate else args.frequencies
     grid = [] if requested is None else _frequency_grid(requested).tolist()
     problems = []
@@ -608,8 +622,8 @@ def main() -> None:
         "--max-reflection-error",
         type=float,
         metavar="B",
-        help="With --compare-impedance, fail if the saved model's peak absolute complex "
-        "reflection error exceeds B before scattering",
+        help="Require --air and reject the saved model if peak complex reflection error "
+        "exceeds B. Absorption alone tests only a lower bound.",
     )
     materials.add_argument(
         "--all-angles",
@@ -628,7 +642,7 @@ def main() -> None:
         "--fixed-layers",
         type=int,
         metavar="N",
-        help="With --compare-impedance, bound reflection errors for any passive load "
+        help="With either comparison, bound reflection errors for any passive load "
         "behind the first N stack layers, counting internal air layers and sheets",
     )
     check_grid.add_argument(
@@ -636,6 +650,13 @@ def main() -> None:
         type=Path,
         metavar="CSV",
         help="Compare --response with rows of Hz, resistance and reactance (default Pa·s/m)",
+    )
+    check_grid.add_argument(
+        "--compare-absorption",
+        type=Path,
+        metavar="CSV",
+        help="Bound --response errors from normal absorption intervals. "
+        "Requires the header Hz,alpha_min,alpha_max. No phase or fitting.",
     )
     for grid in (check_grid, sample_grid):
         grid.add_argument(
