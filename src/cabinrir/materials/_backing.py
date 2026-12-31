@@ -3,9 +3,9 @@
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from .models import Air, LimpSheet, PorousLayer, _frequencies
+from .models import Air, AirLayer, LimpSheet, PorousLayer, StackLayer, _frequencies
 
-Layers = tuple[PorousLayer | LimpSheet, ...]
+Layers = tuple[StackLayer, ...]
 ROUND_OFF = 1e-12
 
 
@@ -15,9 +15,9 @@ def reflection_disk(
     """Map passive rear loads to a disk of front pressure reflections at each frequency."""
     if not layers or not isinstance(layers[0], PorousLayer):
         raise ValueError("expected a porous first layer")
-    # A mass at the load plane adds pure reactance. The passive half-plane
-    # is unchanged by this translation, even for a very heavy sheet.
-    if isinstance(layers[-1], LimpSheet):
+    # At the free load a sheet shifts reactance and air rotates reflection.
+    # Both leave the set of passive loads unchanged at each frequency.
+    while isinstance(layers[-1], (LimpSheet, AirLayer)):
         layers = layers[:-1]
     f = _frequencies(f_hz)
     # The rows convert (p, Z0 u) at the exposed face to reflected and incident
@@ -30,6 +30,11 @@ def reflection_disk(
                 matrix[:, 0, 0] = matrix[:, 1, 1] = 1
                 matrix[:, 0, 1] = 2j * np.pi * f * (layer.surface_mass / air.z0)
                 matrix[:, 1, 0] = 0
+            elif isinstance(layer, AirLayer):
+                c, upper, lower = layer._transfer(f, air, 1.0)
+                matrix[:, 0, 0] = matrix[:, 1, 1] = c
+                matrix[:, 0, 1] = upper
+                matrix[:, 1, 0] = lower
             else:
                 zc, k = layer._waves(f, air)
                 z = zc / air.z0

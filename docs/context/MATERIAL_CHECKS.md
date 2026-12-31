@@ -393,6 +393,39 @@ K. Jagatheesan (2026), [*Development of Hemp/PLA based sustainable headliner for
 
 The ASTM E1050 / ISO 10534-2 tube results for HL1, HL2 and HL3 at 1 kHz were 0.30, 0.23 and 0.40 respectively. At 2 kHz they were 0.40, 0.70 and 0.80. These measurements describe different specimens from the single panel above. The study does not establish the installed roof gap, complex impedance or scattering. Its fabric air permeability measured under pressure cannot directly supply the static flow resistivity of the assembly. The example therefore remains illustrative.
 
+### Can an internal air space move to the wall?
+
+**At 4 kHz, moving 20 mm of air behind the second absorber changes predicted absorption by only 0.0052 but changes reflection phase by 17.4°.** Keep the order when a measured construction places an air space inside the lining.
+
+T. Maeda, T. Yamashita and M. Nakamura (1990), [*Development of Honeycomb Noise Control Materials for Automobiles*, p. 45, Figs. 14–16](https://global.honda/jp/technical-review/PDF/002/002_39.pdf#page=7), show a paper core between two porous layers, with a permeable face and damping foam against the metal roof. Fig. 15 compares core depths of 10, 20 and 30 mm. Those are internal dimensions. The absorption curves give no reflection phase.
+
+Use only the three depths in this **synthetic** control. Reuse the [8 mm felt and 15 mm foam](../specs/material_impedance_spec.md#ordered-porous-layers-and-rear-air-gap), default air, normal incidence and rigid termination. Compare felt → air → foam with felt → foam → air at the same total depth. The [air model](../specs/material_impedance_spec.md#place-air-between-layers) ignores the cell walls, face, damping foam and panel motion. These calculations cannot validate the Honda assembly.
+
+```python
+import numpy as np
+from cabinrir.materials import AirLayer, JCAModel, MikiModel, PorousStack
+
+face = MikiModel(16000, 0.008)
+pad = JCAModel(0.96, 9000, 1.1, 100e-6, 200e-6, 0.015)
+for d in (0.010, 0.020, 0.030):
+    inside = PorousStack((face, AirLayer(d), pad))
+    behind = PorousStack((face, pad), air_gap=d)
+    for f in (1000, 4000):
+        a, b = (m.plane_wave_reflection([f], incidence_cosine=1)[0] for m in (inside, behind))
+        print(d, f, 1 - abs(a) ** 2, 1 - abs(b) ** 2, abs(a - b), np.angle(a / b, deg=True))
+```
+
+| Air (m) | Hz | α inside | α behind | Absolute complex R difference | Phase inside minus behind (°) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.010 | 1000 | 0.4771 | 0.5395 | 0.0446 | −0.16 |
+| 0.010 | 4000 | 0.8038 | 0.8112 | 0.2068 | +27.23 |
+| 0.020 | 1000 | 0.5886 | 0.7093 | 0.1026 | −0.83 |
+| 0.020 | 4000 | 0.6940 | 0.6888 | 0.1680 | +17.39 |
+| 0.030 | 1000 | 0.6798 | 0.8343 | 0.1592 | −1.30 |
+| 0.030 | 4000 | 0.8672 | 0.7436 | 0.1420 | +0.41 |
+
+For the 20 mm case, change only the headliner model and its source in the [occupied hatchback comparison](../specs/early_reflections.md#compare-local-and-extended-reaction). Keep scattering at 0.1 and include direct sound through third-order reflections. Compare the complex pressure spectra of the two layer orders over all eight channels from 1700 to 3800 Hz. Divide the norm of the difference by the norm with the air inside. The result is **13.333%** using local reaction and **6.461%** with `--extended-reaction headliner` on both profiles. Both sample rates give these values to the precision shown. The second case assumes continuous layers. Check for partitions before choosing either model.
+
 ### Can one layer represent a two-layer PET headliner?
 
 **Matching total thickness and static flow resistance changes the predicted reflection.** At 4 kHz the two-layer calculation gives normal absorption 0.468. A single layer with both totals preserved gives 0.547. Reversing the original layers gives 0.587.
