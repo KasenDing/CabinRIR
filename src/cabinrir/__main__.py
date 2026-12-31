@@ -446,9 +446,10 @@ def main() -> None:
     fit.add_argument(
         "--repeat",
         type=Path,
+        action="append",
         metavar="CSV",
-        help="Check the same reflection budget on a second run at the same frequencies, "
-        "air, reference plane and mounting. Fit only the first CSV.",
+        help="Check another run at the same frequencies, air, reference plane and mounting. "
+        "Repeat for each run. Only the primary CSV is fitted. All repeats must pass.",
     )
     fit.add_argument("--source-id", required=True, help="Unused source ID in the new profile")
     fit.add_argument("--kind", required=True, choices=("measurement", "literature", "illustrative"))

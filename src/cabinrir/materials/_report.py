@@ -93,38 +93,52 @@ def _read_csv(path: Path, plane: SweepReference) -> tuple[list[float], NDArray[n
 
 
 def repeat_report(
-    path: Path,
+    paths: list[Path],
     grid: list[float],
     first: NDArray[np.complex128],
     model: PassiveImpedance,
     plane: SweepReference,
     budget: float,
 ) -> str:
-    """Check the frozen fit against every row of a second run at the same mounting."""
-    frequencies, repeat, digest = plane.read(path)
-    if frequencies != grid:
-        raise ValueError(f"{path}: the repeat must use the same frequencies as the first sweep")
-    if np.array_equal(first, repeat):
-        raise ValueError(f"{path}: identical impedance values cannot establish a repeat")
+    """Check every repeat against the same frozen model and primary sweep."""
+    seen = [first]
+    reports = []
 
     def reflection(z: NDArray[np.complex128]) -> NDArray[np.complex128]:
         return (z - plane.air.z0) / (z + plane.air.z0)
 
     try:
         with np.errstate(over="raise", divide="raise", invalid="raise"):
-            reference = reflection(repeat)
-            errors = np.abs(reflection(model.surface_impedance(grid)) - reference)
-            spread = np.abs(reflection(first) - reference)
+            predicted = reflection(model.surface_impedance(grid))
+            primary = reflection(first)
     except ArithmeticError as exc:
-        raise ValueError(f"{path}: repeat comparison failed ({exc})") from exc
-    if not np.isfinite(errors).all() or not np.isfinite(spread).all():
-        raise ValueError(f"{path}: nonfinite repeat comparison")
-    i, j = int(np.argmax(errors)), int(np.argmax(spread))
-    peak = f"{float(errors[i])} at {_hz(grid[i])} Hz"
-    between = f"Between sweeps peak |ΔR| {float(spread[j])} at {_hz(grid[j])} Hz."
-    if errors[i] > budget:
-        raise ValueError(f"{path}: repeat reflection error {peak} exceeds {budget:g}. {between}")
-    return f"Repeat CSV SHA-256 {digest}. Repeat model peak |ΔR| {peak}. {between}"
+        raise ValueError(f"primary reflection calculation failed ({exc})") from exc
+
+    for path in paths:
+        frequencies, repeat, digest = plane.read(path)
+        if frequencies != grid:
+            raise ValueError(f"{path}: the repeat must use the same frequencies as the first sweep")
+        if any(np.array_equal(previous, repeat) for previous in seen):
+            raise ValueError(f"{path}: identical impedance values cannot establish a repeat")
+        seen.append(repeat)
+        try:
+            with np.errstate(over="raise", divide="raise", invalid="raise"):
+                reference = reflection(repeat)
+                errors = np.abs(predicted - reference)
+                spread = np.abs(primary - reference)
+        except ArithmeticError as exc:
+            raise ValueError(f"{path}: repeat comparison failed ({exc})") from exc
+        if not np.isfinite(errors).all() or not np.isfinite(spread).all():
+            raise ValueError(f"{path}: nonfinite repeat comparison")
+        i, j = int(np.argmax(errors)), int(np.argmax(spread))
+        peak = f"{float(errors[i])} at {_hz(grid[i])} Hz"
+        between = f"Between sweeps peak |ΔR| {float(spread[j])} at {_hz(grid[j])} Hz."
+        if errors[i] > budget:
+            raise ValueError(
+                f"{path}: repeat reflection error {peak} exceeds {budget:g}. {between}"
+            )
+        reports.append(f"Repeat CSV SHA-256 {digest}. Repeat model peak |ΔR| {peak}. {between}")
+    return "\n".join(reports)
 
 
 def _errors(
