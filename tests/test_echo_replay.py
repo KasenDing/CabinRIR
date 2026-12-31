@@ -531,3 +531,29 @@ def test_cli_reuses_priors_for_both_pilots(
     report = capsys.readouterr().out
     assert "Adaptation for 250 ms\n\nshort replay" in report
     assert "Adaptation for 1000 ms\n\nlong replay" in report
+
+
+def test_beam_replay_pairs_before_pooling(cli: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
+    import compare_beam_echo as beam
+
+    # Eight selected microphones per speaker. MPV has the higher median,
+    # though five of the eight matched changes are losses.
+    plant = np.ones((28, 1))
+    box = [0, 0, 0, 3, 3, 3, 10, 10]
+    mpv = [9, 9, 9, 2, 2, 2, 9, 9]
+    taps = {"Uniform": np.zeros_like(plant), "Free": np.zeros_like(plant)}
+    for name, levels in (("Box", box), ("MPV", mpv)):
+        gains = np.array((levels + [0] * 6) * 2)
+        taps[name] = 1 - 10 ** (-gains[:, None] / 20)
+    freeze = Mock(return_value=taps)
+    monkeypatch.setattr(cli, "freeze", freeze)
+    speech = {key: np.array([i + 1.0]) for i, key in enumerate(cli.LIBRITTS)}
+    nearest = np.eye(14)[:8]
+    steering = np.vstack([nearest, nearest, nearest, nearest[::-1]])
+    weights = np.broadcast_to(steering[..., None], (32, 14, 351))
+    report = beam.replay_table(plant, {}, speech, weights)
+    assert freeze.call_count == 3
+    for call, key in zip(freeze.call_args_list, cli.LIBRITTS_PILOTS, strict=True):
+        assert call.args[2] is speech[key] and call.kwargs == {"pilot_ms": 1000}
+    assert report.count(" | -1.000 | 6/10 | -1.0000 to +9.0000 |") == 24
+    assert "| 1 → 4 | Mics |" in report and "| 3 → 5 | MPV |" in report

@@ -334,6 +334,7 @@ The [experimental hybrid](specs/crossover.md#render-an-experimental-hybrid-array
 - [x] [Hold two test recordings fixed](context/ECHO_REPLAY.md#hold-the-test-utterances-fixed) across three adaptation pilots and check when individual paths switch rank against Box ([#165](https://github.com/KasenDing/CabinRIR/issues/165)).
 - [x] Test [hybrid echo priors against Box and MPV](context/ECHO_REPLAY.md#compare-hybrid-priors-on-a-shared-clock) on 28 measured replay paths at two resolutions and in both speech splits ([#159](https://github.com/KasenDing/CabinRIR/issues/159)).
 - [x] [Compare two and three reflections](context/ECHO_REPLAY.md#compare-hybrid-reflection-orders) on the same wave field. Check the four paths identified at 10 PPW again at 12 PPW with both pilot durations and all 28 paths retained ([#348](https://github.com/KasenDing/CabinRIR/issues/348)).
+- [x] [Score cancellation after steering](context/ECHO_REPLAY.md#does-cancellation-improve-after-steering) toward eight passenger seats. Compare echo priors on the same beams, speakers and six speech splits ([#426](https://github.com/KasenDing/CabinRIR/issues/426)).
 
 </details>
 
