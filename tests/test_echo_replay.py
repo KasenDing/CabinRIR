@@ -545,7 +545,10 @@ def test_beam_replay_pairs_before_pooling(cli: ModuleType, monkeypatch: pytest.M
     for name, levels in (("Box", box), ("MPV", mpv)):
         gains = np.array((levels + [0] * 6) * 2)
         taps[name] = 1 - 10 ** (-gains[:, None] / 20)
-    freeze = Mock(return_value=taps)
+    # A third pilot wins by 2 dB everywhere. The pooled median is +2 dB,
+    # while taking the median of the split medians would give -1 dB.
+    third = {**taps, "MPV": 1 - (1 - taps["Box"]) * 10 ** (-2 / 20)}
+    freeze = Mock(side_effect=[taps, taps, third])
     monkeypatch.setattr(cli, "freeze", freeze)
     speech = {key: np.array([i + 1.0]) for i, key in enumerate(cli.LIBRITTS)}
     nearest = np.eye(14)[:8]
@@ -555,5 +558,6 @@ def test_beam_replay_pairs_before_pooling(cli: ModuleType, monkeypatch: pytest.M
     assert freeze.call_count == 3
     for call, key in zip(freeze.call_args_list, cli.LIBRITTS_PILOTS, strict=True):
         assert call.args[2] is speech[key] and call.kwargs == {"pilot_ms": 1000}
-    assert report.count(" | -1.000 | 6/10 | -1.0000 to +9.0000 |") == 24
+    assert report.count(" | -1.000 | 6/10 | -1.0000 to +9.0000 |") == 16
+    assert report.count(" | +2.000 | 56/40 | -1.0000 to +9.0000 |") == 4
     assert "| 1 → 4 | Mics |" in report and "| 3 → 5 | MPV |" in report

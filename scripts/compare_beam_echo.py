@@ -123,12 +123,15 @@ def replay_table(
     rows = [
         "Single-talk replay at 16 kHz. Adapt for 1 s, freeze, then test from rest.",
         "Median ERLE at 500–4000 Hz (dB), by tap prior. Pair MPV minus Box before summarizing.",
-        "Mics covers 28 paths. Each steering method covers two speakers × eight seats.",
+        "Each split covers 28 paths or two speakers × eight seats per steering method.",
+        "All pools the individual scores over six splits in one vehicle.",
         "",
         "| Pilot → test | Output | Uniform | Free | Box | MPV | Paired Δ | Wins/losses | Δ range |",
         "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
     ]
     shape = (2, 14, -1)
+    labels = ("Mics", *BEAMS)
+    splits = []
     for i, pilot in enumerate(LIBRITTS_PILOTS, 1):
         frozen = freeze(plant, priors, speech[pilot], pilot_ms=1000)
         for j, test in enumerate(LIBRITTS_TESTS, 4):
@@ -138,8 +141,13 @@ def replay_table(
                     speech[test], plant.reshape(shape), taps.reshape(shape), weights
                 )
                 runs[name] = (mics, *np.split(outputs, len(BEAMS), axis=1))
-            for index, label in enumerate(("Mics", *BEAMS)):
+            splits.append(runs)
+            for index, label in enumerate(labels):
                 rows.append(_row(f"{i} → {j}", label, {k: v[index] for k, v in runs.items()}))
+    # Preserve each speaker and output until after the paired differences.
+    for index, label in enumerate(labels):
+        pooled = {k: np.stack([run[k][index] for run in splits]) for k in splits[0]}
+        rows.append(_row("All", label, pooled))
     return "\n".join(rows)
 
 

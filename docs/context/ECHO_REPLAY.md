@@ -251,7 +251,7 @@ ERLE = 10 log₁₀ (Σ |wᴴ E|² / Σ |wᴴ D|²) dB
 
 The single-microphone control uses the same frames and band. This changes the scoring band from the full-waveform experiment above. For S1–S8, Nearest selects M1, M4, M6, M13, M8, M10, M14 and M12 respectively. Each score agrees with the selected microphone. [Offline tests](../../tests/test_beam_echo.py) cover phase, the last sample, cancellation losses and late echoes.
 
-Within each output, speaker and split, subtract Box ERLE from MPV ERLE. Count changes beyond ±10⁻¹⁰ dB as wins or losses. The last column gives the range of the **six split medians**. Two speakers and eight seats give 16 comparisons per split for each steering method.
+Within each output, speaker and split, subtract Box ERLE from MPV ERLE. Count changes beyond ±10⁻¹⁰ dB as wins or losses. Read the wins, losses and median change from the `All` rows, which pool individual differences before rounding. The last column below gives the range of the **six split medians**. Two speakers and eight seats give 16 comparisons per split for each steering method.
 
 | Fixed output | Wins | Losses | Median change (dB) | Split medians (dB) |
 | --- | ---: | ---: | ---: | ---: |
