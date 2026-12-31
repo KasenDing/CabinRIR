@@ -306,6 +306,20 @@ T. K. John (2008), [*Design & Analysis of Acoustically Improved Vehicle Floor Ca
 
 At 1 kHz the normal-incidence tube curves read roughly 0.10 for the production mat and 0.35 for the prototype. These are visual estimates from Figure 8.5. The separate in-car noise tests cannot establish installed surface impedance. The example uses 30 mm of polyurethane alone, with no facing or resistance layer. Neither mat supports treating that construction as a verified automotive floor.
 
+### Where does the heavy layer go?
+
+John's [Chapter 3, Figure 3.1 and Eqs. 3.4–3.6, pp. 52–54](https://ndownloader.figshare.com/files/50729844#page=72) describes a production floor with **6.5 mm of tufting and substrate, a 1.7 kg/m² barrier, then 34 mm of PU decoupler**. Use the barrier alone for the internal sheet mass. Equation 3.3 includes the tufting and half the decoupler in a separate mechanical oscillator. Chapter 4, p. 67 lists a different 5 kg/m² barrier. Keep these cases separate.
+
+Run `python scripts/check_material_evidence.py`. The [stack example](../specs/material_impedance_spec.md#put-a-barrier-behind-the-exposed-layer) uses the Chapter 3 dimensions and barrier mass only. Assume a Miki face with σ = 16,000 Pa·s/m² and the illustrative floor's five JCA parameters for the PU. Use default air, a rigid wall, normal incidence and an impervious, tension-free barrier. Compare the same layers with the sheet omitted, placed on the exposed side, or placed between the two fluids. Phase is the argument of the pressure reflection coefficient at the face.
+
+| Barrier position | α at 500 Hz | α at 1 kHz | Phase at 1 kHz | α at 2 kHz | Phase at 2 kHz |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Omitted | 0.38739 | 0.74393 | −82.48° | 0.99652 | +163.04° |
+| Exposed | 0.02530 | 0.00423 | +4.58° | 0.00133 | +2.21° |
+| Internal | 0.05418 | 0.05567 | −11.61° | 0.11094 | −28.90° |
+
+At 2 kHz the same mass in the two positions gives a phase difference of about 31°. The [in-car floor and roof study](#check-the-mounting-before-transferring-impedance) also reports buried airtight backings but supplies no matching mass for this calculation. These predictions test layer order. The cited dimensions alone cannot establish reflection phase, foam frame motion or installed absorption.
+
 ## Compressed carpets with and without a rear cavity
 
 Deborah Lupescu, Mathieu Robert and Said Elkoun (2025), [*Development of Acoustic Insulating Carpets from Milkweed Fibers Using Air-Laid Spike Process*](https://doi.org/10.3390/fib13010004), *Fibers* 13(1), 4, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We read approximate values from Figures 7 and 9 and computed the predictions below. The specimens are automotive carpet prototypes.

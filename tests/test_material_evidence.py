@@ -140,6 +140,13 @@ def test_stack_predictions() -> None:
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
 
 
+def test_position_of_the_floor_barrier() -> None:
+    table = SCRIPT["floor_barrier_comparison"]()
+    assert "| None | 1000 | 0.74393 | -82.48 |" in table
+    assert "| Exposed | 1000 | 0.00423 | +4.58 |" in table
+    assert "| Internal | 1000 | 0.05567 | -11.61 |" in table
+
+
 def test_carpet_predictions_and_resistivity_sensitivity() -> None:
     table = SCRIPT["carpet_comparison"]()
     assert "C3 | 0.000 | 0.2251 | 0.3403 | 0.5607 | 0.7358 | 0.00282" in table

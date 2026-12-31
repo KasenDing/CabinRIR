@@ -17,6 +17,7 @@ from .models import (
     JCALModel,
     JCAModel,
     LimpMembrane,
+    LimpSheet,
     MikiModel,
     PassiveImpedance,
     PermeableFacing,
@@ -52,7 +53,8 @@ def _model_kind(model: Boundary) -> str:
         _model_kind(model.backing)
     elif isinstance(model, PorousStack):
         for layer in model.layers:
-            _model_kind(layer)
+            if type(layer) is not LimpSheet:
+                _model_kind(layer)
     return kind
 
 
@@ -271,7 +273,12 @@ def _model_dict(model: Boundary) -> dict[str, Any]:
     if isinstance(model, Facing):
         values["backing"] = _model_dict(model.backing)
     elif isinstance(model, PorousStack):
-        values["layers"] = [_model_dict(layer) for layer in model.layers]
+        values["layers"] = [
+            {"type": "limp_sheet", **asdict(layer)}
+            if isinstance(layer, LimpSheet)
+            else _model_dict(layer)
+            for layer in model.layers
+        ]
     elif isinstance(model, PassiveImpedance):
         values["branches"] = [list(row) for row in model.branches]
         values["frequency_range_hz"] = list(model.frequency_range_hz)
@@ -284,23 +291,33 @@ def _object(value: object, name: str) -> dict[str, Any]:
     return value
 
 
-def _read_model(data: object, *, role: Literal["layer", "backing"] | None = None) -> Boundary:
+def _read_layer(data: object) -> PorousLayer | LimpSheet:
+    # A mass sheet has no termination and cannot stand alone as a boundary.
+    fields = _object(data, "layer").copy()
+    kind = fields.pop("type", None)
+    if kind == "limp_sheet":
+        return LimpSheet(**fields)
+    cls = _MODELS.get(kind) if isinstance(kind, str) else None
+    if cls is None or not issubclass(cls, PorousLayer):
+        raise ValueError("stack layers must be miki, jca, jcal or limp_sheet")
+    return cls(**fields)
+
+
+def _read_model(data: object, *, backing: bool = False) -> Boundary:
     values = _object(data, "model").copy()
     kind = values.pop("type", None)
     if not isinstance(kind, str) or kind not in _MODELS:
         raise ValueError(f"unknown model type {kind!r}")
     cls = _MODELS[kind]
-    if role == "layer" and not issubclass(cls, PorousLayer):
-        raise ValueError("stack layers must be miki, jca or jcal")
-    if role == "backing" and not issubclass(cls, PorousBacking):
+    if backing and not issubclass(cls, PorousBacking):
         raise ValueError("facing backing must be miki, jca, jcal or porous_stack")
     if issubclass(cls, Facing):
-        values["backing"] = _read_model(values.get("backing"), role="backing")
+        values["backing"] = _read_model(values.get("backing"), backing=True)
     elif cls is PorousStack:
         layers = values.get("layers")
         if not isinstance(layers, list):
             raise ValueError("layers must be a JSON array")
-        values["layers"] = tuple(_read_model(item, role="layer") for item in layers)
+        values["layers"] = tuple(_read_layer(item) for item in layers)
     return cls(**values)
 
 
