@@ -1159,7 +1159,7 @@ For CPU simulation pass `frequencies_hz=octave_centers(sample_rate_hz)` from `ca
 
 ## 5. In-situ calibration
 
-The [roof experiment](../context/HEADLINER_FIT.md) fits one effective Miki thickness to four measured seats. It reserves the other four for evaluation. The grid minimum reaches the upper bound, and the visible direct component alone scores better on every held-out seat. The [arrival check](../context/HEADLINER_FIT.md#check-roof-arrivals-before-fitting) compares relative delays across mouth angles. Peak matches were also common with mismatched angles. The installed roof construction and placement remain unknown.
+The [roof experiment](../context/HEADLINER_FIT.md) fits one effective Miki thickness to four measured seats. It reserves the other four for evaluation. The grid minimum reaches the upper bound. [Omitting paths that hit the headliner](../context/HEADLINER_FIT.md#does-adding-roof-paths-improve-the-array-prediction) lowers mean loss at all three placements. Visible direct sound alone scores best on every held-out seat. The [arrival check](../context/HEADLINER_FIT.md#check-roof-arrivals-before-fitting) compares relative delays across mouth angles. Peak matches were also common with mismatched angles. The installed roof construction and placement remain unknown.
 
 For each seat and frequency let *a* and *m* be the simulated and measured complex pressure vectors across the same ordered microphones. The [spatial loss](../../src/cabinrir/calibration/spatial.py) averages the following error over frequencies.
 
