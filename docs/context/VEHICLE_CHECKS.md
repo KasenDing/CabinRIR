@@ -59,9 +59,45 @@ For each undeformed part, take the minimum and maximum lateral coordinates in me
 
 Differences use the unrounded FE projections as reference. The printed digits help reproduce the calculation. Vehicle tolerances and the effect of covers, loading and adjustment are unknown. A projected gap alone cannot establish an unobstructed acoustic path. Changing seat spacing alone to match the FE midpoints would increase the synthetic gap to about 0.620 m.
 
+#### Does matching width also match volume?
+
+No. The sedan boxes are narrower than the foam, yet each already occupies **6.94% more volume**. Matching the foam widths raises that difference to about **50%**. Keep the preset for baseline comparisons. The [wider pair](#which-direct-paths-cross-a-wider-headrest) tests the effect on paths.
+
+The [same command](#reproduce-the-comparison) compares each box (0.12 m deep, 0.20 m high) with the net solid volume of the corresponding undeformed foam. The support bars, posts and any cover are outside this comparison.
+
+| Front solid (m³) | Sedan box | Camry v5a foam | Absolute difference | Relative difference |
+| --- | ---: | ---: | ---: | ---: |
+| Left preset | 0.00432 | 0.00403955 | 0.000280453 | +6.94% |
+| Left at foam width | 0.00606987 | 0.00403955 | 0.00203032 | +50.26% |
+| Right preset | 0.00432 | 0.00403955 | 0.000280455 | +6.94% |
+| Right at foam width | 0.00607015 | 0.00403955 | 0.0020306 | +50.27% |
+
+Each part contains 2,584 eight-node bricks and 272 wedges with repeated final pairs of nodes. Cancel shared faces with opposite winding. Each remaining edge occurs once in each direction across 1,596 quadrilaterals and 24 triangles. This keeps the channel through the foam open.
+
+For each triangle multiply its signed XY area by its mean height above a common horizontal plane. Sum these contributions, averaging the two diagonal splits of each quadrilateral. Half the sum of the absolute differences between splits bounds the change from choosing either diagonal independently on every face. This gives ±3.258 × 10⁻⁶ m³ per part (about 0.081%). Vehicle tolerances and deformation remain unknown.
+
+For an independent check, integrate each trilinear brick including the repeated node slots. Sum the Jacobian determinants at all eight combinations of ±1/√3 on the reference cube [−1, 1]³, with unit weights. All 22,848 samples per part were positive. The totals (left 0.00403954736 m³, right 0.00403954525 m³) agreed with the surface calculation to within 10⁻¹⁶ m³ before rounding.
+
+With the geometry extra, check the change in **synthetic** air volume at fixed seat centers and the [2000 Hz geometry target](#which-direct-paths-cross-a-wider-headrest). Widening the front pair displaces an extra `0.12 × 0.20 × (0.2529111 + 0.2529228 − 2 × 0.18) = 0.0035000136` m³. CAD gives the same decrease with seats alone (2.750359 → 2.746859 m³) and with the configured driver and rear passenger (2.664504 → 2.661004 m³). The Camry's enclosed air volume remains unknown.
+
+```python
+from dataclasses import replace
+
+from cabinrir.geometry import load_cabin_spec
+from cabinrir.geometry.interior import build_cabin
+
+sedan = replace(load_cabin_spec("configs/vehicles/sedan.json"), target_transition_hz=2000)
+widths = (0.2529111, 0.2529228, *sedan.interior.headrest_widths[2:])
+wide = replace(sedan, interior=replace(sedan.interior, headrest_width=widths))
+for occupied in (False, True):
+    for case in (sedan, wide):
+        cabin = build_cabin(case, seats=True, occupants=occupied, seed=19, c0=343)
+        print(cabin.report.volume_m3)
+```
+
 #### Check the Camry axes and scale
 
-The archive gives lengths in mm. Before translation, map coordinates to the [cabin axes](../adr/0002-cabin-coordinate-frame.md) with (−*X*, −*Y*, *Z*) / 1000. This is a 180° rotation around the vertical axis with determinant +1 before scaling. Translation cancels in all four quantities above.
+The archive gives lengths in mm. Before translation, map coordinates to the [cabin axes](../adr/0002-cabin-coordinate-frame.md) with (−*X*, −*Y*, *Z*) / 1000. This is a 180° rotation around the vertical axis with determinant +1 before scaling. Translation cancels in the headrest dimensions and volumes above.
 
 To check the signs independently, match `*DATABASE_HISTORY_NODE_ID` labels to `*NODE` in `set-camry-detailed-v5a.key`.
 
