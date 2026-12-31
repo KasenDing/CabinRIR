@@ -7,7 +7,7 @@ import json
 import os
 import subprocess
 from collections.abc import Iterable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, ClassVar, Literal
@@ -20,7 +20,7 @@ from . import _pffdtd_cpu as cpu
 from . import _wave_signal as wave
 from ._arrays import xyz_rows
 from ._pffdtd_cpu import BAND, C0, DURATION, ERROR_LIMIT, FMAX, grid_folder
-from .pffdtd_boundary import fit_profile
+from .pffdtd_boundary import BoundaryFit, fit_profile
 
 if TYPE_CHECKING:
     from ..geometry import CabinSpec
@@ -107,12 +107,14 @@ class WaveBandResponse:
 
     Native traces include the resampler lookahead. Both clocks keep physical
     [source, receiver, sample] order. Energy fractions use excitation order.
+    Boundary fits are the normalized DEF branches sent to the native solver.
     """
 
     native_samples: NDArray[np.float64]
     native_time_step_s: float
     direction: Literal["forward", "reciprocal"]
     energy_fraction: NDArray[np.float64]
+    boundary_fits: dict[str, BoundaryFit] = field(default_factory=dict, repr=False)
     latency_s: ClassVar[float] = wave.LATENCY_S
     passband_hz: ClassVar[tuple[int, int]] = wave.PASSBAND_HZ
 
@@ -127,7 +129,7 @@ class WaveBandResponse:
 
 def _write_materials(
     root: Path, profile: MaterialProfile, tags: Iterable[str], clocks: list[tuple[int, bool]]
-) -> dict[str, tuple[str, float]]:
+) -> dict[Path, dict[str, BoundaryFit]]:
     """Fit the exposed surfaces on each requested clock before writing any files."""
     tags = tuple(tags)
     air = Air(c0=C0)
@@ -145,7 +147,6 @@ def _write_materials(
 
     root.mkdir()
     checksums = {}
-    errors = {}
     for folder, fits in grids.items():
         folder.mkdir()
         for tag, fit in fits.items():
@@ -154,12 +155,10 @@ def _write_materials(
             checksums[path.relative_to(root).as_posix()] = hashlib.sha256(
                 path.read_bytes()
             ).hexdigest()
-        worst = max(fits, key=lambda tag: fits[tag].max_error)
-        errors[folder.name] = worst, fits[worst].max_error
     # Write last so the reader cannot treat a partial export as complete.
     manifest = {"profile": profile.to_dict(), "air": asdict(air), "sha256": checksums}
     (root / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    return errors
+    return grids
 
 
 def _read_response(
@@ -224,7 +223,7 @@ def simulate_burst(
     calling environment. Auto excites the smaller endpoint set, sources on
     ties. Output uses the native grid clock and includes the drive waveform.
     """
-    return _simulate(
+    response, _ = _simulate(
         shell,
         spec=spec,
         profile=profile,
@@ -237,6 +236,7 @@ def simulate_burst(
         fcc=fcc,
         wave_band=False,
     )
+    return response
 
 
 def simulate_wave_band(
@@ -258,7 +258,7 @@ def simulate_wave_band(
     This is a finite scalar response, without absolute pressure calibration.
     Points and execution direction follow simulate_burst.
     """
-    native = _simulate(
+    native, fits = _simulate(
         shell,
         spec=spec,
         profile=profile,
@@ -272,7 +272,7 @@ def simulate_wave_band(
         wave_band=True,
     )
     return WaveBandResponse(
-        native.samples, native.time_step_s, native.direction, native.energy_fraction
+        native.samples, native.time_step_s, native.direction, native.energy_fraction, fits
     )
 
 
@@ -289,7 +289,7 @@ def _simulate(
     ppw: int,
     fcc: bool,
     wave_band: bool,
-) -> BurstResponse:
+) -> tuple[BurstResponse, dict[str, BoundaryFit]]:
     from .pffdtd_scene import export_scene
 
     required = required_clearance_m(ppw, fcc=fcc)
@@ -332,7 +332,7 @@ def _simulate(
                 f"insufficient wall clearance for {grid} at {ppw} PPW, "
                 f"each gap must exceed {required} m\n" + "\n".join(failures)
             )
-        _write_materials(root / "fits", profile, shell.tags, [(ppw, fcc)])
+        grids = _write_materials(root / "fits", profile, shell.tags, [(ppw, fcc)])
         # Keep upstream progress output out of the caller's terminal, retaining failures.
         with (root / "engine.log").open("w+b") as log:
             try:
@@ -350,6 +350,7 @@ def _simulate(
                 raise RuntimeError(
                     f"PFFDTD worker failed (exit {exc.returncode})\n{detail}"
                 ) from exc
-        return _read_response(
+        response = _read_response(
             root / "response.npz", sources, receivers, ppw, fcc, reciprocal, duration
         )
+        return response, grids[grid_folder(root / "fits", ppw, fcc)]

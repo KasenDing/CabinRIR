@@ -1,20 +1,26 @@
 """Clock, channel order and pressure diagnostics without an external solver."""
 
+import json
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
 pytest.importorskip("h5py")
 pytest.importorskip("scipy")
+import h5py
 import numpy as np
 
 from cabinrir.geometry import load_cabin_spec, resolve_transducers
-from cabinrir.materials import load_material_profile
+from cabinrir.materials import Air, load_material_profile
 from cabinrir.rendering import EarlyBandResponse, hybrid_rir_tensor, render_microphones
 from cabinrir.rendering import hybrid_tensor as hybrid
+from cabinrir.solvers import pffdtd_adapter
 from cabinrir.solvers.crossover import crossover_filters
+from cabinrir.solvers.pffdtd_boundary import BoundaryFit
 from cabinrir.solvers.rir_tensor import load_hdf5, save_hdf5
 
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
@@ -104,6 +110,7 @@ def test_clock_order_and_replay(
             passband_hz=(400, 1800),
             native_time_step_s=2.88e-5,
             energy_fraction=np.zeros(2 if reverse else 3),
+            boundary_fits={},
             at_rate=lambda r: pressure if r == rate else None,
         )
 
@@ -146,6 +153,75 @@ def test_clock_order_and_replay(
         np.testing.assert_allclose(actual[m], truth, atol=1e-12)
 
 
+def test_saved_boundaries_match_worker_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("cadquery")
+    upstream = tmp_path / "python/fdtd"
+    upstream.mkdir(parents=True)
+    (upstream / "sim_fdtd.py").touch()
+    source, receiver = DEVICES.speaker_layout[0], DEVICES.mic_array_layout[0]
+    sent = {}
+
+    def worker(cmd: list[str], *, cwd: Path, **kwargs: object) -> None:
+        scene = json.loads((cwd / "scene.json").read_text(encoding="utf-8"))
+        dt = 0.999 / (20000 * np.sqrt(3))
+        for tag in scene["mats_hash"]:
+            with h5py.File(cwd / "fits/10-cartesian" / f"{tag}.h5") as file:
+                sent[tag] = {
+                    "coefficients": file["DEF"][()].tolist(),
+                    "max_error": file.attrs["max_error"],
+                    "max_reflection_error": file.attrs["max_reflection_error"],
+                }
+        np.savez(
+            cwd / "response.npz",
+            sources=[source.position_m],
+            receivers=[receiver.position_m],
+            reciprocal=False,
+            samples=np.ones((1, 1, int(np.ceil(0.0815 / dt)))),
+            time_step_s=dt,
+            energy_fraction=[0.4],
+        )
+
+    solve = Mock(wraps=pffdtd_adapter.fit_profile)
+    monkeypatch.setattr(pffdtd_adapter, "fit_profile", solve)
+    monkeypatch.setattr(subprocess, "run", worker)
+    tensor = hybrid_rir_tensor(
+        SPEC,
+        profile=PROFILE,
+        sources=[source],
+        receivers=[receiver],
+        seats=True,
+        sample_rate_hz=16000,
+        seed=19,
+        python_executable="unused",
+        pffdtd_root=tmp_path,
+    )
+    solve.assert_called_once()
+    path = tmp_path / "hybrid.h5"
+    save_hdf5(path, tensor)
+    meta = load_hdf5(path).metadata
+    wave = meta["wave"]
+    assert wave["boundary_fits"] == sent
+    assert "seat_fabric" in sent and "seat_leather" not in sent and "occupant" not in sent
+    air = Air(**meta["air"])
+    f = np.array([200, 675, 1100, 2000])
+    for tag, record in wave["boundary_fits"].items():
+        model = PROFILE.surfaces[tag].model
+        fit = BoundaryFit(
+            model=model,
+            air=air,
+            time_step_s=wave["native_time_step_s"],
+            frequency_range_hz=tuple(wave["design_band_hz"]),
+            coefficients=tuple(map(tuple, record["coefficients"])),
+            max_reflection_error=record["max_reflection_error"],
+        )
+        assert fit.max_error == pytest.approx(record["max_error"], abs=1e-12)
+        z = model.surface_impedance(f, air=air)
+        error = np.abs(fit.reflection(f) - (z - air.z0) / (z + air.z0))
+        assert error.max() <= fit.max_reflection_error
+
+
 def test_invalid_setup(settings: dict[str, Any]) -> None:
     for key, bad in [
         ("ppw", 9),
@@ -173,6 +249,7 @@ def test_absent_high_branch_and_rejected_clocks(
         passband_hz=(400, 1800),
         native_time_step_s=2.88e-5,
         energy_fraction=np.zeros(3),
+        boundary_fits={},
         at_rate=lambda rate: low,
     )
     paths = EarlyBandResponse(np.zeros((3, 2, 3, 1280)), np.zeros((3, 2, 3), dtype=int), 16000)

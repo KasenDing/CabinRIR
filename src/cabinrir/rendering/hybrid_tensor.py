@@ -194,6 +194,14 @@ def hybrid_rir_tensor(
             "fcc": fcc,
             "native_time_step_s": wave.native_time_step_s,
             "energy_fraction": wave.energy_fraction.tolist(),
+            "boundary_fits": {
+                tag: {
+                    "coefficients": [list(row) for row in fit.coefficients],
+                    "max_error": fit.max_error,
+                    "max_reflection_error": fit.max_reflection_error,
+                }
+                for tag, fit in wave.boundary_fits.items()
+            },
             "design_band_hz": list(cpu.BAND),
             "passband_hz": list(wave.passband_hz),
             "latency_samples": shared,

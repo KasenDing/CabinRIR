@@ -89,4 +89,36 @@ Use `fit_profile(profile, tags, ...)` with the same settings as `fit_boundary`. 
 
 The entire request fails if any exposed model cannot cover the interval or meet the error budget. The error names the affected surfaces. Unused trim choices do not constrain the fit. For example, the illustrative carpet and occupant layers can be evaluated at 125 Hz. Adding a fabric seat or headliner excludes that frequency. Run the [profile tests](../../tests/test_pffdtd_profile.py) offline or [exercise the fitted walls in PFFDTD](pffdtd_scene.md#run-with-a-fitted-profile).
 
+## Recover the actual fits from a hybrid response
+
+Different passive approximations can satisfy the same error budget. `simulate_wave_band` returns the fits supplied to the worker in `WaveBandResponse.boundary_fits`, keyed by exposed surface tag. The hybrid renderer saves their normalized coefficients in the [RIR metadata](rir_tensor.md#experimental-hybrid-responses) so the results remain traceable after the worker's temporary files disappear.
+
+Use the [hatchback hybrid example](crossover.md#run-from-the-command-line) and the matching material profile. The check below needs the `rendering` extra only. It evaluates the saved branches on the native wave clock without running PFFDTD or fitting a new model.
+
+```python
+import numpy as np
+
+from cabinrir.materials import Air, load_material_profile
+from cabinrir.solvers.pffdtd_boundary import BoundaryFit
+from cabinrir.solvers.rir_tensor import load_hdf5
+
+meta = load_hdf5("hybrid.h5").metadata
+profile = load_material_profile("configs/materials/illustrative_cabin.json")
+assert profile.to_dict() == meta["material_spec"]
+wave = meta["wave"]
+for tag, record in sorted(wave["boundary_fits"].items()):
+    fit = BoundaryFit(
+        model=profile.surfaces[tag].model,
+        air=Air(**meta["air"]),
+        time_step_s=wave["native_time_step_s"],
+        frequency_range_hz=tuple(wave["design_band_hz"]),
+        coefficients=tuple(map(tuple, record["coefficients"])),
+        max_reflection_error=record["max_reflection_error"],
+    )
+    np.testing.assert_allclose(fit.max_error, record["max_error"], atol=1e-12, rtol=0)
+    print(tag, len(fit.coefficients), fit.max_error, fit.reflection([1000])[0])
+```
+
+At 10 PPW the occupied hatchback with fabric seats had eight entries and 36 branches in a local CPU run. The largest sampled reflection error was 0.006718 on `seat_fabric`, within the 0.02 budget. The profile still includes `seat_leather`, which has no exposed faces in this build. Older files without the coefficient record cannot establish which approximation a worker used.
+
 Wider frequency coverage, GPU precision and cabin response validation remain open in [#12](https://github.com/KasenDing/CabinRIR/issues/12).

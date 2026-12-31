@@ -26,9 +26,9 @@ def prepare_materials(scene: Path, profile_path: Path, root: Path, ppws: list[in
     if not isinstance(data, dict) or not isinstance(data.get("mats_hash"), dict):
         raise ValueError("expected material groups in mats_hash")
     grids = [(ppw, fcc) for ppw in ppws for fcc in (False, True)]
-    worst = _write_materials(root, profile, data["mats_hash"], grids)
-    for name, (tag, error) in worst.items():
-        print(f"{name}: {len(data['mats_hash'])} tags, worst {tag} {error:.6g}")
+    for folder, fits in _write_materials(root, profile, data["mats_hash"], grids).items():
+        tag, worst = max(fits.items(), key=lambda item: item[1].max_error)
+        print(f"{folder.name}: {len(fits)} tags, worst {tag} {worst.max_error:.6g}")
 
 
 def reciprocity_db(forward: np.ndarray, reverse: np.ndarray) -> float:
