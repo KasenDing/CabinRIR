@@ -391,6 +391,28 @@ The normal peak is 0.059300 at 612 Hz. Append `--all-angles` to the same command
 
 The 0.113387 value for r2 in the [table above](#does-the-normal-fit-hold-at-other-angles) comes from running `fit-impedance --all-angles`. That command can change the model using r1. Use `check-materials` to evaluate the profile already used for a simulation.
 
+### Can reference-plane error change the decision?
+
+**A7-G passes r3 at a limit of 0.10 at the reported face. It cannot guarantee that limit across ±1 mm.** Use the [export example](#check-the-export-decision) with `sample=A7-G` and its original 0.15 fit budget. Keep the saved model fixed. The stricter 0.10 limit below tests the repeat. Both limits and the [residual plane tolerance](../specs/material_impedance_spec.md#how-much-does-the-reference-plane-matter) are illustrative.
+
+```sh
+python -m cabinrir check-materials "$data/A7-G.json" --response headliner \
+    --compare-impedance "$data/A7-G-r3.csv" --reflection --air 1.202 343.24 \
+    --plane-tolerance-m 0.001 --max-reflection-error 0.10
+```
+
+The command exits with status 2. The nominal peak is 0.060883 at 1436 Hz. The worst peak is 0.101347 at 1466 Hz. Change the tolerance to 0.0005 m and the peak drops to 0.078483 at 1466 Hz. This changes the decision without changing absorption.
+
+To check all [21 eligible assemblies](#reproduce-the-repeat-check), export each fit using **r1 only** at 0.15. Omit both `--repeat` arguments so all 21 profiles are available for evaluation. Run the command above on r2 and r3 separately, varying the sample, tolerance and check limit. Count an assembly only when both repeats meet the limit over all 631 frequencies.
+
+| Assumed residual shift | Repeats within 0.10 | Both within 0.10 | Repeats within 0.15 | Both within 0.15 |
+| --- | ---: | ---: | ---: | ---: |
+| 0 mm | 34/42 | 15/21 | 39/42 | 18/21 |
+| ±0.5 mm | 32/42 | 13/21 | 38/42 | 18/21 |
+| ±1 mm | 30/42 | 12/21 | 38/42 | 18/21 |
+
+At 0.10 the additional failures at ±0.5 mm are A3-G and A4-D on r3. At ±1 mm A7-G also fails r3, and A6-G fails r2 as well as r3. At 0.15 A8-D loses r2 but already fails r3. These are sensitivity checks on fixed tube mountings. They cannot establish actual plane errors or a tolerance for installed trim.
+
 ## Can a bare backing predict a covered surface?
 
 The stationary sheet gave a smaller complex reflection error than the moving sheet for every woven cut on both supports. For the nonwoven fabric, even a small change in the assumed reference plane could change the choice. Measure the completed assembly before selecting a sheet model for an installation.

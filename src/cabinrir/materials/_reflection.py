@@ -27,6 +27,21 @@ def covering_radius(x: ComplexArray, y: ComplexArray, z: ComplexArray) -> RealAr
     return 0.5 * c / np.sqrt(1 - cosine**2)
 
 
+def plane_errors(
+    measured: ComplexArray, predicted: ComplexArray, phase_radius: RealArray
+) -> RealArray:
+    """Worst pressure reflection error as the measured phase varies by ±phase_radius."""
+    # Once opposite phases are reachable, further rotation cannot increase the error.
+    phase = np.abs(np.angle(measured) - np.angle(predicted))
+    separation = np.minimum(phase, 2 * np.pi - phase)
+    theta = np.minimum(np.pi, separation + phase_radius)
+    a, b = np.abs(measured), np.abs(predicted)
+    # Half-angle form avoids cancellation for nearly equal reflections.
+    chord = np.hypot(a - b, 2 * np.sqrt(a) * np.sqrt(b) * np.sin(theta / 2))
+    worst = np.where(theta == np.pi, a + b, chord)
+    return np.maximum(worst, np.abs(measured - predicted))
+
+
 def angular_peak(target: ComplexArray, actual: ComplexArray) -> tuple[RealArray, RealArray]:
     """Maximize the absolute reflection difference at each frequency over 0 < u <= 1."""
     a, b = np.abs(target), np.abs(actual)

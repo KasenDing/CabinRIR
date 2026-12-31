@@ -11,7 +11,7 @@ pytest.importorskip("numpy")
 import numpy as np
 
 from cabinrir.__main__ import main
-from cabinrir.materials._reflection import covering_radius
+from cabinrir.materials._reflection import covering_radius, plane_errors
 
 
 def _run(monkeypatch: pytest.MonkeyPatch, paths: list[Path], *options: str) -> None:
@@ -101,6 +101,23 @@ def test_angular_pair_can_still_set_the_limit(
     report = capsys.readouterr().out
     assert "cos(theta)=0.02\n" in report
     assert _bound(report) == pytest.approx(1 / 3)
+
+
+def test_plane_errors_cover_both_signs_and_interior_maxima() -> None:
+    # The first two arcs straddle the phase wrap. The third reaches
+    # opposition inside the interval, where testing just the ends fails.
+    measured = np.array([-0.5 + 0.1j, -0.5 - 0.1j, 0.5j, 0.0, 0.3, 0.4, 0.5])
+    predicted = np.array([-0.6 - 0.1j, -0.6 + 0.1j, 0.7, 0.8j, 0.0, 0.4, 0.5])
+    radius = np.array([0.2, 0.2, np.pi, 0.2, 1.0, 1e-10, 4 * np.pi])
+    offsets = np.linspace(-1, 1, 4097)[:, None]
+    sampled = np.abs(measured * np.exp(1j * offsets * radius) - predicted)
+    errors = plane_errors(measured, predicted, radius)
+    np.testing.assert_allclose(errors, sampled.max(axis=0), rtol=1e-13)
+    assert errors[2] == 1.2 and errors[2] > sampled[[0, -1], 2].max()
+    np.testing.assert_array_equal(errors[3:5], [0.8, 0.3])
+    np.testing.assert_allclose(
+        plane_errors(measured, predicted, radius * 0), abs(measured - predicted)
+    )
 
 
 def test_covering_radius_handles_degenerate_triangles() -> None:

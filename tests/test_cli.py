@@ -376,6 +376,47 @@ def test_saved_model_exceeds_the_limit_only_at_oblique_incidence(
     assert {path: path.read_bytes() for path in materials.parent.iterdir()} == original
 
 
+@pytest.mark.parametrize("reflection, front", [(0.5, ()), (-0.5, ("--front-air-m", "0.075"))])
+def test_plane_tolerance_can_raise_the_saved_model_peak_above_the_limit(
+    materials: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    reflection: float,
+    front: tuple[str, ...],
+) -> None:
+    import numpy as np
+
+    data = json.loads(materials.read_bytes())
+    data["surfaces"]["door_panel"]["model"] = dict(type="resistive", resistance=1125)
+    materials.write_text(json.dumps(data), encoding="utf-8")
+    # Face R = 0.5. A 75 mm front path reverses its sign at both frequencies.
+    sweep = materials.with_suffix(".csv")
+    sweep.write_text(f"1000,{reflection},0\n3000,{reflection},0\n", encoding="utf-8")
+    args = ("--response", "door_panel", "--compare-impedance", str(sweep))
+    args += ("--air", "1.25", "300", "--reflection", *front)
+    limit = ("--max-reflection-error", "0.06")
+    _check_materials(monkeypatch, materials, *args, *limit)
+    nominal = capsys.readouterr().out
+    _check_materials(monkeypatch, materials, *args, *limit, "--plane-tolerance-m", "0")
+    assert capsys.readouterr().out == nominal
+
+    check = (*args, "--plane-tolerance-m", "0.001")
+    _check_materials(monkeypatch, materials, *check)
+    report = capsys.readouterr().out
+    assert _sweep_metrics(report) == _sweep_metrics(nominal)
+    assert "Saved model | Normal incidence | Peak |ΔR|" in report
+    peak = report.split("Plane tolerance ±0.001 m | Worst peak |ΔR| ")[1].splitlines()[0]
+    assert peak.endswith(" at 3000 Hz")
+    assert float(peak.split()[0]) == pytest.approx(np.sin(2 * np.pi * 3000 * 0.001 / 300))
+    _check_materials(monkeypatch, materials, *check, "--max-reflection-error", "0.07")
+    assert "meets the limit 0.07" in capsys.readouterr().out
+    with pytest.raises(SystemExit) as error:
+        _check_materials(monkeypatch, materials, *check, *limit)
+    rejected = capsys.readouterr()
+    assert error.value.code == 2 and not rejected.out
+    assert report in rejected.err and "exceeds the limit 0.06" in rejected.err
+
+
 def test_upstream_sweep_removes_only_the_front_air_path(
     materials: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -633,6 +674,14 @@ def test_impedance_sweep_rejects_bad_input_before_output(
     assert "--normalized" in reject(*query, "--normalized")
     assert "--normalized" in reject("--normalized")
     air = ("--air", "1.25", "300")
+    tolerance = ("--plane-tolerance-m", "0.001")
+    assert "--plane-tolerance-m" in reject(*query, *tolerance)
+    assert "--plane-tolerance-m" in reject(
+        "--response", "carpet", "--frequencies", "500", *air, *tolerance
+    )
+    assert "--all-angles" in reject(*query, *air, *tolerance, "--all-angles")
+    for bad in ("nan", "inf", "-0.001"):
+        assert "--plane-tolerance-m" in reject(*query, *air, "--plane-tolerance-m", bad)
     assert "--normalized" in reject(
         "--response", "carpet", "--frequencies", "500", *air, "--normalized"
     )
