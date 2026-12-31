@@ -58,6 +58,9 @@ def test_clearance_excludes_each_grid_threshold(fcc: bool) -> None:
             offsets = corners[:, None, :] - corners
             distances = np.linalg.norm((offsets[:, :, None, :] + links) * h, axis=-1)
             assert limit == pytest.approx(distances.max(), rel=1e-14)
+            # A gap computed from the physical step must also fail at equality.
+            corner = PointClearance("source", 0, float(np.sqrt(6) * h))
+            assert ppw not in corner.supported_ppw(fcc=False)
         at = PointClearance("source", 0, limit)
         above = PointClearance("source", 0, float(np.nextafter(limit, np.inf)))
         assert at.supported_ppw(fcc=fcc) == resolutions[i + 1 :]

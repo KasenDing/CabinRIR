@@ -8,6 +8,7 @@ import os
 import subprocess
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
+from math import hypot
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, ClassVar, Literal
@@ -38,10 +39,12 @@ def required_clearance_m(ppw: int, *, fcc: bool) -> float:
     """Exclusive minimum wall gap for the interpolation cube and its neighbor links."""
     if type(ppw) is not int or ppw not in cpu.PPW_VALUES or type(fcc) is not bool:
         raise ValueError("expected 8, 10 or 12 PPW and a boolean fcc flag")
-    # A Cartesian corner is at most one step away on each axis. A stencil
-    # link extends only one axis, giving a worst-case offset of (2, 1, 1).
-    radius = (2 * np.sqrt(3) + np.sqrt(2)) if fcc else np.sqrt(6)
-    return float(radius * C0 / (FMAX * ppw))
+    if fcc:
+        return float((2 * np.sqrt(3) + np.sqrt(2)) * C0 / (FMAX * ppw))
+    # Use the same physical step as the probes. A Cartesian corner is at
+    # most one step away on each axis and a link extends only one axis.
+    h = C0 / (FMAX * ppw)
+    return hypot(2 * h, h, h)
 
 
 @dataclass(frozen=True)
