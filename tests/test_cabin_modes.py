@@ -124,7 +124,11 @@ def test_shared_physical_points_exclude_incomplete_cubes(modes: ModuleType) -> N
     # corner must still be regular. Remove the last coarse cube separately.
     fine.values[0, 0, 0] = np.nan
     coarse.values[-1, -1, -1] = np.nan
-    samples = modes.common_samples([coarse, fine])
+    points, samples = modes.common_samples([coarse, fine])
+    centers = np.indices((2, 2, 2)).reshape(3, -1).T + [-0.5, 2.5, 3.5]
+    np.testing.assert_array_equal(points, centers[1:-1])
+    x, y, z = points.T
+    np.testing.assert_allclose(samples[0], np.column_stack([x * y * z, x + y * z]))
     assert samples.shape == (2, 6, 2)
     np.testing.assert_allclose(samples[0], samples[1])
     with pytest.raises(ValueError, match="eight"):
@@ -135,6 +139,62 @@ def test_shared_physical_points_exclude_incomplete_cubes(modes: ModuleType) -> N
     fine.values[:] = np.nan
     with pytest.raises(ValueError, match="common"):
         modes.common_samples([coarse, fine])
+
+
+def test_longitudinal_scores_ignore_sign_and_scale_in_reordered_modes(modes: ModuleType) -> None:
+    # Rigid-box cosines have equal norms and are orthogonal at the cell centers.
+    phase = np.pi * (np.arange(8) + 0.5) / 8
+    a, b, c, d = np.cos(np.outer([1, 2, 3, 4], phase))
+    reference = np.column_stack([a, b])
+    fields = np.column_stack([-2 * c, -3 * b, 3 * a + 4 * d, 5 * a])
+    expected = np.array([[0, 0, 9 / 25, 1], [0, 1, 0, 0]])
+    np.testing.assert_allclose(modes.modal_assurance(reference, fields), expected, atol=1e-14)
+    np.testing.assert_allclose(modes.modal_assurance(fields, reference), expected.T, atol=1e-14)
+
+
+def test_modal_assurance_requires_independent_shapes_on_shared_samples(modes: ModuleType) -> None:
+    x = np.eye(6, 2)
+    for invalid in (x[:-1], x[:, 0], x[:, :0], x[:, [0, 0]], x * np.nan, x * 1j):
+        with pytest.raises(ValueError):
+            modes.modal_assurance(x, invalid)
+        with pytest.raises(ValueError):
+            modes.modal_assurance(invalid, x)
+
+
+def test_mpv_comparison_rejects_swapped_scenes_and_shifted_origin(modes: ModuleType) -> None:
+    length = modes.load_cabin_spec(modes.MPV).envelope.cabin_length
+    tags = ["dashboard_trim", "seat_fabric"]
+    modes.check_state("seats", tags, (0, length))
+    for state in ("occupied", "fixed_trim"):
+        with pytest.raises(ValueError, match="tags"):
+            modes.check_state(state, tags, (0, length))
+    with pytest.raises(ValueError, match="longitudinal"):
+        modes.check_state("seats", tags, (0.1, length + 0.1))
+
+
+def test_seat_removal_tracks_a_reordered_longitudinal_mode(
+    modes: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # One line of eight cube centers. Linear interpolation scales each cosine uniformly.
+    x = np.linspace(0, modes.load_cabin_spec(modes.MPV).envelope.cabin_length, 9)
+    axes = (x, np.arange(2), np.arange(2))
+    waves = np.cos(np.outer(np.pi * x / x[-1], [1, 2, 3, 4]))
+    values = np.broadcast_to(waves[:, None, None, :], (9, 2, 2, 4))
+    scenes = {
+        "fixed_trim": modes.ModeFields(axes, values),
+        "seats": modes.ModeFields(axes, values[..., [0, 2, 3, 1]]),
+    }
+
+    def prepare(path: Path, ppw: int, *, modes: slice) -> SimpleNamespace:
+        assert range(12)[modes] == range(4)
+        return SimpleNamespace(hz=np.arange(1, 5) * ppw, modes=scenes[path.stem])
+
+    monkeypatch.setattr(modes, "prepare", prepare)
+    report = modes.seat_removal(tmp_path)
+    assert "| fixed_trim | 12 | 1 | 12.000 | 1.00000 | 0.00000 |" in report
+    assert "| fixed_trim | 12 | 2 | 24.000 | 0.00000 | 1.00000 |" in report
+    assert "| seats | 12 | 4 | 48.000 | 0.00000 | 1.00000 |" in report
+    assert "| 12 | 2 | 0.00000 | 0.00000 | 0.00000 | 1.00000 |" in report
 
 
 def test_rotations_and_swaps_preserve_the_subspace_and_pair_sum(modes: ModuleType) -> None:

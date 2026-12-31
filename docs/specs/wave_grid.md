@@ -107,7 +107,7 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 NUMBA_NUM_THREADS=1 PYTHONPATH="$trial/
     "$trial/env/bin/python" -B scripts/check_cabin_modes.py "$trial/mpv-scenes"
 ```
 
-The export creates a new folder. Use seed 19 and *c*₀ = 343.2 m/s. The spectrum depends only on the voxel links and clock. The [coupling check](#do-the-two-close-modes-keep-their-shapes) uses the exported point pair. The default calculation stops before time stepping. Use [the drive check](#drive-the-rigid-mpv) for a time-domain comparison.
+The export creates a new folder with three scenes. The default comparison uses `seats.json` and `occupied.json`. The [seat removal check](#does-installing-seats-lower-the-longitudinal-frequencies) also uses `fixed_trim.json`. Use seed 19 and *c*₀ = 343.2 m/s. The spectrum depends only on the voxel links and clock. The [coupling check](#do-the-two-close-modes-keep-their-shapes) uses the exported point pair. The default calculation stops before time stepping. Use [the drive check](#drive-the-rigid-mpv) for a time-domain comparison.
 
 1. Check the inward triangles and construct Cartesian grids at 12, 16 and 20 points per wavelength (PPW) at 500 Hz. The spacings are 57.20, 42.90 and 34.32 mm. Use the same 3.5-cell exterior padding at each resolution. Verify that each blocked link has a blocked reverse.
 2. Build the undirected graph of open links without wrapping across rows. Require exactly two connected components. The exterior must contain every outermost grid node. Restrict the calculation to the enclosed component. Compare the number of enclosed nodes times *h*³ with the mesh volume.
@@ -128,6 +128,36 @@ The script prints the full sorted lists. The smallest gap in each run falls betw
 Gaps use the unrounded frequencies. The largest residual was 3.63 × 10⁻¹¹. That checks the discrete eigenproblem. The minimum spacing among the first twelve modes changes nonmonotonically with resolution in both states. Grid volume comes within 0.12% of mesh volume at 20 PPW, but even a close volume match can hide errors in individual wall positions. Sorting by frequency does not track mode shapes across grids or seat states.
 
 For comparison, the [85 ms minivan records](../context/IN_CAR_MCVAMPIRE.md#which-low-frequency-peaks-recur) have a reciprocal duration of 11.76 Hz. Both members of the close pair fit well within that interval. The measured 149 Hz and 144 Hz peaks come from separate source averages in a different vehicle. A frequency coincidence cannot identify an eigenmode. A vehicle comparison still needs registered boundaries, losses and the contribution of each mode to a given source and receiver.
+
+### Does installing seats lower the longitudinal frequencies?
+
+**Both longitudinal candidates move down on all three grids**, even though the seats reduce the enclosed air volume. The second candidate is mode **3** in frequency order. Comparing the two lowest frequencies alone would miss it.
+
+Use a fresh [MPV export](#check-the-rigid-mpv-spectrum). It includes `fixed_trim.json` with the dashboard and console retained but no seats. Compare it to `seats.json` with all eight seats installed. Both are unoccupied. Run in the same isolated CPU environment.
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 NUMBA_NUM_THREADS=1 PYTHONPATH="$trial/pffdtd/python:$PWD/src" \
+    "$trial/env/bin/python" -B scripts/check_cabin_modes.py "$trial/mpv-scenes" --seat-removal
+```
+
+Compare the first four nonconstant pressure fields with the two longitudinal box shapes cos(π*x*/*L*) and cos(2π*x*/*L*) using the preset length *L* = 3.32 m. Apply the [modal assurance criterion (MAC)](#do-the-two-close-modes-keep-their-shapes) at the same 15,849 regular air points across all six grids. Pick the highest MAC for each shape and retain the other scores to check for ambiguity. The table reports each frequency in Hz and its MAC in parentheses. Changes are relative to the same grid without seats.
+
+| PPW | First without seats | First with seats | Change | Second without seats | Second with seats | Change |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 12 | 63.151 (0.931) | 57.907 (0.922) | −8.3% | 116.342 (0.536) | 109.027 (0.626) | −6.3% |
+| 16 | 62.941 (0.942) | 56.927 (0.932) | −9.6% | 115.589 (0.569) | 107.558 (0.654) | −6.9% |
+| 20 | 63.027 (0.929) | 57.405 (0.919) | −8.9% | 116.047 (0.517) | 108.831 (0.601) | −6.2% |
+
+Mode 1 best matches the first cosine. For the second cosine the highest competing score is 0.191, also on mode 1. Mode 2 scores below 0.001 on both shapes throughout. The second match is weaker than the first. A cosine describes an ideal box, and restricting the comparison to common points can break orthogonality. The variation with resolution measures grid sensitivity only.
+
+As a separate check, the second output table compares the four shapes directly between states on each grid. Each unseated candidate has its largest MAC at the corresponding seated candidate. For mode 1 this score exceeds 0.992 on all three grids. For mode 3 it ranges from 0.925 to 0.938. The second candidate thus resembles its counterpart across states more closely than it resembles the ideal cosine.
+
+**Independent vehicle check.** M. A. Sanderson and T. Onsay (2007), [*CAE Interior Cavity Model Validation using Acoustic Modal Analysis*](https://doi.org/10.4271/2007-01-2167), used a rear woofer, a moving microphone array and a 10–250 Hz sweep in a minivan. They measured pressure relative to woofer acceleration. [Tables 1–2 and Figs. 13–15, PDF pp. 4–7](https://cdn.mediavalet.com/usva/roush/--HHbNQdD0uJED_AFqazIA/-ZCJLpegHEuv-aov-CXbbw/Original/CAEInteriorCavityModelVal.pdf#page=4) compare the same vehicle with all three rows removed and installed.
+
+- Without seats they report 42.9 and 85.8 Hz for the first two longitudinal shapes. With seats they group **38.6, 40.7 and 49.4 Hz** under the first. The rigid preset gives one strong first match and cannot account for this grouping.
+- The second longitudinal entry becomes **74.9 Hz** (fourth measured mode), down 12.7%. The rigid calculation gives the same direction and a smaller fractional shift. The studied vehicle has different dimensions, damping and flexible boundaries. This comparison cannot assign the difference to a particular cause or validate the preset against that vehicle.
+
+Use the paper's test columns for those changes. Its box calculation on p. 1 gives *c* = 343 m/s and *L* = 3.8 m, implying *c*/(2*L*) ≈ 45.13 Hz. Table 1 prints 44.2 Hz. Keep both figures separate from the measured 42.9 Hz and from the 343.2 m/s clock used here.
 
 ### Do the two close modes keep their shapes?
 

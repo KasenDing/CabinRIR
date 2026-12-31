@@ -45,7 +45,7 @@ class ModeFields:
         return result
 
 
-def common_samples(pairs: list[ModeFields]) -> np.ndarray:
+def common_samples(pairs: list[ModeFields]) -> tuple[np.ndarray, np.ndarray]:
     """Use the same physical cube centers of the first (coarsest) grid for all fields."""
     if not pairs:
         raise ValueError("expected mode pairs on Cartesian grids")
@@ -56,24 +56,32 @@ def common_samples(pairs: list[ModeFields]) -> np.ndarray:
     shared = np.isfinite(fields).all(axis=(0, 2))
     if shared.sum() < 2:
         raise ValueError("too few common air points")
-    return fields[:, shared, :]
+    return points[shared], fields[:, shared, :]
+
+
+def modal_assurance(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """Squared column correlations for real pressure shapes on common air points."""
+    if x.ndim != 2 or y.ndim != 2 or len(x) != len(y):
+        raise ValueError("expected two matrices on the same air samples")
+    for fields in (x, y):
+        if (
+            not 1 <= fields.shape[1] <= len(fields)
+            or fields.dtype.kind not in "fiu"
+            or not np.isfinite(fields).all()
+            or np.linalg.matrix_rank(fields) != fields.shape[1]
+        ):
+            raise ValueError("expected independent finite mode shapes on common air points")
+    cross = (x / np.linalg.norm(x, axis=0)).T @ (y / np.linalg.norm(y, axis=0))
+    return cross**2
 
 
 def overlap(x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Return the 2 × 2 MAC matrix and the cosines of the two principal angles."""
     if x.ndim != 2 or x.shape != y.shape or x.shape[1] != 2:
         raise ValueError("expected matching two-mode samples")
-    for pair in (x, y):
-        if (
-            len(pair) < 2
-            or pair.dtype.kind not in "fiu"
-            or not np.isfinite(pair).all()
-            or np.linalg.matrix_rank(pair) != 2
-        ):
-            raise ValueError("expected independent finite mode shapes on common air points")
-    cross = (x / np.linalg.norm(x, axis=0)).T @ (y / np.linalg.norm(y, axis=0))
+    mac = modal_assurance(x, y)
     qx, qy = np.linalg.qr(x)[0], np.linalg.qr(y)[0]
-    return cross**2, np.linalg.svd(qx.T @ qy, compute_uv=False)
+    return mac, np.linalg.svd(qx.T @ qy, compute_uv=False)
 
 
 def participation(pair: ModeFields, grid: Any, scene: Any, points: np.ndarray) -> np.ndarray:

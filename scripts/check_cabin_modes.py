@@ -9,12 +9,14 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from _mode_shapes import ModeFields, common_samples, overlap, participation
+from _mode_shapes import ModeFields, common_samples, modal_assurance, overlap, participation
 from scipy.sparse import coo_matrix, csgraph, csr_matrix
 from scipy.sparse.linalg import eigsh
 
+from cabinrir.geometry import load_cabin_spec
 from cabinrir.solvers import _pffdtd_cpu as cpu
 
+MPV = Path(__file__).resolve().parents[1] / "configs/vehicles/mpv_3row.json"
 STATES = ("seats", "occupied")
 PPWS = (12, 16, 20)
 POINTS_M = np.array([[1.38, 0, 0.84], [2.3, 0, 0.9]])
@@ -82,15 +84,15 @@ def eigenmodes(
 
 def export(folder: Path) -> None:
     """Run in the geometry environment. The points enter only the participation check."""
-    from cabinrir.geometry import load_cabin_spec
     from cabinrir.geometry.interior import build_cabin
     from cabinrir.solvers.pffdtd_scene import export_scene
 
-    path = Path(__file__).resolve().parents[1] / "configs/vehicles/mpv_3row.json"
-    spec = load_cabin_spec(path)
+    spec = load_cabin_spec(MPV)
     folder.mkdir()
-    for state in STATES:
-        shell = build_cabin(spec, seats=True, occupants=state == "occupied", seed=19, c0=cpu.C0)
+    for state in (*STATES, "fixed_trim"):
+        shell = build_cabin(
+            spec, seats=state != "fixed_trim", occupants=state == "occupied", seed=19, c0=cpu.C0
+        )
         export_scene(
             folder / f"{state}.json",
             shell,
@@ -113,7 +115,22 @@ class Cavity:
     spectrum: str
 
 
-def prepare(path: Path, ppw: int) -> Cavity:
+def check_state(state: str, tags: list[str], x_bounds: tuple[float, float]) -> None:
+    """Catch swapped exports or an incompatible longitudinal reference."""
+    expected = {
+        "fixed_trim": set(),
+        "seats": {"seat_fabric"},
+        "occupied": {"seat_fabric", "occupant"},
+    }
+    present = {"seat_fabric", "seat_leather", "occupant"}.intersection(tags)
+    if present != expected[state] or "dashboard_trim" not in tags:
+        raise ValueError(f"unexpected seat, occupant or dashboard tags for {state}")
+    length = load_cabin_spec(MPV).envelope.cabin_length
+    if not np.allclose(x_bounds, [0, length], rtol=0, atol=1e-9):
+        raise ValueError("scene does not span the MPV longitudinal reference")
+
+
+def prepare(path: Path, ppw: int, *, modes: slice = slice(6, 9)) -> Cavity:
     """Use the pinned voxelizer in isolation. Ignore all material admittances."""
     from fdtd.sim_consts import SimConsts
     from voxelizer.cart_grid import CartGrid
@@ -121,6 +138,7 @@ def prepare(path: Path, ppw: int) -> Cavity:
     from voxelizer.vox_scene import VoxScene
 
     room = cpu.read_scene(path)
+    check_state(path.stem, room.mat_str, (room.bmin[0], room.bmax[0]))
     if not (room.vol < 0 and np.all(room.mat_side == 2)):
         raise ValueError("expected inward, one-sided cabin surfaces")
     if not np.array_equal(room.Sxyz, POINTS_M[:1]) or not np.array_equal(room.Rxyz, POINTS_M[1:]):
@@ -144,13 +162,14 @@ def prepare(path: Path, ppw: int) -> Cavity:
     )
 
     # Keep the original normalization, but exclude all wall nodes from interpolation.
-    data = np.full((*inside.shape, 3), np.nan)
-    data[inside] = fields[:, 6:9]
-    data.reshape(-1, 3)[scene.bn_ixyz] = np.nan
-    modes = ModeFields((grid.xv, grid.yv, grid.zv), data)
+    selected = fields[:, modes]
+    data = np.full((*inside.shape, selected.shape[1]), np.nan)
+    data[inside] = selected
+    data.reshape(-1, selected.shape[1])[scene.bn_ixyz] = np.nan
+    samples = ModeFields((grid.xv, grid.yv, grid.zv), data)
     sim.save(Path.cwd())
     grid.save(Path.cwd())
-    return Cavity(grid, scene, sim.Ts, inside, freq[6:9], fields[:, 6:9], modes, spectrum)
+    return Cavity(grid, scene, sim.Ts, inside, freq[modes], selected, samples, spectrum)
 
 
 def measure(path: Path, ppw: int) -> tuple[str, str, ModeFields, np.ndarray]:
@@ -163,12 +182,55 @@ def measure(path: Path, ppw: int) -> tuple[str, str, ModeFields, np.ndarray]:
     return cavity.spectrum, coupling, cavity.modes, cavity.hz
 
 
+def seat_removal(folder: Path) -> str:
+    """Compare the first four modes with two longitudinal box shapes at shared sites."""
+    grids = {}
+    frequencies = {}
+    for ppw in PPWS:
+        for state in ("fixed_trim", "seats"):
+            with cpu.scratch_directory():
+                cavity = prepare(folder / f"{state}.json", ppw, modes=slice(4))
+            grids[state, ppw] = cavity.modes
+            frequencies[state, ppw] = cavity.hz
+
+    points, fields = common_samples(list(grids.values()))
+    length = load_cabin_spec(MPV).envelope.cabin_length
+    reference = np.cos(np.pi * points[:, :1] / length * [1, 2])
+    rows = [
+        f"Shared air samples  {len(points)}",
+        "| State | PPW | Mode | Hz | MAC X1 | MAC X2 |",
+        "| --- | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    samples = dict(zip(grids, fields, strict=True))
+    for (state, ppw), values in samples.items():
+        scores = modal_assurance(reference, values)
+        for index, hz in enumerate(frequencies[state, ppw]):
+            first, second = scores[:, index]
+            rows.append(
+                f"| {state} | {ppw} | {index + 1} | {hz:.3f} | {first:.5f} | {second:.5f} |"
+            )
+    rows += [
+        "",
+        "| PPW | Mode without seats | MAC to seated 1 | 2 | 3 | 4 |",
+        "| ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for ppw in PPWS:
+        cross = modal_assurance(samples["fixed_trim", ppw], samples["seats", ppw])
+        for i, row in enumerate(cross, start=1):
+            scores_text = " | ".join(f"{score:.5f}" for score in row)
+            rows.append(f"| {ppw} | {i} | {scores_text} |")
+    return "\n".join(rows)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("folder", type=Path, help="Path for the two JSON scenes")
+    parser.add_argument("folder", type=Path, help="Folder with the exported MPV scenes")
     action = parser.add_mutually_exclusive_group()
     action.add_argument(
         "--drive", action="store_true", help="Drive modes 7–9 in the rigid CPU cavity"
+    )
+    action.add_argument(
+        "--seat-removal", action="store_true", help="Compare low modes with and without seats"
     )
     action.add_argument("--export", action="store_true", help="Create scenes in a new folder")
     action.add_argument(
@@ -190,6 +252,9 @@ def main() -> None:
     if not __debug__:
         parser.error("PFFDTD requires Python assertions")
     folder = args.folder.resolve()
+    if args.seat_removal:
+        print(seat_removal(folder))
+        return
     if args.drive:
         from _driven_modes import probe
 
@@ -238,7 +303,7 @@ def main() -> None:
             pairs[state, ppw] = ModeFields(modes.axes, modes.values[..., :2])
             rows.append(spectrum)
             participation_rows.append(coupling)
-    common = common_samples(list(pairs.values()))
+    _, common = common_samples(list(pairs.values()))
     samples = dict(zip(pairs, common, strict=True))
     rows += [
         "",
