@@ -736,6 +736,8 @@ Add `--max-reflection-error 0.05` to reject the **saved model** in this example,
 
 #### Compare a profile with a local sweep
 
+Use one set of conditions and limits per command. **Recheck older runs** that repeated a setting such as `--air`, `--front-air-m`, `--plane-tolerance-m` or `--max-reflection-error`. Before [#432](https://github.com/KasenDing/CabinRIR/issues/432) only the last value took effect. This could [change the decision for a measured assembly](../context/TUBE_IMPEDANCE.md#does-moving-the-plane-change-the-repeat-check). Run each alternative separately. You can still supply multiple files using `--compare-impedance`, `--compare-absorption` or the fitter's `--repeat`.
+
 To test an existing model **without fitting**, use the `materials` extra. Supply one UTF-8 CSV row per measured point, with no header or blank rows. The default columns are frequency in Hz, resistance and reactance in Pa·s/m. For example, save these three synthetic resistor readings as `sweep.csv`.
 
 ```text

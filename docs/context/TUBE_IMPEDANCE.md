@@ -377,6 +377,28 @@ Compared with checking all pairs over angle and triples only at normal incidence
 
 The three normal-incidence failures at 0.15 with the frozen r1 fits remain unexplained by this bound alone. In contrast, for A8-G at 0.10 the r1/r3 difference at 824 Hz forces at least 0.127215 error in one of the two runs. Changing the optimizer or increasing the branch count cannot overcome this discrepancy. Check the measurements and setup before changing the model.
 
+### Does moving the plane change the repeat check?
+
+**The normal-incidence bound stays the same. The oblique prediction can change.** For the [three measurements per assembly](#can-any-response-meet-the-limit), removing the same lossless air path from each sweep rotates all normal reflection coefficients at a frequency by the same angle. Their smallest enclosing disk keeps its radius. Converting those rotated values to an impedance and assuming local reaction at the new plane changes the angular response.
+
+Use the [original CSV extraction](#check-the-export-decision) with `sample=A7-G`. Compare two separate runs, first at the reported face and then assuming 5 mm of extra air. The second distance is a sensitivity test. It has no support as a correction to this dataset.
+
+```sh
+for distance in 0 0.005; do
+    python -m cabinrir compare-sweeps "$data/$sample-r1.csv" "$data/$sample-r2.csv" \
+        "$data/$sample-r3.csv" --reflection --air 1.202 343.24 --all-angles \
+        --front-air-m "$distance"
+done
+```
+
+| Assembly | Normal bound at either plane | All angles at face | All angles after 5 mm |
+| --- | ---: | ---: | ---: |
+| A7-G | 0.043194 | 0.160695 | 0.100023 |
+| A8-D | 0.107026 | 0.157860 | 0.146033 |
+| A8-G | 0.127215 | 0.152491 | 0.168530 |
+
+Across the 21 eligible assemblies, the first two rows would stop ruling out a common response at 0.15. A8-G would still exceed the limit. The peaks use the assumed local response, with no oblique measurement. Check the physical reference plane before interpreting the result.
+
 ### How sensitive is the decision?
 
 For each limit, refit each acquisition in turn and require both other acquisitions to pass. Counts are out of 21 assemblies. The final column requires success for every choice of primary run.

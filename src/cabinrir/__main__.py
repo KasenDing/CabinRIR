@@ -4,7 +4,7 @@ import argparse
 import os
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from .geometry import CabinSpec, DeviceSpec, load_cabin_spec, resolve_transducers
 from .surfaces import SURFACE_TAGS
@@ -277,9 +277,7 @@ def _sweep_reference(args: argparse.Namespace) -> "SweepReference":
     if args.tube_transfer_m is not None:
         if args.front_air_m is not None:
             raise ValueError("--tube-transfer-m already specifies the --front-air-m distance")
-        if len(args.tube_transfer_m) != 1:
-            raise ValueError("specify --tube-transfer-m only once for all sweeps")
-        spacing, near = args.tube_transfer_m[0]
+        spacing, near = args.tube_transfer_m
         return SweepReference(air, "tube-transfer", front_air_m=near, tube_spacing_m=spacing)
     return SweepReference(air, args.sweep_format, args.front_air_m or 0.0)
 
@@ -528,7 +526,7 @@ def _check_materials(args: argparse.Namespace) -> None:
 
 
 class _StoreOnce(argparse.Action):
-    """Reject a second value for a grid option whose default is None."""
+    """Store ordinary arguments, rejecting a second assignment to an option."""
 
     def __call__(
         self,
@@ -537,14 +535,29 @@ class _StoreOnce(argparse.Action):
         values: object,
         option_string: str | None = None,
     ) -> None:
-        if getattr(namespace, self.dest, None) is not None:
-            raise argparse.ArgumentError(self, "specify this option only once")
+        if option_string is not None:
+            # Track explicit uses separately from defaults, including 0 and 16000 Hz.
+            seen = vars(namespace).setdefault("_seen_options", set())
+            if self.dest in seen:
+                raise argparse.ArgumentError(self, "specify this option only once")
+            seen.add(self.dest)
         setattr(namespace, self.dest, values)
 
 
+class _Command(argparse.ArgumentParser):
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        # Only replace the default action. Flags and explicit append/extend lists
+        # retain argparse's behavior, including inside mutually exclusive groups.
+        self.register("action", None, _StoreOnce)
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="python -m cabinrir")
-    commands = parser.add_subparsers(dest="command", required=True)
+    parser = argparse.ArgumentParser(
+        prog="python -m cabinrir",
+        epilog="Supply each option with a value once unless its help allows repeats.",
+    )
+    commands = parser.add_subparsers(dest="command", required=True, parser_class=_Command)
     validate = commands.add_parser("validate", help="Check a JSON or YAML cabin specification")
     validate.add_argument("path", type=Path)
     materials = commands.add_parser(
@@ -642,7 +655,6 @@ def main() -> None:
             "--tube-transfer-m",
             type=float,
             nargs=2,
-            action="append",
             metavar=("SPACING", "NEAR"),
             help="Read Hz, Re H, Im H for calibrated H = p_near/p_far. Give microphone spacing "
             "and near distance to specimen in metres. Use 0.05 < f*spacing/c0 < 0.4. "
@@ -773,14 +785,12 @@ def main() -> None:
         )
         grid.add_argument(
             "--ray-rate",
-            action=_StoreOnce,
             type=int,
             choices=(16000, 48000),
             help="Check native CPU ray centers at one sample rate in Hz (specify once)",
         )
     sample_grid.add_argument(
         "--design-band",
-        action=_StoreOnce,
         type=int,
         nargs=2,
         metavar=("LOW", "HIGH"),
@@ -835,7 +845,6 @@ def main() -> None:
         )
         command.add_argument(
             "--design-band",
-            action=_StoreOnce,
             type=int,
             nargs=2,
             metavar=("LOW", "HIGH"),

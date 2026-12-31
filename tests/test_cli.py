@@ -123,6 +123,11 @@ def test_optional_materials_install_hint(command: str, extra: list[str], tmp_pat
         ("early", ["--seed", "19", "--max-order", "4"], "invalid choice"),
         ("early", ["--seed", "19", "--sample-rate", "8000"], "invalid choice"),
         ("early", ["--seed", "19"], ".[geometry,rendering]"),
+        (
+            "early",
+            ["--seed=0", "--max-order=1", "--occupants", "--occupants"],
+            ".[geometry,rendering]",
+        ),
         ("hybrid", ["--seed", "19"], "required: --trial"),
         ("hybrid", ["--trial", "."], "required: --seed"),
         ("hybrid", ["--seed", "19", "--trial", "."], ".[geometry,rendering]"),
@@ -200,6 +205,42 @@ def test_repeated_grid_rejected_before_loading_extras(
     )
     assert result.returncode == 2 and not result.stdout and not output.exists()
     error = result.stderr.splitlines()[-1]
+    assert option in error and "only once" in error
+
+
+@pytest.mark.parametrize(
+    "option, command",
+    [
+        ("--air", "compare-sweeps a.csv b.csv --air 1.202 343.24 --air 1.204 343"),
+        (
+            "--front-air-m",
+            "compare-sweeps a.csv b.csv --air 1.202 343.24 --front-air-m 0 --front-air-m=.005",
+        ),
+        (
+            "--plane-tolerance-m",
+            "check-materials p.json --response carpet --compare-impedance a.csv --air 1.204 343 "
+            "--plane-tolerance-m .005 --plane-tolerance-m 0",
+        ),
+        (
+            "--max-reflection-error",
+            "fit-impedance p.json carpet a.csv --air 1.204 343 --source-id run "
+            "--kind illustrative --reference test --conditions synthetic --output fit.json "
+            "--max-reflection-error .10 --max-reflection-error=.15",
+        ),
+        ("--seed", "build-shell v.json --seed 0 --seed 0"),
+    ],
+)
+def test_repeated_single_value_option(
+    option: str, command: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from cabinrir.__main__ import main
+
+    monkeypatch.setattr(sys, "argv", ["cabinrir", *command.split()])
+    with pytest.raises(SystemExit) as exc:
+        main()
+    result = capsys.readouterr()
+    assert exc.value.code == 2 and not result.out
+    error = result.err.splitlines()[-1]
     assert option in error and "only once" in error
 
 
