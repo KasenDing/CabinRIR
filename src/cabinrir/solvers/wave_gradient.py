@@ -66,12 +66,14 @@ def simulate_wave_gradient(
     endpoint: Endpoint = "receiver",
     direction: Literal["auto", "forward", "reciprocal"] = "auto",
     ppw: int = 8,
+    all_angles: bool = False,
 ) -> WaveGradientResponse:
     """Run one Cartesian wave-band batch with a one-cell centered difference.
 
     The differentiated endpoint expands to seven points before auto chooses
     the smaller excitation set. Every offset must pass the usual point checks.
     Reversing excitation preserves the physical endpoint and derivative sign.
+    The optional all_angles boundary check follows simulate_wave_band.
     """
     if not isinstance(endpoint, str) or endpoint not in ("source", "receiver"):
         raise ValueError("endpoint must be source or receiver")
@@ -97,6 +99,7 @@ def simulate_wave_gradient(
         direction=direction,
         ppw=ppw,
         fcc=False,
+        all_angles=all_angles,
     )
     # The adapter has already restored physical channel order for either direction.
     if endpoint == "source":

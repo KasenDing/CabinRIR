@@ -1,6 +1,6 @@
 # Passive boundaries for PFFDTD
 
-[`fit_boundary`](../../src/cabinrir/solvers/pffdtd_boundary.py) fits one [physical model](material_impedance_spec.md#3-causal-impedance-requirement) at a specified time step. Supply the air, frequency interval in Hz and acceptable absolute error in complex normal-incidence pressure reflection. The error includes phase. Scalar absorption cannot supply that phase.
+[`fit_boundary`](../../src/cabinrir/solvers/pffdtd_boundary.py) fits one [physical model](material_impedance_spec.md#3-causal-impedance-requirement) at a specified time step. Supply the air, frequency interval in Hz and acceptable absolute error in complex pressure reflection. The default check uses normal incidence. The error includes phase. Scalar absorption cannot supply that phase.
 
 A [fitted impedance sweep](material_impedance_spec.md#fit-a-complex-impedance-sweep) uses continuous SI coefficients. Pass its model to `fit_boundary` to obtain normalized, time-step-specific rows. Check the combined error against the original samples as well as the discrete fit error.
 
@@ -67,7 +67,7 @@ for label in ("cart", "fcc"):
 PY
 ```
 
-Each HDF5 file contains a binary64 `DEF` matrix with one row per branch. Attributes record `model_json`, `air_json`, `time_step_s`, `frequency_range_hz`, `max_reflection_error` and the sampled `max_error`. [SimMats](https://github.com/bsxfun/pffdtd/blob/aa319f6c86517cb95aabfae8656277da62c3ead5/python/fdtd/sim_mats.py) packages only the coefficients. Verify air and time step before packaging. Refit when either changes.
+Each HDF5 file contains a binary64 `DEF` matrix with one row per branch. Attributes record `model_json`, `air_json`, `time_step_s`, `frequency_range_hz`, `max_reflection_error` and the sampled `max_error`. A material file with `all_angles=True` records that attribute. An absent attribute means normal incidence, including in earlier files. [SimMats](https://github.com/bsxfun/pffdtd/blob/aa319f6c86517cb95aabfae8656277da62c3ead5/python/fdtd/sim_mats.py) packages only the coefficients. Verify air and time step before packaging. Refit when either changes.
 
 ## Fit and acceptance
 
@@ -82,6 +82,65 @@ R = (1 − Y) / (1 + Y)
 - Each branch has nonnegative mass coefficient *D* (s), positive normalized resistance *E* and nonnegative stiffness coefficient *F* (s⁻¹). Each has nonnegative real admittance, so |*R*| ≤ 1. A constant resistor uses one exact row (0, resistance / (ρ₀*c*₀), 0).
 - For layers, select damped resonances by nonnegative least squares on 121 logarithmically spaced frequencies. Refine the positive parameters against real and imaginary reflection together with at most 120 least-squares function evaluations. The default limit is eight branches, with a [stock maximum of twelve](https://github.com/bsxfun/pffdtd/blob/aa319f6c86517cb95aabfae8656277da62c3ead5/c_cuda/fdtd_data.h#L33). Individual coefficients need not be unique.
 - Both endpoints must be positive, inside the material model's valid range and strictly below Nyquist. Check the maximum absolute difference between complex reflections at 1,921 logarithmically spaced frequencies including both endpoints and at each in-band branch resonance. Subdivide the neighborhood of each sampled error peak into 64 intervals and refine the band edges too. An over-budget result raises `ValueError` before export. This sampled check can miss narrow features between points. Inspect additional frequencies for the intended application.
+
+## Check oblique incidence
+
+For a plane wave arriving at angle θ from the normal, pass `incidence_cosine=np.cos(θ)` to `fit.reflection(f, ...)` with θ in radians and 0 < cos(θ) ≤ 1. The local model has normalized admittance *Y* = ρ₀*c*₀ / *Z*ₙ and reflection (cos(θ) − *Y*) / (cos(θ) + *Y*). On any fit, `error, cosine = fit.angular_error(f)` gives the worst absolute complex reflection error and a maximizing cosine at **each** requested frequency.
+
+Use `all_angles=True` in `fit_boundary`, `fit_profile` or the [CPU point adapter](pffdtd_scene.md#run-omnidirectional-point-batches) to apply that check during acceptance. The default `max_error` covers normal incidence. With the option enabled it covers all positive incidence cosines at the sampled frequencies. A passing baseline keeps its coefficients. Otherwise the fitter retries once and checks the result independently. See [ADR-0014](../adr/0014-oblique-boundary-error.md) for the peak search and retry objective. This check still samples frequency. It excludes spatial grid error, scattering and angle-dependent propagation inside the material.
+
+Run this offline with the same dependencies as above. Check all nine illustrative surfaces on six clocks, including the unselected seat trim. Use a separate 0.1 Hz grid to inspect the results.
+
+```python
+import numpy as np
+from cabinrir.materials import Air, load_material_profile
+from cabinrir.solvers.pffdtd_boundary import fit_profile
+
+profile = load_material_profile("configs/materials/illustrative_cabin.json")
+f = np.linspace(200, 2000, 18001)
+for grid, courant in [("Cartesian", 0.999 / np.sqrt(3)), ("FCC", 0.999)]:
+    for ppw in (8, 10, 12):
+        settings = dict(
+            air=Air(c0=343.2),
+            time_step_s=courant / (2000 * ppw),
+            frequency_range_hz=(200, 2000),
+            max_reflection_error=0.02,
+        )
+        base = fit_profile(profile, profile.surfaces, **settings)
+        checked = fit_profile(profile, profile.surfaces, all_angles=True, **settings)
+        for tag, fit in base.items():
+            after = checked[tag]
+            error, u = fit.angular_error(f)
+            worst = error.argmax()
+            peak = after.angular_error(f)[0].max()
+            assert peak <= 0.02
+            if fit.coefficients != after.coefficients:
+                print("Changed", grid, ppw, tag)
+            if tag == "seat_leather":
+                z = fit.model.surface_impedance(f, air=fit.air) / fit.air.z0
+                normal = np.abs(after.reflection(f) - (z - 1) / (z + 1)).max()
+                print(
+                    grid,
+                    ppw,
+                    fit.max_error,
+                    error[worst],
+                    peak,
+                    normal,
+                    np.degrees(np.arccos(u[worst])),
+                    f[worst],
+                )
+```
+
+In a binary64 run only two of 54 fits changed. Both used the illustrative leather seat. Its baseline angular maxima were at 2000 Hz and about 87.5°. Even inside the 400–1800 Hz drive passband, the 8 PPW FCC fit gave |Δ*R*| = 0.02309 at 1800 Hz and 85°. The retry reduced that value to 0.00856 at the cost of a higher normal-incidence error.
+
+| Grid | PPW | Original normal | Original worst angle | Checked worst angle | Checked normal |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cartesian | 8 | 0.001198 | 0.013112 | 0.013112 | 0.001198 |
+| Cartesian | 10 | 0.000922 | 0.009864 | 0.009864 | 0.000922 |
+| Cartesian | 12 | 0.000786 | 0.008292 | 0.008292 | 0.000786 |
+| FCC | 8 | 0.003203 | 0.035514 | 0.016674 | 0.009968 |
+| FCC | 10 | 0.002066 | 0.022754 | 0.011214 | 0.006929 |
+| FCC | 12 | 0.001499 | 0.016451 | 0.016451 | 0.001499 |
 
 ## Exposed surfaces
 

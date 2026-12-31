@@ -244,6 +244,7 @@ print(result.time_step_s, result.energy_fraction)  # one energy ratio per excita
 
 - `direction="auto"` excites the smaller set of points, choosing the sources on ties. Select `"forward"` to drive each source or `"reciprocal"` to drive each receiver. Each excitation records all points on the opposite side. Samples always have axes **physical source, physical receiver, time**, including square arrays. Energy ratios are in excitation order. The adapter does not apply device orientation or directivity.
 - The grid and burst use the [reference settings](#what-the-experiment-checks). Select `ppw=8`, `10` or `12` and `fcc=False` (Cartesian) or `True`. The adapter rechecks the shell at 343.2 m/s and fits only the exposed surfaces on that clock over 200–2000 Hz. It runs in temporary directories and leaves the parent working directory and Python path unchanged.
+- Set `all_angles=True` in `simulate_burst`, `simulate_wave_band` or `simulate_wave_gradient` to [check local plane-wave reflection at all incidence cosines](pffdtd_boundary.md#check-oblique-incidence) against the 0.02 budget before starting the worker. The default and the hybrid renderer retain the normal-incidence check. Inspect `boundary_fits` on the wave-band response for the actual coefficients and acceptance scope.
 - Each point must be farther from the mesh than (√3 + 1) *h* on Cartesian or (2√3 + √2) *h* on FCC. A source and receiver may not share a nonzero interpolation node. The worker checks for nonzero exterior boundary values in the final two states in addition to checking global energy. This can detect some leaks. It cannot prove closure.
 - Each trace begins at time zero, with native sample period `time_step_s` in seconds. It includes a 6 ms drive and stops after approximately 26 ms. The amplitude follows the solver's scalar source convention. Do not label this burst an impulse response, use it as calibrated pressure in Pa or pass it to the full-band crossover.
 
@@ -276,6 +277,16 @@ assert band.at_rate(48000).shape == (1, 2, 3840)
 **Limits.** Each 80 ms result includes the drive latency (240 or 720 samples), physical travel time and part of the decay. `energy_fraction` compares final grid energy including the lookahead with the first post-drive value. A short capture can truncate late energy. This passband covers the 1200–1800 Hz alignment interval of a [1500 Hz crossover](crossover.md). It does not resolve low cabin modes below 400 Hz. Keep the latency explicit and the samples separate from emission-aligned, full-band HDF5 output.
 
 The [offline tests](../../tests/test_wave_signal.py) use all six native clocks. They compare the complex drive with a pure delay and check rejection outside the fit on a 131072-point FFT grid. Six synthetic direct paths per clock preserve gain and fractional output delay to within 10⁻⁴ relative complex error at the passband bins. A separate synthetic impulse pair exercises alignment and coherent reconstruction in the crossover interval at both rates. These checks isolate the filters from grid dispersion.
+
+### Check the effect of a boundary refit
+
+With the `dev` extra and the CPU environment above, compare the same occupied hatchback (seed 19) before and after enabling the angular check. Use leather seats, one source, two receivers and the FCC grid at 8 PPW. Drive both receivers separately to check reciprocity with the refitted boundaries.
+
+```bash
+CABINRIR_PFFDTD_TRIAL="$trial" python -m pytest -qs tests/test_pffdtd_external.py -k all_angles_on_leather
+```
+
+Only the leather coefficients changed in a local CPU run. The two traces changed by 0.535–0.538% in relative L2 norm across the native, 16 and 48 kHz clocks, using the original trace as denominator. The refitted forward and reciprocal traces agreed within 2.2 × 10⁻¹⁴ relative to the refitted forward trace. Each final energy fraction was below 0.00226. These comparisons show sensitivity to the fit and consistency between drive directions. They cannot establish which trace is closer to a vehicle measurement.
 
 ### Record a pressure gradient
 

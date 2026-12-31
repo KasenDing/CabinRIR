@@ -13,8 +13,9 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from ..materials import Air, MaterialProfile, ResistiveMaterial
-from ..materials._fit import fit_branches, reflection
+from ..materials._fit import fit_branches
 from ..materials.library import Boundary, _model_dict, _model_kind
+from ..materials.models import _positive
 from ._arrays import finite_numbers
 
 RealArray = NDArray[np.float64]
@@ -45,6 +46,30 @@ def _frequency(f: RealArray, dt: float) -> ComplexArray:
     return (2j / dt) * np.tan(np.pi * f * dt)
 
 
+class _BudgetExceeded(ValueError):
+    """Only a missed error budget can trigger a second optimization."""
+
+
+def _angular_peak(target: ComplexArray, actual: ComplexArray) -> tuple[RealArray, RealArray]:
+    """Maximize the absolute reflection difference at each frequency over 0 < u <= 1."""
+    a, b = np.abs(target), np.abs(actual)
+    if not (np.isfinite(a).all() and np.isfinite(b).all() and (a > 0).all() and (b > 0).all()):
+        raise ValueError("expected finite nonzero admittances")
+    # The error is proportional to u / (|u + target| |u + actual|). Its
+    # logarithmic slope decreases through zero between the two magnitudes.
+    # Bisect in log cosine to resolve peaks arbitrarily close to grazing.
+    lo = np.log(np.minimum(1, np.minimum(a, b)))
+    hi = np.log(np.minimum(1, np.maximum(a, b)))
+    for _ in range(48):
+        mid = (lo + hi) / 2
+        u = np.exp(mid)
+        rising = (u / (u + target) + u / (u + actual)).real < 1
+        lo, hi = np.where(rising, mid, lo), np.where(rising, hi, mid)
+    u = np.exp(hi)
+    error = np.abs((u - actual) / (u + actual) - (u - target) / (u + target))
+    return error, u
+
+
 @dataclass(frozen=True, kw_only=True)
 class BoundaryFit:
     """Normalized DEF branches with the maximum sampled complex reflection error."""
@@ -55,6 +80,7 @@ class BoundaryFit:
     frequency_range_hz: tuple[float, float]
     max_reflection_error: float
     coefficients: tuple[tuple[float, float, float], ...]
+    all_angles: bool = False
     max_error: float = field(init=False)
 
     def __post_init__(self) -> None:
@@ -65,6 +91,8 @@ class BoundaryFit:
             self.frequency_range_hz,
             self.max_reflection_error,
         )
+        if type(self.all_angles) is not bool:
+            raise ValueError("all_angles must be a boolean")
         rows = finite_numbers(self.coefficients, "coefficients")
         if rows.ndim != 2 or rows.shape[1] != 3 or not 1 <= len(rows) <= 12:
             raise ValueError("expected 1 to 12 DEF triples")
@@ -89,24 +117,42 @@ class BoundaryFit:
         fine = np.linspace(left, right, 65).ravel()
         error = float(np.maximum(errors.max(), self._errors(fine).max()))
         if not isfinite(error) or error > self.max_reflection_error:
-            raise ValueError(
+            raise _BudgetExceeded(
                 f"complex reflection error {error:g} exceeds {self.max_reflection_error:g}"
             )
         object.__setattr__(self, "max_error", error)
 
     def _errors(self, f: RealArray) -> RealArray:
+        if self.all_angles:
+            return self.angular_error(f)[0]
         target = self.model.surface_impedance(f, air=self.air) / self.air.z0
         return np.abs(self.reflection(f) - (target - 1) / (target + 1))
 
-    def reflection(self, f_hz: ArrayLike) -> ComplexArray:
-        """Discrete normal-incidence reflection on the verified frequency interval."""
+    def _frequencies(self, f_hz: ArrayLike) -> RealArray:
         f = finite_numbers(f_hz, "f_hz")
         low, high = self.frequency_range_hz
         if f.ndim != 1 or not f.size or not np.all((f >= low) & (f <= high)):
             raise ValueError("expected a nonempty vector of frequencies inside the fitted band")
+        return f
+
+    def _admittance(self, f: RealArray) -> ComplexArray:
         s = _frequency(f, self.time_step_s)[:, None]
         d, e, k = np.asarray(self.coefficients).T
-        return reflection(np.sum(1 / (d * s + e + k / s), axis=1))
+        return np.sum(1 / (d * s + e + k / s), axis=1)
+
+    def reflection(self, f_hz: ArrayLike, *, incidence_cosine: float = 1.0) -> ComplexArray:
+        """Local plane-wave reflection at one incidence cosine, normal by default."""
+        u = _positive("incidence_cosine", incidence_cosine)
+        if u > 1:
+            raise ValueError("incidence_cosine must be at most 1")
+        y = self._admittance(self._frequencies(f_hz))
+        return (u - y) / (u + y)
+
+    def angular_error(self, f_hz: ArrayLike) -> tuple[RealArray, RealArray]:
+        """Return maximum local |ΔR| and its incidence cosine per frequency."""
+        f = self._frequencies(f_hz)
+        target = self.air.z0 / self.model.surface_impedance(f, air=self.air)
+        return _angular_peak(target, self._admittance(f))
 
     def save(self, path: str | Path) -> None:
         """Write a new upstream material file. The upstream packager reads DEF only."""
@@ -118,6 +164,8 @@ class BoundaryFit:
             out.attrs["frequency_range_hz"] = self.frequency_range_hz
             out.attrs["max_reflection_error"] = self.max_reflection_error
             out.attrs["max_error"] = self.max_error
+            if self.all_angles:
+                out.attrs["all_angles"] = True
             out.attrs["model_json"] = json.dumps(_model_dict(self.model), allow_nan=False)
             out.attrs["air_json"] = json.dumps(asdict(self.air), allow_nan=False)
 
@@ -130,29 +178,42 @@ def fit_boundary(
     frequency_range_hz: tuple[float, float],
     max_reflection_error: float,
     max_branches: int = 8,
+    all_angles: bool = False,
 ) -> BoundaryFit:
     """Fit one physical boundary. Check absolute complex reflection error on a refined grid."""
     _check_inputs(model, air, time_step_s, frequency_range_hz, max_reflection_error)
+    if type(all_angles) is not bool:
+        raise ValueError("all_angles must be a boolean")
     if type(max_branches) is not int or not 1 <= max_branches <= 12:
         raise ValueError("max_branches must be an integer from 1 to 12")
     low, high = map(float, frequency_range_hz)
     time_step_s = float(time_step_s)
+
+    def checked(rows: RealArray) -> BoundaryFit:
+        return BoundaryFit(
+            model=model,
+            air=air,
+            time_step_s=time_step_s,
+            frequency_range_hz=(low, high),
+            max_reflection_error=float(max_reflection_error),
+            coefficients=tuple(tuple(row) for row in rows.tolist()),
+            all_angles=all_angles,
+        )
+
     if isinstance(model, ResistiveMaterial):
-        rows = [[0.0, model.resistance / air.z0, 0.0]]
-    else:
-        f = np.geomspace(low, high, 121)
-        y = air.z0 / model.surface_impedance(f, air=air)
-        s = _frequency(f, time_step_s)
-        centers = np.geomspace(low / 4, max(high, min(3 * high, 0.45 / time_step_s)), 40)
-        rows = fit_branches(s, y, _frequency(centers, time_step_s).imag, max_branches).tolist()
-    return BoundaryFit(
-        model=model,
-        air=air,
-        time_step_s=time_step_s,
-        frequency_range_hz=(low, high),
-        max_reflection_error=float(max_reflection_error),
-        coefficients=tuple(tuple(row) for row in rows),
-    )
+        return checked(np.array([[0.0, model.resistance / air.z0, 0.0]]))
+
+    f = np.geomspace(low, high, 121)
+    y = air.z0 / model.surface_impedance(f, air=air)
+    s = _frequency(f, time_step_s)
+    centers = np.geomspace(low / 4, max(high, min(3 * high, 0.45 / time_step_s)), 40)
+    omega = _frequency(centers, time_step_s).imag
+    try:
+        return checked(fit_branches(s, y, omega, max_branches))
+    except _BudgetExceeded:
+        if not all_angles:
+            raise
+    return checked(fit_branches(s, y, omega, max_branches, angular=True))
 
 
 def fit_profile(
@@ -164,6 +225,7 @@ def fit_profile(
     frequency_range_hz: tuple[float, float],
     max_reflection_error: float,
     max_branches: int = 8,
+    all_angles: bool = False,
 ) -> dict[str, BoundaryFit]:
     """Fit only exposed surfaces in RoomGeo order. Require a common valid band."""
     if not isinstance(profile, MaterialProfile):
@@ -186,6 +248,7 @@ def fit_profile(
                 frequency_range_hz=frequency_range_hz,
                 max_reflection_error=max_reflection_error,
                 max_branches=max_branches,
+                all_angles=all_angles,
             )
         except ValueError as exc:
             problems.append(f"{tag}: {exc}")
