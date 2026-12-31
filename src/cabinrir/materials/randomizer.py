@@ -12,15 +12,40 @@ from .library import MaterialProfile, MaterialSource, MaterialSpec, _frequency_g
 from .models import Air, _positive
 
 # Stable draw order. Surfaces in a row share one candidate, including its scattering.
-_ZONES = (
-    ("glass_windshield", "glass_side_rear"),
-    ("seat_fabric", "seat_leather"),
-    ("headliner",),
-    ("carpet",),
-    ("dashboard_trim",),
-    ("door_panel",),
-    ("occupant",),
-)
+_ZONES = {
+    "glass": ("glass_windshield", "glass_side_rear"),
+    "seats": ("seat_fabric", "seat_leather"),
+    "headliner": ("headliner",),
+    "carpet": ("carpet",),
+    "dashboard_trim": ("dashboard_trim",),
+    "door_panel": ("door_panel",),
+    "occupant": ("occupant",),
+}
+
+
+def _linked_zones(groups: Sequence[Sequence[str]]) -> tuple[tuple[str, ...], ...]:
+    """Validate disjoint groups and put their members in the fixed draw order."""
+    if not isinstance(groups, Sequence) or isinstance(groups, (str, bytes, bytearray)):
+        raise ValueError("linked_zones must be a sequence of zone groups")
+    result = []
+    seen: set[str] = set()
+    for i, group in enumerate(groups):
+        if (
+            not isinstance(group, Sequence)
+            or isinstance(group, (str, bytes, bytearray))
+            or len(group) < 2
+        ):
+            raise ValueError(f"linked_zones[{i}] requires at least two zones")
+        for zone in group:
+            if not isinstance(zone, str) or zone not in _ZONES:
+                raise ValueError(
+                    f"linked_zones[{i}]: unknown zone {zone!r}. Choose from {', '.join(_ZONES)}"
+                )
+            if zone in seen:
+                raise ValueError(f"linked_zones[{i}]: repeated zone {zone!r}")
+            seen.add(zone)
+        result.append(tuple(zone for zone in _ZONES if zone in group))
+    return tuple(result)
 
 
 def _numeric_fields(value: object, path: str = "") -> Iterator[tuple[str, float]]:
@@ -61,6 +86,8 @@ class MaterialBounds:
 
     Optional inclusive SI limits apply to every candidate. Use dot-separated
     fields below "surfaces", e.g. "carpet.model.layers.0.thickness".
+    Each group in linked_zones shares the candidate drawn for its earliest
+    zone in the fixed order, e.g. (("seats", "headliner", "carpet"),).
     A zone can take exactly the values in these profiles. The caller is responsible
     for selecting compatible assemblies and checking the underlying evidence.
     """
@@ -69,6 +96,7 @@ class MaterialBounds:
     frequencies_hz: ArrayLike
     air: Air = Air()
     limits: Mapping[str, Sequence[float]] = field(default_factory=dict)
+    linked_zones: Sequence[Sequence[str]] = ()
 
     def __post_init__(self) -> None:
         if not isinstance(self.profiles, Sequence) or not self.profiles:
@@ -80,6 +108,7 @@ class MaterialBounds:
             raise ValueError("air must be an Air instance")
         grid = _frequency_grid(self.frequencies_hz)
         limits = _limits(self.limits)
+        groups = _linked_zones(self.linked_zones)
 
         # Reject invalid candidates once, before any seed can select a partial profile.
         for index, profile in enumerate(profiles):
@@ -105,21 +134,28 @@ class MaterialBounds:
                 except (ArithmeticError, ValueError) as exc:
                     raise ValueError(f"profiles[{index}].{tag}: {exc}") from exc
         object.__setattr__(self, "limits", MappingProxyType(limits))
+        object.__setattr__(self, "linked_zones", groups)
         object.__setattr__(self, "profiles", profiles)
         object.__setattr__(self, "frequencies_hz", tuple(grid.tolist()))
 
 
 def sample_material_profile(seed: int, *, bounds: MaterialBounds) -> MaterialProfile:
-    """Draw one candidate index per zone. The cabin geometry selects the exposed seat trim."""
+    """Draw a candidate per zone, sharing indices only within explicitly linked groups."""
     if type(seed) is not int or seed < 0:
         raise ValueError("seed must be a nonnegative integer")
     if not isinstance(bounds, MaterialBounds):
         raise ValueError("bounds must be a MaterialBounds instance")
     rng = Random(seed)
+    # Draw all seven first so linking trim never changes the other zones for this seed.
+    indices = {zone: rng.randrange(len(bounds.profiles)) for zone in _ZONES}
+    for group in bounds.linked_zones:
+        for zone in group[1:]:
+            indices[zone] = indices[group[0]]
+
     sources: dict[str, MaterialSource] = {}
     surfaces: dict[str, MaterialSpec] = {}
-    for tags in _ZONES:
-        index = rng.randrange(len(bounds.profiles))
+    for zone, tags in _ZONES.items():
+        index = indices[zone]
         profile = bounds.profiles[index]
         # A local source ID can denote different records in different profiles.
         prefix = f"p{index}."

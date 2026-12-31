@@ -1015,7 +1015,29 @@ For each zone a local `random.Random(seed)` draws one uniform profile index with
 
 Only supplied values can appear. The [sampler counts each list entry](../../tests/test_material_randomizer.py), including duplicates. For example, listing C3, C3, C4 and C5 gives C3 a probability of 1/2 instead of 1/3. Keep [repeat sweeps](#check-a-second-measurement-before-export) with the construction they check. Adding a candidate per sweep would give frequently measured assemblies more weight.
 
-Different zones are sampled independently, so supply candidates whose zones can be combined. For a matched set of dependent zones, use a whole input profile directly. Keep the ordered inputs, nonnegative integer seed, air, frequencies and software versions with the experiment. The saved result allows replay without drawing again.
+By default different zones are sampled independently. Supply candidates whose zones can be combined or [link the zones that must match](#keep-matched-trim-together). Keep the ordered inputs, grouping, nonnegative integer seed, air, frequencies and software versions with the experiment. The saved result allows replay without drawing again.
+
+### Keep matched trim together
+
+If the seats, roof and floor belong to one experimental condition, use `--link-zones seats headliner carpet`. In Python, add `linked_zones=(("seats", "headliner", "carpet"),)` to `MaterialBounds`. The other zones, including clothing, keep their independent choices for that seed.
+
+The zone names in draw order are `glass`, `seats`, `headliner`, `carpet`, `dashboard_trim`, `door_panel` and `occupant`. The first two include both glass surfaces and both seat trims respectively. All seven draws still take place. Each group uses the index of its earliest zone in this fixed order, regardless of argument order. Repeat the option for another disjoint group of at least two zones. Each zone may appear only once.
+
+Try the two inputs from the [trim comparison](#run-the-trim-comparison). These profiles define two test conditions. The three studies in the second profile do not establish which materials occur together in a vehicle.
+
+```sh
+out=$(mktemp -d)
+python -m cabinrir sample-materials configs/materials/illustrative_cabin.json \
+    configs/materials/trim_comparison.json --design-band 1500 4000 \
+    --link-zones seats headliner carpet --seed 4 --output "$out/draw.json"
+python -m cabinrir simulate-early configs/vehicles/hatchback.json \
+    --materials "$out/draw.json" --occupants --seed 19 --max-order 2 \
+    --design-band 1500 4000 --output "$out/draw.h5"
+```
+
+Inspect the `model_source` prefixes in the JSON or HDF5 `material_spec`. Sampling seed 4 gives `p1.` for both seat trims, the headliner and the carpet. Without the link, the headliner comes from `p0.`. Keep the simulation seed at 19. The linked draw reproduces all eight early responses of `trim_comparison.json` sample for sample at 16 and 48 kHz. Removing the link changes the [relative complex response](#run-the-trim-comparison) by 28.40% using that profile as the reference.
+
+Over sampling seeds 0–99 the independent draws mixed the two trim sets 82 times. Linking gave 49 complete selections of the first set and 51 of the second. These counts describe this ordered list and seed range. The [source and parameter checks](#what-is-checked) still apply to every candidate.
 
 ### What is checked
 

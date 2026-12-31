@@ -65,11 +65,45 @@ def test_exact_replay_matches_api(
     assert expected.sources["p1.base"].reference == "a"
 
 
+def test_linked_draw_matches_api(
+    candidates: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Seed 4 draws p0 for glass and roof, p1 for seats, carpet and dashboard.
+    out = tmp_path / "matched.json"
+    _draw(
+        monkeypatch,
+        candidates,
+        out,
+        "--seed",
+        "4",
+        "--frequencies",
+        "500",
+        "--link-zones",
+        "carpet",
+        "headliner",
+        "seats",
+        "--link-zones",
+        "glass",
+        "dashboard_trim",
+    )
+    bounds = MaterialBounds(
+        profiles=tuple(load_material_profile(path) for path in candidates),
+        frequencies_hz=(500,),
+        linked_zones=(("dashboard_trim", "glass"), ("seats", "carpet", "headliner")),
+    )
+    saved = load_material_profile(out)
+    assert saved == sample_material_profile(4, bounds=bounds)
+    assert saved.surfaces["headliner"].model_source == "p1.base"
+    assert saved.surfaces["dashboard_trim"].model_source == "p0.base"
+
+
+@pytest.mark.parametrize("links", [(), ("--link-zones", "glass", "seats")])
 def test_unselected_backing_must_cover_transition(
     candidates: tuple[Path, Path],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    links: tuple[str, ...],
 ) -> None:
     # Seed 19 selects seats from candidate zero. The other backing misses only the last Hz.
     second = candidates[1]
@@ -78,7 +112,7 @@ def test_unselected_backing_must_cover_transition(
     second.write_text(json.dumps(data), encoding="utf-8")
     out = tmp_path / "sample.json"
     with pytest.raises(SystemExit) as error:
-        _draw(monkeypatch, candidates, out, "--seed", "19", "--design-band", "500", "4000")
+        _draw(monkeypatch, candidates, out, "--seed", "19", "--design-band", "500", "4000", *links)
     message = capsys.readouterr().err
     assert error.value.code == 2 and not out.exists()
     assert "seat_leather" in message and "foam" in message and "4000" in message
@@ -95,6 +129,20 @@ def test_unselected_backing_must_cover_transition(
         ("--seed", "19", "--ray-rate", "48000"),  # Miki cannot cover 16 kHz.
         ("--seed", "19", "--design-band", "500", "900"),
         ("--seed", "19", "--design-band", "500", "7001"),
+        ("--seed", "4", "--frequencies", "500", "--link-zones", "carpet"),
+        ("--seed", "4", "--frequencies", "500", "--link-zones", "carpet", "unknown"),
+        (
+            "--seed",
+            "4",
+            "--frequencies",
+            "500",
+            "--link-zones",
+            "seats",
+            "carpet",
+            "--link-zones",
+            "headliner",
+            "carpet",
+        ),
     ],
 )
 def test_invalid_draw_leaves_no_file(
@@ -133,13 +181,15 @@ def test_cannot_overwrite_candidate(
     assert path.read_bytes() == before
 
 
+@pytest.mark.parametrize("links", [(), ("--link-zones", "seats", "carpet")])
 def test_limits_check_unselected_seat_before_writing(
     candidates: tuple[Path, Path],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    links: tuple[str, ...],
 ) -> None:
-    args = ("--seed", "19", "--frequencies", "250", "1000", "8000")
+    args = ("--seed", "19", "--frequencies", "250", "1000", "8000", *links)
     field = "seat_leather.model.backing.thickness"
     limits = ("--limit", field, "0.08", "0.08", "--limit", "occupant.scattering", "0.1", "0.3")
     native, checked = tmp_path / "native.json", tmp_path / "checked.json"
