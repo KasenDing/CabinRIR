@@ -471,9 +471,15 @@ python -m cabinrir compare-sweeps first.csv second.csv third.csv \
 
 Supply at least two independent [same-site acquisitions](../context/MATERIAL_CHECKS.md#what-varies-between-measurements-in-a-car) on one frequency grid. Use the measured air density and sound speed. All CSVs share the [format and reference plane](#compare-a-profile-with-a-local-sweep). The default is dimensional impedance. Use `--normalized` for *Z* / (ρ₀*c*₀), `--reflection` for complex pressure reflection and `--front-air-m` for a known air path in front of the specimen. Identical impedance arrays are rejected.
 
-For each pair the command reports the peak |*Rᵢ* − *Rⱼ*| and its frequency. If a common response is within *B* of both observations at the same frequency, the triangle inequality gives |*Rᵢ* − *Rⱼ*| ≤ 2*B*. Half the largest difference is therefore a **lower bound** on the necessary budget. Add `--all-angles` to compare at the same incidence cosine throughout the [local-reaction calculation](#check-a-fit-at-oblique-incidence). These angles are predictions from normal measurements.
+For each pair the command reports the peak |*Rᵢ* − *Rⱼ*| and its frequency. If a common response is within *B* of both observations at the same frequency, the triangle inequality gives |*Rᵢ* − *Rⱼ*| ≤ 2*B*. Half the largest difference is therefore a **lower bound** on the necessary budget.
 
-Omit the budget to report the bound alone. With a budget, the command flags each incompatible pair and exits with status 2 if any half-difference exceeds the limit by more than 16 times float64 machine epsilon. The full report then goes to standard error. An unflagged set still needs a fit. Even three disks of radius *B* in the complex plane can intersect pairwise without sharing a point. The [tube example](../context/TUBE_IMPEDANCE.md#can-any-response-meet-the-limit) separates disagreement between runs from fitting error.
+**Check all runs together.** At each frequency, plot the normal reflections in the complex plane. The smallest disk containing them has the least possible peak error for a single prediction there. A diameter or three boundary points determine the disk. For an acute triangle use the circumradius. Otherwise half the longest side suffices, including for collinear or coincident points. The command checks every triple and reports the three run numbers and frequency if they raise the overall bound. This adds work proportional to the number of triples, so group only repeats of one acquisition setup.
+
+For example, three reflections of magnitude 0.6 separated by 120° have pairwise half-distances of about 0.520. A budget of 0.55 passes each pair but the three runs require at least 0.6. The [tube check](../context/TUBE_IMPEDANCE.md#can-any-response-meet-the-limit) shows a smaller difference in measured data.
+
+Add `--all-angles` to retain the joint normal bound and also compare each pair at the same incidence cosine throughout the [local-reaction calculation](#check-a-fit-at-oblique-incidence). The oblique checks are pairwise predictions from normal measurements. The command takes the larger of these two bounds.
+
+Omit the budget to report the bound alone. With a budget, the command flags each incompatible pair and exits with status 2 if the overall bound exceeds the limit by more than 16 times float64 machine epsilon. The full report then goes to standard error. Even if an independent prediction exists at every frequency, a single causal model still needs verification across the band.
 
 #### Save a fitted profile from a CSV
 

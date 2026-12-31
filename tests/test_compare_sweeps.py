@@ -11,6 +11,7 @@ pytest.importorskip("numpy")
 import numpy as np
 
 from cabinrir.__main__ import main
+from cabinrir.materials._reflection import covering_radius
 
 
 def _run(monkeypatch: pytest.MonkeyPatch, paths: list[Path], *options: str) -> None:
@@ -51,17 +52,65 @@ def test_only_later_pair_rules_out_budget(
     assert set(tmp_path.iterdir()) == set(paths)
 
 
-def test_pairwise_bound_is_only_necessary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("flags", [(), ("--all-angles",)])
+def test_pairs_can_agree_while_three_sweeps_conflict(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    flags: tuple[str, ...],
 ) -> None:
     # Equilateral triangle of radius 0.6. Half a side is below 0.55, yet a disk
     # of radius 0.55 cannot contain all three complex reflection coefficients.
     points = 0.6 * np.exp(2j * np.pi * np.arange(3) / 3)
     paths = [_csv(tmp_path / f"{i}.csv", [r]) for i, r in enumerate(points)]
-    _run(monkeypatch, paths, "--reflection", "--max-reflection-error", "0.55")
+    with pytest.raises(SystemExit) as exc:
+        _run(monkeypatch, paths, "--reflection", "--max-reflection-error", "0.55", *flags)
+    result = capsys.readouterr()
+    assert exc.value.code == 2 and not result.out
+    assert result.err.count("Pair ") == 3 and "incompatible" not in result.err
+    assert "Normal incidence | Sweeps 1-2-3 | Covering radius" in result.err
+    assert _bound(result.err) == pytest.approx(0.6)
+    _run(monkeypatch, paths, "--reflection", "--max-reflection-error", "0.6", *flags)
     result = capsys.readouterr().out
-    assert _bound(result) == pytest.approx(0.3 * np.sqrt(3))
+    assert _bound(result) == pytest.approx(0.6)
     assert "still needs verification" in result
+
+
+def test_support_can_exclude_one_end_of_the_longest_pair(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The longest pair is 1-2. Runs 2-3-4 on a circle centered at zero set
+    # the radius. The first frequency is common to every run.
+    r = np.array([-0.5, 0.6, -0.36 + 0.48j, -0.36 - 0.48j])
+    z = (1 + r) / (1 - r)
+    paths = [_csv(tmp_path / f"{i}.csv", [1, value]) for i, value in enumerate(z)]
+    for order, support in [(paths, "2-3-4"), (paths[::-1], "1-2-3")]:
+        # A common lossless front air path rotates every point equally.
+        _run(monkeypatch, order, "--normalized", "--front-air-m", "0.031")
+        report = capsys.readouterr().out
+        assert f"Sweeps {support} | Covering radius" in report
+        assert "1000 Hz" in report
+        assert _bound(report) == pytest.approx(0.6)
+
+
+def test_angular_pair_can_still_set_the_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    paths = [_csv(tmp_path / f"{n}.csv", [n]) for n in (25, 50, 100)]
+    _run(monkeypatch, paths, "--normalized", "--all-angles")
+    report = capsys.readouterr().out
+    assert "cos(theta)=0.02\n" in report
+    assert _bound(report) == pytest.approx(1 / 3)
+
+
+def test_covering_radius_handles_degenerate_triangles() -> None:
+    # Coincident, repeated, collinear, right, obtuse, nearly coincident and tiny acute.
+    x = np.zeros(7, dtype=complex)
+    y = np.array([0, 0, 0.2, 0.3, 0.3, 1e-16, 1e-180])
+    z = np.array([0, 0.8, 0.8, 0.4j, -0.3 + 0.8j, 0.6j, 1e-180 * np.exp(1j * np.pi / 3)])
+    with np.errstate(all="raise"):
+        radii = covering_radius(x, y, z)
+    np.testing.assert_allclose(radii, [0, 0.4, 0.4, 0.25, 0.5, 0.3, 1e-180 / np.sqrt(3)])
 
 
 @pytest.mark.parametrize("normalized", [False, True])
