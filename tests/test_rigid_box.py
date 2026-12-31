@@ -100,6 +100,51 @@ def test_floor_location_and_time_limit(fcc: bool) -> None:
         check_floor(grid, scene, com, 20, fcc)
 
 
+@pytest.mark.parametrize("fraction", [-0.25, 0.25])
+def test_rigid_cartesian_midpoint_tracks_both_floor_layers(fraction: float) -> None:
+    grid, scene, com = _case(False)
+    offset = fraction * grid.h
+    grid.zv = grid.zv + offset
+    assert check_floor(grid, scene, com, 20, False, midpoint_m=offset) == 28
+    with pytest.raises(ValueError):
+        check_floor(grid, scene, com, 20, False, midpoint_m=-offset)
+    # Keep the midpoint but change both nodes' distances to the true floor.
+    grid.zv[27:29] += [-0.1 * grid.h, 0.1 * grid.h]
+    with pytest.raises(ValueError):
+        check_floor(grid, scene, com, 20, False, midpoint_m=offset)
+
+
+@pytest.mark.parametrize(
+    "fraction, fcc, resistive",
+    [
+        (0.25, True, False),
+        (-0.25, False, True),
+        (-0.5, False, False),
+        (0.5, False, False),
+        (0.75, False, False),
+    ],
+)
+def test_offset_requires_straddling_rigid_cartesian_links(
+    fraction: float, fcc: bool, resistive: bool
+) -> None:
+    grid, scene, com = _case(fcc)
+    if resistive:
+        z = np.unravel_index(scene.bn_ixyz, grid.Nxyz)[2]
+        scene.mat_bn[z == 28] = 0
+    offset = fraction * grid.h
+    grid.zv = grid.zv + offset
+    with pytest.raises(ValueError):
+        check_floor(grid, scene, com, 20, fcc, resistive=resistive, midpoint_m=offset)
+
+
+def test_floor_cannot_touch_a_layer_within_midpoint_tolerance() -> None:
+    grid, scene, com = _case(False)
+    grid.zv = grid.zv - grid.h / 2
+    assert grid.zv[28] == 0
+    with pytest.raises(ValueError):
+        check_floor(grid, scene, com, 20, False, midpoint_m=-grid.h / 2 + 1e-13)
+
+
 @pytest.mark.parametrize("fcc", [False, True])
 @pytest.mark.parametrize("hole", [False, True])
 def test_symmetric_errors_survive_a_reciprocity_check(fcc: bool, hole: bool) -> None:

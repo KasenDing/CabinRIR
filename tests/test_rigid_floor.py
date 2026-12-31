@@ -12,10 +12,14 @@ from cabinrir.solvers import _pffdtd_cpu as cpu
 
 
 @pytest.fixture
-def experiment(monkeypatch: pytest.MonkeyPatch) -> tuple:
+def script(monkeypatch: pytest.MonkeyPatch) -> dict:
     scripts = Path(__file__).resolve().parents[1] / "scripts"
     monkeypatch.syspath_prepend(str(scripts))
-    script = runpy.run_path(str(scripts / "check_rigid_floor.py"))
+    return runpy.run_path(str(scripts / "check_rigid_floor.py"))
+
+
+@pytest.fixture
+def experiment(script: dict) -> tuple:
     t = np.arange(140) / 40_000
     x = script["free"].pulse(t)
     r = np.array([36, 40]) * t[1] * cpu.C0
@@ -25,6 +29,42 @@ def experiment(monkeypatch: pytest.MonkeyPatch) -> tuple:
     reverse = direct + image
     box = np.vstack((reverse, np.zeros_like(image)))
     return script["compare"], t, r, air, box, reverse, image
+
+
+@pytest.mark.parametrize("midpoint", [-0.005, 0.0, 0.005])
+def test_mirror_preserves_lateral_position(script: dict, midpoint: float) -> None:
+    receivers = np.array([[0.16, -0.07, 0.13], [-0.06, 0.04, 0.21]])
+    original = receivers.copy()
+    reflected = script["mirror_points"](receivers, midpoint)
+    np.testing.assert_array_equal(receivers, original)
+    np.testing.assert_array_equal(reflected[:, :2], original[:, :2])
+    np.testing.assert_allclose((reflected[:, 2] + original[:, 2]) / 2, midpoint, atol=1e-15)
+
+
+def test_offset_phase_and_spreading_against_both_images(script: dict, experiment: tuple) -> None:
+    _, t, effective, *_, image = experiment
+    delta = np.array([0.004, -0.006])
+    physical = effective - delta
+    # R1 is exact. Give R2 a small causal perturbation with maximum error at 1200 Hz.
+    pressure = image.copy()
+    pressure[1] += 0.01 * (np.roll(image[1], 1) + np.roll(image[1], 2))
+    f = np.arange(1200, 1801, 12.5)
+    delay = np.exp(-2j * np.pi * f * t[1])
+    relative = np.vstack((np.ones_like(f), 1 + 0.01 * (delay + delay**2)))
+    phase = -2 * np.pi * delta[:, None] * f / cpu.C0
+    actual = relative * (physical / effective)[:, None] * np.exp(1j * phase)
+    center = np.flatnonzero(f == 1500)[0]
+    expected = np.column_stack(
+        (
+            delta,
+            phase[:, center],
+            np.angle(actual[:, center]),
+            abs(actual - 1).max(axis=1),
+            abs(relative - 1).max(axis=1),
+        )
+    )
+    result = script["offset_metrics"](t, physical, effective, pressure)
+    np.testing.assert_allclose(result, expected, rtol=0, atol=1e-13)
 
 
 def test_separate_image_and_discrete_references(experiment: tuple) -> None:
