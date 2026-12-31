@@ -84,6 +84,42 @@ The fitted profile covers 312.231–1948.755 Hz. Its digest identifies the conve
 
 The rigid result reproduces the withheld maximum above. Using the same model with the gap sweep raises RMS reflection error by a factor of about 35. This is a deliberate mounting mismatch. The fitted impedance represents the full rigid-backed assembly. Its coefficients alone cannot predict the effect of changing the gap.
 
+### Reject a changed mounting before export
+
+Use the same verified files and `$data` as [above](#reproduce-locally). Keep **all 305 frequencies** for this check. Treat the 20 mm gap sweep as a second run deliberately made under different conditions. Both fit commands below should report an error and leave no output profile. The [repeat option](../specs/material_impedance_spec.md#check-a-second-measurement-before-export) cannot identify the cause of disagreement.
+
+```sh
+python - "$data" <<'PY'
+import sys
+from pathlib import Path
+import numpy as np
+from scripts.check_tube_impedance import read_sweeps
+
+data = Path(sys.argv[1])
+f, z = read_sweeps(data)
+for key in ("1", "4"):
+    for suffix in ("", " gap"):
+        a = z[key + suffix]
+        with (data / f"{key}{suffix.strip()}.csv").open("x", encoding="utf-8") as out:
+            np.savetxt(out, np.column_stack((f, a.real, a.imag)), delimiter=",")
+PY
+for key in 1 4; do
+    python -m cabinrir fit-impedance configs/materials/illustrative_cabin.json headliner \
+        "$data/$key.csv" --repeat "$data/${key}gap.csv" --source-id tube \
+        --kind measurement --air 1.204 343 --max-reflection-error 0.15 \
+        --reference "Prieto et al. (2019), doi:10.6084/m9.figshare.7898003.v2, sample $key" \
+        --conditions "Rigid versus 20 mm backing cavity, assumed default air. Deliberate mismatch." \
+        --output "$data/rejected-$key.json"
+done
+```
+
+| Specimen | Peak model to gap | Hz | Peak rigid to gap | Hz |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 0.360603 | 1948.755 | 0.372474 | 877.478 |
+| 4 | 0.762687 | 1948.755 | 0.766226 | 1921.838 |
+
+The largest errors against the frozen models occur at the upper endpoint. The earlier odd-row comparison omits that frequency. Both rigid-backed fits pass their own interpolation checks. A repeat on an unchanged installation is still needed to assess reproducibility.
+
 ## Predict a second mounting with the same layer
 
 **Changing only the gap improves the prediction for both specimens, in both directions.** A fitted flow resistivity can still depend on the mounting and the frequency band.

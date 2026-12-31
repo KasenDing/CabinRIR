@@ -236,7 +236,7 @@ def _fit_impedance(args: argparse.Namespace) -> None:
     try:
         from .calibration.impedance import fit_impedance
         from .materials import Air, MaterialSource, load_material_profile
-        from .materials._report import read_sweep
+        from .materials._report import read_sweep, repeat_report
     except ImportError as exc:
         raise ValueError(f'{exc}. Install with python -m pip install -e ".[calibration]"') from exc
 
@@ -259,6 +259,9 @@ def _fit_impedance(args: argparse.Namespace) -> None:
     except (ArithmeticError, RuntimeError, ValueError) as exc:
         raise ValueError(f"{args.csv}: {exc}") from exc
 
+    repeat = ""
+    if args.repeat is not None:
+        repeat = repeat_report(args.repeat, f, z, fit.model, air, args.max_reflection_error)
     source = replace(
         source,
         frequency_range_hz=fit.model.frequency_range_hz,
@@ -268,6 +271,7 @@ def _fit_impedance(args: argparse.Namespace) -> None:
             f"Air {air.rho0} kg/m³, {air.c0} m/s. "
             f"max_branches={args.max_branches}, max_reflection_error={args.max_reflection_error}. "
             f"Fit error {fit.fit_error}, validation error {fit.validation_error}."
+            + ("\n" + repeat if repeat else "")
         ),
     )
     surface = replace(
@@ -285,6 +289,8 @@ def _fit_impedance(args: argparse.Namespace) -> None:
     print(f"{args.tag} | Branches {len(fit.model.branches)} | {f[0]}–{f[-1]} Hz | {args.output}")
     print(f"Fit error {fit.fit_error:.9g} | Validation error {fit.validation_error:.9g}")
     print(f"SHA-256 | {digest}")
+    if repeat:
+        print(repeat)
 
 
 def _check_materials(args: argparse.Namespace) -> None:
@@ -384,6 +390,13 @@ def main() -> None:
     fit.add_argument("path", type=Path, metavar="PROFILE", help="Base JSON material profile")
     fit.add_argument("tag", choices=sorted(SURFACE_TAGS), metavar="TAG", help="Surface to replace")
     fit.add_argument("csv", type=Path, metavar="CSV", help="Headerless Hz, Re Z, Im Z in Pa·s/m")
+    fit.add_argument(
+        "--repeat",
+        type=Path,
+        metavar="CSV",
+        help="Check the same reflection budget on a second run at the same frequencies, "
+        "air, reference plane and mounting. Fit only the first CSV.",
+    )
     fit.add_argument("--source-id", required=True, help="Unused source ID in the new profile")
     fit.add_argument("--kind", required=True, choices=("measurement", "literature", "illustrative"))
     fit.add_argument("--reference", required=True, help="Record ID or publication and locator")
