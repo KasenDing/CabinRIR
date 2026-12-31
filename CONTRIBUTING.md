@@ -22,6 +22,8 @@ To check a material in a simulated array, try the [two reflection orders](docs/s
 
 If you have a tube measurement, [compare a surface to a local CSV](docs/specs/material_impedance_spec.md#compare-a-profile-with-a-local-sweep). Include air conditions, reference plane, file hash and error summary in the PR. If you [fit a complete assembly](docs/specs/material_impedance_spec.md#save-a-fitted-profile-from-a-csv), report training and withheld errors separately. For [repeat acquisitions](docs/context/TUBE_IMPEDANCE.md#can-one-acquisition-predict-two-repeats), identify the primary run, state whether you remounted the sample and report every repeat, including failures. Keep raw measurements outside Git.
 
+For scattering, [check the specular energy](docs/specs/material_impedance_spec.md#check-a-scattering-fraction-against-paired-losses) with paired random-incidence losses. Report the error limit, conflicting bands and support conditions. Run `python -m pytest tests/test_scattering.py` offline with the same extras as above.
+
 A useful PR can check just one of these inputs. Cite the table or figure, specimen, mounting, measurement method, SI conversion and applicable band where available. State what remains unknown. For a numerical change, include a small offline test or a reproducible comparison like the [carpet example](docs/context/MATERIAL_CHECKS.md#compressed-carpets-with-and-without-a-rear-cavity). The [profile notes](docs/specs/material_impedance_spec.md#36-material-profiles) explain how to cite model inputs separately from measured results. Use capability names for files, branches and issues. Keep phase numbers in the roadmap.
 
 ## Local checks

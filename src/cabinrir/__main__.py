@@ -337,6 +337,19 @@ def _fit_impedance(args: argparse.Namespace) -> None:
         print(repeat)
 
 
+def _check_scattering(args: argparse.Namespace) -> None:
+    try:
+        from .materials import load_material_profile
+        from .materials._scattering import scattering_report
+    except ImportError as exc:
+        raise ValueError(
+            f'could not load materials ({exc}). Install with python -m pip install -e ".[materials]"'
+        ) from exc
+
+    profile = load_material_profile(args.path)
+    print(scattering_report(profile, args.tag, args.csv, args.max_specular_error))
+
+
 def _check_materials(args: argparse.Namespace) -> None:
     """Check the complete library or inspect the response of a single surface."""
     try:
@@ -437,6 +450,23 @@ def main() -> None:
         type=float,
         metavar=("RHO0", "C0"),
         help="Density (kg/m³) and sound speed (m/s) for --response (default 1.204 343)",
+    )
+    scattering = commands.add_parser(
+        "check-scattering",
+        help="Test one scattering fraction against paired energy measurements (materials extra)",
+        description="Compare random-incidence losses on the same assembly. "
+        "Use measured absorption and the profile's scattering fraction only.",
+    )
+    scattering.add_argument("path", type=Path, metavar="PROFILE", help="JSON material profile")
+    scattering.add_argument("tag", choices=sorted(SURFACE_TAGS), metavar="TAG")
+    scattering.add_argument(
+        "csv", type=Path, metavar="CSV", help="Headerless Hz, total absorption, specular loss"
+    )
+    scattering.add_argument(
+        "--max-specular-error",
+        required=True,
+        metavar="FRACTION",
+        help="Maximum absolute error in specular energy as a fraction of incident energy",
     )
     fit = commands.add_parser(
         "fit-impedance",
@@ -672,6 +702,9 @@ def main() -> None:
             return
         if args.command == "check-materials":
             _check_materials(args)
+            return
+        if args.command == "check-scattering":
+            _check_scattering(args)
             return
         spec = load_cabin_spec(args.path)
         if args.command in ("simulate-early", "simulate-hybrid"):
