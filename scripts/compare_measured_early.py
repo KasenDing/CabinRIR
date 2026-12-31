@@ -45,11 +45,11 @@ def measured_arrivals(samples: Array, flight_s: Array) -> Array:
     return flight_s + np.median(onset_s - flight_s, axis=1, keepdims=True)
 
 
-def window_db(samples: Array, arrival_s: Array, split_ms: float) -> Array:
+def window_db(samples: Array, arrival_s: Array, split_ms: float, *, rate: int = RATE) -> Array:
     """Energy after the split relative to the initial window, for each selected pair."""
     # Compare sample indices to fractional arrivals. Each window excludes its right edge.
-    t = np.arange(samples.shape[-1]) - RATE * (arrival_s[..., None] + LATENCY_S)
-    start, split, end = np.array([-0.5, split_ms, 10.0]) * RATE / 1000
+    t = np.arange(samples.shape[-1]) - rate * (arrival_s[..., None] + LATENCY_S)
+    start, split, end = np.array([-0.5, split_ms, 10.0]) * rate / 1000
     if (t[..., 0] > start).any() or (t[..., -1] + 1 < end).any():
         raise ValueError("recording does not cover both windows")
     power = samples**2

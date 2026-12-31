@@ -48,6 +48,52 @@ The synthetic cabin has seats and no occupants. We use omnidirectional points, 3
 | 3.0 | 1.24 | -1.41 | -13.00 | -10.54 | -8.49 | -6.30 | 83 |
 | 3.0 | 1.21 | -1.41 | -16.85 | -12.37 | -8.70 | -6.42 | 88 |
 
+## Compare the wave and geometric predictions on a shared band
+
+At a 2.5 ms split the wave response brings **55 of 90 paths at 10 PPW** and **53 at 12 PPW** closer to the measured energy ratio than the two-reflection MPV at the same height. Changing the assumed height by 60 mm brings 54 paths closer without changing solver. Threshold crossings in the filtered responses move considerably when the threshold changes.
+
+With the [isolated CPU trial and archive](BEAMFORMING.md#band-limited-wave-steering), run
+
+```bash
+export CABINRIR_PFFDTD_TRIAL="$trial"
+python scripts/compare_wave_arrivals.py --ppw 10 12
+```
+
+The [comparison](../../scripts/compare_wave_arrivals.py) runs nine excitations per grid. Keep the same eight forward mouths and 14 microphones. Use 343.2 m/s for flight times and both solvers. Only microphone 1 at 1.21 m gives the required wave clearance. Check M1 reciprocity at the native wave clock and at 16 kHz (largest relative error 3.43 × 10⁻¹⁴). Keep the intersection of directly visible channels at all three heights, giving 9, 9, 10, 14, 10, 12, 14 and 12 per seat. **Direct** keeps only the direct path. **MPV** sums pressure through order two.
+
+- Leave measurements at 24 kHz. Convert simulated 16 kHz impulse weights with `resample_poly` (up 3, down 2) and multiply by 2/3 to preserve digital gain.
+- Convolve every trace with the same 721-tap linear-phase FIR at 24 kHz, Kaiser β = 8.6, half-amplitude cutoffs 600 and 1600 Hz. This leaves transition margins inside the wave band. Keep the 15 ms analysis delay in addition to the 15 ms model latency.
+
+### Intermicrophone timing
+
+Find the first sample reaching 10% or 20% of each filtered trace's absolute peak. For each mouth, subtract these sample indices between every unordered pair of visible microphones. Compare model and measured differences in the same order. This cancels a common emission delay. Pool all 476 absolute errors. Seats with more visible channels contribute more pairs. One sample spans about 41.7 µs.
+
+| Model | Median at 10% | 90th percentile | Median at 20% | 90th percentile |
+| --- | ---: | ---: | ---: | ---: |
+| Direct | 15 | 34 | 2 | 20 |
+| MPV 1.27 m | 24 | 56 | 15 | 33 |
+| MPV 1.24 m | 27 | 64.5 | 11.5 | 31 |
+| MPV 1.21 m | 26.5 | 61.5 | 11 | 33 |
+| Wave 10 | 27 | 59 | 11.5 | 42.5 |
+| Wave 12 | 28 | 61 | 12 | 41.5 |
+
+As a separate geometry check, the original **unfiltered** 10% crossings against exact flight differences give a median error of 1.2 samples and a 90th percentile of 3.7. Filtering spreads a short pulse across many samples. Both pre-ringing and later peak energy can move the first crossing. The filtered errors describe waveform differences and cannot justify shifting individual microphones.
+
+### Energy near the direct arrival
+
+Reuse the [two windows](#timing-and-energy) at 24 kHz. Estimate one offset per sweep from all 14 unfiltered channels before selecting the visible paths. Keep fractional arrivals and account for both FIR delays where applicable. Δ is model minus measured for each path. **Closer** counts strictly smaller absolute errors than MPV at 1.21 m.
+
+| Split (ms) | Model | Measured | Predicted | Median Δ | Median absolute Δ | Closer |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 2.5 | Direct | -2.87 | -20.61 | -17.79 | 17.79 | 0 |
+| 2.5 | MPV 1.27 m | -2.87 | -6.91 | -5.70 | 6.30 | 54 |
+| 2.5 | MPV 1.24 m | -2.87 | -7.82 | -6.10 | 7.21 | 50 |
+| 2.5 | MPV 1.21 m | -2.87 | -8.28 | -6.41 | 7.00 | — |
+| 2.5 | Wave 10 | -2.87 | -6.76 | -3.86 | 6.33 | 55 |
+| 2.5 | Wave 12 | -2.87 | -7.37 | -4.79 | 6.22 | 53 |
+
+At a 2 ms split Wave 10 improves 50 paths but increases the median absolute error from 6.42 to 6.52 dB. Wave 12 improves 50 paths and reduces it to 6.13 dB. At 3 ms the median absolute errors are 6.89, 6.56 and 6.62 dB for MPV at 1.21 m, Wave 10 and Wave 12. The sign of a small aggregate change depends on the window. These results leave the placement, transducer response and modal spacing unresolved.
+
 ## Can the side windows be identified by timing?
 
 **No side-window group stays half a millisecond away from all modeled two-bounce arrivals.** This limits what a peak can tell us about the [steering changes when glazing is omitted](BEAMFORMING.md#which-first-reflections-affect-steering).
