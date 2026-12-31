@@ -46,6 +46,12 @@ An optional `descriptors` object can hold computed values such as T60 and EDT
 in seconds or DRR and C50 in dB. Additional JSON fields are preserved. Include
 the settings and conventions needed to reproduce the specific solver pass.
 
+## Device microphone channels
+
+When [adding microphones to an installed array](rendering.md#add-device-microphones-to-the-installed-array), the early and hybrid commands include an optional `device_mics` list in argument order. Each entry maps a zero-based `receiver_index` on the physical receiver axis to a zero-based `device_index` in `cabin_spec.transducers.arbitrary_devices` and a local XYZ `offset_m` in meters. The configured array occupies the preceding channels. The original cabin snapshot is unchanged.
+
+Use `receiver_positions` for the resolved cabin coordinates and `receiver_orientations_deg` for each pose. These arrays already include the appended channels in both solver directions. The CLI omits `device_mics` when no capsules were added.
+
 ## Filtered early responses
 
 [Directional early rendering](rendering.md#render-an-array-through-directional-hdf5) uses the existing v1 layout. For `solver_version="cabinrir.early.v1"`, sample zero is `digital_drive_start`. The stored weights include the causal filter and a common `latency_samples` of 240 at 16 kHz or 720 at 48 kHz. Retain every sample during convolution. Account for this delay when comparing physical arrivals. A single-band early response lacks the low modes and late diffuse field needed for a calibrated hybrid response.

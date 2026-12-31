@@ -89,6 +89,7 @@ def hybrid_rir_tensor(
     Inspect path_counts and overlap before using a channel for rendering.
     """
     from ..geometry.interior import build_cabin
+    from ..solvers._cavity import OutsideAirError
 
     if not isinstance(spec, CabinSpec) or not isinstance(profile, MaterialProfile):
         raise ValueError("expected a CabinSpec and MaterialProfile")
@@ -110,16 +111,23 @@ def hybrid_rir_tensor(
     required_clearance_m(ppw, fcc=fcc)  # Validate grid settings before building the cabin.
     shell = build_cabin(spec, seed=seed, c0=air.c0, seats=seats, occupants=occupants)
     # Reject uncovered specular material frequencies before the external solve.
-    early = directional_impulses(
-        shell,
-        spec=spec,
-        profile=profile,
-        sample_rate_hz=sample_rate_hz,
-        sources=receivers if reciprocal else sources,
-        receivers=sources if reciprocal else receivers,
-        air=air,
-        max_order=_ORDER,
-    )
+    try:
+        early = directional_impulses(
+            shell,
+            spec=spec,
+            profile=profile,
+            sample_rate_hz=sample_rate_hz,
+            sources=receivers if reciprocal else sources,
+            receivers=sources if reciprocal else receivers,
+            air=air,
+            max_order=_ORDER,
+        )
+    except OutsideAirError as exc:
+        if not reciprocal:
+            raise
+        # Report the physical endpoint even when a microphone is the excitation.
+        role = "receiver" if exc.role == "source" else "source"
+        raise OutsideAirError(role, exc.index) from None
     wave = simulate_wave_band(
         shell,
         spec=spec,
