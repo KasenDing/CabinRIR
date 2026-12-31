@@ -355,6 +355,32 @@ def carpet_gap_comparison() -> str:
     return "\n".join(rows)
 
 
+def carpet_angle_comparison() -> str:
+    """Compare two propagation assumptions on identical stacks before scattering."""
+    f = np.arange(1500, 4001, 25)
+    air = Air()
+    rows = [
+        "| Carpet | Gap (mm) | Angle (deg) | Max ΔR | Hz | Max Δα | Hz |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for (label, sigma), gap in product(CARPETS, (0, 30)):
+        stack = _carpet(sigma, gap / 1000)
+        surface = stack.surface_impedance(f, air=air)
+        for angle in (0, 30, 60, 75):
+            mu = np.cos(np.deg2rad(angle))
+            z = surface * mu
+            local = (z - air.z0) / (z + air.z0)
+            layer = stack.plane_wave_reflection(f, incidence_cosine=mu, air=air)
+            pressure = abs(layer - local)
+            energy = abs(abs(layer) ** 2 - abs(local) ** 2)
+            i, j = pressure.argmax(), energy.argmax()
+            rows.append(
+                f"| {label} | {gap} | {angle} | {pressure[i]:.6f} | {f[i]} | "
+                f"{energy[j]:.6f} | {f[j]} |"
+            )
+    return "\n".join(rows)
+
+
 def facing_comparison() -> str:
     """Compare Table 2 of Li et al. with the synthetic mass in the model checks."""
     seat = load_material_profile(EXAMPLE).surfaces["seat_leather"].model
@@ -489,6 +515,7 @@ if __name__ == "__main__":
     print("\n" + stack_comparison())
     print("\n" + carpet_comparison())
     print("\n" + carpet_gap_comparison())
+    print("\n" + carpet_angle_comparison())
     print("\n" + facing_comparison())
     print("\n" + textile_comparison())
     print("\n" + scarf_comparison())

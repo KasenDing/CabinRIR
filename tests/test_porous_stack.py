@@ -1,4 +1,4 @@
-"""Synthetic normal-incidence checks using independent forward and backward waves."""
+"""Synthetic interface checks using independent forward and backward waves."""
 
 from dataclasses import replace
 
@@ -51,10 +51,17 @@ def _wave(layer: PorousLayer, f: float) -> tuple[complex, complex]:
     return np.sqrt(rho * bulk), omega * np.sqrt(rho / bulk) * layer.thickness
 
 
-def _matched(layers: tuple[PorousLayer, ...], gap: float, f: float) -> complex:
-    waves = [_wave(layer, f) for layer in layers]
+def _matched(layers: tuple[PorousLayer, ...], gap: float, f: float, mu: float = 1) -> complex:
+    waves = []
+    k0 = 2 * np.pi * f / AIR.c0
+    for layer in layers:
+        z, phase = _wave(layer, f)
+        # Snell's law gives a complex refracted angle. Match only normal velocity.
+        sine = k0 * layer.thickness / phase * np.sqrt(1 - mu**2)
+        cosine = np.sqrt(1 - sine**2)
+        waves.append((z / cosine, phase * cosine))
     if gap:
-        waves.append((AIR.z0, 2 * np.pi * f * gap / AIR.c0))
+        waves.append((AIR.z0 / mu, k0 * gap * mu))
     # Each pair of columns holds the forward and backward pressure amplitudes.
     n = 2 * len(waves)
     matrix = np.zeros((n, n), complex)
@@ -82,6 +89,14 @@ def test_interface_continuity_and_order(gap: float) -> None:
         stack = PorousStack(layers=order, air_gap=gap)
         z = stack.surface_impedance(f, air=AIR)
         np.testing.assert_allclose(z, [_matched(order, gap, hz) for hz in f], rtol=1e-12)
+        normal = stack.plane_wave_reflection(f, incidence_cosine=1, air=AIR)
+        np.testing.assert_allclose(normal, (z - AIR.z0) / (z + AIR.z0), atol=1e-13, rtol=0)
+        for mu in (0.25, 0.8):
+            face = np.array([_matched(order, gap, hz, mu) for hz in f])
+            load = AIR.z0 / mu
+            actual = stack.plane_wave_reflection(f, incidence_cosine=mu, air=AIR)
+            assert actual.shape == (len(f),) and actual.dtype == np.complex128
+            np.testing.assert_allclose(actual, (face - load) / (face + load), atol=1e-12, rtol=0)
         results.append(z)
     assert not np.allclose(*results)
 
@@ -128,6 +143,11 @@ def test_passivity() -> None:
     assert np.all(np.isfinite(z) & (z.real >= 0))
     assert np.all((0 <= alpha) & (alpha <= 1))
     np.testing.assert_allclose(alpha, 1 - abs((z - Air().z0) / (z + Air().z0)) ** 2, atol=1e-14)
+    for mu in (1e-12, 0.2, 0.7, 1):
+        r = stack.plane_wave_reflection(f, incidence_cosine=mu)
+        assert np.all(abs(r) <= 1 + 1e-14)
+        if mu == 1e-12:
+            np.testing.assert_allclose(r, -1, atol=1e-10, rtol=0)
 
 
 def test_quarter_and_half_wave_gap() -> None:
@@ -139,12 +159,37 @@ def test_quarter_and_half_wave_gap() -> None:
     np.testing.assert_allclose(stack.surface_impedance([f, 2 * f], air=AIR), expected, rtol=1e-12)
 
 
+def test_oblique_gap_pressure_and_velocity_nodes() -> None:
+    mu, f = 0.5, 2000
+    stack = PorousStack((MIKI,), air_gap=AIR.c0 / (4 * f * mu))
+    actual = stack.plane_wave_reflection([f, 2 * f], incidence_cosine=mu, air=AIR)
+    # A quarter-wave gap gives a pressure node, a half-wave gap repeats the rigid wall.
+    face = np.array(
+        [_matched(stack.layers, stack.air_gap, f, mu), _matched(stack.layers, 0, 2 * f, mu)]
+    )
+    load = AIR.z0 / mu
+    np.testing.assert_allclose(actual, (face - load) / (face + load), atol=1e-12, rtol=0)
+
+
+def test_vanishing_layer_recovers_oblique_rigid_wall_round_trip() -> None:
+    f = np.array([500, 2000, 4000])
+    stack = PorousStack((replace(MIKI, thickness=1e-15),), air_gap=0.03)
+    mu = 0.4
+    expected = np.exp(-4j * np.pi * f * stack.air_gap * mu / AIR.c0)
+    actual = stack.plane_wave_reflection(f, incidence_cosine=mu, air=AIR)
+    np.testing.assert_allclose(actual, expected, atol=1e-12, rtol=0)
+
+
 def test_high_attenuation_hides_rear_layers() -> None:
     thick = replace(MIKI, thickness=100.0)
     stack = PorousStack(layers=(thick, JCA), air_gap=0.02)
     z, phase = _wave(thick, 4000)
     assert phase.imag < -710
     np.testing.assert_allclose(stack.surface_impedance([4000], air=AIR), [z], rtol=1e-12)
+    actual = stack.plane_wave_reflection([4000], incidence_cosine=0.5, air=AIR)
+    bare = PorousStack((thick,)).plane_wave_reflection([4000], incidence_cosine=0.5, air=AIR)
+    assert np.all(np.isfinite(actual))
+    np.testing.assert_allclose(actual, bare, atol=1e-12, rtol=0)
 
 
 def test_intersection_of_miki_bands() -> None:
@@ -153,6 +198,23 @@ def test_intersection_of_miki_bands() -> None:
     for endpoint in (160, 8000):
         with pytest.raises(ValueError, match="Miki"):
             stack.absorption([1000, endpoint])
+        with pytest.raises(ValueError, match="Miki"):
+            stack.plane_wave_reflection([1000, endpoint], incidence_cosine=0.5)
+
+
+@pytest.mark.parametrize("mu", [True, 0, -0.1, np.nextafter(1, 2), np.inf, np.nan, [0.5]])
+def test_invalid_incidence_cosine(mu: object) -> None:
+    with pytest.raises(ValueError, match="incidence_cosine"):
+        PorousStack((MIKI,)).plane_wave_reflection([500], incidence_cosine=mu)
+
+
+def test_plane_wave_requires_valid_frequencies_and_air() -> None:
+    stack = PorousStack((JCA,))
+    for bad in ([], 500, [[500]], [0], [np.nan], [1j], [500, True], np.ma.masked_all(2)):
+        with pytest.raises(ValueError):
+            stack.plane_wave_reflection(bad, incidence_cosine=0.5)
+    with pytest.raises(ValueError):
+        stack.plane_wave_reflection([500], incidence_cosine=0.5, air=None)
 
 
 @pytest.mark.parametrize(

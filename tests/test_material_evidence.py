@@ -147,6 +147,15 @@ def test_carpet_predictions_and_resistivity_sensitivity() -> None:
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
 
 
+def test_carpet_angles_keep_the_same_normal_incidence_reference() -> None:
+    table = SCRIPT["carpet_angle_comparison"]()
+    assert len(table.splitlines()) == 2 + 3 * 2 * 4
+    assert table.count("| 0 | 0.000000 | 1500 | 0.000000 | 1500 |") == 6
+    assert "| C4 | 0 | 60 | 0.084932 | 3800 | 0.077225 | 2250 |" in table
+    assert "| C4 | 30 | 60 | 0.401219 | 4000 | 0.241251 | 1500 |" in table
+    assert "| C3 | 30 | 75 | 0.581779 | 1500 | 0.348239 | 3825 |" in table
+
+
 def test_carpet_cavity_change_uses_matched_layers() -> None:
     table = SCRIPT["carpet_gap_comparison"]()
     doc = (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
