@@ -45,12 +45,20 @@ def native_spectra(records: np.ndarray, dt: float, duration_ms: int) -> np.ndarr
     return records[..., :n] @ np.exp(-2j * np.pi * np.outer(t[:n], FREQUENCIES_HZ))
 
 
+def polarity_errors(model: np.ndarray, observed: np.ndarray) -> np.ndarray:
+    """Reverse one measured channel at a time and refit every fold. Return mic × mouth."""
+    _check(observed, (8, 14, len(FREQUENCIES_HZ)), "cfiu")
+    signs = 1 - 2 * np.eye(14)
+    return np.stack([site_errors(model, observed * sign[None, :, None]) for sign in signs])
+
+
 def report(
     points: np.ndarray,
     measured: np.ndarray,
     waves: dict[str, tuple[np.ndarray, float]],
     *,
     box: np.ndarray | None = None,
+    polarity: bool = False,
 ) -> str:
     """Compare complex and magnitude-only predictors against the same complex measurements."""
     _check(points, (22, 3))
@@ -67,6 +75,17 @@ def report(
         + " | ".join(f"S{i}" for i in range(1, 9))
         + " |",
         "| ---: | --- |" + " ---: |" * 11,
+    ]
+    controls = [
+        "",
+        "Single-channel polarity sensitivity. Keep the modeled fields fixed.",
+        "M13 is a diagnostic sign reversal. Other min/max bound the 13 other reversal means.",
+        "Without M13 drops that site from both fit and score. Compare models within each column.",
+        "",
+        "| ms | Model | Original | M13 | Without M13 | Other min | Other max | Below reversed Direct | "
+        + " | ".join(f"S{i} (M13)" for i in range(1, 9))
+        + " |",
+        "| ---: | --- |" + " ---: |" * 14,
     ]
     for ms in (85, 60):
         y = spectra(measured, ms)
@@ -88,4 +107,23 @@ def report(
                 f"| {ms} | {label} | {error.mean():.5f} | {(error < 1).sum()}/8 "
                 f"| {(error < reference).sum()}/8 | {seats} |"
             )
+        if polarity:
+            original = dict(scores)
+            models = {"Direct": direct, **fields}
+            reversals = {name: polarity_errors(x, y) for name, x in models.items()}
+            flipped_direct = reversals["Direct"][12]
+            # M13 is a singleton. Zero weight on both sides also zeroes its held-out residual.
+            keep = (np.arange(14) != 12)[None, :, None]
+            for label, errors in reversals.items():
+                m13 = errors[12]
+                without = site_errors(models[label] * keep, y * keep)
+                others = np.delete(errors, 12, axis=0).mean(axis=1)
+                seats = " | ".join(f"{e:.5f}" for e in m13)
+                controls.append(
+                    f"| {ms} | {label} | {original[label].mean():.5f} | {m13.mean():.5f} "
+                    f"| {without.mean():.5f} | {others.min():.5f} | {others.max():.5f} "
+                    f"| {(m13 < flipped_direct).sum()}/8 | {seats} |"
+                )
+    if polarity:
+        rows.extend(controls)
     return "\n".join(rows)

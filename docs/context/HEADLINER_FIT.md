@@ -2,6 +2,8 @@
 
 A thicker effective layer reduces the average error on the four held-out seats at all three assumed heights. **Visible direct sound alone gives a smaller error on every held-out seat.** All three fits reach the 25 mm search limit. Keep the [illustrative profile](../../configs/materials/illustrative_cabin.json) unchanged. The data do not establish an installed thickness.
 
+This fit uses the released microphone signs. Check [M13 relative polarity](IN_CAR_MCVAMPIRE.md#does-m13-have-the-same-relative-polarity) before attributing spatial errors to the roof.
+
 ## Reproduce the fit
 
 Follow the [opt-in download](IN_CAR_MCVAMPIRE.md#download-and-inspect), then run these commands from the repository root. An optional positional argument selects another local ZIP. The [script](../../scripts/fit_headliner.py) verifies the archive before reading it. No fitted profile is written.

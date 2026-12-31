@@ -94,6 +94,9 @@ def main() -> None:
         help="Compare the second-order shoebox in the CabinRIR environment",
     )
     parser.add_argument("archive", type=Path, help="In-Car McVAMPIRE V1.0 ZIP")
+    parser.add_argument(
+        "--polarity", action="store_true", help="also reverse one measured channel at a time"
+    )
     args = parser.parse_args()
     if args.wave and not __debug__:
         parser.error("PFFDTD requires Python assertions")
@@ -112,7 +115,7 @@ def main() -> None:
         lengths = np.array([env.cabin_length, env.cabin_width_shoulder, env.cabin_height])
         _, box = steering(lengths, points[:8], points[8:], FREQUENCIES_HZ, cpu.C0)
         print(credit)
-        print(report(points, mouths, {}, box=box))
+        print(report(points, mouths, {}, box=box, polarity=args.polarity))
         return
     path = args.wave.resolve() / "seats.json"
     waves = {}
@@ -127,7 +130,7 @@ def main() -> None:
         waves.update(responses)
         rows.extend(diagnostics)
     print("\n".join(rows))
-    print(report(points, mouths, waves))
+    print(report(points, mouths, waves, polarity=args.polarity))
 
 
 if __name__ == "__main__":
