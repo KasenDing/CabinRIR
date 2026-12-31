@@ -9,6 +9,7 @@ import numpy as np
 
 from cabinrir.calibration import impedance
 from cabinrir.materials import Air, MikiModel, PorousStack
+from cabinrir.materials._backing import backing_errors
 from cabinrir.solvers import _pffdtd_cpu as cpu
 from cabinrir.solvers.pffdtd_boundary import fit_boundary
 
@@ -104,6 +105,13 @@ def backing_rows(f: np.ndarray, measured: dict[str, np.ndarray]) -> list[str]:
         "| Last Hz | Held out | Specimen | Fit gap (mm) | σ (Pa·s/m²) | Grid | Same | Changed | Fixed |",
         "| ---: | ---: | --- | ---: | ---: | --- | ---: | ---: | ---: |",
     ]
+    bounds = [
+        "Odd rows of 41 outside the range of passive backings behind each frozen front.",
+        "RMS and peak floors use complex reflection, with a separate load at each frequency.",
+        "",
+        "| Last Hz | Fit gap (mm) | Front | Magnitude outside | Complex outside | RMS floor | Peak floor | Peak Hz |",
+        "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
     stacks = [
         "Rigid stack 41. Odd-row RMS complex reflection errors and peak boundary fit error.",
         "",
@@ -133,10 +141,20 @@ def backing_rows(f: np.ndarray, measured: dict[str, np.ndarray]) -> list[str]:
                     f"| {f[stop - 1]:.3f} | {len(test)} | {specimen} | {gap * 1000:.0f} | "
                     f"{layer.flow_resistivity:.0f} | {edge} | {scores} |"
                 )
+        target_41 = reflection(measured["41"][1:stop:2])
         for gap in (0.0, 0.020):
             order = layers["4", gap], layers["1", gap]
             stacks.append(stack_row(f[:stop], order, gap, measured["41"][:stop]))
-    return [*rows, "", *stacks]
+            for front in ("4", "1"):
+                magnitude, error = backing_errors((layers[front, gap],), test, target_41, air=AIR)
+                i = np.argmax(error)
+                peak_hz = f"{test[i]:.3f}" if error[i] else "—"
+                bounds.append(
+                    f"| {f[stop - 1]:.3f} | {gap * 1000:.0f} | {front} | "
+                    f"{np.count_nonzero(magnitude)}/{len(test)} | {np.count_nonzero(error)}/{len(test)} | "
+                    f"{np.sqrt(np.mean(error**2)):.6f} | {error[i]:.6f} | {peak_hz} |"
+                )
+    return [*rows, "", *bounds, "", *stacks]
 
 
 def predict(

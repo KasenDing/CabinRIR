@@ -381,6 +381,8 @@ def _check_materials(args: argparse.Namespace) -> None:
         ) from exc
 
     profile = load_material_profile(args.path)
+    if args.fixed_layers is not None and args.compare_impedance is None:
+        raise ValueError("--fixed-layers requires --response TAG and --compare-impedance CSV")
     if args.compare_impedance is None or args.air is None:
         if args.sweep_format:
             raise ValueError(
@@ -399,6 +401,7 @@ def _check_materials(args: argparse.Namespace) -> None:
                 SweepReference(air, args.sweep_format, args.front_air_m),
                 args.frequencies,
                 args.compare_impedance,
+                fixed_layers=args.fixed_layers,
             )
         )
         return
@@ -586,6 +589,13 @@ def main() -> None:
     )
     sample_grid = sample.add_mutually_exclusive_group(required=True)
     check_grid = materials.add_mutually_exclusive_group()
+    materials.add_argument(
+        "--fixed-layers",
+        type=int,
+        metavar="N",
+        help="With --compare-impedance, bound reflection errors for any passive load "
+        "behind the first N porous stack layers, counting internal sheets",
+    )
     check_grid.add_argument(
         "--compare-impedance",
         type=Path,

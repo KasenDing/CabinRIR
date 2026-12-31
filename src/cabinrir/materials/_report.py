@@ -12,9 +12,10 @@ from typing import Literal
 import numpy as np
 from numpy.typing import NDArray
 
+from ._backing import ROUND_OFF, backing_errors
 from ._reflection import reflection_errors
-from .library import Facing, MaterialProfile, _hz, _model_kind
-from .models import Air, PassiveImpedance, _positive
+from .library import Boundary, Facing, MaterialProfile, _hz, _model_kind
+from .models import Air, PassiveImpedance, PorousLayer, PorousStack, _positive
 
 
 @dataclass(frozen=True)
@@ -259,12 +260,46 @@ def _required_facing(
     return rows
 
 
+def _backing_report(
+    model: Boundary, count: int, grid: list[float], measured: NDArray[np.complex128], air: Air
+) -> list[str]:
+    """Fix a prefix in incident order, keeping the full-model report separate."""
+    if isinstance(model, PorousStack):
+        layers = model.layers
+    elif isinstance(model, PorousLayer):
+        layers = (model,)
+    else:
+        raise ValueError("--fixed-layers requires a porous layer or porous stack")
+    if not 1 <= count <= len(layers):
+        raise ValueError(
+            f"--fixed-layers must be positive and at most {len(layers)} for this model"
+        )
+    with np.errstate(over="raise", divide="raise", invalid="raise"):
+        target = (measured - air.z0) / (measured + air.z0)
+        magnitude, pressure = backing_errors(layers[:count], grid, target, air=air)
+    rows = [
+        f"Passive load after layer {count} | Independent at each frequency | "
+        f"Errors ≤ {ROUND_OFF:g} counted as zero",
+        "Reflection error floor | Outside | RMS | Peak | Peak Hz",
+    ]
+    for name, errors in (("Magnitude only", magnitude), ("Complex R", pressure)):
+        peak = int(np.argmax(errors))
+        hz = _hz(grid[peak]) if errors[peak] else "—"
+        rms = np.sqrt(np.mean(errors**2))
+        rows.append(
+            f"{name} | {np.count_nonzero(errors)}/{len(grid)} | {rms:.9g} | {errors[peak]:.9g} | {hz}"
+        )
+    return rows
+
+
 def response_report(
     profile: MaterialProfile,
     tag: str,
     plane: SweepReference,
     frequencies: list[float] | None,
     sweep: Path | None,
+    *,
+    fixed_layers: int | None = None,
 ) -> str:
     """Validate the full selected grid before returning any output."""
     air = plane.air
@@ -319,6 +354,8 @@ def response_report(
             raise ValueError(f"{tag} model at {_hz(hz)} Hz ({exc})") from exc
     if sweep is not None:
         try:
+            if fixed_layers is not None:
+                rows.extend(_backing_report(surface.model, fixed_layers, grid, measured, air))
             if isinstance(surface.model, Facing):
                 rows.extend(_required_facing(surface.model, grid, measured, air))
             rows.extend(_errors(grid, predicted, measured, z0))

@@ -162,6 +162,27 @@ The first four error columns report RMS complex reflection differences on held-o
 
 Reversing the layers raises RMS error in all four cases. The discrete approximation contributes less than 0.00064 RMS, much smaller than the 0.049–0.068 disagreement between the layer model and the published target. These four rows reuse the same two specimens. A good numerical approximation cannot establish the mounting, independent repeatability or a range for vehicle materials. The [double-thickness automotive trim](MATERIAL_CHECKS.md#two-commercial-automotive-trims) gives a separate example where reusing fitted parameters even predicts the wrong sign for the absorption change.
 
+## Can a passive backing rescue the reversed order?
+
+**With specimen 1 in front, no passive backing exactly matches the complex target at any of the held-out frequencies.** With 4 in front, all the points are individually compatible. These results assume the [same air, sign and face plane](#specimens-and-conventions) as the stack check.
+
+Run the [tube checker](#reproduce-locally) and find the table headed “Odd rows of 41”. Keep each [single-layer fit](#predict-a-second-mounting-with-the-same-layer) fixed. Replace everything behind that layer with an arbitrary passive load. The gap column describes the fitting mount. The target remains the odd rows of 41 even when the model order changes. The [pressure reflection bounds](../specs/material_impedance_spec.md#can-changing-the-backing-explain-the-sweep) use a separate load at each frequency.
+
+| Last Hz | Fit gap (mm) | Front | Magnitude outside | Complex outside | RMS floor | Peak floor | Peak Hz |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1948.755 | 0 | 4 | 0/152 | 0/152 | 0.000000 | 0.000000 | — |
+| 1948.755 | 0 | 1 | 69/152 | 152/152 | 0.339891 | 0.489872 | 823.645 |
+| 1948.755 | 20 | 4 | 0/152 | 0/152 | 0.000000 | 0.000000 | — |
+| 1948.755 | 20 | 1 | 53/152 | 152/152 | 0.308184 | 0.450578 | 823.645 |
+| 1496.558 | 0 | 4 | 0/110 | 0/110 | 0.000000 | 0.000000 | — |
+| 1496.558 | 0 | 1 | 21/110 | 110/110 | 0.366556 | 0.457194 | 823.645 |
+| 1496.558 | 20 | 4 | 0/110 | 0/110 | 0.000000 | 0.000000 | — |
+| 1496.558 | 20 | 1 | 14/110 | 110/110 | 0.328722 | 0.415371 | 823.645 |
+
+The two count columns show how many rows fall outside the allowed range when comparing magnitude alone or complex reflection. The remaining columns report the minimum possible RMS and peak complex errors and the first peak frequency. For the 20 mm fit through 1496.558 Hz, magnitude alone leaves 96 of 110 points compatible with specimen 1 in front. Retaining phase rules out all 110 under these assumptions.
+
+The fitted fronts, bands and measurements overlap across rows. These counts describe model compatibility at the reported values. They cannot resolve measurement uncertainty, identify the actual mounting or verify a single backing across the band.
+
 ## Where does the rear load start?
 
 For stack 41, keep the 45 mm front layer fitted to rigid-backed specimen 4. It reaches the lower grid limit above. Replace the rear Miki layer with a [passive termination](../specs/material_impedance_spec.md#specify-the-load-behind-a-lining) fitted to specimen 1. The two single-specimen fits use even rows. Compare against the same 152 odd rows of 41 without tuning on the stack.

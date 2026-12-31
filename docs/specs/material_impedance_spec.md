@@ -625,6 +625,36 @@ The [report](../../src/cabinrir/materials/_report.py) fingerprints the exact inp
 
 A successful command computes the differences. Set acceptance limits separately for the experiment. The [tube comparison](../context/TUBE_IMPEDANCE.md#check-the-backing-with-the-same-fitted-model) demonstrates the effect of changing just the backing while retaining the fitted model.
 
+##### Can changing the backing explain the sweep?
+
+Before choosing an air gap or fitting a support, add `--fixed-layers N` to the [sweep comparison](#compare-a-profile-with-a-local-sweep). It asks how closely **any passive load** could match the measurement behind the first N layers. The original model and its three error rows stay unchanged.
+
+Try one synthetic pressure reflection at 1 kHz with the illustrative fabric seat. Use the `materials` extra and run from the repository root.
+
+```sh
+d=$(mktemp -d)
+printf '1000,0.2,0.2\n' > "$d/face.csv"
+python -m cabinrir check-materials configs/materials/illustrative_cabin.json \
+    --response seat_fabric --compare-impedance "$d/face.csv" --reflection \
+    --air 1.204 343 --fixed-layers 1
+```
+
+```text
+Reflection error floor | Outside | RMS | Peak | Peak Hz
+Magnitude only | 0/1 | 0 | 0 | —
+Complex R | 1/1 | 0.322937833 | 0.322937833 | 1000
+```
+
+The unreflected fraction is 0.92. A passive backing can match that fraction, yet even the best such load misses the complex reflection by 0.323. Change the row to `1000,0.2,-0.2` and rerun. The fraction stays at 0.92 and the complex error floor falls to zero. The original rigid-backed model still misses the new reflection by 0.074.
+
+- **Count from the cabin.** A single Miki, JCA or JCAL layer takes `1`. For a `porous_stack`, count entries in `layers`, including internal mass sheets. The unknown load replaces everything after entry N, including any rear gap and termination. A mass sheet directly against this free load adds pure reactance, leaving the set of passive loads unchanged. Standalone facing models have a [separate check](#can-changing-the-facing-alone-explain-a-measurement).
+- **Read both rows in pressure units relative to the incident wave.** For each frequency, the [allowed reflections form a disk](../context/MATERIAL_CHECKS.md#can-a-different-backing-recover-the-headliner-peak) with center C and radius r. The complex error floor is max(0, |R − C| − r). Discarding phase gives max(0, ||R| − |C|| − r). The count, RMS and first peak use distances above 10⁻¹², with smaller distances and ties at that threshold set to zero. A dash means all rows are compatible.
+- **Keep the original sweep conventions.** Both comparisons use the same corrected face, air and full model frequency checks. The threshold guards floating-point roundoff. Compare the discrepancies with measurement uncertainty separately. Each frequency can use a different load, so zero error cannot verify a single causal backing. The command performs no fit.
+
+The [tube check on stack 41](../context/TUBE_IMPEDANCE.md#can-a-passive-backing-rescue-the-reversed-order) tests two choices of front layer against the same measured target.
+
+**Check where the phase came from.** For an installed roof, keep the original pressure and normal particle velocity at each marked site. In the Škoda Octavia study by C. Huszty, G. Firtha and F. Izsák (2023), [*Symplectic time-domain finite element method (STD-FEM) extended with wave propagation in porous materials for automotive interior acoustic modeling*](https://doi.org/10.1088/1742-6596/2677/1/012010), the authors measured both quantities. They then averaged diffuse absorption across sites and reconstructed phase for a representative admittance ([§3.2.3, Fig. 3 and Eqs. 10–13](https://real.mtak.hu/225385/1/Huszty_2023_J._Phys.__Conf._Ser._2677_012010.pdf#page=8)). That reconstruction cannot independently verify the complex reflection at one site.
+
 ##### Can changing the facing alone explain a measurement?
 
 For a `limp_membrane`, `permeable_facing` or `resistive_facing`, the comparison also reports the impedance that the sheet would need at the same normal velocity. Subtract the **bare backing** from the measured assembly at each frequency. The two rows show the minimum real and imaginary parts separately, with the first frequency attaining each minimum. A whole-assembly fit has no separate backing to subtract.

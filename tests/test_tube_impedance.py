@@ -185,6 +185,13 @@ def test_frozen_stack_keeps_target_and_mounting_out_of_selection(tube: ModuleTyp
     measured["41"][::2] = 250 - 350j  # Even stack rows never enter the check.
     # No "14" sweep. Reversing the prediction must keep exactly the same target.
     rows = tube.backing_rows(f, measured)
+    # Front 4 admits the actual rear layer. With 1 in front, phase rules out
+    # even those points that a magnitude check alone would accept.
+    for gap in (0, 20):
+        assert f"| 1800.000 | {gap} | 4 | 0/14 | 0/14 | 0.000000 | 0.000000 | — |" in rows
+        assert f"| 1800.000 | {gap} | 1 | 7/14 | 14/14 | 0.201117 | 0.280497 | 650.000 |" in rows
+        assert f"| 1500.000 | {gap} | 4 | 0/11 | 0/11 | 0.000000 | 0.000000 | — |" in rows
+        assert f"| 1500.000 | {gap} | 1 | 6/11 | 11/11 | 0.225936 | 0.280497 | 650.000 |" in rows
     scores = rows[-4:]
     for row, stop, gap in zip(scores, (29, 29, 23, 23), (0, 20, 0, 20), strict=True):
         swapped = np.sqrt(np.mean(expected[1:stop:2] ** 2))

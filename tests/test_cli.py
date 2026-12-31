@@ -437,6 +437,69 @@ def test_facing_residual_uses_the_corrected_face_and_measured_air(
     assert "Resistance | 120 | 500\nReactance | 20 | 1000" in capsys.readouterr().out
 
 
+def test_fixed_layers_use_corrected_face_and_keep_full_model_errors(
+    materials: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import numpy as np
+
+    from cabinrir.materials import Air, MikiModel
+
+    data = json.loads(materials.read_text(encoding="utf-8"))
+    data["surfaces"]["carpet"]["model"] = dict(
+        type="porous_stack",
+        layers=[
+            dict(type="miki", flow_resistivity=4000, thickness=0.045),
+            dict(type="miki", flow_resistivity=21000, thickness=0.032),
+        ],
+        air_gap=0.020,
+    )
+    materials.write_text(json.dumps(data), encoding="utf-8")
+    # Only the first layer is present in the measurement, directly on a rigid wall.
+    air = Air(rho0=1.25, c0=300)
+    f = np.array([500, 1000, 1500])
+    z = MikiModel(4000, 0.045).surface_impedance(f, air=air)
+    r = (z - air.z0) / (z + air.z0) * np.exp(-4j * np.pi * f * 0.075 / air.c0)
+    sweep = materials.with_suffix(".csv")
+    np.savetxt(sweep, np.column_stack((f, r.real, r.imag)), delimiter=",")
+    args = ("--response", "carpet", "--air", "1.25", "300", "--compare-impedance", str(sweep))
+    args += ("--reflection", "--front-air-m", "0.075")
+    _check_materials(monkeypatch, materials, *args)
+    reference = capsys.readouterr().out
+    assert "Passive load" not in reference
+    for count in ("1", "2"):
+        _check_materials(monkeypatch, materials, *args, "--fixed-layers", count)
+        out = capsys.readouterr().out
+        assert _sweep_metrics(out) == _sweep_metrics(reference)
+        assert f"Passive load after layer {count}" in out
+        if count == "1":
+            assert "Complex R | 0/3 | 0 | 0 | —" in out
+        else:
+            assert "Complex R | 3/3" in out and "Magnitude only | 3/3" in out
+            row = next(line for line in out.splitlines() if line.startswith("Complex R |"))
+            peak, hz = row.split(" | ")[-2:]
+            assert float(peak) == pytest.approx(0.30409764) and hz == "1500"
+
+
+def test_fixed_layer_count_and_model_errors_before_output(
+    materials: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sweep = materials.with_suffix(".csv")
+    sweep.write_text("500,375,0\n", encoding="utf-8")
+    args = ("--response", "carpet", "--compare-impedance", str(sweep))
+    _check_materials(monkeypatch, materials, *args, "--fixed-layers", "1")
+    assert "Passive load after layer 1" in capsys.readouterr().out
+    for options, message in (
+        (("--fixed-layers", "1"), "requires --response"),
+        ((*args, "--fixed-layers", "0"), "must be positive"),
+        ((*args, "--fixed-layers", "2"), "at most 1"),
+        (("--response", "seat_leather", *args[2:], "--fixed-layers", "1"), "requires a porous"),
+    ):
+        with pytest.raises(SystemExit) as error:
+            _check_materials(monkeypatch, materials, *options)
+        captured = capsys.readouterr()
+        assert error.value.code == 2 and message in captured.err and not captured.out
+
+
 def test_impedance_sweep_detects_phase_change_at_equal_absorption(
     materials: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

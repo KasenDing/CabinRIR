@@ -1,0 +1,68 @@
+"""Normal-incidence reflection limits for a fixed lining over an unknown passive load."""
+
+import pytest
+
+pytest.importorskip("numpy")
+import numpy as np
+
+from cabinrir.materials import Air, JCALModel, LimpSheet, MikiModel, PorousStack
+from cabinrir.materials._backing import backing_errors, reflection_disk
+
+AIR = Air(c0=350, rho0=1.13, viscosity=1.92e-5, prandtl=0.69, gamma=1.37)
+F = np.array([1900.0, 480.0, 1000.0])
+FACE = MikiModel(16_000, 0.017)
+PAD = JCALModel(0.92, 23_000, 1.1, 120e-6, 190e-6, 0.021, 1.8e-9)
+SHEET = LimpSheet(0.178)
+
+
+def test_reactive_loads_trace_the_boundary_in_each_layer_order() -> None:
+    for layers in ((FACE, SHEET, PAD), (PAD, SHEET, FACE)):
+        center, radius = reflection_disk(layers, F, air=AIR)
+        assert center.shape == radius.shape == F.shape
+        assert np.all(radius > 0)
+        # A rigid wall behind lossless air gives a purely reactive load, including infinity.
+        for gap in (0.0, 0.011, 0.038, 0.092):
+            z = PorousStack(layers, air_gap=gap).surface_impedance(F, air=AIR)
+            r = (z - AIR.z0) / (z + AIR.z0)
+            np.testing.assert_allclose(abs(r - center), radius, atol=1e-13, rtol=0)
+
+        # Even a very heavy terminal sheet only shifts the free load reactance by ωm′.
+        shifted = reflection_disk((*layers, LimpSheet(1e6)), F, air=AIR)
+        np.testing.assert_allclose(shifted, (center, radius), atol=1e-13, rtol=0)
+
+
+def test_phase_and_roundoff_at_the_outermost_point() -> None:
+    layers = (FACE, SHEET, PAD)
+    center, radius = reflection_disk(layers, F, air=AIR)
+    direction = center / abs(center)
+    outer = center + direction * radius
+    # Reversing the outermost reflection preserves its magnitude. The nearest
+    # compatible point lies across the diameter, two center lengths away.
+    magnitude, pressure = backing_errors(layers, F, -outer, air=AIR)
+    np.testing.assert_array_equal(magnitude, np.zeros_like(F))
+    np.testing.assert_allclose(pressure, 2 * abs(center), atol=1e-13, rtol=0)
+
+    target = outer + direction * np.array([-0.001, 5e-13, 2e-12])
+    for error in backing_errors(layers, F, target, air=AIR):
+        np.testing.assert_array_equal(error[:2], [0, 0])
+        assert error[2] == pytest.approx(2e-12, abs=1e-15)
+
+
+def test_strong_attenuation_leaves_only_the_first_interface() -> None:
+    # Unscaled transfer matrices overflow for this deliberately thick layer.
+    layers = (MikiModel(16_000, 100.0), SHEET, PAD)
+    with np.errstate(over="raise", invalid="raise", divide="raise"):
+        center, radius = reflection_disk(layers, F.tolist(), air=AIR)
+    z = 1 + (5.50 - 8.43j) * (1000 * F / 16_000) ** -0.632
+    np.testing.assert_allclose(center, (z - 1) / (z + 1), atol=1e-13, rtol=0)
+    np.testing.assert_allclose(radius, 0, atol=1e-13)
+
+
+def test_require_a_porous_front_and_one_finite_target_per_frequency() -> None:
+    with pytest.raises(ValueError, match="porous"):
+        reflection_disk((SHEET, FACE), F, air=AIR)
+    with pytest.raises(ValueError, match="Miki"):
+        reflection_disk((PAD, FACE), [1000, 160], air=AIR)
+    for target in (np.zeros((3, 1), complex), np.array([0j, np.nan, 0j])):
+        with pytest.raises(ValueError, match="reflection"):
+            backing_errors((FACE,), F, target, air=AIR)
