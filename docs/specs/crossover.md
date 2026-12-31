@@ -111,7 +111,31 @@ The [measured steering comparison](../context/BEAMFORMING.md#wave-and-early-stee
 
 ## Render an experimental hybrid array
 
-Use this example to inspect individual channels of the [configured array](../../README.md#simulate-the-configured-array) with low-frequency wave propagation and direct and reflected pressure through order two. Run from the repository root in a CabinRIR environment with `python -m pip install -e ".[geometry,rendering]"`. Prepare the **separate** [pinned CPU environment](pffdtd_scene.md#run-the-cpu-reference) first. Supply only a trusted interpreter and checkout. Set `export CABINRIR_PFFDTD_TRIAL="$trial"` in the same shell and choose an unused HDF5 filename.
+Use this example to inspect individual channels of the [configured array](../../README.md#simulate-the-configured-array) with low-frequency wave propagation and direct and reflected pressure through order two. Run from the repository root in a CabinRIR environment with `python -m pip install -e ".[geometry,rendering]"`. Prepare the **separate** [pinned CPU environment](pffdtd_scene.md#run-the-cpu-reference) first. Supply only a trusted interpreter and checkout. Set `export CABINRIR_PFFDTD_TRIAL="$trial"` in the same shell for the Python examples and tests.
+
+### Run from the command line
+
+With the CPU trial prepared, use a new output filename. The command runs code from the directory supplied by `--trial`. Point it only at a trusted installation containing `env/bin/python` and `pffdtd`. No executable location is read from the cabin or material files.
+
+```sh
+python -m cabinrir simulate-hybrid configs/vehicles/hatchback.json \
+    --materials configs/materials/illustrative_cabin.json --occupants --seed 19 \
+    --sample-rate 48000 --trial "$trial" --output hybrid.h5
+```
+
+```text
+Experimental hybrid | (4, 2, 4608) at 48000 Hz | reciprocal | Cartesian 10 PPW | filter delay 1104 samples
+Direct paths 4/8 | No specular path 0/8 | hybrid.h5
+Minimum overlap ratio 0.054876 at 1524 Hz on S4/M1
+```
+
+The default output rate is 16000 Hz. Seats are always installed. Add `--occupants` to use the configured occupancy mask. Use `--direction auto` (default), `forward` or `reciprocal`. The summary uses **one-based** physical speaker and microphone numbers in either direction. A pair without a specular path can still have wave pressure. If no pair has two active branches, the [overlap diagnostic](#inspect-cancellation-before-replay) is unavailable.
+
+The Cartesian grid accepts `--ppw 8`, `10` (default) or `12`. The hatchback door sources have 50 mm wall clearance, which rules out 8 PPW. Check [positions](pffdtd_scene.md#check-point-clearance-offline) before a long run. The command keeps the 1500 Hz split and reflections through order two. Only `simulate-early` accepts `--max-order` and `--design-band`.
+
+### Use the Python renderer
+
+The equivalent Python example below writes its own file. Choose another output name if you ran the command above. To replay the CLI file directly, start at `loaded = load_hdf5("hybrid.h5")` after importing NumPy, `load_hdf5` and `render_microphones`.
 
 ```python
 from pathlib import Path
@@ -148,7 +172,7 @@ print(meta["overlap"])
 dry = np.zeros((4, 1))
 dry[0, 0] = 1
 mics = render_microphones(loaded, dry, sample_rate_hz=48000)
-np.testing.assert_allclose(mics, tensor.rirs[0], atol=1e-12)
+np.testing.assert_allclose(mics, loaded.rirs[0], atol=1e-12)
 ```
 
 The [renderer](../../src/cabinrir/rendering/hybrid_tensor.py) builds one occupied cabin at 343.2 m/s for both solvers. It treats all points as omnidirectional. With `direction="auto"` the smaller group excites the wave grid, with sources winning ties. Specular paths use the same direction. Both branches return to physical source and microphone order **before** summation. The default grid is Cartesian at 10 points per wavelength at 2 kHz. Check [point clearance](pffdtd_scene.md#check-point-clearance-offline) for other layouts. Passing the distance check still requires valid interpolation stencils in the voxelized scene.

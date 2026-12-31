@@ -1,6 +1,7 @@
 """Command-line interface for CabinRIR."""
 
 import argparse
+import os
 from pathlib import Path
 
 from .geometry import CabinSpec, load_cabin_spec, resolve_transducers
@@ -47,25 +48,25 @@ def _build_shell(spec: CabinSpec, args: argparse.Namespace) -> None:
         print(f"  {tag:<18} {area:.6f} m²")
 
 
-def _simulate_early(spec: CabinSpec, args: argparse.Namespace) -> None:
+def _simulate_array(spec: CabinSpec, args: argparse.Namespace) -> None:
     """Render the built-in array in its configured physical order."""
-    if args.output.exists():
+    if args.output.exists() or args.output.is_symlink():
         raise FileExistsError(f"choose a new output file: {args.output}")
+    if not args.output.parent.is_dir():
+        raise ValueError(f"output directory does not exist: {args.output.parent}")
+    hybrid = args.command == "simulate-hybrid"
     devices = resolve_transducers(spec)
     sources, receivers = devices.speaker_layout, devices.mic_array_layout
     assert isinstance(sources, tuple) and isinstance(receivers, tuple)
     try:
         from .materials import load_material_profile
-        from .rendering import early_rir_tensor
-        from .solvers.early_frequencies import DESIGN_BAND_HZ
         from .solvers.rir_tensor import save_hdf5
 
         try:
             profile = load_material_profile(args.materials)
         except ValueError as exc:
             raise ValueError(f"{args.materials}: {exc}") from exc
-        tensor = early_rir_tensor(
-            spec,
+        settings = dict(
             profile=profile,
             sources=sources,
             receivers=receivers,
@@ -73,27 +74,72 @@ def _simulate_early(spec: CabinSpec, args: argparse.Namespace) -> None:
             seed=args.seed,
             seats=True,
             occupants=args.occupants,
-            max_order=args.max_order,
-            design_band_hz=tuple(args.design_band) if args.design_band else DESIGN_BAND_HZ,
         )
+        if hybrid:
+            from .rendering import hybrid_rir_tensor
+
+            # Only the explicit command-line argument may select executable code.
+            python = args.trial / "env/bin/python"
+            checkout = args.trial / "pffdtd"
+            if not python.is_file() or not os.access(python, os.X_OK):
+                raise ValueError(f"--trial requires an executable interpreter at {python}")
+            if not (checkout / "python/fdtd/sim_fdtd.py").is_file():
+                raise ValueError(f"--trial requires a PFFDTD checkout at {checkout}")
+            tensor = hybrid_rir_tensor(
+                spec,
+                **settings,
+                python_executable=python,
+                pffdtd_root=checkout,
+                direction=args.direction,
+                ppw=args.ppw,
+            )
+        else:
+            from .rendering import early_rir_tensor
+            from .solvers.early_frequencies import DESIGN_BAND_HZ
+
+            tensor = early_rir_tensor(
+                spec,
+                **settings,
+                max_order=args.max_order,
+                design_band_hz=tuple(args.design_band) if args.design_band else DESIGN_BAND_HZ,
+            )
     except ImportError as exc:
         raise ValueError(
             f'{exc}. Install with python -m pip install -e ".[geometry,rendering]"'
         ) from exc
-    except ArithmeticError as exc:
-        raise ValueError(f"early response calculation failed with {args.materials}: {exc}") from exc
+    except (ArithmeticError, RuntimeError) as exc:
+        raise ValueError(f"response calculation failed with {args.materials}: {exc}") from exc
     save_hdf5(args.output, tensor)
 
     meta = tensor.metadata
-    low, high = meta["passband_hz"]
     pairs = [counts for row in meta["path_counts"] for counts in row]
     direct = sum(counts[0] for counts in pairs)
     missing = sum(not any(counts) for counts in pairs)
+    shape = f"{tensor.rirs.shape} at {tensor.sample_rate_hz} Hz"
+    delay = f"filter delay {meta['latency_samples']} samples"
+    paths = f"Direct paths {direct}/{len(pairs)}"
+    if not hybrid:
+        low, high = meta["passband_hz"]
+        print(f"Early only | {shape} | {low}–{high} Hz | {delay}")
+        print(f"{paths} | No path {missing}/{len(pairs)} | {args.output}")
+        return
+
     print(
-        f"Early only | {tensor.rirs.shape} at {tensor.sample_rate_hz} Hz | "
-        f"{low}–{high} Hz | filter delay {meta['latency_samples']} samples"
+        f"Experimental hybrid | {shape} | {meta['direction']} | "
+        f"Cartesian {meta['wave']['ppw']} PPW | {delay}"
     )
-    print(f"Direct paths {direct}/{len(pairs)} | No path {missing}/{len(pairs)} | {args.output}")
+    print(f"{paths} | No specular path {missing}/{len(pairs)} | {args.output}")
+    ratios = [
+        (entry["minimum_ratio"], i, j, entry["frequency_hz"])
+        for i, row in enumerate(meta["overlap"], 1)
+        for j, entry in enumerate(row, 1)
+        if entry is not None
+    ]
+    if ratios:
+        ratio, source, mic, hz = min(ratios)
+        print(f"Minimum overlap ratio {ratio:.6f} at {hz:g} Hz on S{source}/M{mic}")
+    else:
+        print("Minimum overlap ratio unavailable")
 
 
 def _sample_materials(args: argparse.Namespace) -> None:
@@ -250,18 +296,50 @@ def main() -> None:
         description="Simulate omnidirectional speakers and microphones with seats installed. "
         "Early sound only, without low-frequency modes or a diffuse tail.",
     )
-    early.add_argument("path", type=Path, help="Vehicle configuration with an interior and array")
-    early.add_argument("--materials", type=Path, required=True, help="JSON material profile")
-    early.add_argument("--output", type=Path, required=True, help="New HDF5 file")
-    early.add_argument("--seed", type=int, required=True, help="Reproducibility seed")
-    early.add_argument(
-        "--occupants", action="store_true", help="Apply the configured occupancy mask"
+    hybrid = commands.add_parser(
+        "simulate-hybrid",
+        help="Write experimental hybrid responses with an external CPU trial",
+        description="Combine omnidirectional wave and order-two specular pressure at 1500 Hz. "
+        "Seats are installed. Requires geometry and rendering extras and a trusted CPU trial.",
+    )
+    for command in (early, hybrid):
+        command.add_argument(
+            "path", type=Path, help="Vehicle configuration with an interior and array"
+        )
+        command.add_argument("--materials", type=Path, required=True, help="JSON material profile")
+        command.add_argument("--output", type=Path, required=True, help="New HDF5 file")
+        command.add_argument("--seed", type=int, required=True, help="Reproducibility seed")
+        command.add_argument(
+            "--occupants", action="store_true", help="Apply the configured occupancy mask"
+        )
+        command.add_argument(
+            "--sample-rate",
+            type=int,
+            choices=(16000, 48000),
+            default=16000,
+            help="Hz (default 16000)",
+        )
+    hybrid.add_argument(
+        "--trial",
+        type=Path,
+        required=True,
+        help="Trusted CPU trial directory containing env/bin/python and pffdtd",
+    )
+    hybrid.add_argument(
+        "--ppw",
+        type=int,
+        choices=(8, 10, 12),
+        default=10,
+        help="Cartesian points per wavelength at 2 kHz (default 10)",
+    )
+    hybrid.add_argument(
+        "--direction",
+        choices=("auto", "forward", "reciprocal"),
+        default="auto",
+        help="Excitation order (default auto uses the smaller group)",
     )
     early.add_argument(
         "--max-order", type=int, choices=(0, 1, 2), default=1, help="Reflection order (default 1)"
-    )
-    early.add_argument(
-        "--sample-rate", type=int, choices=(16000, 48000), default=16000, help="Hz (default 16000)"
     )
     early.add_argument(
         "--design-band",
@@ -280,8 +358,8 @@ def main() -> None:
             _check_materials(args)
             return
         spec = load_cabin_spec(args.path)
-        if args.command == "simulate-early":
-            _simulate_early(spec, args)
+        if args.command in ("simulate-early", "simulate-hybrid"):
+            _simulate_array(spec, args)
             return
         if args.command == "build-shell":
             _build_shell(spec, args)

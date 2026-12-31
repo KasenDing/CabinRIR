@@ -4,6 +4,7 @@ import json
 import sys
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -18,10 +19,11 @@ from cabinrir.geometry import (
     headrest_speakers,
     load_cabin_spec,
     pillar_microphones,
+    resolve_transducers,
 )
 from cabinrir.materials import load_material_profile
 from cabinrir.rendering import device_positions
-from cabinrir.solvers.rir_tensor import load_hdf5
+from cabinrir.solvers.rir_tensor import RIRTensor, load_hdf5
 
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
 CABIN = CONFIGS / "vehicles/hatchback.json"
@@ -34,10 +36,127 @@ def _simulate(
     *args: str,
     profile: Path = PROFILE,
     cabin: Path = CABIN,
+    trial: Path | None = None,
 ) -> None:
-    command = ["cabinrir", "simulate-early", str(cabin), "--materials", str(profile)]
+    mode = "simulate-early" if trial is None else "simulate-hybrid"
+    command = ["cabinrir", mode, str(cabin), "--materials", str(profile)]
+    if trial is not None:
+        command.extend(["--trial", str(trial)])
     monkeypatch.setattr(sys, "argv", [*command, "--seed", "19", "--output", str(path), *args])
     main()
+
+
+@pytest.fixture
+def trial(tmp_path: Path) -> Path:
+    root = tmp_path / "trusted"
+    python = root / "env/bin/python"
+    solver = root / "pffdtd/python/fdtd/sim_fdtd.py"
+    for file in (python, solver):
+        file.parent.mkdir(parents=True)
+        file.touch()
+    python.chmod(0o755)
+    return root
+
+
+@pytest.mark.parametrize("direction, ppw", [("auto", 10), ("forward", 12), ("reciprocal", 8)])
+def test_hybrid_array_report_and_handoff(
+    direction: str,
+    ppw: int,
+    trial: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    spec = load_cabin_spec(CABIN)
+    devices = resolve_transducers(spec)
+    profile = load_material_profile(PROFILE)
+    occupied = direction != "auto"
+    rate = 48000 if occupied else 16000
+    actual = "reciprocal" if direction == "auto" else direction
+    counts = np.zeros((4, 2, 3), dtype=int)
+    overlap = np.full((4, 2), None, dtype=object)
+    if occupied:
+        counts[1, 1, 0] = counts[3, 0, 2] = 1
+        overlap[1, 1] = {"minimum_ratio": 0.8, "frequency_hz": 1450}
+        overlap[3, 0] = {"minimum_ratio": 0.0, "frequency_hz": 1524}
+    meta = dict(
+        cabin_spec=spec.to_dict(),
+        material_spec=profile.to_dict(),
+        seed=19,
+        source_positions=[list(d.position_m) for d in devices.speaker_layout],
+        receiver_positions=[list(d.position_m) for d in devices.mic_array_layout],
+        solver_version="synthetic",
+        c0=343.2,
+        direction=actual,
+        crossover_hz=1500,
+        latency_samples=23 * rate // 1000,
+        wave={"ppw": ppw},
+        path_counts=counts.tolist(),
+        overlap=overlap.tolist(),
+    )
+    samples = np.zeros((4, 2, 96 * rate // 1000), dtype=np.float32)
+    samples[..., meta["latency_samples"]] = np.arange(1, 9).reshape(4, 2)
+    solve = Mock(return_value=RIRTensor(samples, rate, meta))
+    monkeypatch.setattr("cabinrir.rendering.hybrid_rir_tensor", solve)
+    monkeypatch.setenv("CABINRIR_PFFDTD_TRIAL", str(tmp_path / "unused"))
+    flags = (
+        ["--occupants", "--sample-rate", str(rate), "--ppw", str(ppw), "--direction", direction]
+        if occupied
+        else []
+    )
+    path = tmp_path / "hybrid.h5"
+    _simulate(monkeypatch, path, *flags, trial=trial)
+    solve.assert_called_once_with(
+        spec,
+        profile=profile,
+        sources=devices.speaker_layout,
+        receivers=devices.mic_array_layout,
+        sample_rate_hz=rate,
+        seed=19,
+        seats=True,
+        occupants=occupied,
+        python_executable=trial / "env/bin/python",
+        pffdtd_root=trial / "pffdtd",
+        direction=direction,
+        ppw=ppw,
+    )
+    stored = load_hdf5(path)
+    assert stored.metadata == meta
+    np.testing.assert_array_equal(stored.rirs, samples)
+    out = capsys.readouterr().out
+    assert f"Experimental hybrid | {samples.shape} at {rate} Hz | {actual}" in out
+    assert f"Cartesian {ppw} PPW | filter delay {meta['latency_samples']} samples" in out
+    if occupied:
+        assert "Direct paths 1/8 | No specular path 6/8" in out
+        assert "Minimum overlap ratio 0.000000 at 1524 Hz on S4/M1" in out
+    else:
+        assert "No specular path 8/8" in out and "Minimum overlap ratio unavailable" in out
+
+
+def test_hybrid_failure_keeps_output_untouched(
+    trial: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    solve = Mock(side_effect=RuntimeError("PFFDTD worker failed"))
+    monkeypatch.setattr("cabinrir.rendering.hybrid_rir_tensor", solve)
+    output = tmp_path / "failed.h5"
+    existing = tmp_path / "existing.h5"
+    existing.write_bytes(b"keep")
+
+    def reject(path: Path, root: Path, reason: str) -> None:
+        with pytest.raises(SystemExit) as error:
+            _simulate(monkeypatch, path, trial=root)
+        message = capsys.readouterr().err
+        assert error.value.code == 2 and reason in message and "Traceback" not in message
+
+    reject(existing, trial, existing.name)
+    reject(tmp_path / "absent/array.h5", trial, "output directory")
+    reject(output, tmp_path / "missing", "--trial")
+    reject(output, trial, "PFFDTD worker failed")
+    checkout = trial / "pffdtd"
+    checkout.rename(trial / "other")
+    reject(output, trial, "checkout")
+    solve.assert_called_once()
+    assert not output.exists() and existing.read_bytes() == b"keep"
 
 
 @pytest.mark.parametrize("occupied", [False, True])

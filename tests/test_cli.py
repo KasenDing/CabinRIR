@@ -98,15 +98,31 @@ def test_optional_materials_install_hint(command: str, tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "extra, message",
+    "mode, extra, message",
     [
-        ([], "--seed"),
-        (["--seed", "19", "--max-order", "3"], "invalid choice"),
-        (["--seed", "19", "--sample-rate", "8000"], "invalid choice"),
-        (["--seed", "19"], ".[geometry,rendering]"),
+        ("early", [], "required: --seed"),
+        ("early", ["--seed", "19", "--max-order", "3"], "invalid choice"),
+        ("early", ["--seed", "19", "--sample-rate", "8000"], "invalid choice"),
+        ("early", ["--seed", "19"], ".[geometry,rendering]"),
+        ("hybrid", ["--seed", "19"], "required: --trial"),
+        ("hybrid", ["--trial", "."], "required: --seed"),
+        ("hybrid", ["--seed", "19", "--trial", "."], ".[geometry,rendering]"),
+        ("hybrid", ["--seed", "19", "--trial", ".", "--ppw", "9"], "invalid choice"),
+        ("hybrid", ["--seed", "19", "--trial", ".", "--direction", "back"], "invalid choice"),
+        ("hybrid", ["--seed", "19", "--trial", ".", "--max-order", "1"], "unrecognized"),
+        (
+            "hybrid",
+            ["--seed", "19", "--trial", ".", "--design-band", "200", "7000"],
+            "unrecognized",
+        ),
+        ("hybrid", ["--seed", "19", "--trial", ".", "--fcc"], "unrecognized"),
     ],
 )
-def test_simulate_early_without_extras(tmp_path: Path, extra: list[str], message: str) -> None:
+def test_simulate_without_extras(
+    tmp_path: Path, mode: str, extra: list[str], message: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A configured environment must never implicitly authorize an external solver.
+    monkeypatch.setenv("CABINRIR_PFFDTD_TRIAL", str(tmp_path))
     output = tmp_path / "array.h5"
     result = subprocess.run(
         [
@@ -114,7 +130,7 @@ def test_simulate_early_without_extras(tmp_path: Path, extra: list[str], message
             "-S",
             "-m",
             "cabinrir",
-            "simulate-early",
+            f"simulate-{mode}",
             str(SEDAN),
             "--materials",
             str(SEDAN.parents[1] / "materials/illustrative_cabin.json"),
