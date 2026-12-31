@@ -4,9 +4,13 @@ import argparse
 import os
 from dataclasses import replace
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .geometry import CabinSpec, DeviceSpec, load_cabin_spec, resolve_transducers
 from .surfaces import SURFACE_TAGS
+
+if TYPE_CHECKING:
+    from .materials._report import SweepReference
 
 
 def _build_shell(spec: CabinSpec, args: argparse.Namespace) -> None:
@@ -264,12 +268,28 @@ def _sample_materials(args: argparse.Namespace) -> None:
     print(f"Seed {args.seed} | {len(profiles)} profiles | {len(grid)} frequencies | {args.output}")
 
 
+def _sweep_reference(args: argparse.Namespace) -> "SweepReference":
+    """Use one input convention and one front air path for all files."""
+    from .materials import Air
+    from .materials._report import SweepReference
+
+    air = Air() if args.air is None else Air(rho0=args.air[0], c0=args.air[1])
+    if args.tube_transfer_m is not None:
+        if args.front_air_m is not None:
+            raise ValueError("--tube-transfer-m already specifies the --front-air-m distance")
+        if len(args.tube_transfer_m) != 1:
+            raise ValueError("specify --tube-transfer-m only once for all sweeps")
+        spacing, near = args.tube_transfer_m[0]
+        return SweepReference(air, "tube-transfer", front_air_m=near, tube_spacing_m=spacing)
+    return SweepReference(air, args.sweep_format, args.front_air_m or 0.0)
+
+
 def _fit_impedance(args: argparse.Namespace) -> None:
     """Replace one whole assembly and leave scattering and other boundaries intact."""
     try:
         from .calibration.impedance import fit_impedance
-        from .materials import Air, MaterialSource, load_material_profile
-        from .materials._report import SweepReference, repeat_report
+        from .materials import MaterialSource, load_material_profile
+        from .materials._report import repeat_report
     except ImportError as exc:
         raise ValueError(f'{exc}. Install with python -m pip install -e ".[calibration]"') from exc
 
@@ -279,8 +299,7 @@ def _fit_impedance(args: argparse.Namespace) -> None:
     if args.source_id in profile.sources:
         raise ValueError(f"source ID {args.source_id!r} already exists")
     source = MaterialSource(kind=args.kind, reference=args.reference, conditions=args.conditions)
-    air = Air(rho0=args.air[0], c0=args.air[1])
-    plane = SweepReference(air, args.sweep_format, args.front_air_m)
+    plane = _sweep_reference(args)
     f, z, digest = plane.read(args.csv)
     units = plane.describe()
     scope = (
@@ -292,7 +311,7 @@ def _fit_impedance(args: argparse.Namespace) -> None:
         fit = fit_impedance(
             f,
             z,
-            air=air,
+            air=plane.air,
             max_branches=args.max_branches,
             max_reflection_error=args.max_reflection_error,
             all_angles=args.all_angles,
@@ -323,7 +342,7 @@ def _fit_impedance(args: argparse.Namespace) -> None:
         conditions=(
             f"{source.conditions}\nCSV SHA-256 {digest}. {units} "
             f"{scope or 'Normal incidence, '}exp(+jωt), {len(f)} points. "
-            f"Air {air.rho0} kg/m³, {air.c0} m/s. "
+            f"Air {plane.air.rho0} kg/m³, {plane.air.c0} m/s. "
             f"max_branches={args.max_branches}, max_reflection_error={args.max_reflection_error}. "
             f"Fit error {fit.fit_error}, validation error {fit.validation_error}."
             + ("\n" + repeat if repeat else "")
@@ -353,15 +372,13 @@ def _fit_impedance(args: argparse.Namespace) -> None:
 
 def _compare_sweeps(args: argparse.Namespace) -> None:
     try:
-        from .materials import Air
-        from .materials._report import SweepReference, sweep_report
+        from .materials._report import sweep_report
     except ImportError as exc:
         raise ValueError(
             f'could not load materials ({exc}). Install with python -m pip install -e ".[materials]"'
         ) from exc
 
-    air = Air(rho0=args.air[0], c0=args.air[1])
-    plane = SweepReference(air, args.sweep_format, args.front_air_m)
+    plane = _sweep_reference(args)
     print(sweep_report(args.csv, plane, args.max_reflection_error, all_angles=args.all_angles))
 
 
@@ -405,6 +422,7 @@ def _check_response_options(args: argparse.Namespace) -> None:
     if args.compare_impedance is None or args.air is None:
         for flag, used in (
             (f"--{args.sweep_format}", args.sweep_format),
+            ("--tube-transfer-m", args.tube_transfer_m),
             ("--front-air-m", args.front_air_m),
             ("--plane-tolerance-m", args.plane_tolerance_m is not None),
         ):
@@ -417,8 +435,8 @@ def _check_response_options(args: argparse.Namespace) -> None:
 def _check_materials(args: argparse.Namespace) -> None:
     """Check the complete library or inspect the response of a single surface."""
     try:
-        from .materials import Air, load_material_profile
-        from .materials._report import SweepReference, response_report
+        from .materials import load_material_profile
+        from .materials._report import response_report
         from .materials.library import _frequency_grid, _hz
         from .solvers.energy_bands import octave_centers
     except ImportError as exc:
@@ -429,8 +447,7 @@ def _check_materials(args: argparse.Namespace) -> None:
     profile = load_material_profile(args.path)
     _check_response_options(args)
     if args.response is not None:
-        air = Air() if args.air is None else Air(rho0=args.air[0], c0=args.air[1])
-        plane = SweepReference(air, args.sweep_format, args.front_air_m)
+        plane = _sweep_reference(args)
 
         def report(path: Path | None) -> str:
             return response_report(
@@ -607,10 +624,19 @@ def main() -> None:
             help="Read all CSVs as Hz, Re p, Im p, Re u, Im u for simultaneous pressure (Pa) "
             "and normal particle velocity into the material (m/s). Requires --air.",
         )
+        formats.add_argument(
+            "--tube-transfer-m",
+            type=float,
+            nargs=2,
+            action="append",
+            metavar=("SPACING", "NEAR"),
+            help="Read Hz, Re H, Im H for calibrated H = p_near/p_far. Give microphone spacing "
+            "and near distance to specimen in metres. Use 0.05 < f*spacing/c0 < 0.4. "
+            "Requires --air and replaces --front-air-m.",
+        )
         parser_with_sweep.add_argument(
             "--front-air-m",
             type=float,
-            default=0.0,
             metavar="D",
             help="Remove D metres of lossless air between the CSV reference plane and specimen "
             "face for all sweeps. Requires --air. Default is the specimen face.",

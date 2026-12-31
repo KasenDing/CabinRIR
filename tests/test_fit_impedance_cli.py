@@ -248,6 +248,56 @@ def test_recover_face_before_fitting_and_checking_repeat(
             assert hashlib.sha256((tmp_path / name).read_bytes()).hexdigest() in text
 
 
+def test_tube_transfer_comparison_fit_and_replay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    f = np.arange(500, 2001, 100)
+    k = 2 * np.pi * f / 300
+    primary, repeat = tmp_path / "first.csv", tmp_path / "second.csv"
+
+    def pressure(x: float, resistance: float) -> np.ndarray:
+        return resistance * np.cos(k * x) + 375j * np.sin(k * x)
+
+    for path, resistance in ((primary, 375), (repeat, 376)):
+        h = pressure(0.075, resistance) / pressure(0.125, resistance)
+        np.savetxt(path, np.column_stack((f, h.real, h.imag)), delimiter=",")
+
+    def run(*args: str | Path) -> str:
+        flags = ["--tube-transfer-m", "0.05", "0.075", "--air", "1.25", "300"]
+        monkeypatch.setattr(sys, "argv", ["cabinrir", *map(str, args), *flags])
+        main()
+        return capsys.readouterr().out
+
+    report = run("compare-sweeps", primary, repeat)
+    assert f"Peak |ΔR| {1 / 751:.9g}" in report
+    output = tmp_path / "fitted.json"
+    fit = ["fit-impedance", BASE, "carpet", primary, "--repeat", repeat, "--output", output]
+    fit += ["--source-id", "tube", "--kind", "illustrative", "--reference", "Synthetic tube"]
+    fit += ["--conditions", "Plane wave", "--max-reflection-error"]
+    with pytest.raises(SystemExit):
+        run(*fit, "0.001")
+    assert "repeat reflection error" in capsys.readouterr().err and not output.exists()
+    run(*fit, "0.002")
+    profile = load_material_profile(output)
+    np.testing.assert_allclose(
+        profile.surfaces["carpet"].model.surface_impedance(f), 375, rtol=1e-13
+    )
+    check = ["check-materials", output, "--response", "carpet", "--compare-impedance", repeat]
+    replay = run(*check, "--max-reflection-error", "0.002")
+    for detail in (
+        "p_near/p_far",
+        "0.05 m",
+        "0.075 m",
+        "1.25 kg/m³",
+        "300.0 m/s",
+        hashlib.sha256(primary.read_bytes()).hexdigest(),
+        hashlib.sha256(repeat.read_bytes()).hexdigest(),
+    ):
+        assert (
+            detail in report and detail in profile.sources["tube"].conditions and detail in replay
+        )
+
+
 def test_two_repeats_preserve_both_individual_reports(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

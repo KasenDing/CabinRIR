@@ -531,3 +531,69 @@ Keep the fitted backing impedance fixed in SI units. Compare it alone, in series
 **Which backing is closest?** Subtracting each sheet thickness from the recorded assembly thickness gives about 24.0 mm for melamine and 49.8 mm for glass wool. The closest wool records are specimen 2 (49.83 mm without the grid, 49.80 mm with it). The moving model gave lower pooled error for nonwoven fabric on both. Specimen 1 (49.00 mm) gave the opposite result.
 
 **Does the plane matter?** Multiply only the measured covered reflection by `exp(−4πj f D/c)` for D of 0, −0.5 and +0.5 mm. On the thinner `glasswool1_grid` the fixed model won for 20, 1 and 20 nonwoven cuts respectively. The woven result held at all three offsets on every load. These offsets test sensitivity without selecting or applying a correction. The 40 laboratory cuts cannot establish automotive sampling bounds or reproduce changes in compression, support and sheet motion after installation.
+
+### Which microphone is closest to the sample?
+
+**Check the order and distances before fitting.** For the [Gaborit et al. archive](#reproduce-the-screen-comparison) above, treating `l` as the near distance gives much closer agreement with the published complex reflection than using it as the far distance. This checks two quantities exported from the same recordings. It cannot independently validate an installed boundary.
+
+The three-microphone instrument reports a complex `H` in columns 7–8 of each `.rok` file. The archive does not explicitly assign the channels in this ratio. Test the hypothesis that these are the two upstream pressures in far/near order. Take the reciprocal for [CabinRIR's near/far convention](../specs/material_impedance_spec.md#read-a-two-microphone-tube-transfer). Using the column directly gives the wrong sign of active power in this band.
+
+Use the same ten uncovered and 80 covered records with each run's dry-air estimate. In the `.irk` files `s` is 0.030 m and `l` is 0.08888 m. Restrict the earlier window to 600–4000 Hz so the 30 mm spacing stays inside the reader's band. Compare against the released complex *R* in columns 3–4. Weight all 90 × 851 observations equally.
+
+| Near microphone distance | RMS of ΔR | Peak \|ΔR\| |
+| --- | ---: | ---: |
+| *l* = 88.88 mm | 0.008784 | 0.020671 |
+| *l* − *s* = 58.88 mm | 0.980162 | 1.590942 |
+| 0 mm, no correction | 0.892543 | 1.659383 |
+
+Moving the reference plane in lossless air changes only the phase of the reflection. An absorption comparison would miss this difference. The residual at 88.88 mm may include effects outside the lossless model. Verify the channel mapping, calibration and actual reference plane with the instrument before interpreting that residual.
+
+<details>
+<summary>Repeat the comparison with the same local ZIP and environment</summary>
+
+Run from the repository root with `data` set as in the [download instructions](#reproduce-the-screen-comparison). This example exercises the CSV reader directly. It uses temporary files and leaves the archive unchanged.
+
+```bash
+PYTHONPATH=scripts python - "$data/dataset.zip" <<'PY'
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
+import numpy as np
+from check_screen_backings import F, check_digest, read_sweep
+from cabinrir.materials._report import SweepReference
+
+path = Path(sys.argv[1])
+check_digest(path)
+errors = []
+with ZipFile(path) as archive, TemporaryDirectory() as folder:
+    csv = Path(folder) / "transfer.csv"
+    for name in sorted(archive.namelist()):
+        if not name.endswith(".rok") or not ("/backings/" in name or "_on_" in name):
+            continue
+        stem = name.removeprefix("dataset/measurements/").removesuffix(".rok")
+        air, r = read_sweep(archive, stem)
+        metadata = archive.read(name[:-4] + ".irk").decode("utf-8-sig").splitlines()
+        d, s = map(float, metadata[4:6])
+        assert (d, s) == (0.08888, 0.03)
+        with archive.open(name) as raw:
+            f, a, b = np.loadtxt(raw, skiprows=1, usecols=(0, 6, 7), unpack=True)
+        keep = (f >= 600) & (f <= 4000)
+        assert np.all(b[keep] > 0)  # Reversing the ratio changes this sign.
+        h = 1 / (a[keep] + 1j * b[keep])
+        np.savetxt(csv, np.column_stack((f[keep], h.real, h.imag)), delimiter=",")
+        row = []
+        for near in (d, d - s, 0.0):
+            plane = SweepReference(air, "tube-transfer", front_air_m=near, tube_spacing_m=s)
+            grid, z, _ = plane.read(csv)
+            np.testing.assert_array_equal(grid, F[F >= 600])
+            row.append(abs((z - air.z0) / (z + air.z0) - r[F >= 600]))
+        errors.append(row)
+errors = np.stack(errors)
+assert errors.shape == (90, 3, 851)
+print("RMS", np.sqrt(np.mean(errors**2, axis=(0, 2))).round(6))
+print("Peak", errors.max(axis=(0, 2)).round(6))
+PY
+```
+
+</details>

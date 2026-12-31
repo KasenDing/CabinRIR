@@ -834,6 +834,15 @@ def test_impedance_sweep_rejects_bad_input_before_output(
     assert "--normalized" in reject(*query, "--normalized")
     assert "--normalized" in reject("--normalized")
     air = ("--air", "1.25", "300")
+    tube = ("--tube-transfer-m", "0.05", "0.075")
+    assert "--air" in reject(*query, *tube)
+    assert "--compare-impedance" in reject(
+        "--response", "carpet", "--frequencies", "500", *air, *tube
+    )
+    for extra in (tube, ("--front-air-m", "0"), ("--reflection",), ("--pressure-velocity",)):
+        assert "--tube-transfer-m" in reject(*query, *air, *tube, *extra)
+    for spacing, near in (("0", "0"), ("inf", "0"), ("0.05", "-1"), ("0.05", "nan")):
+        assert "--tube-transfer-m" in reject(*query, *air, "--tube-transfer-m", spacing, near)
     tolerance = ("--plane-tolerance-m", "0.001")
     assert "--plane-tolerance-m" in reject(*query, *tolerance)
     assert "--plane-tolerance-m" in reject(

@@ -22,6 +22,8 @@ To check a material in a simulated array, try the [two reflection orders](docs/s
 
 If you have a tube measurement, [compare a surface to a local CSV](docs/specs/material_impedance_spec.md#compare-a-profile-with-a-local-sweep). Include air conditions, reference plane, file hash and error summary in the PR. If you [fit a complete assembly](docs/specs/material_impedance_spec.md#save-a-fitted-profile-from-a-csv), report training and withheld errors separately. For [repeat acquisitions](docs/context/TUBE_IMPEDANCE.md#can-one-acquisition-predict-two-repeats), identify the primary run, state whether you remounted the sample and report every repeat, including failures. Keep raw measurements outside Git.
 
+For [two-microphone tube exports](docs/specs/material_impedance_spec.md#read-a-two-microphone-tube-transfer), record the channel order, spacing, distance to the specimen and calibration method. Run `python -m pytest tests/test_tube_transfer.py` with the `materials` and `dev` extras to check the pressure convention offline.
+
 If only normal absorption is available, try the [four-point carpet check](docs/specs/material_impedance_spec.md#check-normal-absorption-intervals). Include the plot reading allowance. This can rule out a model without assuming a phase. If the rear cavity is uncertain, [check one depth across all four points](docs/specs/material_impedance_spec.md#can-one-rear-gap-explain-the-whole-sweep).
 
 For [in-car repeats](docs/context/MATERIAL_CHECKS.md#what-varies-between-measurements-in-a-car), include the vehicle, mounting, marked position and probe pose for each sweep. State which of these changed between runs.
