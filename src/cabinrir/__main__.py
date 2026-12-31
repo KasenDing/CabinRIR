@@ -3,8 +3,13 @@
 import argparse
 import os
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .geometry import CabinSpec, load_cabin_spec, resolve_transducers
+from .surfaces import SURFACE_TAGS
+
+if TYPE_CHECKING:
+    from .materials import MaterialProfile
 
 
 def _build_shell(spec: CabinSpec, args: argparse.Namespace) -> None:
@@ -190,8 +195,48 @@ def _sample_materials(args: argparse.Namespace) -> None:
     print(f"Seed {args.seed} | {len(profiles)} profiles | {len(grid)} frequencies | {args.output}")
 
 
+def _material_response(profile: "MaterialProfile", tag: str, grid: list[float]) -> None:
+    """Inspect a single surface before scattering, without selecting a solver or mesh."""
+    import numpy as np
+
+    from .materials import Air
+    from .materials.library import _hz, _model_kind
+
+    profile.check_source_bands(tag, grid, include_scattering=False)
+    surface = profile.surfaces[tag]
+    air = Air()
+    rows = []
+    for hz in grid:
+        try:
+            with np.errstate(over="raise", divide="raise", invalid="raise"):
+                z = surface.model.surface_impedance([hz], air=air)[0]
+                r = (z - air.z0) / (z + air.z0)
+                alpha = surface.model.absorption([hz], air=air)[0]
+        except (ArithmeticError, ValueError) as exc:
+            raise ValueError(f"{tag} model at {_hz(hz)} Hz ({exc})") from exc
+        rows.append(
+            f"{_hz(hz)} | {z.real:.9g} | {z.imag:.9g} | {r.real:.9g} | {r.imag:.9g} | {alpha:.9g}"
+        )
+
+    print(f"{tag} | {_model_kind(surface.model)} | Normal incidence before scattering | exp(+jωt)")
+    print(f"Air | {air.rho0:g} kg/m³ | {air.c0:g} m/s | Z0 = {air.z0:g} Pa·s/m")
+    for role, key in (("Model", surface.model_source), ("Backing", surface.backing_source)):
+        if key is None:
+            continue
+        source = profile.sources[key]
+        band = "unknown (unchecked)"
+        if source.frequency_range_hz is not None:
+            low, high = source.frequency_range_hz
+            band = f"[{_hz(low)}, {_hz(high)}] Hz"
+        print(f"{role} source | {key} | {source.kind} | Declared band {band}")
+        print(f"Reference | {source.reference}")
+        print(f"Conditions | {source.conditions}")
+    print("Hz | Re Z (Pa·s/m) | Im Z (Pa·s/m) | Re R | Im R | α")
+    print("\n".join(rows))
+
+
 def _check_materials(args: argparse.Namespace) -> None:
-    """Check the complete library, including both seat options, before selecting a mesh."""
+    """Check the complete library or inspect the response of a single surface."""
     try:
         from .materials import load_material_profile
         from .materials.library import _frequency_grid, _hz
@@ -202,6 +247,11 @@ def _check_materials(args: argparse.Namespace) -> None:
         ) from exc
 
     profile = load_material_profile(args.path)
+    if args.response is not None:
+        if args.frequencies is None:
+            raise ValueError("--response requires --frequencies")
+        _material_response(profile, args.response, args.frequencies)
+        return
     requested = octave_centers(args.ray_rate) if args.ray_rate else args.frequencies
     grid = [] if requested is None else _frequency_grid(requested).tolist()
     problems = []
@@ -254,6 +304,12 @@ def main() -> None:
         "check-materials", help="Inspect material sources and frequency coverage (materials extra)"
     )
     materials.add_argument("path", type=Path, help="JSON material profile")
+    materials.add_argument(
+        "--response",
+        choices=sorted(SURFACE_TAGS),
+        metavar="TAG",
+        help="Inspect one surface at normal incidence before scattering (requires --frequencies)",
+    )
     sample = commands.add_parser(
         "sample-materials", help="Draw one profile from supplied candidates (materials extra)"
     )
