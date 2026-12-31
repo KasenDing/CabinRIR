@@ -107,7 +107,7 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 NUMBA_NUM_THREADS=1 PYTHONPATH="$trial/
     "$trial/env/bin/python" -B scripts/check_cabin_modes.py "$trial/mpv-scenes"
 ```
 
-The export creates a new folder. Use seed 19 and *c*₀ = 343.2 m/s. The spectrum depends only on the voxel links and clock. The [coupling check](#do-the-two-close-modes-keep-their-shapes) uses the exported point pair. The calculation never drives the time-domain engine.
+The export creates a new folder. Use seed 19 and *c*₀ = 343.2 m/s. The spectrum depends only on the voxel links and clock. The [coupling check](#do-the-two-close-modes-keep-their-shapes) uses the exported point pair. The default calculation stops before time stepping. Use [the drive check](#drive-the-rigid-mpv) for a time-domain comparison.
 
 1. Check the inward triangles and construct Cartesian grids at 12, 16 and 20 points per wavelength (PPW) at 500 Hz. The spacings are 57.20, 42.90 and 34.32 mm. Use the same 3.5-cell exterior padding at each resolution. Verify that each blocked link has a blocked reverse.
 2. Build the undirected graph of open links without wrapping across rows. Require exactly two connected components. The exterior must contain every outermost grid node. Restrict the calculation to the enclosed component. Compare the number of enclosed nodes times *h*³ with the mesh volume.
@@ -158,6 +158,40 @@ For a pair of grids *A*, *B* in the same state, MAC *ij* is the modal assurance 
 | Occupied | 20 | −1.14804 | +0.00005 | −1.14800 |
 
 On the finest occupied grid, mode eight has small values at both points (absolute amplitudes 0.00383 and 0.01186). That mode has very little coupling here. On the coarsest grid, the eighth product dominates. The sum is invariant under an orthogonal rotation **within** one grid's pair, yet still changes with resolution. A pressure response would weight the products by different frequency-dependent factors including losses. This check cannot establish a peak level, decay time or correspondence to a microphone in a measured vehicle.
+
+### Drive the rigid MPV
+
+The independent graph calculation predicts the frequency and signed pressure contribution of each mode. Can the [pinned CPU engine](pffdtd_scene.md#run-the-cpu-reference) reproduce both when driven at a point? After the [MPV export](#check-the-rigid-mpv-spectrum), run
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 NUMBA_NUM_THREADS=1 PYTHONPATH="$trial/pffdtd/python:$PWD/src" \
+    "$trial/env/bin/python" -B scripts/check_cabin_modes.py "$trial/mpv-scenes" --drive
+```
+
+The [drive check](../../scripts/_driven_modes.py) marks every wall node rigid on the same voxel links. Use the two [coupling points](#do-the-two-close-modes-keep-their-shapes) in both directions. Add the interpolated source with weights λ² / *h* on update zero and subtract it on update one. Capture 85 ms from time zero including the initial zero field.
+
+For each of modes 7–9, let *v* have unit mean square over the *N* interior nodes and *S*, *R* be its trilinear samples at the source and receiver. Before each update take *R v*ᵀ*p*[*n*] / *N* over the **whole** interior, including wall nodes. Compare with the [bipolar solution](#predict-the-microphone-waveform) for *n* ≥ 1,
+
+```text
+(λ² / h) (S R / N) cos((n − ½) θ) / cos(θ / 2),    θ = 2π f Δt.
+```
+
+No gain or delay is fitted. Separately infer frequency from the unforced samples using the [box recurrence](#check-rigid-cavity-modes). Reversing the points must also reproduce the complete microphone trace, including modes outside this projection. Both final field states must vanish outside the enclosure. The [offline tests](../../tests/test_driven_modes.py) step a small box directly and check sign, scale, timing, mode mixing and silent projections.
+
+Over the two states, three grids and both drive directions the largest frequency discrepancy was 1.03 × 10⁻⁹ Hz or less (limit 10⁻⁷ Hz). The worst relative recurrence residual was below 5.4 × 10⁻¹² and the largest relative ℓ₂ error for an individual modal contribution was below 3.0 × 10⁻¹⁰ (limits 10⁻¹⁰ and 10⁻⁸). Post-drive energy drift stayed below 4.5 × 10⁻¹⁴ with no recorded loss. The worst full-trace reciprocity error was −263.87 dB (limit −40 dB).
+
+**Short records.** Sum the signed contributions of modes 7 and 8 only, then check the complete microphone trace separately. Transform each from *t* = 0 up to but excluding 85 or 60 ms at the native clock. List every interior local power maximum from 145 to 160 Hz on a 0.01 Hz evaluation grid. There is no prominence or separation filter here. Finer sampling of a short spectrum adds no observation time.
+
+| State | PPW | Pair 85 ms (Hz) | Pair 60 ms (Hz) | Mic 85 ms (Hz) | Mic 60 ms (Hz) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Seats | 12 | 154.24 | 154.16 | 153.72 | 155.05 |
+| Occupied | 12 | 152.03 | 152.08 | 151.48 | 151.70 |
+| Seats | 16 | 152.53 | 152.51 | 148.64 | 151.41 |
+| Occupied | 16 | 150.13 | 150.41 | 150.68 | 149.37 |
+| Seats | 20 | 152.26 | 152.28 | 152.46 | 155.49 |
+| Occupied | 20 | 150.22 | 150.50 | 152.43 | 149.25 |
+
+Each window gives just one maximum for the pair. With seats at 16 PPW the two discrete frequencies are 151.95 and 152.54 Hz. The full 85 ms microphone spectrum peaks below both at 148.64 Hz. Other modes and the record boundary affect the sum. Only the full-field projections isolate each mode here. The [measured minivan peaks](../context/IN_CAR_MCVAMPIRE.md#which-low-frequency-peaks-recur) come from different sources and a different vehicle with losses.
 
 ### Can the microphone layout distinguish nearby modes?
 
