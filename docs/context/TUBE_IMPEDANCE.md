@@ -294,6 +294,8 @@ python -m cabinrir fit-impedance configs/materials/illustrative_cabin.json headl
 
 A1-G writes a profile. Repeat the block with `sample=A8-G` instead. The command rejects r3 at 832 Hz and writes nothing. A direct comparison of r1 and r3 peaks at 0.254431 at 824 Hz, so the observations themselves differ substantially. Swapping the two repeat arguments leaves each decision unchanged.
 
+For a failure followed by a pass, use `sample=A6-D` with `--max-reflection-error 0.10` in the same block. The frozen fit misses r2 (0.100450 at 878 Hz) and passes r3 (0.056050 at 904 Hz). Both results appear on standard error. The failed repeat still blocks export.
+
 ### How sensitive is the decision?
 
 For each limit, refit each acquisition in turn and require both other acquisitions to pass. Counts are out of 21 assemblies. The final column requires success for every choice of primary run.

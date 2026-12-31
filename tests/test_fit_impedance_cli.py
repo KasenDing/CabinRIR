@@ -41,6 +41,7 @@ def _fit(
     reflection: bool = False,
     explicit_air: bool = True,
     front_air_m: float | None = None,
+    budget: float = 0.002,
 ) -> None:
     sweep = tmp_path / "seat.csv"
     scale = 1.17 * 346 if normalized else 1
@@ -48,7 +49,7 @@ def _fit(
     command = ["cabinrir", "fit-impedance", str(BASE), TAG, str(sweep)]
     command += ["--source-id", source, "--kind", "illustrative", "--reference", reference]
     command += ["--conditions", conditions, "--max-branches", "3"]
-    command += ["--max-reflection-error", "0.002", "--output", str(tmp_path / "new.json")]
+    command += ["--max-reflection-error", str(budget), "--output", str(tmp_path / "new.json")]
     if explicit_air:
         command += ["--air", "1.17", "346"]
     if normalized:
@@ -192,6 +193,53 @@ def test_two_repeats_preserve_both_individual_reports(
     single.mkdir()
     _fit(monkeypatch, single)
     assert profile.surfaces == load_material_profile(single / "new.json").surfaces
+
+
+@pytest.mark.parametrize("bad_first", [True, False])
+def test_rejected_batch_reports_every_repeat(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    bad_first: bool,
+) -> None:
+    bad = np.where(F == 700, Z.conj(), Z)
+    good = np.where(F == 1200, Z + 0.1j, Z)
+    second, third = (bad, good) if bad_first else (good, bad)
+    with pytest.raises(SystemExit) as error:
+        _fit(monkeypatch, tmp_path, repeat=(F, second), extra_repeat=third, budget=0.002000012)
+    captured = capsys.readouterr()
+    assert error.value.code == 2 and not captured.out
+    assert "exceeds 0.002000012." in captured.err
+    assert not (tmp_path / "new.json").exists()
+    lines = captured.err.splitlines()
+    for name, sweep in (("repeat.csv", second), ("additional.csv", third)):
+        path = tmp_path / name
+        (line,) = [row for row in lines if str(path) in row]
+        assert hashlib.sha256(path.read_bytes()).hexdigest() in line
+        assert "Between sweeps peak" in line
+        assert ("passed" in line) == (sweep is good)
+        assert ("exceeds" in line) == (sweep is bad)
+        assert line.count("at 700 Hz" if sweep is bad else "at 1200 Hz") == 2
+    assert captured.err.index("repeat.csv") < captured.err.index("additional.csv")
+    assert hashlib.sha256((tmp_path / "seat.csv").read_bytes()).hexdigest() in captured.err
+
+
+@pytest.mark.parametrize("invalid", [True, False])
+def test_first_failure_does_not_mask_another(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    invalid: bool,
+) -> None:
+    first = Z if invalid else np.where(F == 200, Z.conj(), Z)
+    last = np.where(F == 2200, Z.conj(), Z)
+    with pytest.raises(SystemExit):
+        _fit(monkeypatch, tmp_path, repeat=(F, first), extra_repeat=last)
+    captured = capsys.readouterr()
+    assert not captured.out and not (tmp_path / "new.json").exists()
+    assert ("Invalid repeat" in captured.err) == invalid
+    assert ("identical" if invalid else "at 200 Hz") in captured.err
+    assert "additional.csv: repeat reflection" in captured.err and "at 2200 Hz" in captured.err
 
 
 @pytest.mark.parametrize("frequency", [200, 300, 2200])
