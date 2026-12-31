@@ -47,8 +47,31 @@ def _frequency(f: RealArray, dt: float) -> ComplexArray:
     return (2j / dt) * np.tan(np.pi * f * dt)
 
 
+def _centers(model: PassiveImpedance) -> RealArray:
+    """Physical resonance in Hz per branch, zero for a nonresonant row."""
+    mass, _, stiffness = np.asarray(model.branches).T
+    ratio = np.divide(stiffness, mass, out=np.zeros_like(mass), where=mass > 0)
+    return np.sqrt(ratio) / (2 * np.pi)
+
+
+def _direct_rows(
+    model: PassiveImpedance, air: Air, dt: float, low: float, high: float
+) -> RealArray:
+    # Match the reactance zero and its slope at each in-band center (ADR-0020).
+    # Other rows keep their normalized values, including pure resistors.
+    rows = np.asarray(model.branches) / air.z0
+    centers = _centers(model)
+    # A center recovered from K/M can round just outside a closed band edge.
+    in_band = np.clip(centers, low, high)
+    active = np.isclose(centers, in_band, rtol=4 * np.finfo(float).eps, atol=0)
+    cycles = in_band[active] * dt
+    rows[active, 0] *= np.cos(np.pi * cycles) ** 2
+    rows[active, 2] *= np.sinc(cycles) ** 2
+    return rows
+
+
 class _BudgetExceeded(ValueError):
-    """Only a missed error budget can trigger a second optimization."""
+    """Only a missed error budget can trigger another candidate."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -91,10 +114,7 @@ class BoundaryFit:
         if isinstance(load, PassiveImpedance):
             # Only the DEF recurrence warps frequency. The target can have
             # narrow physical resonances absent from every fitted branch.
-            mass, _, stiffness = np.asarray(load.branches).T
-            active = (mass > 0) & (stiffness > 0)
-            centers = np.sqrt(stiffness[active] / mass[active]) / (2 * np.pi)
-            resonances = np.r_[resonances, centers]
+            resonances = np.r_[resonances, _centers(load)]
         f = np.r_[
             np.geomspace(low, high, 1921), resonances[(resonances > low) & (resonances < high)]
         ]
@@ -199,12 +219,17 @@ def fit_boundary(
     s = _frequency(f, time_step_s)
     centers = np.geomspace(low / 4, max(high, min(3 * high, 0.45 / time_step_s)), 40)
     omega = _frequency(centers, time_step_s).imag
-    try:
-        return checked(fit_branches(s, y, omega, max_branches))
-    except _BudgetExceeded:
-        if not all_angles:
-            raise
-    return checked(fit_branches(s, y, omega, max_branches, angular=True))
+    objectives = (False, True) if all_angles else (False,)
+    for angular in objectives:
+        rows = fit_branches(s, y, omega, max_branches, angular=angular)
+        try:
+            return checked(rows)
+        except _BudgetExceeded as exc:
+            missed = exc
+
+    if isinstance(model, PassiveImpedance) and len(model.branches) <= max_branches:
+        return checked(_direct_rows(model, air, time_step_s, low, high))
+    raise missed
 
 
 def fit_profile(
