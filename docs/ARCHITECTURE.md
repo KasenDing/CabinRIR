@@ -76,6 +76,6 @@ For scalar point responses with *S* sources and *M* microphones, the CPU adapter
 
 ## 5. Calibration & Validation Strategy
 
-1. **Geometric Anchor Check**: Extract cleaned interior cavities from 1–2 public CCSA/NHTSA FE vehicles (e.g., 2015 Toyota Camry sedan, 2020 Nissan Rogue SUV) to verify that the parametric generator reproduces first-order modal spacing and early reflection arrival times.
+1. **Geometric Anchor Check** — Compare dimensions with the [2012 Camry detailed v5a](context/VEHICLE_CHECKS.md#does-the-front-floor-reach-the-windshield-base). Establish registration and acoustic closure before comparing air volumes, modal spacing and early reflection times with reference cavities. The [2020 Rogue](context/VEHICLE_CHECKS.md#rogue-geometry-candidate) remains a candidate pending verification of usage terms.
 2. **Acoustic Measurement Anchor**: The [24 kHz analysis](context/IN_CAR_MCVAMPIRE.md#evaluate-the-measurements) uses positions relative to microphone 1 and preserves measured channel timing. After floor registration and path matching, validate simulated octave-band *T*<sub>60</sub>, EDT, DRR, and inter-microphone coherence against **[In-Car McVAMPIRE](https://zenodo.org/records/12806684)** (14 overhead mics, 6 speakers, 8 seats × 11 orientations).
 3. **Downstream Speech ML Gate**: Verify that AEC (ERLE, PESQ, SDR) and beamforming (SIR, WER) models trained on CabinRIR synthetic data generalize measurably better to real in-car recordings than shoebox ISM baselines.
