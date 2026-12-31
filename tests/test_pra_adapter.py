@@ -250,3 +250,83 @@ def test_tagged_profile_through_storage(rate: int, tmp_path: Path) -> None:
     args["tags"][0] = "seat_leather"
     with pytest.raises(ValueError, match="seat_leather.*125 Hz"):
         simulate_rir(**args)
+
+
+@pytest.mark.parametrize("rate", [16000, 48000])
+def test_absorbed_octaves_cannot_redirect_the_reflected_octave(rate: int) -> None:
+    args = _box(rate, absorption=1.0)
+    args.update(n_rays=256, duration_s=0.04)
+    args["tags"][:4] = ["carpet"] * 4  # Two reflecting planes facing each other.
+    planes = args["materials"]["carpet"]
+    planes["absorption"][3] = 0.1  # Only 1 kHz can survive any bounce.
+    planes["scattering"] = 1.0
+    reference = simulate_rir(**args)
+    assert np.any(reference.rirs[..., rate // 100 :])
+    planes["scattering"] = [0.1] * len(planes["absorption"])
+    planes["scattering"][3] = 1.0
+    np.testing.assert_array_equal(simulate_rir(**args).rirs, reference.rirs)
+
+
+@pytest.mark.parametrize("rate", [16000, 48000])
+def test_scattering_groups_match_independent_traces(
+    rate: int, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    args = _box(rate)
+    args.update(n_rays=128, duration_s=0.04)
+    table = args["materials"]
+    n = len(table["carpet"]["absorption"])
+    table["carpet"]["absorption"] = np.linspace(0.1, 0.8, n).tolist()
+    # This tag has no triangles and must not split any trace.
+    table["occupant"] = {"absorption": [0.4] * n, "scattering": np.linspace(0.2, 1, n).tolist()}
+    histograms: list[list[list[np.ndarray]]] = []
+    traces = 0
+    compute, trace = pra.Room.compute_rir, pra.Room.ray_tracing
+
+    def count(room: pra.Room) -> None:
+        nonlocal traces
+        traces += 1
+        trace(room)
+
+    def capture(room: pra.Room) -> None:
+        compute(room)
+        # Omnidirectional, one histogram per receiver/source pair. Ignore trailing empty bins.
+        histograms.append(
+            [[np.trim_zeros(row, "b") for row in h[0]] for mic in room.rt_histograms for h in mic]
+        )
+
+    monkeypatch.setattr(pra.Room, "ray_tracing", count)
+    monkeypatch.setattr(pra.Room, "compute_rir", capture)
+    pairs = [(0.2, 0.1), (0.7, 0.1), (0.2, 0.8)]
+    groups = [0, 1, 0, 2, 1, 0, 2, 1][:n]
+    for floor, walls in pairs:
+        table["carpet"]["scattering"] = floor
+        table["door_panel"]["scattering"] = walls
+        reference = simulate_rir(**args)
+        assert "scattering_groups_hz" not in reference.metadata["ray_tracing"]
+    for tag in ("carpet", "door_panel"):
+        table[tag]["scattering"] = [table[tag]["scattering"]] * n
+    np.testing.assert_array_equal(simulate_rir(**args).rirs, reference.rirs)
+    assert traces == len(histograms) == 4
+
+    for j, tag in enumerate(("carpet", "door_panel")):
+        table[tag]["scattering"] = [pairs[g][j] for g in groups]
+    result = simulate_rir(**args)
+    assert traces == 7 and len(histograms) == 5  # Three traces, one pressure synthesis.
+    assert len(histograms[-1]) == 2 * 3
+    for channel, rows in enumerate(histograms[-1]):
+        for band, group in enumerate(groups):
+            np.testing.assert_array_equal(rows[band], histograms[group][channel][band])
+
+    path = tmp_path / "grouped.h5"
+    save_hdf5(path, result)
+    saved = load_hdf5(path)
+    assert saved.metadata["ray_tracing"]["scattering_groups_hz"] == [
+        [125, 500, 4000],
+        [250, 2000] + ([16000] if rate == 48000 else []),
+        [1000, 8000],
+    ]
+    restored = saved.metadata["material_spec"]["surfaces"]
+    assert restored == table
+    replay = simulate_rir(**{**args, "materials": restored})
+    assert saved.metadata == replay.metadata
+    np.testing.assert_array_equal(saved.rirs, replay.rirs)

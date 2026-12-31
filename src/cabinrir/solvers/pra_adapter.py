@@ -102,6 +102,31 @@ def _materials(
     return result
 
 
+def _scattering_groups(
+    tags: Sequence[str], table: Mapping[str, Mapping[str, list[float]]]
+) -> list[list[int]]:
+    """Octaves can share ray directions only when every exposed surface agrees."""
+    rows = [table[tag]["scattering"] for tag in sorted(set(tags))]
+    groups: dict[tuple[float, ...], list[int]] = {}
+    for band, signature in enumerate(zip(*rows, strict=True)):
+        groups.setdefault(signature, []).append(band)
+    return list(groups.values())
+
+
+def _copy_octaves(target: pra.Room, source: pra.Room, bands: list[int]) -> None:
+    """Replace energy rows before PRA synthesizes pressure. Histogram tails can differ."""
+    for mic, other in zip(target.rt_histograms, source.rt_histograms, strict=True):
+        for directions, incoming in zip(mic, other, strict=True):
+            # Each omnidirectional source/receiver pair has one direction bin.
+            (current,), (values,) = directions, incoming
+            length = values.shape[1]
+            if length > current.shape[1]:
+                current = np.pad(current, ((0, 0), (0, length - current.shape[1])))
+                directions[0] = current
+            current[bands, :length] = values[bands]
+            current[bands, length:] = 0
+
+
 def simulate_rir(
     vertices: ArrayLike,
     faces: ArrayLike,
@@ -122,6 +147,7 @@ def simulate_rir(
 
     Positions and vertices are rows of XYZ coordinates in meters. Supply a material
     profile or a complete energy table from 125 Hz to 8 kHz (16 kHz at a 48 kHz rate).
+    Each distinct combination of octave scattering fractions takes one ray pass.
     Default "pra" retains 1/r spreading. Select "green" to scale the entire
     pressure response by 1/(4π), matching the early direct-path convention.
     See docs/specs/cpu_ray_tracing.md for timing, random state and limitations.
@@ -174,10 +200,19 @@ def simulate_rir(
         "hist_bin_size": _HIST_BIN_S,
         "energy_thres": 1e-7,
     }
-    with _seeded_engine(seed):
+    groups = _scattering_groups(tags, table)
+
+    def make_room(band: int) -> pra.Room:
+        # The engine chooses one outgoing direction from the wall's mean scattering.
+        # Use this group's fraction at every octave, keeping the full absorption table.
         # PRA expects outward normals. Reverse the corners, preserving face/tag order.
         walls = [
-            pra.Wall(triangle[::-1].T, **table[tag], name=f"{tag}_{i}")
+            pra.Wall(
+                triangle[::-1].T,
+                absorption=table[tag]["absorption"],
+                scattering=[table[tag]["scattering"][band]] * len(centers),
+                name=f"{tag}_{i}",
+            )
             for i, (triangle, tag) in enumerate(zip(mesh.triangles, tags, strict=True))
         ]
         # Only line of sight uses the image method. Coplanar triangles must not
@@ -188,16 +223,30 @@ def simulate_rir(
         for point in np.vstack((sources, receivers)).astype(np.float32):
             if not room.is_inside(point, include_borders=False):
                 raise ValueError("source and receiver positions must lie strictly inside the cabin")
-        # Check one receiver at a time to bound the temporary point/face arrays.
-        for receiver in receivers.astype(np.float32):
-            _, gap, _ = trimesh.proximity.closest_point_naive(mesh, receiver[None, :])
-            if gap[0] < receiver_radius_m:
-                raise ValueError("receiver sphere intersects a cabin surface")
         # libroom represents image sources in float32. Match this precision at
         # both endpoints so exchanging them preserves the direct-path distance.
         for source in sources.astype(np.float32):
             room.add_source(source)
         room.add_microphone_array(receivers.astype(np.float32).T)
+        return room
+
+    with _seeded_engine(seed):
+        room = make_room(0)
+        # Check one receiver at a time to bound the temporary point/face arrays.
+        for receiver in receivers.astype(np.float32):
+            _, gap, _ = trimesh.proximity.closest_point_naive(mesh, receiver[None, :])
+            if gap[0] < receiver_radius_m:
+                raise ValueError("receiver sphere intersects a cabin surface")
+        if len(groups) > 1:
+            # Reproduce each flat-scattering control, including the RNG draws in
+            # is_inside. Leave the image method until after the last reseed.
+            room.ray_tracing()
+            for bands in groups[1:]:
+                pra.seed(seed)
+                other = make_room(bands[0])
+                other.ray_tracing()
+                _copy_octaves(room, other, bands)
+        # One line of sight and one stochastic pressure synthesis for the combined energy.
         room.compute_rir()
 
     # Remove the common fractional-delay latency. Suppress acausal filter
@@ -213,6 +262,14 @@ def simulate_rir(
     if source_normalization == "green":
         rirs *= 1 / (4 * np.pi)
 
+    tracing: dict[str, object] = {
+        **options,
+        **_SETTINGS,
+        "max_order": 0,
+        "removed_delay_samples": delay,
+    }
+    if len(groups) > 1:
+        tracing["scattering_groups_hz"] = [[centers[b] for b in group] for group in groups]
     return RIRTensor(
         rirs,
         sample_rate_hz,
@@ -231,6 +288,6 @@ def simulate_rir(
             "seed": seed,
             "c0": c0,
             "crossover_hz": None,
-            "ray_tracing": {**options, **_SETTINGS, "max_order": 0, "removed_delay_samples": delay},
+            "ray_tracing": tracing,
         },
     )
