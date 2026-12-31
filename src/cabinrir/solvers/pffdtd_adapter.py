@@ -38,7 +38,9 @@ def required_clearance_m(ppw: int, *, fcc: bool) -> float:
     """Exclusive minimum wall gap for the interpolation cube and its neighbor links."""
     if type(ppw) is not int or ppw not in cpu.PPW_VALUES or type(fcc) is not bool:
         raise ValueError("expected 8, 10 or 12 PPW and a boolean fcc flag")
-    radius = (2 * np.sqrt(3) + np.sqrt(2)) if fcc else (np.sqrt(3) + 1)
+    # A Cartesian corner is at most one step away on each axis. A stencil
+    # link extends only one axis, giving a worst-case offset of (2, 1, 1).
+    radius = (2 * np.sqrt(3) + np.sqrt(2)) if fcc else np.sqrt(6)
     return float(radius * C0 / (FMAX * ppw))
 
 

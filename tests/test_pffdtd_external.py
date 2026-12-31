@@ -14,13 +14,17 @@ if "CABINRIR_PFFDTD_TRIAL" not in os.environ:
 import numpy as np
 import trimesh
 
-from cabinrir.geometry import DeviceSpec, load_cabin_spec
+from cabinrir.geometry import DeviceSpec, load_cabin_spec, resolve_transducers
 from cabinrir.geometry.interior import build_cabin
 from cabinrir.geometry.shell import build_shell
 from cabinrir.materials import load_material_profile
 from cabinrir.solvers import _wave_signal as wave
 from cabinrir.solvers.pffdtd_adapter import simulate_burst, simulate_wave_band
-from cabinrir.solvers.wave_gradient import simulate_wave_gradient, simulate_wave_gradient_pair
+from cabinrir.solvers.wave_gradient import (
+    _probes,
+    simulate_wave_gradient,
+    simulate_wave_gradient_pair,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 TRIAL = Path(os.environ["CABINRIR_PFFDTD_TRIAL"])
@@ -175,6 +179,35 @@ def test_hybrid_rir_tensor() -> None:
         assert np.all(peak > 1e-3 * spectrum.max(axis=-1))
     error = np.linalg.norm(forward.rirs - reverse.rirs, axis=-1)
     assert np.all(error < 0.01 * np.linalg.norm(forward.rirs, axis=-1))
+
+
+def test_door_probe_clearance() -> None:
+    spec = load_cabin_spec(ROOT / "configs/vehicles/hatchback.json")
+    shell = build_cabin(spec, occupants=True, seed=19, c0=343.2)
+    devices = resolve_transducers(spec)
+    h = 343.2 / (2000 * 12)
+    sources = _probes(np.array([p.position_m for p in devices.speaker_layout]), h)
+    receivers = _probes(np.array([p.position_m for p in devices.mic_array_layout]), h)
+    # Drive S1's outward (-Y) probe and monitor both microphone stencils.
+    # Drive M1's center and monitor all four speaker stencils, including that probe.
+    settings = dict(spec=spec, ppw=12, **SETTINGS)
+    a = simulate_burst(
+        shell, source_positions=sources[4:5], receiver_positions=receivers, **settings
+    )
+    b = simulate_burst(
+        shell, source_positions=sources, receiver_positions=receivers[:1], **settings
+    )
+    assert a.direction == "forward" and a.samples.shape[:2] == (1, 14)
+    assert b.direction == "reciprocal" and b.samples.shape[:2] == (28, 1)
+    reference = a.samples[0, 0]
+    error = np.linalg.norm(reference - b.samples[4, 0]) / np.linalg.norm(reference)
+    print(
+        "Relative waveform error and final energy fractions",
+        error,
+        a.energy_fraction,
+        b.energy_fraction,
+    )
+    assert error < 0.01
 
 
 def test_wave_gradient_reciprocity() -> None:
