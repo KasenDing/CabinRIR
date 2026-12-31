@@ -303,6 +303,7 @@ def test_impedance_sweep_matches_resistor_and_weights_each_row_equally(
     out = capsys.readouterr().out
     assert hashlib.sha256(sweep.read_bytes()).hexdigest() in out
     assert "Z0 = 375 Pa·s/m" in out and "unknown (unchecked)" in out
+    assert "Required facing" not in out
     assert list(_sweep_metrics(out).values()) == [[0, 0, 100]] * 3
 
     # R = 0, (1+2j)/5, -1/2. Peak impedance and reflection errors occur on different rows.
@@ -369,6 +370,69 @@ def test_upstream_sweep_removes_only_the_front_air_path(
     assert "0.075 m of lossless air" in out
     assert hashlib.sha256(sweep.read_bytes()).hexdigest() in out
     assert _sweep_metrics(out)["abs(ΔZ) (Pa·s/m)"][1] < 1e-10
+
+
+@pytest.mark.parametrize(
+    "sheet",
+    [
+        dict(type="limp_membrane", surface_mass=0.2),
+        dict(type="resistive_facing", specific_resistance=150),
+        dict(type="permeable_facing", surface_mass=0.1, specific_resistance=300),
+    ],
+)
+def test_sweep_subtracts_only_the_bare_fit(
+    sheet: dict,
+    materials: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    data = json.loads(materials.read_text(encoding="utf-8"))
+    backing = dict(type="passive_impedance", branches=[[0, 300, 0]], frequency_range_hz=[500, 2000])
+    data["surfaces"]["seat_fabric"]["model"] = dict(**sheet, backing=backing)
+    materials.write_text(json.dumps(data), encoding="utf-8")
+    sweep = materials.with_suffix(".csv")
+    # Z0 = 400. Minimum resistance ties at the endpoints, minimum reactance is interior.
+    sweep.write_text("500,0.5,0.5\n1000,1,-0.25\n2000,0.5,0\n", encoding="utf-8")
+    args = ("--response", "seat_fabric", "--air", "1.25", "320")
+    _check_materials(
+        monkeypatch, materials, *args, "--compare-impedance", str(sweep), "--normalized"
+    )
+    out = capsys.readouterr().out
+    assert "Required facing Z = measured Z − backing Z | Minimum (Pa·s/m) | Hz" in out
+    assert "Resistance | -100 | 500\nReactance | -100 | 1000" in out
+    assert _sweep_metrics(out)["abs(ΔZ) (Pa·s/m)"][1] > 100
+    _check_materials(monkeypatch, materials, *args, "--frequencies", "500")
+    assert "Required facing" not in capsys.readouterr().out
+
+
+def test_facing_residual_uses_the_corrected_face_and_measured_air(
+    materials: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import numpy as np
+
+    from cabinrir.materials import Air, MikiModel
+
+    air = Air(rho0=1.25, c0=300)
+    f = np.array([500, 1000])
+    z = MikiModel(10000, 0.08).surface_impedance(f, air=air) + [120 + 80j, 140 + 20j]
+    r = (z - air.z0) / (z + air.z0) * np.exp(-4j * np.pi * f * 0.075 / air.c0)
+    sweep = materials.with_suffix(".csv")
+    np.savetxt(sweep, np.column_stack((f, r.real, r.imag)), delimiter=",")
+    _check_materials(
+        monkeypatch,
+        materials,
+        "--response",
+        "seat_leather",
+        "--air",
+        "1.25",
+        "300",
+        "--compare-impedance",
+        str(sweep),
+        "--reflection",
+        "--front-air-m",
+        "0.075",
+    )
+    assert "Resistance | 120 | 500\nReactance | 20 | 1000" in capsys.readouterr().out
 
 
 def test_impedance_sweep_detects_phase_change_at_equal_absorption(

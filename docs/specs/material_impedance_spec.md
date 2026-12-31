@@ -528,6 +528,24 @@ The [report](../../src/cabinrir/materials/_report.py) fingerprints the exact inp
 
 A successful command computes the differences. Set acceptance limits separately for the experiment. The [tube comparison](../context/TUBE_IMPEDANCE.md#check-the-backing-with-the-same-fitted-model) demonstrates the effect of changing just the backing while retaining the fitted model.
 
+##### Can changing the facing alone explain a measurement?
+
+For a `limp_membrane`, `permeable_facing` or `resistive_facing`, the comparison also reports the impedance that the sheet would need at the same normal velocity. Subtract the **bare backing** from the measured assembly at each frequency. The two rows show the minimum real and imaginary parts separately, with the first frequency attaining each minimum. A whole-assembly fit has no separate backing to subtract.
+
+Try this synthetic sweep with the illustrative leather seat.
+
+```bash
+d=$(mktemp -d)
+printf '500,600,-650\n1000,400,0\n' > "$d/covered.csv"
+python -m cabinrir check-materials configs/materials/illustrative_cabin.json \
+    --response seat_leather --compare-impedance "$d/covered.csv" --air 1.204 343
+```
+
+- **Resistance** reaches −210.47 Pa·s/m at 1 kHz. A passive sheet in series cannot subtract resistance from the specified backing.
+- **Reactance** reaches −302.44 Pa·s/m at 500 Hz. All three sheet laws add zero or positive reactance under exp(+*jωt*). Other passive loads, including a compliance, can have negative reactance.
+
+Both measured resistances are positive. The contradiction concerns the assumed assembly. Check the reference plane, air and backing, including changes in compression when fitting the cover. Compare small differences with measurement uncertainty and numerical precision. Positive minima alone cannot establish that one sheet model explains the whole sweep. The report neither fits a sheet nor changes the command's success criteria.
+
 ##### Read an air-normalized sweep
 
 **Check the instrument's export setting.** Both commands read dimensional *Z* in Pa·s/m by default. If the file contains *Z* / *Z*₀, supply `--normalized --air RHO0 C0`. The reader multiplies both real and imaginary columns by *Z*₀ = ρ₀*c*₀ exactly once. Confirm that the instrument used this same reference impedance. Convert admittance separately. Use the same units for the primary and `--repeat` files. Omit the flag if you already converted the data to SI. The option leaves the exp(+*jωt*) sign and the reference plane unchanged.
