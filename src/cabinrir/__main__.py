@@ -236,7 +236,7 @@ def _fit_impedance(args: argparse.Namespace) -> None:
     try:
         from .calibration.impedance import fit_impedance
         from .materials import Air, MaterialSource, load_material_profile
-        from .materials._report import read_sweep, repeat_report
+        from .materials._report import read_sweep, repeat_report, sweep_units
     except ImportError as exc:
         raise ValueError(f'{exc}. Install with python -m pip install -e ".[calibration]"') from exc
 
@@ -247,7 +247,8 @@ def _fit_impedance(args: argparse.Namespace) -> None:
         raise ValueError(f"source ID {args.source_id!r} already exists")
     source = MaterialSource(kind=args.kind, reference=args.reference, conditions=args.conditions)
     air = Air(rho0=args.air[0], c0=args.air[1])
-    f, z, digest = read_sweep(args.csv)
+    f, z, digest = read_sweep(args.csv, normalized_by=air if args.normalized else None)
+    units = sweep_units(air, args.normalized)
     try:
         fit = fit_impedance(
             f,
@@ -261,12 +262,14 @@ def _fit_impedance(args: argparse.Namespace) -> None:
 
     repeat = ""
     if args.repeat is not None:
-        repeat = repeat_report(args.repeat, f, z, fit.model, air, args.max_reflection_error)
+        repeat = repeat_report(
+            args.repeat, f, z, fit.model, air, args.max_reflection_error, normalized=args.normalized
+        )
     source = replace(
         source,
         frequency_range_hz=fit.model.frequency_range_hz,
         conditions=(
-            f"{source.conditions}\nCSV SHA-256 {digest}. "
+            f"{source.conditions}\nCSV SHA-256 {digest}. {units} "
             f"Normal incidence, exp(+jωt), {len(f)} points. "
             f"Air {air.rho0} kg/m³, {air.c0} m/s. "
             f"max_branches={args.max_branches}, max_reflection_error={args.max_reflection_error}. "
@@ -288,6 +291,7 @@ def _fit_impedance(args: argparse.Namespace) -> None:
     _write_profile(args.output, fitted.to_dict())
     print(f"{args.tag} | Branches {len(fit.model.branches)} | {f[0]}–{f[-1]} Hz | {args.output}")
     print(f"Fit error {fit.fit_error:.9g} | Validation error {fit.validation_error:.9g}")
+    print(units)
     print(f"SHA-256 | {digest}")
     if repeat:
         print(repeat)
@@ -306,12 +310,21 @@ def _check_materials(args: argparse.Namespace) -> None:
         ) from exc
 
     profile = load_material_profile(args.path)
+    if args.normalized and (args.compare_impedance is None or args.air is None):
+        raise ValueError("--normalized requires --compare-impedance CSV and --air RHO0 C0")
     if args.response is not None:
         if args.frequencies is None and args.compare_impedance is None:
             raise ValueError("--response requires --frequencies or --compare-impedance")
         air = Air() if args.air is None else Air(rho0=args.air[0], c0=args.air[1])
         print(
-            response_report(profile, args.response, air, args.frequencies, args.compare_impedance)
+            response_report(
+                profile,
+                args.response,
+                air,
+                args.frequencies,
+                args.compare_impedance,
+                normalized=args.normalized,
+            )
         )
         return
     if args.compare_impedance is not None or args.air is not None:
@@ -387,9 +400,17 @@ def main() -> None:
         description="Fit a passive boundary to normal specific impedance, exp(+jωt). "
         "Keep the existing scattering estimate. Check that it applies to this assembly.",
     )
+    for parser_with_sweep in (materials, fit):
+        parser_with_sweep.add_argument(
+            "--normalized",
+            action="store_true",
+            help="Read all impedance CSVs as Z/(ρ₀c₀) using explicit --air. Default is Z in Pa·s/m.",
+        )
     fit.add_argument("path", type=Path, metavar="PROFILE", help="Base JSON material profile")
     fit.add_argument("tag", choices=sorted(SURFACE_TAGS), metavar="TAG", help="Surface to replace")
-    fit.add_argument("csv", type=Path, metavar="CSV", help="Headerless Hz, Re Z, Im Z in Pa·s/m")
+    fit.add_argument(
+        "csv", type=Path, metavar="CSV", help="Headerless Hz, Re Z, Im Z (default Pa·s/m)"
+    )
     fit.add_argument(
         "--repeat",
         type=Path,
@@ -426,7 +447,7 @@ def main() -> None:
         "--compare-impedance",
         type=Path,
         metavar="CSV",
-        help="Compare --response with rows of Hz, resistance and reactance (Pa·s/m)",
+        help="Compare --response with rows of Hz, resistance and reactance (default Pa·s/m)",
     )
     for grid in (check_grid, sample_grid):
         grid.add_argument(

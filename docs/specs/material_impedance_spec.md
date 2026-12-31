@@ -190,7 +190,7 @@ See the [layer order comparison](../context/MATERIAL_CHECKS.md#layer-order-in-au
 
 #### Fit a complex impedance sweep
 
-Supply normal-incidence specific impedance in Pa·s/m at the material surface. Use pressure divided by normal velocity **into the material** and exp(+*jωt*). Multiply normalized impedance by the measurement air's ρ₀*c*₀ first. Confirm the phase convention and reference plane from the instrument. A scalar absorption table lacks the required phase.
+Supply normal-incidence specific impedance in Pa·s/m at the material surface. Use pressure divided by normal velocity **into the material** and exp(+*jωt*). The Python API requires dimensional values. The [CLI can convert a normalized sweep](#read-an-air-normalized-sweep) using the measurement air. Confirm the phase convention and reference plane from the instrument. A scalar absorption table lacks the required phase.
 
 Install `python -m pip install -e ".[calibration]"`. This first example checks recovery of a synthetic resonator with known parameters.
 
@@ -327,7 +327,7 @@ In this synthetic check the maximum error in complex pressure reflection was abo
 
 #### Save a fitted profile from a CSV
 
-Install the `calibration` extra. Start with a contiguous [impedance sweep](#compare-a-profile-with-a-local-sweep) in Pa·s/m and a complete base profile. To reproduce the synthetic seat above, save its `f` and `z` arrays before running the two commands.
+Install the `calibration` extra. Start with a contiguous [impedance sweep](#compare-a-profile-with-a-local-sweep) and a complete base profile. This example uses Pa·s/m. To reproduce the synthetic seat above, save its `f` and `z` arrays before running the two commands.
 
 ```python
 with open("seat.csv", "x", encoding="utf-8") as out:
@@ -445,7 +445,7 @@ python -m cabinrir check-materials configs/materials/illustrative_cabin.json \
 
 The example compares a constant 375 Pa·s/m with the illustrative dashboard resistance of 30,000 Pa·s/m. The peak impedance difference is 29,625 Pa·s/m. The first tied frequency is 500 Hz. Supply at least one point, positive and strictly increasing frequencies, finite values and strictly positive resistance. A [passive fit](#fit-a-complex-impedance-sweep) requires at least three points.
 
-Use the measured air density and sound speed for `--air` (kg/m³ and m/s). They set the reference impedance for both curves and the air supplied to the model. Other [air properties](../../src/cabinrir/materials/models.py) retain their defaults. The same option works with `--response` and explicit frequencies. Use dimensional impedance with the phase convention and reference plane [above](#fit-a-complex-impedance-sweep). Check that the measured specimen, exposed face and backing match the selected model. Keep the measurement notes with the original file.
+Use the measured air density and sound speed for `--air` (kg/m³ and m/s). They set the reference impedance for both curves and the air supplied to the model. Other [air properties](../../src/cabinrir/materials/models.py) retain their defaults. The same option works with `--response` and explicit frequencies. Check the [input units](#read-an-air-normalized-sweep), phase convention and reference plane [above](#fit-a-complex-impedance-sweep). Check that the measured specimen, exposed face and backing match the selected model. Keep the measurement notes with the original file.
 
 The [report](../../src/cabinrir/materials/_report.py) fingerprints the exact input bytes with SHA-256 and evaluates every supplied frequency without interpolation. The source and backing checks still apply. Each row has equal weight even on an irregular grid. Read the RMS, peak and first peak frequency of three pointwise absolute differences.
 
@@ -454,6 +454,22 @@ The [report](../../src/cabinrir/materials/_report.py) fingerprints the exact inp
 - **Unreflected fraction** compares $1-|R|^2$. Conjugation leaves this unchanged. In a transmitting assembly this fraction can include transmitted power as well as dissipated power.
 
 A successful command computes the differences. Set acceptance limits separately for the experiment. The [tube comparison](../context/TUBE_IMPEDANCE.md#check-the-backing-with-the-same-fitted-model) demonstrates the effect of changing just the backing while retaining the fitted model.
+
+##### Read an air-normalized sweep
+
+**Check the instrument's export setting.** Both commands read dimensional *Z* in Pa·s/m by default. If the file contains *Z* / *Z*₀, supply `--normalized --air RHO0 C0`. The reader multiplies both real and imaginary columns by *Z*₀ = ρ₀*c*₀ exactly once. Confirm that the instrument used this same reference impedance. Admittance and reflection coefficients require a separate conversion to impedance. Use the same units for the primary and `--repeat` files. Omit the flag if you already converted the data to SI. The option leaves the exp(+*jωt*) sign and the reference plane unchanged.
+
+For example, with ρ₀ = 1.25 kg/m³ and *c*₀ = 300 m/s, a synthetic row `1000,1,-0.5` represents (375 − 187.5*j*) Pa·s/m. To check it without fitting, run
+
+```sh
+printf '1000,1,-0.5\n' > normalized.csv
+python -m cabinrir check-materials configs/materials/illustrative_cabin.json \
+    --response dashboard_trim --compare-impedance normalized.csv --normalized --air 1.25 300
+```
+
+For a complete sweep, add the same flag to [`fit-impedance`](#save-a-fitted-profile-from-a-csv) and to any later comparison using the normalized file. The fitted source records the input units, scale and original CSV digests. The model and impedance differences remain in SI units.
+
+A small fitting error cannot verify the units. Sample the [synthetic fabric seat](#31-reproduce-the-fabric-seat-example) every 100 Hz from 200 through 3500 Hz in default air. With an error budget of 0.05, fitting its correctly scaled sweep gives α ≈ 0.938 at 1 kHz. Treating the normalized columns as Pa·s/m also passes the sampled checks but gives α ≈ 0.014. No magnitude threshold can reliably choose the scale.
 
 #### What the example establishes
 

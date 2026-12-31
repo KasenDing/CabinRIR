@@ -36,16 +36,23 @@ def _fit(
     conditions: str = "Rigid support",
     primary: np.ndarray = Z,
     repeat: tuple[np.ndarray, np.ndarray] | None = None,
+    normalized: bool = False,
+    explicit_air: bool = True,
 ) -> None:
     sweep = tmp_path / "seat.csv"
-    _sweep(sweep, F, primary, "\r\n")
+    scale = 1.17 * 346 if normalized else 1
+    _sweep(sweep, F, primary / scale, "\r\n")
     command = ["cabinrir", "fit-impedance", str(BASE), TAG, str(sweep)]
     command += ["--source-id", source, "--kind", "illustrative", "--reference", reference]
-    command += ["--conditions", conditions, "--air", "1.17", "346", "--max-branches", "3"]
+    command += ["--conditions", conditions, "--max-branches", "3"]
     command += ["--max-reflection-error", "0.002", "--output", str(tmp_path / "new.json")]
+    if explicit_air:
+        command += ["--air", "1.17", "346"]
+    if normalized:
+        command.append("--normalized")
     if repeat is not None:
         path = tmp_path / "repeat.csv"
-        _sweep(path, *repeat)
+        _sweep(path, repeat[0], repeat[1] / scale)
         command += ["--repeat", str(path)]
     monkeypatch.setattr(sys, "argv", command)
     main()
@@ -78,8 +85,12 @@ def test_fit_complete_seat(
         seat.model.surface_impedance([2201])
 
 
+@pytest.mark.parametrize("normalized", [False, True])
 def test_repeat_checks_the_one_sweep_fit(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    normalized: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     # Opposite deviations on a held-out row exceed the budget only between sweeps.
     first, second = Z.copy(), Z.copy()
@@ -88,12 +99,17 @@ def test_repeat_checks_the_one_sweep_fit(
     second[10] += 1.1j
     single = tmp_path / "single"
     single.mkdir()
-    _fit(monkeypatch, single, primary=first)
+    _fit(monkeypatch, single, primary=first, normalized=normalized)
     capsys.readouterr()
-    _fit(monkeypatch, tmp_path, primary=first, repeat=(F, second))
+    _fit(monkeypatch, tmp_path, primary=first, repeat=(F, second), normalized=normalized)
     fitted = load_material_profile(tmp_path / "new.json")
     assert fitted.surfaces == load_material_profile(single / "new.json").surfaces
+    np.testing.assert_allclose(fitted.surfaces[TAG].model.surface_impedance(F), Z, rtol=1e-6)
     report = capsys.readouterr().out
+    for text in (report, fitted.sources["myid"].conditions):
+        assert ("Z/Z0" in text) == normalized
+        if normalized:
+            assert "404.82" in text
     for name in ("seat.csv", "repeat.csv"):
         digest = hashlib.sha256((tmp_path / name).read_bytes()).hexdigest()
         assert digest in report and digest in fitted.sources["myid"].conditions
@@ -129,6 +145,7 @@ def test_repeat_rejects_phase_only_error(
         (dict(primary=np.where(F == 300, Z.conj(), Z)), "validation reflection error"),
         (dict(repeat=(F, Z)), "identical"),  # Different line endings, same numbers.
         (dict(repeat=(F + (F == 700), Z)), "same frequencies"),
+        (dict(normalized=True, explicit_air=False), "--air"),
         (dict(source="trim"), "trim"),
         (dict(reference=" "), "reference"),
         (dict(conditions=" "), "conditions"),
