@@ -6,7 +6,7 @@ pytest.importorskip("numpy")
 import numpy as np
 
 from cabinrir.materials import Air, AirLayer, JCALModel, LimpSheet, MikiModel, PorousStack
-from cabinrir.materials._backing import backing_errors, reflection_disk
+from cabinrir.materials._backing import backing_errors, reflection_disk, shared_gap_bounds
 
 AIR = Air(c0=350, rho0=1.13, viscosity=1.92e-5, prandtl=0.69, gamma=1.37)
 F = np.array([1900.0, 480.0, 1000.0])
@@ -89,3 +89,73 @@ def test_require_a_porous_front_and_one_finite_target_per_frequency() -> None:
     for target in (np.zeros((3, 1), complex), np.array([0j, np.nan, 0j])):
         with pytest.raises(ValueError, match="reflection"):
             backing_errors((FACE,), F, target, air=AIR)
+
+
+def test_incompatible_rigid_and_quarter_wave_loads() -> None:
+    f = np.array([500.0, 1000.0])
+
+    def reflection(gap: float) -> np.ndarray:
+        stack = PorousStack((FACE,), air_gap=gap)
+        return stack.plane_wave_reflection(f, incidence_cosine=1, air=AIR)
+
+    # Flush at 500 Hz requires a multiple of a half wavelength. Every such
+    # depth also repeats the rigid wall at 1 kHz, never a pressure node.
+    target = np.array([reflection(0)[0], reflection(AIR.c0 / 4000)[1]])
+    np.testing.assert_array_equal(backing_errors((FACE,), f, target, air=AIR)[2], 0)
+    lower, upper, depth = shared_gap_bounds(
+        (FACE,), f, (0.0, AIR.c0 / 1000), air=AIR, reflection=target
+    )
+    # The lower of the two crossings of the absolute errors is at 40.72522 mm.
+    assert lower - 1e-9 <= 0.619843296 <= upper + 1e-9
+    assert 0 <= upper - lower <= 1e-6
+    assert depth == pytest.approx(0.04072522, abs=1e-7)
+    assert upper == pytest.approx(max(abs(reflection(depth) - target)), abs=1e-10)
+
+
+@pytest.mark.parametrize("tail", [SHEET, AirLayer(0.015)])
+def test_shared_gap_keeps_the_fixed_tail_across_periods(tail: LimpSheet | AirLayer) -> None:
+    f = np.array([500.0, 1000.0])
+    # A fixed air layer adds to the variable space. A sheet moves in front of it.
+    stack = (
+        PorousStack((FACE,), air_gap=0.023 + tail.thickness)
+        if isinstance(tail, AirLayer)
+        else PorousStack((FACE, tail), air_gap=0.023)
+    )
+    target = stack.plane_wave_reflection(f, incidence_cosine=1, air=AIR)
+    lower, upper, depth = shared_gap_bounds(
+        (FACE, tail), f, (0.25, 0.55), air=AIR, reflection=target
+    )
+    assert 0 <= lower <= 1e-12 and lower <= upper <= 1e-6
+    assert depth == pytest.approx(0.023 + AIR.c0 / 1000, abs=1e-7)
+
+
+def test_ill_conditioned_sheet_stack_cannot_certify_a_gap_bound() -> None:
+    # A half wavelength spans the gap circle. Repeated reactive layers leave
+    # the circle unchanged but narrow the depth range near its minimum.
+    layers = (FACE,) + (LimpSheet(1.0), AirLayer(0.005)) * 3
+    target = np.array([0j])
+    assert backing_errors(layers, [8000], target, air=AIR)[2][0] == pytest.approx(0.25457169)
+    with pytest.raises(ValueError, match="ill-conditioned"):
+        shared_gap_bounds(layers, [8000], (0, AIR.c0 / 16000), air=AIR, reflection=target)
+
+
+def test_c4_cavity_needs_all_four_frequencies() -> None:
+    # Lupescu et al. (2025), doi:10.3390/fib13010004, Fig. 7e, 30 mm cavity.
+    # Allow ±0.02 for reading absorption. The common depth period is 343 mm.
+    carpet = MikiModel(99_000, 0.00865)
+    f = np.array([1500, 2000, 3000, 4000])
+    alpha = np.array([0.92, 0.92, 0.87, 0.81])
+    bounds = np.sqrt(1 - alpha[:, None] + [-0.02, 0.02])
+
+    def errors(gap: float) -> np.ndarray:
+        magnitude = np.sqrt(1 - PorousStack((carpet,), air_gap=gap).absorption(f))
+        return abs(magnitude - np.clip(magnitude, *bounds.T))
+
+    # Drop one row at a time. Each remaining triple has a feasible depth.
+    for i, gap in enumerate((0.02468, 0.25815, 0.27927, 0.02983)):
+        assert max(np.delete(errors(gap), i)) < 0.02
+    lower, upper, depth = shared_gap_bounds((carpet,), f, (0.0, 0.343), air=Air(), magnitude=bounds)
+    assert lower - 1e-9 <= 0.026630887 <= upper + 1e-9
+    assert 0 <= upper - lower <= 1e-6
+    assert depth == pytest.approx(0.02602919, abs=2e-7)
+    assert upper == pytest.approx(max(errors(depth)), abs=1e-10)

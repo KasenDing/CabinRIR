@@ -704,7 +704,7 @@ Keep the header exactly as shown. It prevents accidental use of this file in the
 
 For absorption in [*a*, *b*], the pressure reflection magnitude lies in [√(1 − *b*), √(1 − *a*)]. The distance of the predicted magnitude to that interval is the smallest complex reflection error over all possible measured phases. Take the largest such distance across frequencies. At 4 kHz C4 predicts 0.46586 against an upper magnitude of 0.4, so even the most favorable phase leaves an error of at least 0.06586.
 
-With `--fixed-layers N`, also check [any passive rear load](#can-changing-the-backing-explain-the-sweep). For a disk of possible front reflections with center *C* and radius *r*, the allowed magnitudes range from max(0, |*C*| − *r*) to |*C*| + *r*. Report the gap between the two intervals, treating gaps up to 10⁻¹² as zero. A different load may be needed at each frequency.
+With `--fixed-layers N`, also check [any passive rear load](#can-changing-the-backing-explain-the-sweep). For a disk of possible front reflections with center *C* and radius *r*, the allowed magnitudes range from max(0, |*C*| − *r*) to |*C*| + *r*. Report the gap between the two intervals, treating gaps up to 10⁻¹² as zero. A different load may be needed at each frequency. To test one cavity across the band, [specify the range of rear gaps](#can-one-rear-gap-explain-the-whole-sweep).
 
 Add `--max-reflection-error 0.05` to reject the **saved model** in this example, even though the free backing gives a zero lower bound. A bound above the limit by more than 16 times float64 machine epsilon sends the report to standard error and exits with status 2. Otherwise the limit remains possible. [One tube repeat](../context/TUBE_IMPEDANCE.md#what-can-absorption-alone-rule-out) shows why a complex measurement can still reject the model. Only complex sweeps support phase corrections and angular checks. The command never fits or exports impedance from absorption.
 
@@ -798,6 +798,30 @@ The unreflected fraction is 0.92. A passive backing can match that fraction, yet
 The [tube check on stack 41](../context/TUBE_IMPEDANCE.md#can-a-passive-backing-rescue-the-reversed-order) tests two choices of front layer against the same measured target.
 
 **Check where the phase came from.** For an installed roof, keep the original pressure and normal particle velocity at each marked site. In the Škoda Octavia study by C. Huszty, G. Firtha and F. Izsák (2023), [*Symplectic time-domain finite element method (STD-FEM) extended with wave propagation in porous materials for automotive interior acoustic modeling*](https://doi.org/10.1088/1742-6596/2677/1/012010), the authors measured both quantities. They then averaged diffuse absorption across sites and reconstructed phase for a representative admittance ([§3.2.3, Fig. 3 and Eqs. 10–13](https://real.mtak.hu/225385/1/Huszty_2023_J._Phys.__Conf._Ser._2677_012010.pdf#page=8)). That reconstruction cannot independently verify the complex reflection at one site.
+
+##### Can one rear gap explain the whole sweep?
+
+Add `--gap-range-m MIN MAX` to a comparison with `--fixed-layers N`. Keep the first N layers fixed and replace everything behind them with lossless air against a rigid wall. Give nonnegative depths in metres. Use equal endpoints to check one known depth. If the last retained layer is air, the requested depth adds to it. A retained mass sheet stays in front of the new gap.
+
+Try the [C4 carpet over 30 mm of air](../context/MATERIAL_CHECKS.md#can-one-cavity-match-the-four-carpet-readings). Keep the illustrative air, thickness and resistivity fixed. Allow ±0.02 on each absorption reading and explore a deliberately wide range of depths.
+
+```sh
+data=$(mktemp -d)
+cat > "$data/cavity.csv" <<'CSV'
+Hz,alpha_min,alpha_max
+1500,0.90,0.94
+2000,0.90,0.94
+3000,0.85,0.89
+4000,0.79,0.83
+CSV
+python -m cabinrir check-materials configs/materials/trim_comparison.json \
+    --response carpet --compare-absorption "$data/cavity.csv" --air 1.204 343 \
+    --fixed-layers 1 --gap-range-m 0 0.343
+```
+
+The saved flush model misses by about 0.54627 in reflection magnitude. An independent load can match each frequency. The new line gives a lower bound of about 0.02663088 on the best shared peak error. A trial depth near 0.026029 m gives a peak distance to the magnitude intervals of 0.02663089. With `--gap-range-m 0.03 0.03` the reported mounting gives 0.11623. These figures compare a forward model to intervals with unknown phase. A smaller discrepancy cannot establish the depth of a real cavity.
+
+For [complex measurements](../context/TUBE_IMPEDANCE.md#does-one-cavity-explain-the-measured-complex-reflection), use the same options with `--compare-impedance`. The error is then |*R*(*h*) − *R*measured|. In both modes the [depth search](../adr/0027-shared-rear-gap.md#numerical-check) checks normal incidence at the nominal corrected face. Each file uses one depth for all its frequencies. The bracket width is at most 10⁻⁷ in pressure ratio. Measurement uncertainty is separate. As with the per-frequency checks, `--max-reflection-error` still tests the **saved model**. No layer, air gap or fitted parameter is written to the profile.
 
 ##### Can changing the facing alone explain a measurement?
 

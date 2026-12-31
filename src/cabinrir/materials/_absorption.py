@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 from numpy.typing import NDArray
 
-from ._backing import ROUND_OFF, Layers, reflection_disk
+from ._backing import ROUND_OFF, Layers, reflection_disk, shared_gap_report
 from .library import MaterialProfile, _hz
 from .models import Air
 
@@ -45,7 +45,12 @@ def _read(path: Path) -> tuple[list[float], NDArray[np.float64], str]:
 
 
 def absorption_bounds(
-    profile: MaterialProfile, tag: str, path: Path, air: Air, layers: Layers | None
+    profile: MaterialProfile,
+    tag: str,
+    path: Path,
+    air: Air,
+    layers: Layers | None,
+    gap_range_m: tuple[float, float] | None,
 ) -> tuple[list[str], float]:
     """Report the distance to each allowed reflection magnitude interval, never a phase."""
     grid, intervals, digest = _read(path)
@@ -78,4 +83,6 @@ def absorption_bounds(
             f"Passive load after layer {len(layers)} | Independent at each frequency | "
             f"Peak |ΔR| lower bound {float(gap[j])}{where}"
         )
+        if gap_range_m is not None:
+            rows.append(shared_gap_report(layers, grid, gap_range_m, air=air, magnitude=intervals))
     return rows, float(errors[i])

@@ -679,6 +679,7 @@ def test_fixed_layers_use_corrected_face_and_keep_full_model_errors(
         out = capsys.readouterr().out
         assert _sweep_metrics(out) == _sweep_metrics(reference)
         assert f"Passive load after layer {count}" in out
+        assert "One rigid-backed air gap" not in out
         if count == "1":
             assert "Complex R | 0/3 | 0 | 0 | —" in out
             assert "Complex R with rigid-backed air gap | 0/3 | 0 | 0 | —" in out
@@ -688,14 +689,20 @@ def test_fixed_layers_use_corrected_face_and_keep_full_model_errors(
             peak, hz = row.split(" | ")[-2:]
             assert float(peak) == pytest.approx(0.30409764) and hz == "1500"
 
+    def gap_bound(report: str) -> float:
+        row = next(line for line in report.splitlines() if line.startswith("One rigid-backed"))
+        return float(row.split("lower bound ")[1].split()[0])
+
     # A free passive load could match the sweep, but the saved backing fails.
+    fixed = ("--fixed-layers", "1", "--gap-range-m")
     with pytest.raises(SystemExit) as error:
         _check_materials(
-            monkeypatch, materials, *args, "--fixed-layers", "1", "--max-reflection-error", "0.1"
+            monkeypatch, materials, *args, *fixed, "0", "0", "--max-reflection-error", "0.1"
         )
     rejected = capsys.readouterr()
     assert error.value.code == 2 and not rejected.out
     assert "Complex R | 0/3 | 0 | 0 | —" in rejected.err
+    assert gap_bound(rejected.err) == pytest.approx(0, abs=1e-8)
     assert _sweep_metrics(rejected.err) == _sweep_metrics(reference)
 
     # The unmodified saved stack has a dissipative second layer. A free load
@@ -704,11 +711,12 @@ def test_fixed_layers_use_corrected_face_and_keep_full_model_errors(
     z = stack.surface_impedance(f, air=air)
     np.savetxt(sweep, np.column_stack((f, z.real, z.imag)), delimiter=",")
     _check_materials(
-        monkeypatch, materials, *common, "--fixed-layers", "1", "--max-reflection-error", "1e-8"
+        monkeypatch, materials, *common, *fixed, "0.02", "0.02", "--max-reflection-error", "1e-8"
     )
     out = capsys.readouterr().out
     assert "Complex R | 0/3 | 0 | 0 | —" in out
     assert "Complex R with rigid-backed air gap | 3/3" in out
+    assert gap_bound(out) == pytest.approx(0.417748, abs=1e-6)
     assert "Peak meets the limit" in out
 
 
@@ -720,11 +728,18 @@ def test_fixed_layer_count_and_model_errors_before_output(
     args = ("--response", "carpet", "--compare-impedance", str(sweep))
     _check_materials(monkeypatch, materials, *args, "--fixed-layers", "1")
     assert "Passive load after layer 1" in capsys.readouterr().out
+    gap = (*args, "--fixed-layers", "1", "--gap-range-m")
     for options, message in (
         (("--fixed-layers", "1"), "requires --response"),
         ((*args, "--fixed-layers", "0"), "must be positive"),
         ((*args, "--fixed-layers", "2"), "at most 1"),
         (("--response", "seat_leather", *args[2:], "--fixed-layers", "1"), "requires a porous"),
+        ((*args, "--gap-range-m", "0", "0.06"), "--fixed-layers"),
+        (("--response", "carpet", "--fixed-layers", "1", "--gap-range-m", "0", "0"), "--compare"),
+        ((*gap, "-0.01", "0"), "--gap-range-m"),
+        ((*gap, "0.02", "0.01"), "--gap-range-m"),
+        ((*gap, "nan", "0"), "--gap-range-m"),
+        ((*gap, "0", "inf"), "--gap-range-m"),
     ):
         with pytest.raises(SystemExit) as error:
             _check_materials(monkeypatch, materials, *options)
