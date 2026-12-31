@@ -20,6 +20,7 @@ from cabinrir.materials import (
     MaterialSource,
     MaterialSpec,
     MikiModel,
+    PorousStack,
     ResistiveMaterial,
     load_material_profile,
     sample_material_profile,
@@ -118,6 +119,92 @@ def test_seven_independent_choices_and_replay(tmp_path: Path) -> None:
     assert all(20 <= sum(column) <= 80 for column in columns)
     for a, b in combinations(columns, 2):
         assert len(set(zip(a, b))) == 4
+
+
+def test_closed_limits_preserve_repeated_candidate_indices() -> None:
+    profiles = (*CANDIDATES, CANDIDATES[0])
+    limits = {
+        "seat_fabric.model.thickness": (0.04, 0.08),
+        "seat_leather.model.backing.thickness": (0.05, 0.08),
+        "occupant.scattering": (0.2, 0.7),
+    }
+    bounds = MaterialBounds(profiles=profiles, frequencies_hz=FREQUENCIES, limits=limits)
+    for seed in range(10):
+        sample = sample_material_profile(seed, bounds=bounds)
+        rng = random.Random(seed)
+        for zone in ZONES:
+            i = rng.randrange(len(profiles))
+            for tag in zone:
+                original = profiles[i].surfaces[tag].model_source
+                assert sample.surfaces[tag].model_source == f"p{i}.{original}"
+                assert _construction(sample, tag) == _construction(profiles[i], tag)
+
+
+def test_limit_snapshot_and_indexed_layer() -> None:
+    base = CANDIDATES[0]
+    stack = PorousStack((MikiModel(12000, 0.02), MikiModel(15000, 0.03)))
+    carpet = replace(base.surfaces["carpet"], model=stack)
+    profile = replace(base, surfaces={**base.surfaces, "carpet": carpet})
+    key = "carpet.model.layers.0.flow_resistivity"
+    pair = [12000, 12000]
+    limits = {key: pair}
+    bounds = MaterialBounds(profiles=[profile], frequencies_hz=FREQUENCIES, limits=limits)
+    pair.clear()
+    limits.clear()
+    assert bounds.limits == {key: (12000, 12000)}
+    with pytest.raises(TypeError):
+        bounds.limits[key] = (0, 1)
+
+
+@pytest.mark.parametrize("thickness", [80, np.nextafter(0.04, 0), np.nextafter(0.08, 1)])
+def test_reject_mm_as_metres_and_first_values_outside_limits(thickness: float) -> None:
+    first, second = CANDIDATES
+    seat = second.surfaces["seat_fabric"]
+    seat = replace(seat, model=replace(seat.model, thickness=thickness))
+    second = replace(second, surfaces={**second.surfaces, "seat_fabric": seat})
+    key = "seat_fabric.model.thickness"
+    with pytest.raises(ValueError) as error:
+        MaterialBounds(
+            profiles=(first, second), frequencies_hz=FREQUENCIES, limits={key: (0.04, 0.08)}
+        )
+    assert "profiles[1]" in str(error.value) and key in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "key, interval",
+    [
+        ("seat_leather.model.backing.porosity", (0, 1)),  # Missing from Miki.
+        ("seat_leather.model.backing.thickness", (0.06, 0.08)),
+        ("occupant.scattering", (0.2, 0.6)),
+    ],
+)
+def test_limits_require_matching_fields_in_every_candidate(key: str, interval: tuple) -> None:
+    with pytest.raises(ValueError) as error:
+        MaterialBounds(profiles=CANDIDATES, frequencies_hz=FREQUENCIES, limits={key: interval})
+    assert "profiles[1]" in str(error.value) and key in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "limits",
+    [
+        [],
+        {1: (0, 1)},
+        {"occupant.model.type": (0, 1)},
+        {"occupant": (0, 1)},
+        {"occupant.scattering": b"01"},
+        {"occupant.scattering": (0,)},
+        {"occupant.scattering": (0, 1, 2)},
+        {"occupant.scattering": (1, 0)},
+        {"occupant.scattering": (False, 1)},
+        {"occupant.scattering": (0, True)},
+        {"occupant.scattering": ("0", 1)},
+        {"occupant.scattering": (np.nan, 1)},
+        {"occupant.scattering": (0, np.inf)},
+    ],
+)
+def test_invalid_limits(limits: object) -> None:
+    with pytest.raises(ValueError):
+        MaterialBounds(profiles=CANDIDATES, frequencies_hz=FREQUENCIES, limits=limits)
 
 
 def test_native_grid_must_cover_all_constructions() -> None:
