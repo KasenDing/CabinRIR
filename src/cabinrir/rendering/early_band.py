@@ -14,11 +14,13 @@ from ..materials import Air, MaterialProfile
 from ..solvers._arrays import xyz_rows
 from . import _early_signal as signal
 from .direct import DirectPath
-from .early import Gain, _check_settings, _evaluate_pair
+from .early import FirstOrderDirectivity, Gain, _check_settings, _evaluate_pair
 from .sofa import Role, SofaDirectivity
 
 if TYPE_CHECKING:
     from ..geometry.shell import CabinShell
+
+Pattern = SofaDirectivity | FirstOrderDirectivity | None
 
 
 @dataclass(eq=False)
@@ -103,7 +105,7 @@ def early_impulses(
 
 
 def _gains(
-    devices: Sequence[DeviceSpec], patterns: Sequence[SofaDirectivity | None] | None, role: Role
+    devices: Sequence[DeviceSpec], patterns: Sequence[Pattern] | None, role: Role
 ) -> list[Gain | None]:
     if (
         not isinstance(devices, Sequence)
@@ -116,10 +118,12 @@ def _gains(
     if not isinstance(patterns, Sequence) or len(patterns) != len(devices):
         raise ValueError(f"expected one {role}_patterns entry per {role}")
     for i, pattern in enumerate(patterns):
-        if pattern is not None and (
-            not isinstance(pattern, SofaDirectivity) or pattern.role != role
-        ):
-            raise ValueError(f"{role}_patterns[{i}] must be a {role} SOFA pattern or None")
+        if pattern is None or isinstance(pattern, FirstOrderDirectivity):
+            continue
+        if not isinstance(pattern, SofaDirectivity) or pattern.role != role:
+            raise ValueError(
+                f"{role}_patterns[{i}] must be a {role} SOFA pattern, FirstOrderDirectivity or None"
+            )
     return [p.gain if p is not None else None for p in patterns]
 
 
@@ -131,8 +135,8 @@ def directional_impulses(
     sources: Sequence[DeviceSpec],
     receivers: Sequence[DeviceSpec],
     sample_rate_hz: int,
-    source_patterns: Sequence[SofaDirectivity | None] | None = None,
-    receiver_patterns: Sequence[SofaDirectivity | None] | None = None,
+    source_patterns: Sequence[Pattern] | None = None,
+    receiver_patterns: Sequence[Pattern] | None = None,
     air: Air = Air(),
     max_order: int = 1,
     extended_reaction_tags: Sequence[str] = (),
@@ -140,9 +144,9 @@ def directional_impulses(
 ) -> EarlyBandResponse:
     """Render early sound forward from ordered source poses to receiver poses.
 
-    Supply one role-matched SOFA pattern per device in physical channel order.
-    None selects omnidirectional gain for a channel or a whole group. Each visible
-    path needs exact local bearings and every integer Hz in design_band_hz.
+    Supply FirstOrderDirectivity or a role-matched SOFA pattern per device in
+    physical channel order. None selects omnidirectional gain for a channel or
+    a whole group. SOFA needs exact bearings and every integer Hz in design_band_hz.
     The 80 ms result includes 15 ms of latency. The passband starts 200 Hz
     above the lower edge and ends 200 Hz below the upper edge or at 6000 Hz,
     whichever is lower.

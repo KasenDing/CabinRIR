@@ -15,6 +15,7 @@ from cabinrir.geometry.interior import build_cabin
 from cabinrir.geometry.shell import CabinShell
 from cabinrir.materials import Air, MaterialProfile, load_material_profile
 from cabinrir.rendering import (
+    FirstOrderDirectivity,
     device_positions,
     directional_impulses,
     early_impulses,
@@ -48,6 +49,66 @@ def _roof_band(band: tuple[int, int]) -> MaterialProfile:
     sources = dict(PROFILE.sources)
     sources["nonwoven"] = replace(sources["nonwoven"], frequency_range_hz=band)
     return replace(PROFILE, sources=sources)
+
+
+def test_first_order_signed_pressure_and_input_limits() -> None:
+    f = [400, 6000]
+    assert FirstOrderDirectivity(0).gain([-1, 0, 0], f) == -1
+    assert FirstOrderDirectivity(0.25).gain([0, 1, 0], f) == 0.25
+    cardioid = FirstOrderDirectivity(0.5)
+    assert cardioid.gain([1, 0, 0], f) == 1
+    assert cardioid.gain([-1, 0, 0], f) == 0
+    for bad in (True, -0.001, 1.001, np.inf, np.nan, [0.5], "0"):
+        with pytest.raises(ValueError, match="alpha"):
+            FirstOrderDirectivity(bad)
+    for xyz in ([0, 0, 0], [1, 1, 1], [1, 0], [np.inf, 0, 0]):
+        with pytest.raises(ValueError, match="bearing"):
+            cardioid.gain(xyz, f)
+    for invalid in ([], [0], [np.nan], 6000):
+        with pytest.raises(ValueError, match="frequencies"):
+            cardioid.gain([1, 0, 0], invalid)
+
+
+@pytest.mark.parametrize("rate", [16000, 48000])
+def test_rotated_patterns_follow_each_reflection(shell: CabinShell, rate: int) -> None:
+    src = DeviceSpec(position_m=SOURCE, orientation_deg=(0, 0, 90))
+    mic = DeviceSpec(position_m=MICS[1], orientation_deg=(0, 90, 0))
+    dipole, cardioid = FirstOrderDirectivity(0), FirstOrderDirectivity(0.5)
+    scene = dict(spec=SPEC, profile=PROFILE, air=AIR, max_order=2)
+    args = dict(**scene, sample_rate_hz=rate)
+    forward = directional_impulses(
+        shell,
+        sources=[src],
+        receivers=[mic],
+        source_patterns=[dipole],
+        receiver_patterns=[cardioid],
+        **args,
+    )
+    reverse = directional_impulses(
+        shell,
+        sources=[mic],
+        receivers=[src],
+        source_patterns=[cardioid],
+        receiver_patterns=[dipole],
+        **args,
+    )
+    np.testing.assert_array_equal(forward.path_counts, [[[1, 4, 6]]])
+    np.testing.assert_allclose(forward.by_order, reverse.by_order, atol=1e-13)
+    # The visible direct path is perpendicular to the source dipole.
+    assert np.max(abs(forward.by_order[0, 0, 0])) < 1e-14
+    f = np.array([400, 1500, 6000])
+    omni = early_response(shell, source=src, receiver=mic, frequencies_hz=f, **scene)
+    for order in (1, 2):
+        target = np.zeros(f.shape, complex)
+        for p in omni.paths:
+            if len(p.reflections) == order:
+                # Compute the +Y source and -Z microphone projections in cabin axes.
+                a = np.subtract(p.reflections[0].point_m, src.position_m)
+                b = np.subtract(p.reflections[-1].point_m, mic.position_m)
+                target += p.transfer * a[1] / np.linalg.norm(a) * (1 - b[2] / np.linalg.norm(b)) / 2
+        actual = np.fft.rfft(forward.by_order[0, 0, order], rate)[f]
+        assert np.linalg.norm(target) > 1e-4
+        np.testing.assert_allclose(actual * np.exp(2j * np.pi * f * 0.015), target, atol=3e-5)
 
 
 @pytest.mark.parametrize("rate", [16000, 48000])

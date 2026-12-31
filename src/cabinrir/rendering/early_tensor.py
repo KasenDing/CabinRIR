@@ -11,19 +11,19 @@ from ..geometry import CabinSpec, DeviceSpec
 from ..materials import Air, MaterialProfile
 from ..solvers.rir_tensor import RIRTensor
 from . import _early_signal as signal
-from .early import _check_settings
-from .early_band import directional_impulses
+from .early import FirstOrderDirectivity, _check_settings
+from .early_band import Pattern, directional_impulses
 from .sofa import Role, SofaDirectivity, load_sofa_directivity
 
 PatternFiles = Sequence[str | Path | None]
 
 
 def _patterns(
-    paths: PatternFiles | None, count: int, role: Role
-) -> tuple[list[SofaDirectivity | None], list[str | None]]:
+    paths: PatternFiles | None, alpha: Sequence[float | None] | None, count: int, role: Role
+) -> tuple[list[Pattern], list[str | None]]:
     """Load each pattern once per role and retain its checksum without local paths."""
     if paths is None:
-        return [None] * count, [None] * count
+        paths = [None] * count
     if (
         isinstance(paths, str)
         or not isinstance(paths, Sequence)
@@ -31,13 +31,20 @@ def _patterns(
         or any(p is not None and not isinstance(p, (str, Path)) for p in paths)
     ):
         raise ValueError(f"expected one SOFA path or None per {role}")
+    if alpha is None:
+        alpha = [None] * count
+    if isinstance(alpha, (str, bytes)) or not isinstance(alpha, Sequence) or len(alpha) != count:
+        raise ValueError(f"expected one alpha or None per {role}")
     cache: dict[Path, tuple[SofaDirectivity, str]] = {}
-    patterns, digests = [], []
-    for entry in paths:
+    patterns: list[Pattern] = []
+    digests: list[str | None] = []
+    for i, (entry, weight) in enumerate(zip(paths, alpha, strict=True)):
         if entry is None:
-            patterns.append(None)
+            patterns.append(None if weight is None else FirstOrderDirectivity(weight))
             digests.append(None)
             continue
+        if weight is not None:
+            raise ValueError(f"{role} {i} cannot specify both SOFA and alpha")
         path = Path(entry)
         if path not in cache:
             digest = sha256()
@@ -63,6 +70,8 @@ def early_rir_tensor(
     seed: int,
     source_sofa: PatternFiles | None = None,
     receiver_sofa: PatternFiles | None = None,
+    source_alpha: Sequence[float | None] | None = None,
+    receiver_alpha: Sequence[float | None] | None = None,
     seats: bool = False,
     occupants: bool = False,
     max_order: int = 1,
@@ -72,7 +81,8 @@ def early_rir_tensor(
 ) -> RIRTensor:
     """Build a trimmed cabin and return its forward, early-only digital responses.
 
-    Provide ordered SOFA files or None for omnidirectional channels. The
+    Set a SOFA file or an ideal first-order alpha per physical channel.
+    Leave both entries at None for an omnidirectional device. The
     returned float32 weights include the 15 ms filter delay. Sample zero is
     the start of the digital drive. No diffuse tail or low modes are present.
     """
@@ -84,8 +94,8 @@ def early_rir_tensor(
     signal.passband_hz(design_band_hz)
     if not isinstance(sources, Sequence) or not isinstance(receivers, Sequence):
         raise ValueError("sources and receivers must be sequences of DeviceSpec poses")
-    src, src_ids = _patterns(source_sofa, len(sources), "source")
-    mic, mic_ids = _patterns(receiver_sofa, len(receivers), "receiver")
+    src, src_ids = _patterns(source_sofa, source_alpha, len(sources), "source")
+    mic, mic_ids = _patterns(receiver_sofa, receiver_alpha, len(receivers), "receiver")
     shell = build_cabin(spec, seed=seed, c0=air.c0, seats=seats, occupants=occupants)
     response = directional_impulses(
         shell,
@@ -129,6 +139,11 @@ def early_rir_tensor(
         "passband_hz": list(response.passband_hz),
         "design_band_hz": list(response.design_band_hz),
     }
+    for role, patterns in (("source", src), ("receiver", mic)):
+        if any(isinstance(p, FirstOrderDirectivity) for p in patterns):
+            metadata[f"{role}_alpha"] = [
+                p.alpha if isinstance(p, FirstOrderDirectivity) else None for p in patterns
+            ]
     if tags:
         metadata["extended_reaction_tags"] = list(tags)
     return RIRTensor(response.samples.astype(np.float32), sample_rate_hz, metadata)

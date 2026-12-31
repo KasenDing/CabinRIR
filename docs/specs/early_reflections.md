@@ -229,6 +229,24 @@ The [MPV experiment](../context/EARLY_WINDOWS.md) uses the same filter latency a
 
 Before tuning a scattering fraction to the ratio, [bound the change from scattering alone](../context/EARLY_WINDOWS.md#can-changing-scattering-close-the-energy-gap). This check keeps the direct pressure fixed and lets each reflected path attenuate independently. A ratio outside this wider range cannot be matched by the allowed scalar fractions on these paths.
 
+## Rotate ideal early patterns
+
+Give each speaker a cardioid and each microphone a dipole, using the orientations in the preset. The microphone option also applies to any [added device microphones](rendering.md#add-device-microphones-to-the-installed-array).
+
+```bash
+python -m cabinrir simulate-early configs/vehicles/hatchback.json \
+    --materials configs/materials/illustrative_cabin.json --occupants --seed 19 \
+    --max-order 2 --source-alpha 0.5 --receiver-alpha 0 --output directed.h5
+```
+
+Repeat with a fresh output path and omit both weights for the omnidirectional baseline. At both 16 kHz and 48 kHz (`--sample-rate 48000`), summing `metadata["path_counts"]` over both device axes gives 4 direct, 29 first-order and 69 second-order paths in either case. A directional null silences a path without changing its visibility.
+
+The signed pressure gain is `alpha + (1 - alpha) * cos(theta)`. The angle runs from local +X toward the first reflection point at the source and toward the last reflection point at the microphone. On a direct path each device looks toward the other. Multiply the two gains before summing paths. A dipole (0) reverses polarity behind it, a cardioid (0.5) has a rear null and an omnidirectional point (1) has unit gain. This frequency-independent plane-wave approximation omits the [near-field terms of the wave model](rendering.md#rotate-a-first-order-wave-pattern). It applies to early rendering only.
+
+For individual channels, import `FirstOrderDirectivity` from `cabinrir.rendering`. Pass `source_gain=FirstOrderDirectivity(0.5).gain` to `early_response`, or mix ideal patterns, role-matched SOFA patterns and `None` in the `directional_impulses` lists below. For example, `receiver_patterns=[FirstOrderDirectivity(0), None]` gives a dipole followed by an omnidirectional microphone.
+
+For [HDF5 output](rir_tensor.md), supply one weight or `None` per channel to `early_rir_tensor`. For two sources, `source_alpha=[0.5, None]` and `source_sofa=[None, "source.sofa"]` apply a cardioid to the first and file data to the second. Use `receiver_alpha` and `receiver_sofa` for microphones. Each channel accepts one pattern. Missing SOFA bearings or bins still fail the run.
+
 ## Apply SOFA patterns to an early batch
 
 Use `directional_impulses` with ordered [device poses](rendering.md) and [SOFA patterns](rendering.md#use-sofa-directivity-on-a-visible-path). Each list matches the corresponding channel order. Omit a pattern list for an omnidirectional group or use `None` for an individual channel.

@@ -109,6 +109,8 @@ Direct paths 4/8 | No path 0/8 | array.h5
 
 Four pairs have a direct path. All eight receive sound when one reflection is allowed. With a new filename, try `--max-order 0` for direct sound or [`--max-order 3`](docs/specs/early_reflections.md#include-third-order-reflections) to include three reflections. These 80 ms responses omit low-frequency modes, diffraction and the diffuse tail.
 
+To test how speaker orientation affects the array, add [`--source-alpha 0.5`](docs/specs/early_reflections.md#rotate-ideal-early-patterns) for ideal cardioids. The default speakers and microphones are omnidirectional.
+
 Before comparing materials, add [`--show-surfaces`](docs/specs/early_reflections.md#which-paths-use-a-material). In this hatchback no first-order reflection reaches a microphone via the carpet. With `--max-order 2`, five pairs have a carpet reflection.
 
 To [keep both overhead microphones and add a phone pair](docs/specs/rendering.md#add-device-microphones-to-the-installed-array), append `--device-mic 0 -0.06 0 0 --device-mic 0 0.06 0 0` to either simulation command and choose a new output path.
