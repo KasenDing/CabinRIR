@@ -393,6 +393,46 @@ K. Jagatheesan (2026), [*Development of Hemp/PLA based sustainable headliner for
 
 The ASTM E1050 / ISO 10534-2 tube results for HL1, HL2 and HL3 at 1 kHz were 0.30, 0.23 and 0.40 respectively. At 2 kHz they were 0.40, 0.70 and 0.80. These measurements describe different specimens from the single panel above. The study does not establish the installed roof gap, complex impedance or scattering. Its fabric air permeability measured under pressure cannot directly supply the static flow resistivity of the assembly. The example therefore remains illustrative.
 
+### Can a different backing recover the headliner peak?
+
+**At 800 Hz, changing the backing alone cannot reproduce the reported absorption.** With the blanket and screen fixed as rigid-frame JCA layers, the largest normal-incidence absorption is 0.473. The measured point in [Figure 6](https://pub.dega-akustik.de/NAG_DAGA_2009/data/articles/000089.pdf#page=4) is about 0.97.
+
+H. Andrä, M. Kabel, M. Spies and H. Rieder (2009), [*Optimization of multilayered porous acoustic absorbers*](https://pub.dega-akustik.de/NAG_DAGA_2009/data/articles/000089.pdf#page=3), NAG/DAGA, pp. 1681–1682, Table 2 and Figure 6. Follow the order in [Fraunhofer ITWM, *Jahresbericht 2008*, p. 29](https://publica-rest.fraunhofer.de/server/api/core/bitstreams/d993d2a5-1f3c-42e8-b365-28830ae73613/content#page=29), from the blanket towards the hard wall. The report describes an Audi A6 headliner model. The conference paper credits the measurements to J. F. Allard, Y. Champoux and C. Depollier (1987), [*Modelization of layered sound absorbing materials with transfer matrices*](https://doi.org/10.1121/1.395796). Treat the comparison as a normal-incidence assembly check. These sources do not establish an in-car measurement at a marked roof site.
+
+| Layer | Thickness (mm) | Porosity | σ (Pa·s/m²) | Tortuosity | Viscous length (µm) | Thermal length (µm) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Blanket | 4 | 0.98 | 34,000 | 1.18 | 60 | 87 |
+| Screen | 0.8 | 0.80 | 3,200,000 | 2.56 | 6 | 24 |
+| Polyurethane foam | 5 | 0.97 | 87,000 | 2.52 | 37 | 119 |
+| Polycarbodiimide foam | 16 | 0.99 | 65,000 | 1.98 | 37 | 121 |
+
+Read the rotated screen column carefully. Its static flow resistance per unit area is 3,200,000 × 0.0008 = 2,560 Pa·s/m, about 6.2 times the characteristic impedance of air. The [calculation](../../scripts/_headliner.py) retains its full thickness and frequency dependence. With the `materials` extra, run `python scripts/check_material_evidence.py`. Use default `Air()`, continuity of pressure and total-area velocity, and no fitted parameters.
+
+| Hz | α, rigid wall | α range, load after screen | α range, load after both foams |
+| ---: | ---: | ---: | ---: |
+| 500 | 0.3493 | 0.0093–0.4658 | 0.1825–0.3648 |
+| 700 | 0.3800 | 0.0178–0.4704 | 0.2506–0.3824 |
+| 800 | 0.3896 | 0.0228–0.4732 | 0.2765–0.3901 |
+| 1000 | 0.4038 | 0.0341–0.4794 | 0.3168–0.4041 |
+| 2000 | 0.4444 | 0.1026–0.5179 | 0.4189–0.4569 |
+
+The first prediction uses the four layers against a rigid wall. The next two columns give **per-frequency ranges** of 1 − |R|² for any passive load beginning at the named plane. After the screen, the load replaces both foams and the support. After both foams, it replaces only the support. Power entering the load counts towards the loss. A single physical backing need not attain all the extrema together.
+
+**How to check the bound.** Start with the matrix with rows (1, −1) and (1, 1), then right-multiply the [layer transfer matrices](../specs/material_impedance_spec.md#ordered-porous-layers-and-rear-air-gap) in incident order using the state (pressure, air impedance × normal velocity). Call the resulting rows (a, b) and (c, d). For normalized load L, the front reflection is R = (aL + b)/(cL + d). Substituting L = (b − dR)/(cR − a) into Re(L) ≥ 0 and completing the square gives a disk including the rigid limit.
+
+- Set D = 2 Re(c conj(d)), positive here. The center is C = (a conj(d) + b conj(c))/D and radius r = |ad − bc|/D.
+- The smallest possible |R| is max(0, |C| − r) and the largest is |C| + r. Subtract their squares from one to get the upper and lower bounds. The [tests](../../tests/test_headliner_backing.py) check these limits independently.
+
+**Compare with Figure 6.** Read the red marker centers and the green and magenta curves on the linear axes. Allow about ±0.01 for plot reading. Measurement uncertainty is separate.
+
+| Figure 6 | 500 Hz | 700 Hz | 800 Hz | 1000 Hz | 2000 Hz |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Measurement | 0.21 | 0.72 | 0.97 | 0.69 | 0.39 |
+| Allard & Johnson | 0.41 | 0.46 | 0.48 | 0.50 | 0.54 |
+| Biot | 0.18 | 0.98 | 0.86 | 0.65 | 0.49 |
+
+The measured points at 700, 800 and 1000 Hz exceed even the bounds with both foams free to change. The paper's Allard & Johnson curve also differs from our four-layer JCA prediction. The reason for that difference remains open. The authors discuss frame motion below 1 kHz. Their Biot curve peaks near 700 Hz. Check the front layers, their mechanical coupling and the actual mounting before fitting a cavity. The plotted absorption alone cannot identify a cause or supply reflection phase.
+
 ### A PET board under a double roof
 
 E. Ishida and M. Shinohara (2002), [*Development of Sound-Absorbing Inner-Roof for Tractor Cabin*](https://doi.org/10.1299/kikaic.68.774), pp. 774–779. This study connects a controlled rear cavity to a roof installed in an agricultural vehicle. It provides two different checks.

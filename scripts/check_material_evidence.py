@@ -649,6 +649,7 @@ def jute_comparison(path: Path) -> str:
 
 if __name__ == "__main__":
     from _apparel import knit_comparison
+    from _headliner import headliner_comparison
     from _pet_roof import roof_comparison
 
     parser = argparse.ArgumentParser(description=__doc__)
@@ -664,6 +665,7 @@ if __name__ == "__main__":
     print("\n" + cabin_angle_comparison(example))
     print("\n" + panel_comparison())
     print("\n" + polyester_comparison())
+    print("\n" + headliner_comparison())
     print("\n" + roof_comparison())
     print("\n" + seat_comparison())
     print("\n" + installed_seat_comparison())
