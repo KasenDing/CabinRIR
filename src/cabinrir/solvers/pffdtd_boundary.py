@@ -14,6 +14,7 @@ from numpy.typing import ArrayLike, NDArray
 
 from ..materials import Air, MaterialProfile, PassiveImpedance, PorousStack, ResistiveMaterial
 from ..materials._fit import fit_branches
+from ..materials._reflection import angular_peak
 from ..materials.library import Boundary, Facing, _model_dict, _model_kind
 from ..materials.models import _positive
 from ._arrays import finite_numbers
@@ -48,26 +49,6 @@ def _frequency(f: RealArray, dt: float) -> ComplexArray:
 
 class _BudgetExceeded(ValueError):
     """Only a missed error budget can trigger a second optimization."""
-
-
-def _angular_peak(target: ComplexArray, actual: ComplexArray) -> tuple[RealArray, RealArray]:
-    """Maximize the absolute reflection difference at each frequency over 0 < u <= 1."""
-    a, b = np.abs(target), np.abs(actual)
-    if not (np.isfinite(a).all() and np.isfinite(b).all() and (a > 0).all() and (b > 0).all()):
-        raise ValueError("expected finite nonzero admittances")
-    # The error is proportional to u / (|u + target| |u + actual|). Its
-    # logarithmic slope decreases through zero between the two magnitudes.
-    # Bisect in log cosine to resolve peaks arbitrarily close to grazing.
-    lo = np.log(np.minimum(1, np.minimum(a, b)))
-    hi = np.log(np.minimum(1, np.maximum(a, b)))
-    for _ in range(48):
-        mid = (lo + hi) / 2
-        u = np.exp(mid)
-        rising = (u / (u + target) + u / (u + actual)).real < 1
-        lo, hi = np.where(rising, mid, lo), np.where(rising, hi, mid)
-    u = np.exp(hi)
-    error = np.abs((u - actual) / (u + actual) - (u - target) / (u + target))
-    return error, u
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -162,7 +143,7 @@ class BoundaryFit:
         """Return maximum local |ΔR| and its incidence cosine per frequency."""
         f = self._frequencies(f_hz)
         target = self.air.z0 / self.model.surface_impedance(f, air=self.air)
-        return _angular_peak(target, self._admittance(f))
+        return angular_peak(target, self._admittance(f))
 
     def save(self, path: str | Path) -> None:
         """Write a new upstream material file. The upstream packager reads DEF only."""

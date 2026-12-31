@@ -269,6 +269,11 @@ def _fit_impedance(args: argparse.Namespace) -> None:
     plane = SweepReference(air, args.sweep_format, args.front_air_m)
     f, z, digest = plane.read(args.csv)
     units = plane.describe()
+    scope = (
+        "Normal-incidence input. Errors cover all angles assuming local reaction. "
+        if args.all_angles
+        else ""
+    )
     try:
         fit = fit_impedance(
             f,
@@ -276,25 +281,34 @@ def _fit_impedance(args: argparse.Namespace) -> None:
             air=air,
             max_branches=args.max_branches,
             max_reflection_error=args.max_reflection_error,
+            all_angles=args.all_angles,
         )
     except (ArithmeticError, RuntimeError, ValueError) as exc:
-        raise ValueError(f"{args.csv}: {exc}") from exc
+        raise ValueError(f"{args.csv}: {scope}{exc}") from exc
 
     repeat = ""
     if args.repeat is not None:
         try:
-            repeat = repeat_report(args.repeat, f, z, fit.model, plane, args.max_reflection_error)
+            repeat = repeat_report(
+                args.repeat,
+                f,
+                z,
+                fit.model,
+                plane,
+                args.max_reflection_error,
+                all_angles=fit.all_angles,
+            )
         except ValueError as exc:
             raise ValueError(
                 f"Repeat validation failed. Primary CSV SHA-256 {digest}. "
-                f"Peak limit {args.max_reflection_error}.\n{exc}"
+                f"{scope}Peak limit {args.max_reflection_error}.\n{exc}"
             ) from exc
     source = replace(
         source,
         frequency_range_hz=fit.model.frequency_range_hz,
         conditions=(
             f"{source.conditions}\nCSV SHA-256 {digest}. {units} "
-            f"Normal incidence, exp(+jωt), {len(f)} points. "
+            f"{scope or 'Normal incidence, '}exp(+jωt), {len(f)} points. "
             f"Air {air.rho0} kg/m³, {air.c0} m/s. "
             f"max_branches={args.max_branches}, max_reflection_error={args.max_reflection_error}. "
             f"Fit error {fit.fit_error}, validation error {fit.validation_error}."
@@ -314,6 +328,8 @@ def _fit_impedance(args: argparse.Namespace) -> None:
     )
     _write_profile(args.output, fitted.to_dict())
     print(f"{args.tag} | Branches {len(fit.model.branches)} | {f[0]}–{f[-1]} Hz | {args.output}")
+    if scope:
+        print(scope.rstrip())
     print(f"Fit error {fit.fit_error:.9g} | Validation error {fit.validation_error:.9g}")
     print(units)
     print(f"SHA-256 | {digest}")
@@ -480,6 +496,12 @@ def main() -> None:
     )
     fit.add_argument(
         "--max-reflection-error", type=float, required=True, help="Absolute complex error budget"
+    )
+    fit.add_argument(
+        "--all-angles",
+        action="store_true",
+        help="Check the fit, withheld rows and every repeat over all incidence angles "
+        "assuming local reaction. Input sweeps remain at normal incidence.",
     )
     fit.add_argument("--max-branches", type=int, default=8, help="Branch limit, 1–12 (default 8)")
     fit.add_argument("--output", type=Path, required=True, help="New JSON material profile")

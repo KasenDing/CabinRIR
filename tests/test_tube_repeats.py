@@ -86,3 +86,19 @@ def test_report_excludes_whole_triplet_and_rotates_primary(
     assert "0.10 | 0 / 0 / 0 | 0 of 23" in report
     assert "0.15 | 0 / 23 / 0 | 0 of 23" in report
     assert "0.20 | 23 / 23 / 23 | 23 of 23" in report
+
+    angles = tube.report(path, all_angles=True)
+    assert "A2-G excluded" in angles
+    assert "A1-P |" in angles
+    assert "23 / 0 of 23" in angles
+
+
+def test_frozen_and_refitted_angle_limits(tube: ModuleType) -> None:
+    # The r2 normalized impedance drops from 100 to 25. The peak occurs
+    # at cosine 0.02, or 0.5 if incidence is limited to 60 degrees.
+    samples = np.array([100, 25, 80])
+    r = (samples - 1) / (samples + 1)
+    runs = np.broadcast_to(r[:, None], (3, len(tube.F))).astype(complex)
+    rows = tube.angle_report({"test": runs})
+    at_60 = 49 / 51 - 11.5 / 13.5
+    assert f"test | {at_60:.6f} | 0.666667 | 0.000000 | 0.666667" in rows

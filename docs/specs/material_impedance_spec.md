@@ -323,7 +323,7 @@ For a center in the **closed fitted band**, require two distinct training freque
 
 For a center **outside the band**, its half-power interval can still reach the sweep. Require two training frequencies in the overlap, including the nearer endpoint. If the intervals are disjoint, skip this branch. These rules apply at both ends of the sweep.
 
-If support is missing, compare total complex reflection with and without that branch where its admittance magnitude is largest within the sweep. Use the center if it is in band. Otherwise use the nearer endpoint and include the branch's reactance there. A change larger than `max_reflection_error` triggers a new fit with at most one fewer active branch. If a single remaining branch fails this check, collect more samples near the reported frequency. For a peak beyond a band edge, increase resolution just inside that edge. The first supported candidate still has to pass the two sampled error checks. A failed holdout rejects it without another search. The [second sweep](#check-a-second-measurement-before-export) also stays out of model selection.
+If support is missing, compare total complex reflection with and without that branch where its admittance magnitude is largest within the sweep. Use the center if it is in band. Otherwise use the nearer endpoint and include the branch's reactance there. A change larger than `max_reflection_error` triggers a new fit with at most one fewer active branch, after the optional [angular retry](#check-a-fit-at-oblique-incidence). If a single remaining branch fails this check, collect more samples near the reported frequency. For a peak beyond a band edge, increase resolution just inside that edge. The first supported candidate still has to pass the two sampled error checks. A failed holdout rejects it without another search. The [second sweep](#check-a-second-measurement-before-export) also stays out of model selection.
 
 For an example, evaluate the illustrative leather seat at 19 linearly spaced frequencies from 200 to 7000 Hz. With a budget of 0.02 the earlier fit passed both sampled checks but missed the analytic reflection by 0.209 at 236 Hz. Only 200 Hz supported a strong branch near 242 Hz. The new check rejected this sweep. Using 241 geometrically spaced frequencies gave a maximum difference of 0.000546 on an independent 1 Hz grid.
 
@@ -470,6 +470,16 @@ The first file alone determines the branches and band. The command checks every 
 After a successful primary fit, the command checks all repeats in command order. If any fail, it writes the primary digest, limit and every run's result to standard error and exits with status 2. Each comparable repeat includes its path, digest and both peaks. Invalid inputs get a diagnostic instead of a score. No profile is written. On success, the source stores every file digest and each pair of peaks without local paths.
 
 A different frequency grid or a numerically identical copy of **any** earlier sweep is rejected. Different numbers alone cannot establish independent acquisition. Compare [three runs at a fixed mounting](../context/TUBE_IMPEDANCE.md#can-one-acquisition-predict-two-repeats) with the [changed-backing control](../context/TUBE_IMPEDANCE.md#reject-a-changed-mounting-before-export).
+
+#### Check a fit at oblique incidence
+
+Use `fit-impedance --all-angles` or `fit_impedance(..., all_angles=True)` to check the continuous fit before using it as a **locally reacting** surface. Supply the same normal-incidence measurements as above. The default checks normal incidence alone.
+
+At each frequency, take the measured face impedance and the fitted impedance in turn. For incidence cosine *u* and normalized admittance *Y* = ρ₀*c*₀ / *Z*, predict pressure reflection (*u* − *Y*) / (*u* + *Y*). Compare these two predictions at the **same** angle. For example, normalized resistances 100 and 25 give an absolute difference of 0.057 at normal incidence. At *u* = 0.02 the reflections are +1/3 and −1/3, a difference of 0.667.
+
+The [angular check](../adr/0017-angular-impedance-fit.md) finds the largest difference over 0 < *u* ≤ 1. It can retry the optimizer using the training rows alone. `fit_error` and `validation_error` report maxima over the selected angles and their respective frequency sets. `ImpedanceFit.all_angles` and the CLI source conditions identify the scope. Each repeat reports the peak frequency and incidence cosine separately for the frozen model and the between-sweep comparison. Only the model error gates export.
+
+See the [fixed-mounting tube comparison](../context/TUBE_IMPEDANCE.md#does-the-normal-fit-hold-at-other-angles). The angles are predictions from the normal sweep. Check [extended reaction](../adr/0011-extended-reaction.md) and the [discrete wave approximation](pffdtd_boundary.md#check-oblique-incidence) separately.
 
 #### Declared source frequencies
 

@@ -11,6 +11,7 @@ from typing import Literal
 import numpy as np
 from numpy.typing import NDArray
 
+from ._reflection import reflection_errors
 from .library import Facing, MaterialProfile, _hz, _model_kind
 from .models import Air, PassiveImpedance, _positive
 
@@ -99,19 +100,32 @@ def repeat_report(
     model: PassiveImpedance,
     plane: SweepReference,
     budget: float,
+    *,
+    all_angles: bool = False,
 ) -> str:
     """Check every repeat against the same frozen model and primary sweep."""
     seen = [first]
 
-    def reflection(z: NDArray[np.complex128]) -> NDArray[np.complex128]:
-        return (z - plane.air.z0) / (z + plane.air.z0)
-
     try:
         with np.errstate(over="raise", divide="raise", invalid="raise"):
-            predicted = reflection(model.surface_impedance(grid))
-            primary = reflection(first)
+            predicted = model.surface_impedance(grid)
     except ArithmeticError as exc:
         raise ValueError(f"primary reflection calculation failed ({exc})") from exc
+
+    def peak(
+        reference: NDArray[np.complex128], candidate: NDArray[np.complex128]
+    ) -> tuple[float, str]:
+        errors, cosines = reflection_errors(
+            reference, candidate, plane.air.z0, all_angles=all_angles
+        )
+        if not np.isfinite(errors).all():
+            raise ValueError("nonfinite repeat comparison")
+        i = int(np.argmax(errors))
+        value = float(errors[i])
+        text = f"{value} at {_hz(grid[i])} Hz"
+        if all_angles:
+            text += f", cos(theta)={cosines[i]:.9g}"
+        return value, text
 
     def compare(path: Path) -> tuple[bool, str]:
         frequencies, repeat, digest = plane.read(path)
@@ -122,23 +136,18 @@ def repeat_report(
         seen.append(repeat)
         try:
             with np.errstate(over="raise", divide="raise", invalid="raise"):
-                reference = reflection(repeat)
-                errors = np.abs(predicted - reference)
-                spread = np.abs(primary - reference)
+                error, model_peak = peak(repeat, predicted)
+                _, spread = peak(repeat, first)
         except ArithmeticError as exc:
             raise ValueError(f"{path}: repeat comparison failed ({exc})") from exc
-        if not np.isfinite(errors).all() or not np.isfinite(spread).all():
-            raise ValueError(f"{path}: nonfinite repeat comparison")
-        i, j = int(np.argmax(errors)), int(np.argmax(spread))
-        peak = f"{float(errors[i])} at {_hz(grid[i])} Hz"
-        between = f"Between sweeps peak |ΔR| {float(spread[j])} at {_hz(grid[j])} Hz."
+        between = f"Between sweeps peak |ΔR| {spread}."
         fingerprint = f"Repeat CSV SHA-256 {digest}."
-        if errors[i] > budget:
+        if error > budget:
             return (
                 False,
-                f"repeat reflection error {peak} exceeds {budget}. {between} {fingerprint}",
+                f"repeat reflection error {model_peak} exceeds {budget}. {between} {fingerprint}",
             )
-        return True, f"{fingerprint} Repeat model peak |ΔR| {peak}. {between}"
+        return True, f"{fingerprint} Repeat model peak |ΔR| {model_peak}. {between}"
 
     # Keep local file names in failure diagnostics only, never in the saved profile.
     reports, diagnostics = [], []
