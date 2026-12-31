@@ -182,7 +182,7 @@ python -m cabinrir render-mics array.h5 sources.wav --output mics.wav
 
 One second of input gives 17,279 frames of two-channel float32 audio. Check the reported peak before playback. Levels can exceed 1.
 
-To see which surfaces still reflect sound to a microphone when the driver blocks the direct path, run the [early reflection example](docs/specs/early_reflections.md). It applies microphone and source gains separately on each path, including [SOFA transfer functions](docs/specs/rendering.md#use-sofa-directivity-on-a-visible-path) at sampled bearings. The [directional HDF5 example](docs/specs/rendering.md#render-an-array-through-directional-hdf5) generates synthetic patterns for two sources and three microphones and checks the resulting early sound, including a microphone with a rear null.
+To see which surfaces still reflect sound to a microphone when the driver blocks the direct path, run the [early reflection example](docs/specs/early_reflections.md). It applies source and microphone gains separately on each path. For [SOFA transfer functions](docs/specs/rendering.md#use-sofa-directivity-on-a-visible-path), the Python API uses exact bearings by default and offers [bounded interpolation on elevation rings](docs/specs/rendering.md#interpolate-between-measured-bearings). The [directional HDF5 example](docs/specs/rendering.md#render-an-array-through-directional-hdf5) generates synthetic patterns for two sources and three microphones and checks the resulting early sound, including a microphone with a rear null.
 
 ### Evaluate a porous boundary
 

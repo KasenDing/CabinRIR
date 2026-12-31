@@ -1,4 +1,4 @@
-"""Synthetic checks for the horizontal KEMAR comparison, without external data."""
+"""Synthetic checks for the KEMAR comparisons, without external data."""
 
 from hashlib import sha256
 from io import BytesIO
@@ -104,6 +104,44 @@ def test_report_scores_only_odd_bearings_against_even_neighbors(cli: ModuleType)
     assert result.count("| 0.500000 | 0.750000 | 355° |") == 3
     assert result.count("| 2.000000 | 2.000000 |") == 3
     assert result.count("| 180.0000/180.0000 | 0/201636 |") == 3
+
+
+def test_elevation_grid_and_nearest_ties(cli: ModuleType) -> None:
+    positions = list(zip(cli.ELEVATION, cli.AZIMUTH, strict=True))
+    np.testing.assert_allclose(cli._directions()[positions.index((0, 90))], [0, -1, 0], atol=1e-15)
+    values = 1 + (cli.ELEVATION + 1j * cli.AZIMUTH) / 100
+    predictions = cli.elevation_predictions(np.broadcast_to(values[~cli.HELD, None], (377, 561)))
+    queries = [p for p, held in zip(positions, cli.HELD, strict=True) if held]
+    # At −30° the nearest elevation is tied. At +70° the +60° ring's 10° and 20° tie.
+    for point, expected in [((-30, 0), 0.6), ((70, 15), 1.6 + 0.1j)]:
+        i = queries.index(point)
+        np.testing.assert_allclose(predictions["Nearest"][i], expected)
+        np.testing.assert_allclose(predictions["Linear"][i], values[positions.index(point)])
+
+
+def test_elevation_reference_is_horizontal_front_at_the_original_clock(cli: ModuleType) -> None:
+    taps = np.zeros((2, 710, 512))
+    taps[0, :, 11], taps[1, :, 28] = 1, -2
+    front = (cli.ELEVATION == 0) & (cli.AZIMUTH == 0)
+    taps[:, front] = np.roll(taps[:, front], -3, axis=-1)
+    ratios = cli.gains(taps, elevations=True)
+    phase = np.exp(-2j * np.pi * np.arange(400, 6001, 10) * 3 / 44100)
+    for ear in ratios:
+        np.testing.assert_allclose(ear[0], phase, atol=1e-12)
+        np.testing.assert_allclose(ear[front], 1, atol=1e-12)
+
+
+def test_whole_rings_are_held_out_of_both_estimates(cli: ModuleType) -> None:
+    taps = np.zeros((2, 710, 512))
+    taps[:, :, 10] = 1
+    withheld = np.isin(cli.ELEVATION, [-30, -10, 10, 30, 50, 70])
+    taps[0, withheld] *= 2
+    taps[1, withheld] *= -1
+    taps[0, (cli.ELEVATION == 70) & (cli.AZIMUTH == 270)] *= 2
+    result = cli.report(taps, elevations=True)
+    assert result.count("| 0.500000 | 0.750000 | 70°, 270° |") == 2
+    assert result.count("| 2.000000 | 2.000000 |") == 2
+    assert result.count("| 180.0000/180.0000 | 0/186813 |") == 2
 
 
 def test_wrapped_phase_and_floor_keep_all_bins_in_complex_error(cli: ModuleType) -> None:

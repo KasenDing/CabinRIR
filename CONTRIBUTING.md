@@ -101,6 +101,7 @@ For [microphone rendering](docs/specs/rendering.md), run the synthetic multi-sou
 ```bash
 python -m pip install -e ".[dev,rendering]"
 python -m pytest tests/test_device_positions.py tests/test_direct_path.py tests/test_sofa.py tests/test_rendering.py tests/test_rir_tensor.py tests/test_noise.py tests/test_playback.py
+python -m pytest tests/test_sofa_rings.py tests/test_receiver_bearings.py
 python -m pytest tests/test_wave_patterns.py tests/test_floor_patterns.py
 ```
 

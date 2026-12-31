@@ -29,7 +29,11 @@ def _first_order_patterns(
 
 
 def _patterns(
-    paths: PatternFiles | None, alpha: Sequence[float | None] | None, count: int, role: Role
+    paths: PatternFiles | None,
+    alpha: Sequence[float | None] | None,
+    count: int,
+    role: Role,
+    max_angle_deg: float | None,
 ) -> tuple[list[Pattern], list[str | None]]:
     """Load each pattern once per role and retain its checksum without local paths."""
     if paths is None:
@@ -59,7 +63,7 @@ def _patterns(
                 for block in iter(lambda: stream.read(1024 * 1024), b""):
                     digest.update(block)
                 stream.seek(0)
-                pattern = load_sofa_directivity(stream, role=role)
+                pattern = load_sofa_directivity(stream, role=role, max_angle_deg=max_angle_deg)
             cache[path] = pattern, digest.hexdigest()
         pattern, checksum = cache[path]
         patterns.append(pattern)
@@ -77,6 +81,7 @@ def early_rir_tensor(
     seed: int,
     source_sofa: PatternFiles | None = None,
     receiver_sofa: PatternFiles | None = None,
+    sofa_max_angle_deg: float | None = None,
     source_alpha: Sequence[float | None] | None = None,
     receiver_alpha: Sequence[float | None] | None = None,
     seats: bool = False,
@@ -89,7 +94,8 @@ def early_rir_tensor(
     """Build a trimmed cabin and return its forward, early-only digital responses.
 
     Set a SOFA file or an ideal first-order alpha per physical channel.
-    Leave both entries at None for an omnidirectional device. The
+    Leave both entries at None for an omnidirectional device. Set
+    sofa_max_angle_deg to enable bounded ring interpolation for both roles. The
     returned float32 weights include the 15 ms filter delay. Sample zero is
     the start of the digital drive. No diffuse tail or low modes are present.
     """
@@ -101,8 +107,12 @@ def early_rir_tensor(
     signal.passband_hz(design_band_hz)
     if not isinstance(sources, Sequence) or not isinstance(receivers, Sequence):
         raise ValueError("sources and receivers must be sequences of DeviceSpec poses")
-    src, src_ids = _patterns(source_sofa, source_alpha, len(sources), "source")
-    mic, mic_ids = _patterns(receiver_sofa, receiver_alpha, len(receivers), "receiver")
+    src, src_ids = _patterns(source_sofa, source_alpha, len(sources), "source", sofa_max_angle_deg)
+    mic, mic_ids = _patterns(
+        receiver_sofa, receiver_alpha, len(receivers), "receiver", sofa_max_angle_deg
+    )
+    if sofa_max_angle_deg is not None and not any(src_ids + mic_ids):
+        raise ValueError("sofa_max_angle_deg requires at least one SOFA file")
     shell = build_cabin(spec, seed=seed, c0=air.c0, seats=seats, occupants=occupants)
     response = directional_impulses(
         shell,
@@ -151,6 +161,11 @@ def early_rir_tensor(
             metadata[f"{role}_alpha"] = [
                 p.alpha if isinstance(p, FirstOrderDirectivity) else None for p in patterns
             ]
+    if sofa_max_angle_deg is not None:
+        metadata["sofa_interpolation"] = {
+            "method": "complex_linear_azimuth_elevation",
+            "max_angle_deg": float(sofa_max_angle_deg),
+        }
     if tags:
         metadata["extended_reaction_tags"] = list(tags)
     return RIRTensor(response.samples.astype(np.float32), sample_rate_hz, metadata)
