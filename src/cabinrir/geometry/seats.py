@@ -6,7 +6,14 @@ import cadquery as cq
 
 from ._seat_frame import BACK_DEPTH, FRONT, REAR, back_rise, cushion_height, headrest_front
 from .occupants import occupied_seat
-from .spec import SEAT_WIDTH_M, CabinEnvelope, InteriorSpec, OccupantSpec, _seat_values
+from .spec import (
+    HEADREST_WIDTH_M,
+    SEAT_WIDTH_M,
+    CabinEnvelope,
+    InteriorSpec,
+    OccupantSpec,
+    _seat_values,
+)
 
 
 def _seat(
@@ -31,9 +38,9 @@ def _seat(
     seat = cq.Solid.extrudeLinear(side, [], (0, SEAT_WIDTH_M, 0))
     head = cq.Solid.makeBox(
         BACK_DEPTH,
-        SEAT_WIDTH_M / 2,
+        HEADREST_WIDTH_M,
         headrest,
-        (headrest_front(x, rise, recline), y - SEAT_WIDTH_M / 4, top),
+        (headrest_front(x, rise, recline), y - HEADREST_WIDTH_M / 2, top),
     )
 
     mount = (
