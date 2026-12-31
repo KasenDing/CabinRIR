@@ -29,3 +29,8 @@ def device_positions(device: DeviceSpec, offsets_m: ArrayLike) -> NDArray[np.flo
     if not np.isfinite(positions).all():
         raise ValueError("device positions must be finite in cabin coordinates")
     return positions
+
+
+def device_axis(device: DeviceSpec) -> NDArray[np.float64]:
+    """Return local +X as a cabin-frame unit vector, independent of translation."""
+    return _rotation(device).apply([1.0, 0.0, 0.0])

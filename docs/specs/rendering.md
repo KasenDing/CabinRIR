@@ -148,6 +148,63 @@ np.testing.assert_allclose(cardioid(back), 0, atol=1e-14)
 
 This analytical reference contains one path. Applying a single bearing to an entire stored RIR would also weight reflections from other directions. Run `python -m pytest tests/test_direct_path.py` to check the [direct-path cases](../../tests/test_direct_path.py) offline.
 
+## Rotate a first-order wave pattern
+
+Use the three-source, one-microphone `field` from [Record a pressure gradient](pffdtd_scene.md#record-a-pressure-gradient). Keep the acoustic center fixed. Compare a cardioid pointing toward the front of the car (−X) with one pointing toward the rear (+X).
+
+```python
+import numpy as np
+
+from cabinrir.geometry import DeviceSpec
+from cabinrir.rendering import device_axis, first_order_wave
+
+mic = DeviceSpec(position_m=(1.24, 0.045, 0.86), orientation_deg=(0, 0, 0))
+axis = device_axis(mic)[None, :]  # local +X in the cabin frame, one row per microphone
+front = first_order_wave(field, -axis)
+rear = first_order_wave(field, axis)
+omni = first_order_wave(field, axis, alpha=1.0)
+np.testing.assert_allclose(front.transfer + rear.transfer, omni.transfer, atol=1e-14)
+level = np.linalg.norm(front.transfer, axis=-1) / np.linalg.norm(rear.transfer, axis=-1)
+print(20 * np.log10(level[:, 0]))
+```
+
+At 8 PPW the three differences were 11.19, 12.03 and 11.44 dB, to two decimals at both 16 and 48 kHz. The sources lie in front of the microphone. These are unweighted norms over frequency in one illustrative cabin. Opposite cardioids sum to the original pressure because their dipole terms cancel.
+
+- [`first_order_wave`](../../src/cabinrir/rendering/wave_patterns.py) accepts one unit axis per differentiated microphone. With `endpoint="source"` in the wave experiment, supply one axis per **source** instead. A device's local +X is its forward axis. Rotation changes the pattern only. Moving a point, including an off-center microphone on a rotating device, requires a new field.
+- Set `sample_rate_hz=16000` (default) or `48000`. The complex `transfer` has shape `[source, receiver, 113]`. It retains the 15 ms latency of the 80 ms record. `frequencies_hz` runs from 400 through 1800 Hz in 12.5 Hz steps. Treat these bins as a finite-record diagnostic. Tail truncation can bias phase and amplitude. There is no DC value or extrapolated full-band impulse.
+- Set the pressure weight `alpha` between zero (dipole) and one (omnidirectional), with 0.5 for a cardioid. This ideal first-order model at a single endpoint has no measured device calibration. Simultaneous source and receiver patterns need additional information such as mixed spatial derivatives.
+
+### Check the near field and a rigid reflection
+
+With harmonic convention exp(+iω*t*), *k* = 2π*f* / 343.2 and unit axis **q**, use `H = α P + (1 − α) (q · ∇P) / (i k)`. Differentiate at the physical endpoint. For an outgoing point wave *G* = exp(−i*k r*) / (4π*r*), the ratio *H* / *G* is
+
+```text
+α + (1 − α) (q · bearing) (1 + 1 / (i k r)).
+```
+
+The bearing points from that endpoint toward the other point or its image. The last term comes from differentiating inverse distance. At the back of a cardioid the plane-wave term cancels, leaving magnitude 1 / (2*k r*). At 400 Hz and 90 mm this is 0.759 times the omnidirectional magnitude.
+
+Use the [isolated CPU trial](pffdtd_scene.md#run-the-cpu-reference) from the repository root.
+
+```bash
+PYTHONPATH="$PWD/src:$trial/pffdtd/python" "$trial/env/bin/python" -B scripts/check_rigid_floor.py --patterns --ppw 8 10 12
+```
+
+Reuse the [rigid floor](wave_grid.md#isolate-one-rigid-reflection) with a source at (0, 0, 0.12) m and receivers at (0, 0, 0.21) and (0.16, 0, 0.13) m. Excite the source to differentiate at both receivers. Excite each receiver to differentiate at the source. Repeat each drive in air and in the box. Subtract the air records before analyzing the floor return. On the vertical path, +Z dipoles at opposite endpoints have opposite signs for direct sound. Both see the floor image below them, so the reflected signs agree.
+
+For each isolated path, divide the complex error by the magnitude of the corresponding analytical omnidirectional response with the same drive. This keeps a directional null from dominating the statistic. The table gives separate maxima over both receivers, ±Z axes, both endpoint choices and all 113 frequencies on the native clock.
+
+| PPW | Path | Dipole | Cardioid | Omni |
+| ---: | --- | ---: | ---: | ---: |
+| 8 | Direct | 0.1002 | 0.0775 | 0.0938 |
+| 8 | Floor | 0.1802 | 0.1649 | 0.1583 |
+| 10 | Direct | 0.0830 | 0.0683 | 0.0698 |
+| 10 | Floor | 0.1369 | 0.1245 | 0.1166 |
+| 12 | Direct | 0.0420 | 0.0312 | 0.0533 |
+| 12 | Floor | 0.0819 | 0.0753 | 0.0727 |
+
+Removing the last 0.35 ms of each 3.5 ms record changed the normalized components by less than 2.32 × 10⁻⁷. At 12 PPW the 400 Hz rear magnitudes on the vertical pair were 0.769 direct and 0.206 reflected, against 0.759 and 0.207 analytically. The check isolates a single rigid reflection. It does not establish the accuracy of a directional cabin tail.
+
 ## Use SOFA directivity on a visible path
 
 [`load_sofa_directivity`](../../src/cabinrir/rendering/sofa.py) reads a subset of [SOFA 2.1](https://www.sofaconventions.org/mediawiki/index.php/SOFA_conventions) with the existing `rendering` dependencies. Use a free-field transfer function at one positive measurement radius. Check the recording notes for a consistent excitation, time origin, microphone sensitivity and gain across all directions. A varying reference would be indistinguishable from directivity.

@@ -70,7 +70,7 @@ The [PFFDTD scene exporter](specs/pffdtd_scene.md) writes verified inward meshes
 
 For scalar point responses with *S* sources and *M* microphones, the CPU adapter needs min(*S*, *M*) excitations. Each excitation records the opposite set. [Cartesian pressure gradients](specs/pffdtd_scene.md#record-a-pressure-gradient) expand the differentiated side to seven points per device before comparing the costs. The [physical endpoint](adr/0013-wave-gradients.md) stays fixed when excitation reverses.
 
-The goal is to record these observables on GPU and apply directional patterns in post-processing. Pressure and a local gradient can describe first-order spatial variation at one endpoint. General patterns need additional components, and directing both endpoints requires their joint response.
+[First-order wave rendering](specs/rendering.md#rotate-a-first-order-wave-pattern) combines pressure and a projected gradient at one physical endpoint in the supported band. A fixed point can change orientation without another solve. GPU capture remains a target. General patterns need additional components, and directing both endpoints requires their joint response.
 
 ## 5. Calibration & Validation Strategy
 

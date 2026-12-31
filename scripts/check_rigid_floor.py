@@ -98,7 +98,13 @@ def offset_metrics(
 
 
 def probe(
-    ppw: int, fcc: bool, *, resistive: bool = False, crossover: bool = False, shift: float = 0.0
+    ppw: int,
+    fcc: bool,
+    *,
+    resistive: bool = False,
+    crossover: bool = False,
+    shift: float = 0.0,
+    patterns: bool = False,
 ) -> str:
     """Run air and box on the same grid, then reverse both interior paths."""
     from common.room_geo import RoomGeo
@@ -126,13 +132,19 @@ def probe(
     monitors = np.vstack([r, mirror_points(r, midpoint)])
     t = np.arange(int(np.ceil(free.DURATION / sim.Ts))) * sim.Ts
     x = free.pulse(t)
-    dry = cpu.prepare_points(grid, free.write_air(grid, fcc), s, monitors, fcc=fcc)
-    air = free.record(grid, dry, x, ppw, fcc)
+    if not patterns:
+        dry = cpu.prepare_points(grid, free.write_air(grid, fcc), s, monitors, fcc=fcc)
+        air = free.record(grid, dry, x, ppw, fcc)
 
     vox = VoxGrid(room, grid, Nh=10)
     vox.fill(Nprocs=1)
     scene = VoxScene(room, grid, vox, fcc=fcc)
     scene.calc_adj(Nprocs=1)
+    if patterns:
+        from _floor_patterns import pattern_report
+
+        return pattern_report(room, grid, scene, ppw, t, x)
+
     com = cpu.prepare_points(grid, scene, s, monitors, fcc=fcc)
     for field in ("in_ixyz", "out_ixyz", "in_alpha", "out_alpha"):
         # SimComms flattens receiver IDs on save.
@@ -217,12 +229,21 @@ if __name__ == "__main__":
         action="store_true",
         help="shift the rigid Cartesian lattice vertically by ±h/4",
     )
+    parser.add_argument(
+        "--patterns", action="store_true", help="check Cartesian first-order patterns"
+    )
     args = parser.parse_args()
+    if args.patterns and (args.resistive or args.crossover or args.shift_floor_grid):
+        parser.error("--patterns requires the native rigid experiment")
     if args.shift_floor_grid and (args.resistive or args.crossover):
         parser.error("--shift-floor-grid requires the native rigid experiment")
     if not __debug__:
         parser.error("PFFDTD requires Python assertions")
     for resolution in sorted(set(args.ppw)):
+        if args.patterns:
+            with cpu.scratch_directory():
+                print(probe(resolution, False, patterns=True), flush=True)
+            continue
         if args.shift_floor_grid:
             for fraction in (-0.25, 0.25):
                 with cpu.scratch_directory():
