@@ -106,6 +106,65 @@ def test_third_order_uses_signed_pressure_and_common_pairs(cli: ModuleType) -> N
         cli.summarize(measured, times, times, runs)
 
 
+def test_trim_uses_signed_orders_and_omits_whole_sites(cli: ModuleType) -> None:
+    import _trim_arrivals
+
+    # The measurement has the same relative delays on a different common clock.
+    mics = np.arange(14)
+    hz = np.arange(1700, 3801, 10)
+    measured = np.tile(np.exp(-2j * np.pi * mics[:, None] * hz / 16000), (2, 1, 1))
+    measured[1, -2:] *= -1
+    weights = np.zeros((2, 14, 4, 1280))
+    weights[:, mics, 0, 240 + mics] = 1
+    counts = np.zeros((2, 14, 4), dtype=np.int64)
+    counts[..., 0] = 1
+    counts[0, :2, 1:] = 1
+
+    def pair(z: float) -> tuple[float, EarlyBandResponse, EarlyBandResponse]:
+        original = weights.copy()
+        trim = weights.copy()
+        # Through order two the original flips M1 and M2. Order three swaps the roles.
+        for m in (0, 1):
+            original[0, m, 1:, 240 + m] = [-1, -1, 2]
+            trim[0, m, 1:, 240 + m] = [-1, 1, -2]
+        return (
+            z,
+            EarlyBandResponse(original, counts.copy(), 16000, (1500, 4000)),
+            EarlyBandResponse(trim, counts.copy(), 16000, (1500, 4000)),
+        )
+
+    high = pair(1.27)
+    weights[1, -2:] = 0
+    counts[1, -2:] = 0
+    report = _trim_arrivals.summarize(measured, [high, pair(1.24)])
+    # Seat 2 loses M13 and M14 in both common sets. In the full array its loss
+    # is 1 − (10/14)² at the upper placement and 1 − 12/14 at the lower one.
+    assert "| 1.27 | All | 2 | 0.244898 | 0.489796 | 0.244898 | 1 |" in report
+    assert "| 1.24 | All | 2 | 0.071429 | 0.316327 | 0.071429 | 1 |" in report
+    # Omitting the first pair eliminates the difference. Dropping a different
+    # pair gives the largest change in mean loss, (1 − (8/12)²) / 2.
+    second = "| Common | 2 | 0.000000 | 0.244898 | 0.000000 | 1 | -0.277778 | +0.000000 | 0 |"
+    third = "| Common | 3 | 0.000000 | 0.000000 | 0.244898 | 0 | +0.000000 | +0.277778 | 0 |"
+    assert report.count(second) == report.count(third) == 2
+    z, original, _ = high
+    same = _trim_arrivals.summarize(measured, [(z, original, original)])
+    assert same.count("| +0.000000 | +0.000000 | 1 |") == 2
+
+
+def test_trim_requires_matching_direct_paths_and_enough_mics(cli: ModuleType) -> None:
+    import _trim_arrivals
+
+    measured = np.ones((1, 14, 211), dtype=complex)
+    weights = np.zeros((1, 14, 4, 1280))
+    weights[0, :3, 0, 240] = 1
+    counts = np.any(weights, axis=-1).astype(np.int64)
+    response = EarlyBandResponse(weights, counts, 16000, (1500, 4000))
+    with pytest.raises(ValueError, match="removing a site"):
+        _trim_arrivals.summarize(measured, [(1.27, response, response)])
+    with pytest.raises(ValueError, match="direct sound"):
+        _trim_arrivals.summarize(measured, [(1.27, response, replace(response, by_order=-weights))])
+
+
 def test_spatial_bins_keep_the_filtered_tail(cli: ModuleType) -> None:
     taps = np.zeros(1840)
     taps[-1] = 0.5
@@ -170,6 +229,43 @@ def test_rigid_placement_and_filtering(cli: ModuleType, monkeypatch: pytest.Monk
     measured, model = map(float, row.split("|")[3:5])
     assert model == -6.02
     assert 0 < measured - model < 0.15
+
+
+def test_trim_cli_compares_native_records_on_the_shared_band(
+    cli: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Matching relative delays of 1/8000 s per microphone at the two sample rates.
+    mics = np.arange(14)
+    raw = np.zeros((14, 2040))
+    raw[mics, 1900 + 3 * mics] = 1
+    records = [replace(r, rirs=raw) if r.mouth_angle_deg == 0 else r for r in _mouth_sweeps()]
+    calls = []
+
+    def render(shell: Any, **kwargs: Any) -> EarlyBandResponse:
+        assert kwargs["max_order"] == 3 and kwargs["design_band_hz"] == (1500, 4000)
+        assert kwargs["source_positions"].shape == (8, 3)
+        calls.append(kwargs["profile"].surfaces["headliner"].model_source)
+        taps = np.zeros((8, 14, 4, 1280))
+        taps[:, mics, 0, 240 + 2 * mics] = 1
+        counts = np.any(taps, axis=-1).astype(np.int64)
+        return EarlyBandResponse(taps, counts, 16000, kwargs["design_band_hz"])
+
+    archive = tmp_path / "synthetic.zip"
+    with ZipFile(archive, "w"):
+        pass
+    box = trimesh.creation.box()
+    monkeypatch.setattr(cli, "verify_archive", lambda path: None)
+    monkeypatch.setattr(cli, "iter_responses", lambda archive: iter(records))
+    monkeypatch.setattr(cli, "build_cabin", lambda spec, **kwargs: SimpleNamespace(mesh=box))
+    monkeypatch.setattr(cli, "early_impulses", render)
+    cli.main([str(archive), "--compare-trim"])
+    report = capsys.readouterr().out
+    assert calls == ["nonwoven"] * 3 + ["pet"] * 3
+    assert cli.CREDIT in report and "1700–3800 Hz" in report
+    assert report.count("| 0.000000 | 0.000000 | 0.000000 | 0 |") == 12
 
 
 def test_reject_unverified_file(
