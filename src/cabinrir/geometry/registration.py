@@ -93,6 +93,48 @@ def _center(points: _Array, name: str) -> tuple[_Array, _Array, bool]:
     return offsets - mean, points[0] + mean, bool(rank == 2)
 
 
+def registration_displacement_bounds(
+    anchors_m: ArrayLike, points_m: ArrayLike, *, max_anchor_shift_m: float
+) -> _Array:
+    """Bound how far each point can move between two proper rigid placements.
+
+    Supply XYZ rows in the same survey frame. Every anchor must move by at
+    most max_anchor_shift_m between placements. For two fits to the same
+    targets, the sum of their maximum residuals is a valid limit. This
+    accounts only for uncertainty in the shared transform.
+    """
+    if (
+        not np.isscalar(max_anchor_shift_m)
+        or np.asarray(max_anchor_shift_m).dtype.kind not in "iuf"
+        or not 0 <= float(max_anchor_shift_m) < np.inf
+    ):
+        raise ValueError("max_anchor_shift_m must be a nonnegative finite distance in meters")
+    shift = float(max_anchor_shift_m)
+    anchors = xyz_rows(anchors_m, "anchors_m")
+    points = xyz_rows(points_m, "points_m")
+    if len(anchors) < 3:
+        raise ValueError("expected at least three anchors")
+    with np.errstate(over="ignore", invalid="ignore"):
+        # Keep the centroid relative to one landmark even when computing the lever arms.
+        try:
+            x, center, _ = _center(_finite(anchors - anchors[0]), "anchors_m")
+            s = _finite(np.linalg.svd(x, compute_uv=False))
+        except np.linalg.LinAlgError as exc:
+            raise ValueError("could not resolve the anchor geometry") from exc
+        radius = _finite(np.hypot.reduce(points - anchors[0] - center, axis=1))
+        # The RMS distance to any rotation axis through the centroid is
+        # at least the RMS distance to the best fitting line.
+        spread = hypot(s[1], s[2]) / np.sqrt(len(anchors))
+        if not 0 < spread < np.inf:
+            raise ValueError("could not resolve the anchor spread")
+        if shift == 0:
+            return np.zeros_like(radius)
+        # Centroid motion and rotation add in quadrature over the anchors.
+        # Apply Cauchy-Schwarz at the device and cap rotation by a half-turn.
+        bound = shift * np.hypot(1, radius / spread)
+        return _finite(np.minimum(bound, shift + 2 * radius))
+
+
 def fit_registration(
     survey_m: ArrayLike, cabin_m: ArrayLike, *, max_error_m: float
 ) -> Registration:
