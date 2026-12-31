@@ -104,6 +104,38 @@ def test_assemblies_use_diffuse_absorption_over_third_octaves() -> None:
         SCRIPT["assembly_comparison"](replace(profile, sources=sources))
 
 
+def test_in_car_angle_envelope_matches_independent_pressure_sweep() -> None:
+    profile = load_material_profile(SCRIPT["EXAMPLE"])
+    table = SCRIPT["cabin_angle_comparison"](profile)
+    assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
+    # Sweep angle directly, resolving the narrow glass peak near grazing.
+    u = np.cos(np.linspace(0, np.pi / 2, 4097))
+    for label, model_tag, candidate in (
+        ("Headliner", "headliner", profile),
+        ("Leather seat", "seat_leather", profile),
+        ("Side glass", "glass_side_rear", profile),
+        ("Leather cutout", "seat_leather", SCRIPT["seat_cutouts"](profile)),
+    ):
+        model = candidate.surfaces[model_tag].model
+        for center in (500, 630, 1000, 2000):
+            if label == "Leather cutout" and center == 500:
+                assert f"| {label} | 500 |" not in table
+                continue
+            f = np.geomspace(center / 2 ** (1 / 6), center * 2 ** (1 / 6), 129)
+            z = model.surface_impedance(f)[:, None] / Air().z0
+            absorption = 1 - abs((z * u - 1) / (z * u + 1)) ** 2
+            assert (
+                f"| {label} | {center} | {absorption[64, 0]:.3f} | "
+                f"{model.diffuse_absorption([center])[0]:.3f} | {absorption.max():.3f} |" in table
+            )
+
+    key = profile.surfaces["headliner"].model_source
+    sources = dict(profile.sources)
+    sources[key] = replace(sources[key], frequency_range_hz=(500, 3000))
+    with pytest.raises(ValueError, match="headliner source"):
+        SCRIPT["cabin_angle_comparison"](replace(profile, sources=sources))
+
+
 def test_sheet_motion_over_an_air_space() -> None:
     table = SCRIPT["sheet_comparison"]()
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")

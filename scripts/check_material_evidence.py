@@ -247,6 +247,35 @@ def seat_cutouts(base: MaterialProfile) -> MaterialProfile:
     return replace(base, surfaces=surfaces, sources={**base.sources, source_id: source})
 
 
+def cabin_angle_comparison(profile: MaterialProfile) -> str:
+    """Check whether varying incidence could reach the in-car estimates in SAE 2009-01-2170."""
+    centers = (500, 630, 1000, 2000)
+    offsets = np.exp2(np.linspace(-1 / 6, 1 / 6, 129))
+    rows = [
+        "| Surface | Center (Hz) | Normal α | Diffuse α | Largest sampled α over angles |",
+        "| --- | ---: | ---: | ---: | ---: |",
+    ]
+    for label, tag, candidate, bands in (
+        ("Headliner", "headliner", profile, centers),
+        ("Leather seat", "seat_leather", profile, centers),
+        ("Side glass", "glass_side_rear", profile, centers),
+        # The 500 Hz third octave extends below the cutout source band.
+        ("Leather cutout", "seat_leather", seat_cutouts(profile), centers[1:]),
+    ):
+        model = candidate.surfaces[tag].model
+        for center in bands:
+            f = center * offsets
+            candidate.check_source_bands(tag, f, include_scattering=False)
+            z = model.surface_impedance(f) / Air().z0
+            # The sign of dα/du is the sign of 1 - u²|z|² for u = cos(theta).
+            u = np.minimum(1, 1 / np.abs(z))
+            peak = np.max(4 * u * z.real / np.abs(1 + u * z) ** 2)
+            normal = model.absorption([center])[0]
+            diffuse = model.diffuse_absorption([center])[0]
+            rows.append(f"| {label} | {center} | {normal:.3f} | {diffuse:.3f} | {peak:.3f} |")
+    return "\n".join(rows)
+
+
 def seat_comparison() -> str:
     """Evaluate the two cutouts at the same frequencies as the tube plot readings."""
     profile = seat_cutouts(load_material_profile(EXAMPLE))
@@ -632,6 +661,7 @@ if __name__ == "__main__":
     print(cabin_trim_bands(example))
     print("\n" + installed_carpet_comparison())
     print("\n" + assembly_comparison(example))
+    print("\n" + cabin_angle_comparison(example))
     print("\n" + panel_comparison())
     print("\n" + polyester_comparison())
     print("\n" + roof_comparison())

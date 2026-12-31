@@ -708,6 +708,8 @@ The example combines published layer inputs and facing mass with synthetic trim.
 | Occupant | The synthetic 25 mm layer has about 5.3 times the specific airflow resistance of [one measured scarf](../context/MATERIAL_CHECKS.md#scarf-airflow-and-the-occupant-layer). [25 knits, driving posture and two nonwovens](../context/MATERIAL_CHECKS.md#worn-clothing-and-the-occupant-layer) constrain different inputs. Flow resistance at one pressure, air space and sheet motion need separate checks on the same assembly. |
 | Other inputs | Seat foam and hard surface resistances are synthetic. Both require independent evidence before calibration or use as automotive defaults. |
 
+The [in-car angle comparison](../context/MATERIAL_CHECKS.md#can-the-angle-of-incidence-explain-the-in-car-absorption) checks how far incidence can change the predictions. On the sampled bands the example seat and roof fall short of several in-car absorption estimates. The side-window readings are compatible with more than one incident field. The 41,000 Pa·s/m glass resistance remains illustrative.
+
 ### 3.7 CPU solver band coverage
 
 The [CPU adapter](cpu_ray_tracing.md#using-a-material-profile) can evaluate

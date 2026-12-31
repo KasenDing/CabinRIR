@@ -301,6 +301,45 @@ The plots report mean absorption and its standard deviation. Tijs cautions that 
 | Spatial variation | Record distinct coordinates on the same installation and any local changes in support or backing. |
 | Across vehicles | Use separate vehicle IDs, matching trim and corresponding marked sites. Retain repeats within each vehicle for the [sampling check](../specs/material_impedance_spec.md#what-stays-together). |
 
+### Can the angle of incidence explain the in-car absorption?
+
+**At 500 and 630 Hz, varying the angle alone leaves the illustrative roof and leather seat below the in-car readings on the sampled grid.** The window readings fall within the range of the illustrative glass model. These checks concern local reaction before scattering.
+
+[Mørkholt et al., SAE 2009-01-2170, Figs. 19–20](https://doi.org/10.4271/2009-01-2170) used four white-noise loudspeakers and a dual-layer array to scan surfaces inside a Volvo S60. They combined total and incident intensities in third octaves, averaged each over the surface and then took the ratio. Read the red bars in Fig. 20 at the tick marks for 500, 1000 and 2000 Hz and the bar immediately right of 500 Hz for 630 Hz. Fig. 19 maps only the 200 Hz band. Allow about 0.02 for reading the plot, separate from experimental uncertainty.
+
+| In-car estimate | 500 Hz | 630 Hz | 1000 Hz | 2000 Hz |
+| --- | ---: | ---: | ---: | ---: |
+| A, roof with thin foam | 0.36 | 0.31 | 0.29 | 0.28 |
+| B, leather-type seat | 0.56 | 0.62 | 0.44 | 0.17 |
+| C, window | 0.18 | 0.18 | 0.09 | 0.05 |
+
+Run `python scripts/check_material_evidence.py` with the `materials` extra. The [calculation](../../scripts/check_material_evidence.py) uses default air, the illustrative profile and a separate [leather cutout](#automotive-seat-cutouts). The normal and diffuse columns use the band center. For the final column, sample 129 log-spaced frequencies across each ideal third octave, including both edges *f* × 2^(±1/6). The cutout source starts at 500 Hz, so omit the band that extends below it.
+
+At each frequency let *z* = *Z* / (ρ₀*c*₀) and *u* = cos θ. The local plane-wave absorption is 4*u* Re(*z*) / |1 + *uz*|². Its derivative with respect to *u* has the sign of 1 − *u*²|*z*|². Evaluate at *u* = min(1, 1/|*z*|) and take the largest result across the grid. Any nonnegative incident-power weighting of those frequencies and angles has an average at most this large.
+
+| Surface | Center (Hz) | Normal α | Diffuse α | Largest sampled α over angles |
+| --- | ---: | ---: | ---: | ---: |
+| Headliner | 500 | 0.069 | 0.105 | 0.209 |
+| Headliner | 630 | 0.092 | 0.135 | 0.229 |
+| Headliner | 1000 | 0.165 | 0.210 | 0.282 |
+| Headliner | 2000 | 0.383 | 0.376 | 0.446 |
+| Leather seat | 500 | 0.160 | 0.231 | 0.420 |
+| Leather seat | 630 | 0.100 | 0.155 | 0.340 |
+| Leather seat | 1000 | 0.045 | 0.076 | 0.248 |
+| Leather seat | 2000 | 0.009 | 0.017 | 0.119 |
+| Side glass | 500 | 0.039 | 0.074 | 1.000 |
+| Side glass | 630 | 0.039 | 0.074 | 1.000 |
+| Side glass | 1000 | 0.039 | 0.074 | 1.000 |
+| Side glass | 2000 | 0.039 | 0.074 | 1.000 |
+| Leather cutout | 630 | 0.751 | 0.626 | 0.846 |
+| Leather cutout | 1000 | 0.755 | 0.657 | 0.840 |
+| Leather cutout | 2000 | 0.382 | 0.476 | 0.665 |
+
+- **Roof and seat.** The estimated roof absorption exceeds the sampled maximum at 500 and 630 Hz even allowing 0.02 for reading. The illustrative leather seat falls short at all four bands. The cutout allows higher absorption on its three supported bands. This leaves the actual facing, cushion and mounting unresolved.
+- **Window.** The example resistance of 41,000 Pa·s/m gives a narrow peak near 89.4° from normal. A constant resistance can therefore give different band averages if the incident field changes. The estimates cannot determine resistance or phase.
+
+The bound applies to the sampled frequencies and an incoherent plane-wave energy mixture. The experiment does not supply these weights. Coherent interference, near fields, finite panels and differences in the tested assemblies limit transfer to the car. Keep these readings separate from [same-site complex sweeps](../specs/material_impedance_spec.md#compare-sweeps-before-fitting).
+
 ## How much does installing carpet change the level?
 
 **The same carpet set lowered the driver's outer-ear level by 2.7 to 6.4 dB at 250–1250 Hz, depending on the other trim.** This is one vehicle and one receiver. The comparison changes an installed assembly, including a damping layer under the rear seat.
