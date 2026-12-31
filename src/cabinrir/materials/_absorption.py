@@ -57,7 +57,7 @@ def common_absorption_bound(paths: list[Path]) -> tuple[list[str], float]:
         if frequencies != grid:
             raise ValueError(f"{path}: expected the same frequencies as the first sweep")
         if any(np.array_equal(run, intervals) for run in runs):
-            raise ValueError(f"{path}: identical absorption intervals cannot establish a repeat")
+            raise ValueError(f"{path}: identical magnitude intervals cannot establish a repeat")
         runs.append(intervals)
         rows.append(f"Sweep {i} | {path} | SHA-256 {digest}")
 

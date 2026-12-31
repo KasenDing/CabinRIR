@@ -510,7 +510,7 @@ python -m cabinrir compare-sweeps first.csv second.csv third.csv \
     --absorption --max-reflection-error 0.10
 ```
 
-Use the header `Hz,alpha_min,alpha_max` in each file. Supply at least two distinct interval series on the same increasing frequency grid. Use one measured value in both columns for a point estimate. Identical series are rejected, even if formatted differently. Keep independent acquisition records, since rounding can hide differences. The mode excludes complex formats, front-air correction and angular extrapolation.
+Use the header `Hz,alpha_min,alpha_max` in each file. Supply at least two distinct interval series on the same increasing frequency grid. Use one measured value in both columns for a point estimate. The command rejects series that give identical reflection magnitude intervals after conversion to float64. Keep independent acquisition records, since rounding can hide differences. The mode excludes complex formats, front-air correction and angular extrapolation.
 
 At each frequency, convert every absorption interval [*a*, *b*] to a reflection magnitude interval [√(1 − *b*), √(1 − *a*)]. Let *L* be the **largest lower endpoint** and *U* the **smallest upper endpoint** across files. A prediction within *B* of all complex reflections must have magnitude at least *L* − *B* and at most *U* + *B*. Therefore
 

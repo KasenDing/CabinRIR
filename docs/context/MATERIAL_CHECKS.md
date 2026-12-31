@@ -531,12 +531,12 @@ The ASTM E1050 / ISO 10534-2 tube results for HL1, HL2 and HL3 at 1 kHz were 0.3
 
 **A match at 1 kHz can hide incompatible high-frequency behavior.** Koyama and Ueda's [US 2006/0013996 A1, paragraphs 0099–0102](https://patentimages.storage.googleapis.com/2b/61/5a/d5c0721205df7b/US20060013996A1.pdf#page=18) describe a headliner application with the decorative side facing the cabin and report ASTM E1050 normal-incidence absorption. The following comparison uses three separate specimens in this patent application. They are not repeated measurements of an installed roof.
 
-[Examples 18, 19 and 21, Tables 5 and 6](https://patentimages.storage.googleapis.com/2b/61/5a/d5c0721205df7b/US20060013996A1.pdf#page=23) have a 0.130 kg/m² decorative layer, a 30 µm polyethylene hot-melt film, a 0.150 kg/m² nonwoven layer and backing Y. The tube tests used zero rear cavity. Read paragraphs 0141–0155 alongside the tables.
+Examples 18, 19 and 21 in [Table 5](https://patentimages.storage.googleapis.com/2b/61/5a/d5c0721205df7b/US20060013996A1.pdf#page=24) have a 0.130 kg/m² decorative layer, a 30 µm polyethylene hot-melt film, a 0.150 kg/m² nonwoven layer and backing Y. The tube tests used zero rear cavity. Read [paragraphs 0141–0155](https://patentimages.storage.googleapis.com/2b/61/5a/d5c0721205df7b/US20060013996A1.pdf#page=23) alongside the tables.
 
 - 18 uses 5 mm holes and about 0.014 kg/m² of urethane adhesive across both film faces. 19 uses 3 mm holes and hot rollers. 21 uses 5 mm holes and moderate heat bonding. All three hole pitches are approximately 10 mm.
 - 21 also changes the decorative surface temperature during forming. Paragraph 0141 gives 2 mm and a fibre blend for the nonwoven used in these examples. Table 5 lists 2.5 mm and describes PET. Keep the thickness and composition unresolved. The comparison cannot isolate hole diameter, bonding or temperature.
 
-Table 6 gives 0.07 for all three at 1 kHz. At 5 kHz the entries are 0.72, 0.75 and 0.43. At 6.3 kHz they are 0.84, 0.78 and 0.52. For a sensitivity check treat these entries as point readings rounded to the nearest 0.01. The publication does not specify frequency averaging. If these are band averages, the calculation cannot establish a single-frequency reflection bound. The intervals below cover only rounding.
+[Table 6](https://patentimages.storage.googleapis.com/2b/61/5a/d5c0721205df7b/US20060013996A1.pdf#page=25) gives 0.07 for all three at 1 kHz. At 5 kHz the entries are 0.72, 0.75 and 0.43. At 6.3 kHz they are 0.84, 0.78 and 0.52. For a sensitivity check treat these entries as point readings rounded to the nearest 0.01. The publication does not specify frequency averaging. If these are band averages, the calculation cannot establish a single-frequency reflection bound. The intervals below cover only rounding.
 
 ```sh
 data=$(mktemp -d)
