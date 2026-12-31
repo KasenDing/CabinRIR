@@ -162,6 +162,44 @@ The first four error columns report RMS complex reflection differences on held-o
 
 Reversing the layers raises RMS error in all four cases. The discrete approximation contributes less than 0.00064 RMS, much smaller than the 0.049–0.068 disagreement between the layer model and the published target. These four rows reuse the same two specimens. A good numerical approximation cannot establish the mounting, independent repeatability or a range for vehicle materials. The [double-thickness automotive trim](MATERIAL_CHECKS.md#two-commercial-automotive-trims) gives a separate example where reusing fitted parameters even predicts the wrong sign for the absorption change.
 
+## Where does the rear load start?
+
+For stack 41, keep the 45 mm front layer fitted to rigid-backed specimen 4. It reaches the lower grid limit above. Replace the rear Miki layer with a [passive termination](../specs/material_impedance_spec.md#specify-the-load-behind-a-lining) fitted to specimen 1. The two single-specimen fits use even rows. Compare against the same 152 odd rows of 41 without tuning on the stack.
+
+```sh
+PYTHONPATH=scripts OPENBLAS_NUM_THREADS=1 python - "$data" <<'PY'
+import sys
+from pathlib import Path
+
+import numpy as np
+from check_tube_impedance import AIR, fit_layer, read_sweeps, reflection
+
+from cabinrir.calibration.impedance import fit_impedance
+from cabinrir.materials import PorousStack
+
+f, z = read_sweeps(Path(sys.argv[1]))
+test = f[1::2]
+target = reflection(z["41"][1::2])
+front, edge = fit_layer(f, z["4"], 0.045, 0.0)
+print(front, edge)
+for name in ("1", "1 gap"):
+    fit = fit_impedance(f, z[name], air=AIR, max_branches=8, max_reflection_error=0.15)
+    for gap in (0.0, 0.020):
+        stack = PorousStack((front,), air_gap=gap, termination=fit.model)
+        error = abs(reflection(stack.surface_impedance(test, air=AIR)) - target)
+        print(name, gap, np.sqrt(np.mean(error**2)), error.max(), test[error.argmax()])
+PY
+```
+
+| Specimen 1 mounting in the fit | Air between 4 and the load | RMS error in R | Peak error | Peak Hz |
+| --- | ---: | ---: | ---: | ---: |
+| Rigid | 0 mm | 0.04465 | 0.06995 | 1082.043 |
+| Rigid | 20 mm | 0.21606 | 0.28833 | 791.345 |
+| 20 mm rear gap | 0 mm | 0.23889 | 0.30180 | 888.245 |
+| 20 mm rear gap | 20 mm | 0.30427 | 0.44615 | 619.080 |
+
+Only the first row represents the intended mounting. A gap **between** specimens gives a different prediction from the same depth **behind** specimen 1. The last control includes both spaces. Record which air space the fitted load already contains before adding another. The result tests this tube assembly with the assumed air and layer order. It cannot establish an installed roof gap.
+
 ## Predict both layer orders
 
 Assume a linear, symmetric reciprocal front layer with pressure reflection *r* and transmission *t*, referenced to the same air on both sides. Write *A* and *B* for its rigid and gap-backed reflections, *g* for the air gap's round trip, and *b* for the rigid-backed rear layer's reflection. Compute at each frequency separately.

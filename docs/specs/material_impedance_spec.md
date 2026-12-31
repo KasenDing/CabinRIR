@@ -117,7 +117,7 @@ The [tests](../../tests/test_materials.py) compare complex impedance and absorpt
 
 ### 3.5 Impervious limp membrane over a porous layer
 
-`LimpMembrane(surface_mass=..., backing=...)` represents an idealized leather facing in direct contact with a rigid-backed `MikiModel`, `JCAModel`, `JCALModel`, `PorousStack` or a [fitted bare backing](#use-a-fitted-bare-backing). Supply a finite positive mass per unit area *m′* in kg/m². The backing retains its frequency limits. The sheet has no perforations, tension, bending stiffness or internal damping.
+`LimpMembrane(surface_mass=..., backing=...)` represents an idealized leather facing in direct contact with a porous layer, a `PorousStack` or a [fitted bare backing](#use-a-fitted-bare-backing). Supply a finite positive mass per unit area *m′* in kg/m². The backing retains its frequency limits. The sheet has no perforations, tension, bending stiffness or internal damping.
 
 The sheet and backing share the same normal velocity *v* into the layer. Newton's second law per unit area gives the pressure difference across the sheet. Under the phase convention in Section 3.2,
 
@@ -179,7 +179,7 @@ Check how the facing was attached. A support can introduce its own resonances an
 
 #### Ordered porous layers and rear air gap
 
-Use `PorousStack` for contiguous, rigid-frame layers. List them **from cabin to wall**. The entire stack has one rigid termination. A finite, nonnegative `air_gap` in meters adds lossless air between the last layer and the wall. This is a local boundary parameter. Do not also mesh that same space in the cabin. The default gap is zero.
+Use `PorousStack` for contiguous, rigid-frame layers. List them **from cabin to wall**. The stack ends at a rigid wall by default. A finite, nonnegative `air_gap` in meters adds lossless air between the last layer and the termination. This is a local boundary parameter. Do not also mesh that same space in the cabin. The default gap is zero.
 
 ```python
 from cabinrir.materials import JCAModel, MikiModel, PorousStack
@@ -217,9 +217,34 @@ floor = PorousStack((face, LimpSheet(1.7), pad))
 print(floor.absorption([1000]))  # about 0.05567
 ```
 
-Specify positive surface mass *m′* in kg/m². Normal velocity *v* is continuous. The pressure jump from the rear to the front of the sheet is *p*front − *p*rear = *jωm′v*. This jump applies to both normal and oblique incidence. Use the actual normal velocity at the sheet, which generally differs from that at the exposed surface. The sheet adds no thickness or dissipation. The rigid wall takes zero velocity, so a trailing sheet needs a positive `air_gap`. Combine adjacent mass sheets by adding their surface masses. The model excludes clamping, tension, bending stiffness, leakage and coupling through a solid frame.
+Specify positive surface mass *m′* in kg/m². Normal velocity *v* is continuous. The pressure jump from the rear to the front of the sheet is *p*front − *p*rear = *jωm′v*. This jump applies to both normal and oblique incidence. Use the actual normal velocity at the sheet, which generally differs from that at the exposed surface. The sheet adds no thickness or dissipation. A trailing sheet needs either a positive `air_gap` or a finite load, since a rigid wall sets velocity to zero. Combine adjacent mass sheets by adding their surface masses. The model excludes clamping, tension, bending stiffness, leakage and coupling through a solid frame.
 
 In a profile insert `{"type": "limp_sheet", "surface_mass": 1.7}` after a porous layer inside `layers`. The stack's source must cover the entire construction, including sheet placement. When sampling, a limit such as `carpet.model.layers.1.surface_mass` applies to the second layer in cabin-to-wall order.
+
+#### Specify the load behind a lining
+
+Use `termination` on a `PorousStack` when the support has a known [passive impedance](#fit-a-complex-impedance-sweep). Start at the support face with the state (*Z*<sub>load</sub> / *Z*₀, 1). Propagate through the rear air space and then the layers as above. A final sheet in direct contact adds its pressure jump at the load velocity.
+
+For example, compare a rigid wall with a freely moving sheet radiating into matched air behind the **same** lining. These are synthetic inputs. The mounting details in [the passenger-car roof study](../context/MATERIAL_CHECKS.md#check-the-mounting-before-transferring-impedance) leave the tube termination uncertain.
+
+```python
+from dataclasses import replace
+import numpy as np
+from cabinrir.materials import Air, LimpSheet, MikiModel, PassiveImpedance, PorousStack
+
+air = Air()
+lining = PorousStack((MikiModel(16000, 0.004), LimpSheet(0.1)), air_gap=0.048)
+panel = PassiveImpedance(branches=((3.9, air.z0, 0),), frequency_range_hz=(200, 4000))
+for stack in (lining, replace(lining, termination=panel)):
+    z = stack.surface_impedance([250, 1000], air=air)
+    print(np.angle((z - air.z0) / (z + air.z0), deg=True))
+# Rigid wall    −30.18°, +96.89°
+# Moving sheet  −21.28°, +99.05°
+```
+
+For a measured support, record the load plane and the fit's band, air and mounting in the stack source. If the measurement already includes the gap, leave `air_gap` at zero. The [tube example](../context/TUBE_IMPEDANCE.md#where-does-the-rear-load-start) checks how adding a second air space affects the result. Energy leaving the cabin can include transmission through the support. The reflection alone cannot separate it from heat loss.
+
+A terminal fit supplies no propagation constant or incidence-angle data. Keep it out of `layers` and use local reaction for the assembly, including under a facing ([ADR-0016](../adr/0016-stack-termination.md)).
 
 #### Plane waves in continuous porous layers
 
@@ -319,18 +344,18 @@ Each surface has a `model`, a dimensionless high-frequency `scattering` fraction
 
 Python profiles and [wave boundary fits](pffdtd_boundary.md) accept only the concrete types in the table, including every backing and stack layer. A custom subclass can change impedance while retaining the same fields. Saving it under its parent's name would change the response on reload. Use a registered model or fit an eligible complex sweep before export.
 
-A [porous stack](#ordered-porous-layers-and-rear-air-gap) can stand alone or serve as the backing of one facing. The facing touches the first layer. Any air gap stays behind the last layer. Each layer must be an individual porous model. Nested stacks and multiple facings are invalid. The source for the stack must describe all layers, order and mounting. Sampling preserves the whole assembly. See the [two seat cutouts](../context/MATERIAL_CHECKS.md#automotive-seat-cutouts) for both configurations.
+A [porous stack](#ordered-porous-layers-and-rear-air-gap) can stand alone or serve as the backing of one facing. The facing touches the first layer. Any air gap stays behind the last layer. The stack starts with a porous layer and may contain internal limp sheets. Nested stacks and multiple facings are invalid. The source for the stack must describe all layers, order and mounting. Sampling preserves the whole assembly. See the [two seat cutouts](../context/MATERIAL_CHECKS.md#automotive-seat-cutouts) for both configurations.
 
 A `limp_membrane`, `permeable_facing` or `resistive_facing` surface can also include `backing_source`. When present, `model_source` identifies the facing parameters and `backing_source` identifies the backing assembly. Put both IDs on the surface, outside the nested model. When omitted, `model_source` covers the entire boundary and the serialized profile keeps its original two source fields. Leave out unused fields. A backing ID on any other boundary, a null value or an unresolved ID is invalid. Sampling preserves all source records with the construction.
 
 | Type | Required inputs |
 | :--- | :--- |
 | `resistive` | `resistance` (Pa·s/m) |
-| `passive_impedance` | [Continuous SI triples](#fit-a-complex-impedance-sweep) in `branches` and two inclusive limits in `frequency_range_hz`. Represents the whole boundary or the complete load behind a facing. |
+| `passive_impedance` | [Continuous SI triples](#fit-a-complex-impedance-sweep) in `branches` and two inclusive limits in `frequency_range_hz`. Represents the whole boundary, the load behind a facing or the termination of a stack. |
 | `miki` | `flow_resistivity` (Pa·s/m²), `thickness` (m) |
 | `jca` | The Miki input names plus `porosity`, `tortuosity`, `viscous_length` (m) and `thermal_length` (m) |
 | `jcal` | All `jca` fields plus `thermal_permeability` (m²) |
-| `porous_stack` | A nonempty `layers` array of `miki`, `jca` or `jcal` fluids with optional [internal `limp_sheet` elements](#put-a-barrier-behind-the-exposed-layer) in cabin-to-wall order. Optional `air_gap` (m) defaults to zero. |
+| `porous_stack` | A nonempty `layers` array of `miki`, `jca` or `jcal` fluids with optional [internal `limp_sheet` elements](#put-a-barrier-behind-the-exposed-layer) in cabin-to-wall order. Optional `air_gap` (m) defaults to zero. For a [finite rear load](#specify-the-load-behind-a-lining), set `termination` to a `passive_impedance` object. Omit it for a rigid wall. |
 | `permeable_facing` | `surface_mass` (kg/m²), `specific_resistance` (Pa·s/m) and `backing`, a complete `miki`, `jca`, `jcal`, `porous_stack` or `passive_impedance` model |
 | `resistive_facing` | `specific_resistance` (Pa·s/m) and the same `backing` choices as `permeable_facing`. The sheet is stationary. |
 | `limp_membrane` | `surface_mass` (kg/m²) and the same `backing` choices as `permeable_facing`. The [leather seat](#fit-a-complete-leather-seat) can also use a complete assembly fit. |

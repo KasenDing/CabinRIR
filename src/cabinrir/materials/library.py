@@ -141,7 +141,9 @@ class MaterialSpec:
         body = facing.backing if facing is not None else self.model
         if isinstance(body, PorousLayer):
             body = PorousStack((body,))
-        return (body, facing) if isinstance(body, PorousStack) else None
+        if isinstance(body, PorousStack) and body.termination is None:
+            return body, facing
+        return None
 
     @property
     def supports_extended_reaction(self) -> bool:
@@ -162,7 +164,9 @@ class MaterialSpec:
         if extended_reaction:
             layers = self._continuous_layers()
             if layers is None:
-                raise ValueError("extended reaction requires a porous layer or stack")
+                raise ValueError(
+                    "extended reaction requires a porous layer or stack with a rigid termination"
+                )
             body, facing = layers
             reflection = body._reflection(f_hz, incidence_cosine, air, facing)
         else:
@@ -305,6 +309,10 @@ def _model_dict(model: Boundary) -> dict[str, Any]:
     if isinstance(model, Facing):
         values["backing"] = _model_dict(model.backing)
     elif isinstance(model, PorousStack):
+        if model.termination is None:
+            del values["termination"]
+        else:
+            values["termination"] = _model_dict(model.termination)
         values["layers"] = [
             {"type": "limp_sheet", **asdict(layer)}
             if isinstance(layer, LimpSheet)
@@ -352,6 +360,11 @@ def _read_model(data: object, *, backing: bool = False) -> Boundary:
         if not isinstance(layers, list):
             raise ValueError("layers must be a JSON array")
         values["layers"] = tuple(_read_layer(item) for item in layers)
+        if "termination" in values:
+            load = _object(values["termination"], "termination").copy()
+            if load.pop("type", None) != "passive_impedance":
+                raise ValueError("stack termination must be passive_impedance")
+            values["termination"] = PassiveImpedance(**load)
     return cls(**values)
 
 
