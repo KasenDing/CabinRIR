@@ -124,7 +124,12 @@ class WaveBandResponse:
 
 
 def _write_materials(
-    root: Path, profile: MaterialProfile, tags: Iterable[str], clocks: list[tuple[int, bool]]
+    root: Path,
+    profile: MaterialProfile,
+    tags: Iterable[str],
+    clocks: list[tuple[int, bool]],
+    *,
+    all_angles: bool = False,
 ) -> dict[Path, dict[str, BoundaryFit]]:
     """Fit the exposed surfaces on each requested clock before writing any files."""
     tags = tuple(tags)
@@ -139,6 +144,7 @@ def _write_materials(
             time_step_s=courant / (FMAX * ppw),
             frequency_range_hz=BAND,
             max_reflection_error=ERROR_LIMIT,
+            all_angles=all_angles,
         )
 
     root.mkdir()
@@ -212,12 +218,14 @@ def simulate_burst(
     direction: Literal["auto", "forward", "reciprocal"] = "auto",
     ppw: int = 8,
     fcc: bool = False,
+    all_angles: bool = False,
 ) -> BurstResponse:
     """Run the 1 kHz CPU experiment for omnidirectional points at 343.2 m/s.
 
     Supply a trusted interpreter and PFFDTD checkout. Both run outside the
     calling environment. Auto excites the smaller endpoint set, sources on
     ties. Output uses the native grid clock and includes the drive waveform.
+    Set all_angles to check boundary fits over incidence angle before launch.
     """
     response, _ = _simulate(
         shell,
@@ -230,6 +238,7 @@ def simulate_burst(
         direction=direction,
         ppw=ppw,
         fcc=fcc,
+        all_angles=all_angles,
         wave_band=False,
     )
     return response
@@ -247,12 +256,14 @@ def simulate_wave_band(
     direction: Literal["auto", "forward", "reciprocal"] = "auto",
     ppw: int = 8,
     fcc: bool = False,
+    all_angles: bool = False,
 ) -> WaveBandResponse:
     """Run the isolated CPU solver with a 400–1800 Hz passband at 343.2 m/s.
 
     The drive has unit digital gain in the passband and 15 ms latency.
     This is a finite scalar response, without absolute pressure calibration.
-    Points and execution direction follow simulate_burst.
+    Points, execution direction and the optional all_angles boundary check
+    follow simulate_burst. The returned fits retain the selected check.
     """
     native, fits = _simulate(
         shell,
@@ -265,6 +276,7 @@ def simulate_wave_band(
         direction=direction,
         ppw=ppw,
         fcc=fcc,
+        all_angles=all_angles,
         wave_band=True,
     )
     return WaveBandResponse(
@@ -284,6 +296,7 @@ def _simulate(
     direction: Literal["auto", "forward", "reciprocal"],
     ppw: int,
     fcc: bool,
+    all_angles: bool,
     wave_band: bool,
 ) -> tuple[BurstResponse, dict[str, BoundaryFit]]:
     from .pffdtd_scene import export_scene
@@ -328,7 +341,9 @@ def _simulate(
                 f"insufficient wall clearance for {grid} at {ppw} PPW, "
                 f"each gap must exceed {required} m\n" + "\n".join(failures)
             )
-        grids = _write_materials(root / "fits", profile, shell.tags, [(ppw, fcc)])
+        grids = _write_materials(
+            root / "fits", profile, shell.tags, [(ppw, fcc)], all_angles=all_angles
+        )
         # Keep upstream progress output out of the caller's terminal, retaining failures.
         with (root / "engine.log").open("w+b") as log:
             try:

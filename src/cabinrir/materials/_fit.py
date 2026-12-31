@@ -49,22 +49,41 @@ def _initial(
 
 
 def fit_branches(
-    s: ComplexArray, y: ComplexArray, centers_rad_s: RealArray, limit: int
+    s: ComplexArray, y: ComplexArray, centers_rad_s: RealArray, limit: int, *, angular: bool = False
 ) -> RealArray:
     """Fit normalized passive branches on a continuous or warped frequency axis."""
+    if type(angular) is not bool:
+        raise ValueError("angular must be a boolean")
     initial = _initial(s, y, centers_rad_s, limit)
-    target = reflection(y)
+    if angular:
+        # At each frequency, 2u/|u+Y|² peaks at u = min(|Y|, 1). Fix that
+        # cosine for the retry. The caller checks the actual angular maximum.
+        u = np.minimum(np.abs(y), 1.0)
+        target = (u - y) / (u + y)
+    else:
+        target = reflection(y)
     s = s[:, None]
 
     def objective(x: RealArray, jacobian: bool = False) -> RealArray:
         gain, d, k = np.exp(x.reshape(3, -1))
         branch = 1 / (s * d + 1 + k / s)
         total = branch @ gain
-        if not jacobian:
-            return _stack(reflection(total) - target)
+        if angular:
+            # Cubing the complex residual makes least squares penalize |ΔR|⁶.
+            # Use hundredths so a 0.01 error stays order one after cubing,
+            # well above the optimizer's absolute stopping scale.
+            scale = 100.0
+            delta = scale * ((u - total) / (u + total) - target)
+            if not jacobian:
+                return _stack(delta**3)
+            slope = -(6 * scale) * u * delta**2 / (u + total) ** 2
+        else:
+            if not jacobian:
+                return _stack(reflection(total) - target)
+            slope = -2 / (1 + total) ** 2
         # Differentiate each branch with respect to the three log parameters.
         dy = np.hstack([branch * gain, -(branch**2) * gain * s * d, -(branch**2) * gain * k / s])
-        return _stack(dy * (-2 / (1 + total) ** 2)[:, None])
+        return _stack(dy * slope[:, None])
 
     # Callers verify the reflection error independently of optimizer termination.
     result = least_squares(

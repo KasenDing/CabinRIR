@@ -1,6 +1,7 @@
 """Opt-in CPU checks with the external PFFDTD environment in the scene guide."""
 
 import os
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -204,3 +205,40 @@ def test_wave_gradient_reciprocity() -> None:
     for batch in (forward, reverse):
         print(batch.pressure.direction, batch.pressure.energy_fraction.max())
     assert np.all(np.array(errors + gradients) < 0.01)
+
+
+def test_all_angles_on_leather_seats() -> None:
+    spec = load_cabin_spec(ROOT / "configs/vehicles/hatchback.json")
+    spec = replace(spec, interior=replace(spec.interior, seat_trim_type="leather"))
+    shell = build_cabin(spec, occupants=True, seed=19, c0=343.2)
+    args = dict(
+        spec=spec,
+        fcc=True,
+        ppw=8,
+        source_positions=[[0.81, -0.05, 0.77]],
+        receiver_positions=[[1.24, 0.045, 0.86], [1.15, -0.035, 0.70]],
+        **SETTINGS,
+    )
+    base = simulate_wave_band(shell, **args)
+    forward = simulate_wave_band(shell, all_angles=True, **args)
+    reverse = simulate_wave_band(shell, all_angles=True, direction="reciprocal", **args)
+    for tag, fit in forward.boundary_fits.items():
+        assert fit.all_angles and fit.max_error <= 0.02
+        changed = fit.coefficients != base.boundary_fits[tag].coefficients
+        assert changed == (tag == "seat_leather")
+    for result in (base, forward, reverse):
+        print(
+            result.direction, result.boundary_fits["seat_leather"].max_error, result.energy_fraction
+        )
+
+    def relative(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+        return np.linalg.norm(a - b, axis=-1) / np.linalg.norm(a, axis=-1)
+
+    for rate in (None, 16000, 48000):
+        x, y, z = (
+            r.native_samples if rate is None else r.at_rate(rate) for r in (base, forward, reverse)
+        )
+        change, reciprocal = relative(x, y), relative(y, z)
+        print(rate, "change", change, "reciprocal", reciprocal)
+        assert np.all(np.isfinite(change) & (change > 0))
+        assert np.all(reciprocal < 0.01)

@@ -240,6 +240,7 @@ def test_wave_band_handoff(
     monkeypatch.setattr(subprocess, "run", worker)
     result = simulate_wave_band(shell, **args)
     assert isinstance(result, WaveBandResponse)
+    assert not any(fit.all_angles for fit in result.boundary_fits.values())
     assert result.direction == "reciprocal" and result.native_time_step_s == dt
     assert result.latency_s == 0.015 and result.passband_hz == (400, 1800)
     np.testing.assert_array_equal(result.native_samples, native)
@@ -261,6 +262,29 @@ def test_wave_band_handoff(
     native = native[..., :-1]  # Losing even one lookahead sample invalidates the handoff.
     with pytest.raises(ValueError):
         simulate_wave_band(shell, **args)
+
+
+def test_angular_budget_failure_prevents_launch(
+    sedan: tuple["CabinShell", dict[str, object]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shell, settings = sedan
+    # Use the leather facing on a door. At 8 PPW FCC this tighter limit
+    # admits its normal reflection fit but rejects the near-grazing error.
+    profile = settings["profile"]
+    settings["profile"] = replace(
+        profile, surfaces=dict(profile.surfaces, door_panel=profile.surfaces["seat_leather"])
+    )
+    monkeypatch.setattr("cabinrir.solvers.pffdtd_adapter.ERROR_LIMIT", 0.005)
+    monkeypatch.setattr(subprocess, "run", lambda *a, **kw: pytest.fail("worker started"))
+    with pytest.raises(ValueError, match="door_panel.*reflection error"):
+        simulate_burst(
+            shell,
+            **settings,
+            source_positions=SOURCES,
+            receiver_positions=RECEIVERS,
+            fcc=True,
+            all_angles=True,
+        )
 
 
 def test_worker_failure_preserves_the_error_and_cleans_up(
@@ -396,7 +420,10 @@ def test_gradient_batch(
     reverse: bool,
     count: int,
 ) -> None:
+    import h5py
+
     shell, settings = sedan
+    sent = {}
     dt = 0.999 / (20000 * np.sqrt(3))
     weights = np.array([2.0, 5.0, 7.0])
     fractions = np.arange(1, count + 1) / 30
@@ -406,6 +433,10 @@ def test_gradient_batch(
 
     def worker(cmd: list[str], *, cwd: Path, **kwargs: object) -> None:
         assert "--wave-band" in cmd and "--fcc" not in cmd
+        for path in (cwd / "fits/10-cartesian").glob("*.h5"):
+            with h5py.File(path, "r") as data:
+                assert data.attrs["all_angles"]
+                sent[path.stem] = data.attrs["max_error"], data["DEF"][()]
         assert ("--reciprocal" in cmd) == reverse
         scene = json.loads((cwd / "scene.json").read_text(encoding="utf-8"))
         s = np.array([p["xyz"] for p in scene["sources"]])
@@ -436,10 +467,15 @@ def test_gradient_batch(
         endpoint=endpoint,
         direction=direction,
         ppw=10,
+        all_angles=True,
     )
     assert result.endpoint == endpoint and result.step_m == pytest.approx(0.01716)
     assert result.pressure.direction == ("reciprocal" if reverse else "forward")
-    assert result.pressure.boundary_fits.keys() == set(shell.tags)
+    assert sent.keys() == result.pressure.boundary_fits.keys() == set(shell.tags)
+    for tag, fit in result.pressure.boundary_fits.items():
+        error, rows = sent[tag]
+        assert fit.all_angles and fit.max_error == error
+        np.testing.assert_array_equal(fit.coefficients, rows)
     np.testing.assert_array_equal(result.pressure.energy_fraction, fractions)
     delta = SOURCES[:, None] - RECEIVERS
     gradient = (2 if endpoint == "source" else -2) * delta * weights

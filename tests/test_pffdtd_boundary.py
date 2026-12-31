@@ -172,3 +172,96 @@ def test_refine_narrow_peak_between_log_samples() -> None:
     assert peak <= fit.max_error + 1e-7
     with pytest.raises(ValueError, match="complex reflection error"):
         replace(fit, max_reflection_error=peak * 0.999)
+
+
+def test_incidence_peak_is_inside_the_interval_even_near_grazing() -> None:
+    # Two real admittances a,b give a peak at min(sqrt(a*b), 1).
+    from cabinrir.solvers.pffdtd_boundary import BoundaryFit
+
+    for a, b in [(0.25, 1.0), (0.1, 40.0), (1e-30, 4e-30)]:
+        fit = BoundaryFit(
+            model=ResistiveMaterial(AIR.z0 / a),
+            air=AIR,
+            time_step_s=DT,
+            frequency_range_hz=(200, 2000),
+            max_reflection_error=2.0,
+            coefficients=((0.0, 1 / b, 0.0),),
+            all_angles=True,
+        )
+        error, u = fit.angular_error([2000, 200])
+        peak = min(np.sqrt(a * b), 1.0)
+        np.testing.assert_allclose(u, peak, rtol=1e-11, atol=0)
+        expected = abs((peak - a) / (peak + a) - (peak - b) / (peak + b))
+        np.testing.assert_allclose(error, expected, rtol=1e-12)
+        assert fit.max_error == pytest.approx(expected)
+        with pytest.raises(ValueError, match="complex reflection error"):
+            replace(fit, max_reflection_error=expected / 2)
+
+
+def test_oblique_complex_reflection_against_independent_states() -> None:
+    fit = fit_boundary(JCA, **SETTINGS)
+    f = np.geomspace(200, 2000, 31)
+    normal = _state_reflection(np.array(fit.coefficients), DT, f)
+    z = (1 + normal) / (1 - normal)
+    target = JCA.surface_impedance(f, air=AIR) / AIR.z0
+    error, peak = fit.angular_error(f)
+
+    def pressure(cosine: np.ndarray | float, impedance: np.ndarray) -> np.ndarray:
+        return (cosine * impedance - 1) / (cosine * impedance + 1)
+
+    for u in (1.0, 0.5, 0.05):
+        np.testing.assert_allclose(
+            fit.reflection(f, incidence_cosine=u), pressure(u, z), atol=1e-12
+        )
+    np.testing.assert_allclose(error, abs(pressure(peak, z) - pressure(peak, target)), atol=1e-12)
+    angles = np.linspace(0.0, 1.0, 20001)[:, None]
+    sampled = abs(pressure(angles, z) - pressure(angles, target)).max(axis=0)
+    assert np.all(error >= sampled - 1e-12)
+    np.testing.assert_allclose(error, sampled, rtol=1e-6, atol=1e-12)
+    for invalid in [0, 1.01, -1, False, np.nan, np.inf, [0.5]]:
+        with pytest.raises(ValueError, match="incidence_cosine"):
+            fit.reflection(f, incidence_cosine=invalid)
+    with pytest.raises(ValueError, match="fitted band"):
+        fit.angular_error([199, 1000])
+
+
+def test_all_angles_retains_passing_fit_and_retries_leather(tmp_path: Path) -> None:
+    from cabinrir.materials import load_material_profile
+
+    profile = load_material_profile(
+        Path(__file__).resolve().parents[1] / "configs/materials/illustrative_cabin.json"
+    )
+    leather = profile.surfaces["seat_leather"].model
+    settings = {**SETTINGS, "max_reflection_error": 0.02}
+    first = fit_boundary(leather, **settings)
+    assert not first.all_angles
+    u = np.cos(np.radians(85))
+    z = leather.surface_impedance([1800], air=AIR) * u / AIR.z0
+    assert abs(first.reflection([1800], incidence_cosine=u) - (z - 1) / (z + 1))[0] > 0.02
+    with pytest.raises(ValueError, match="complex reflection error"):
+        replace(first, all_angles=True)
+
+    checked = fit_boundary(leather, all_angles=True, **settings)
+    assert checked.coefficients != first.coefficients
+    assert checked.all_angles and checked.max_error <= 0.02
+    f = np.linspace(200, 2000, 3001)
+    assert checked.angular_error(f)[0].max() <= checked.max_error + 1e-7
+    np.testing.assert_allclose(
+        checked.reflection(f),
+        _state_reflection(np.array(checked.coefficients), DT, f),
+        atol=1e-12,
+    )
+    for label, fit in (("normal", first), ("all", checked)):
+        path = tmp_path / f"{label}.h5"
+        fit.save(path)
+        with h5py.File(path) as file:
+            assert bool(file.attrs.get("all_angles", False)) is fit.all_angles
+            assert file.attrs["max_error"] == fit.max_error
+            np.testing.assert_array_equal(file["DEF"][:], fit.coefficients)
+
+    passing = fit_boundary(MIKI, **settings)
+    assert fit_boundary(MIKI, **settings, all_angles=True).coefficients == passing.coefficients
+    with pytest.raises(ValueError, match="complex reflection error"):
+        fit_boundary(leather, **settings, all_angles=True, max_branches=1)
+    with pytest.raises(ValueError, match="all_angles"):
+        fit_boundary(MIKI, **settings, all_angles=1)
