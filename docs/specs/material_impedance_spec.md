@@ -433,6 +433,21 @@ print(fit.fit_error, fit.validation_error)
 
 In this synthetic check the maximum error in complex pressure reflection was about 0.00055 on the 120 withheld frequencies. The [profile tests](../../tests/test_impedance_profile.py) also check a narrower source interval, a seeded draw and wave export. For an actual seat the sweep must cover the exposed face, cushion, support and mounting as a unit. The [cutout absorption plots](../context/MATERIAL_CHECKS.md#automotive-seat-cutouts) alone do not supply reflection phase.
 
+#### Compare sweeps before fitting
+
+Can one response stay within the chosen peak reflection error of **every** acquisition? With the `materials` extra, check the observations before selecting a model or a primary run.
+
+```bash
+python -m cabinrir compare-sweeps first.csv second.csv third.csv \
+    --air 1.202 343.24 --reflection --max-reflection-error 0.10
+```
+
+Supply at least two independent [same-site acquisitions](../context/MATERIAL_CHECKS.md#what-varies-between-measurements-in-a-car) on one frequency grid. Use the measured air density and sound speed. All CSVs share the [format and reference plane](#compare-a-profile-with-a-local-sweep). The default is dimensional impedance. Use `--normalized` for *Z* / (ρ₀*c*₀), `--reflection` for complex pressure reflection and `--front-air-m` for a known air path in front of the specimen. Identical impedance arrays are rejected.
+
+For each pair the command reports the peak |*Rᵢ* − *Rⱼ*| and its frequency. If a common response is within *B* of both observations at the same frequency, the triangle inequality gives |*Rᵢ* − *Rⱼ*| ≤ 2*B*. Half the largest difference is therefore a **lower bound** on the necessary budget. Add `--all-angles` to compare at the same incidence cosine throughout the [local-reaction calculation](#check-a-fit-at-oblique-incidence). These angles are predictions from normal measurements.
+
+Omit the budget to report the bound alone. With a budget, the command flags each incompatible pair and exits with status 2 if any half-difference exceeds the limit by more than 16 times float64 machine epsilon. The full report then goes to standard error. An unflagged set still needs a fit. Even three disks of radius *B* in the complex plane can intersect pairwise without sharing a point. The [tube example](../context/TUBE_IMPEDANCE.md#can-any-response-meet-the-limit) separates disagreement between runs from fitting error.
+
 #### Save a fitted profile from a CSV
 
 Install the `calibration` extra. Start with a contiguous [impedance sweep](#compare-a-profile-with-a-local-sweep) and a complete base profile. This example uses Pa·s/m. To reproduce the synthetic seat above, save its `f` and `z` arrays before running the two commands.

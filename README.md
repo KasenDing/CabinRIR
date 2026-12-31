@@ -275,6 +275,8 @@ python -m cabinrir check-materials configs/materials/illustrative_cabin.json --f
 
 To [inspect a single surface](docs/specs/material_impedance_spec.md#inspect-one-surface-at-normal-incidence), add `--response seat_leather` to the check above. It reports complex impedance, pressure reflection and absorption together with the facing and backing sources.
 
+With two or more measurements from the same mounting, [compare the sweeps before fitting](docs/specs/material_impedance_spec.md#compare-sweeps-before-fitting). The `compare-sweeps` command needs only the `materials` extra and can rule out a common error limit without choosing a model.
+
 With the `calibration` extra, use `python -m cabinrir fit-impedance` to [fit a complete assembly and write a new profile](docs/specs/material_impedance_spec.md#save-a-fitted-profile-from-a-csv). Supply measurement air and a CSV of dimensional impedance, [normalized impedance](docs/specs/material_impedance_spec.md#read-an-air-normalized-sweep) (`--normalized`) or [complex pressure reflection](docs/specs/material_impedance_spec.md#read-a-complex-pressure-reflection-sweep) (`--reflection`). If the instrument reports values [in front of the sample](docs/specs/material_impedance_spec.md#move-a-known-upstream-reference-plane-to-the-face), specify that distance with `--front-air-m`.
 
 Add `--repeat CSV` for each extra run at the same mounting. The [tube example](docs/context/TUBE_IMPEDANCE.md#can-one-acquisition-predict-two-repeats) shows why a third run can change the export decision. Use `--all-angles` to [check the fit at oblique incidence](docs/specs/material_impedance_spec.md#check-a-fit-at-oblique-incidence) assuming local reaction. The input sweeps remain at normal incidence.
