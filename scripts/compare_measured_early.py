@@ -47,16 +47,23 @@ def measured_arrivals(samples: Array, flight_s: Array) -> Array:
     return flight_s + np.median(onset_s - flight_s, axis=1, keepdims=True)
 
 
-def window_db(samples: Array, arrival_s: Array, split_ms: float, *, rate: int = RATE) -> Array:
-    """Energy after the split relative to the initial window, for each selected pair."""
+def window_masks(
+    length: int, arrival_s: Array, split_ms: float, rate: int = RATE
+) -> tuple[NDArray[np.bool_], NDArray[np.bool_]]:
     # Compare sample indices to fractional arrivals. Each window excludes its right edge.
-    t = np.arange(samples.shape[-1]) - rate * (arrival_s[..., None] + LATENCY_S)
+    t = np.arange(length) - rate * (arrival_s[..., None] + LATENCY_S)
     start, split, end = np.array([-0.5, split_ms, 10.0]) * rate / 1000
     if (t[..., 0] > start).any() or (t[..., -1] + 1 < end).any():
         raise ValueError("recording does not cover both windows")
+    return (start <= t) & (t < split), (split <= t) & (t < end)
+
+
+def window_db(samples: Array, arrival_s: Array, split_ms: float, *, rate: int = RATE) -> Array:
+    """Energy after the split relative to the initial window, for each selected pair."""
+    initial, later = window_masks(samples.shape[-1], arrival_s, split_ms, rate)
     power = samples**2
-    first = np.sum(power, axis=-1, where=(start <= t) & (t < split))
-    second = np.sum(power, axis=-1, where=(split <= t) & (t < end))
+    first = np.sum(power, axis=-1, where=initial)
+    second = np.sum(power, axis=-1, where=later)
     if not (np.isfinite(first + second) & (first > 0) & (second > 0)).all():
         raise ValueError("each window must contain finite positive energy")
     return 10 * np.log10(second / first)
@@ -366,13 +373,18 @@ def experiment(
     return Experiment(sources, mics, np.stack([r.rirs for r in mouths]), lengths, runs, mpv.air.c0)
 
 
+def filtered_recordings(raw: Array, flight: Array) -> tuple[Array, Array]:
+    arrival = measured_arrivals(raw, flight)
+    converted = resample_taps(raw, RATE)
+    measured = fftconvolve(converted, _bandpass(RATE)[None, None], axes=-1)
+    return measured, arrival
+
+
 def compare(responses: Iterable[MeasuredResponse], *, max_order: int = 2) -> str:
     data = experiment(responses, max_order=max_order)
     sources, mics, raw = data.sources, data.microphones, data.raw
     flight = np.linalg.norm(sources[:, None] - mics, axis=-1) / data.c0
-    arrival = measured_arrivals(raw, flight)
-    converted = resample_taps(raw, RATE)
-    measured = fftconvolve(converted, _bandpass(RATE)[None, None], axes=-1)
+    measured, arrival = filtered_recordings(raw, flight)
 
     dx, dy, _ = data.runs[0][0]
     runs = [(shift[2], gap, response) for shift, gap, response in data.runs]
@@ -407,12 +419,21 @@ def main(argv: list[str] | None = None) -> None:
         help="compare released onsets with the earliest specular arrival on blocked paths",
     )
     modes.add_argument(
+        "--scattering-limit",
+        action="store_true",
+        help="bound early window ratios when only scalar scattering changes",
+    )
+    modes.add_argument(
         "--third-order",
         action="store_true",
         help="add a third reflection and compare window errors and spatial loss",
     )
     args = parser.parse_args(argv)
-    if args.blocked_arrivals:
+    if args.scattering_limit:
+        from _scattering_arrivals import compare as command
+
+        description = "Fixed MPV impedance and placements. Independent reflected path attenuation."
+    elif args.blocked_arrivals:
         from _blocked_arrivals import compare as command
 
         description = "Released 24 kHz forward responses without additional filtering and simulated path times."

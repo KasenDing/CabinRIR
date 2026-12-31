@@ -227,6 +227,8 @@ Each reflecting material and each directional gain used on a path must support *
 
 The [MPV experiment](../context/EARLY_WINDOWS.md) uses the same filter latency and passband for the model and the eight forward-facing McVAMPIRE mouth recordings. It compares the energy in two early windows for a fixed subset of 90 pairs, including sensitivity to the assumed installation height and the split time. The comparison cannot identify individual reflection orders in the measurements.
 
+Before tuning a scattering fraction to the ratio, [bound the change from scattering alone](../context/EARLY_WINDOWS.md#can-changing-scattering-close-the-energy-gap). This check keeps the direct pressure fixed and lets each reflected path attenuate independently. A ratio outside this wider range cannot be matched by the allowed scalar fractions on these paths.
+
 ## Apply SOFA patterns to an early batch
 
 Use `directional_impulses` with ordered [device poses](rendering.md) and [SOFA patterns](rendering.md#use-sofa-directivity-on-a-visible-path). Each list matches the corresponding channel order. Omit a pattern list for an omnidirectional group or use `None` for an individual channel.
