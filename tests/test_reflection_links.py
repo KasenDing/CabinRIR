@@ -87,3 +87,66 @@ def test_ambiguous_plane(links: ModuleType, plane: Plane) -> None:
         links.inspect_patch(*plane, 3, POINT, NORMAL, 0.08)
     with pytest.raises(ValueError, match="ambiguous"):
         links.inspect_patch(*plane, 3, np.full(3, H / 2), NORMAL, 0.1)
+
+
+def test_endpoints_match_free_field_corner_sum(links: ModuleType) -> None:
+    import check_free_field as free
+
+    corners = np.indices((2, 2, 2)).reshape(3, -1).T
+    weights = np.prod(np.where(corners, 0.25, 0.75), axis=1)
+    s = POINT + H / 4
+    xyz = POINT + H * corners
+    vector = H * np.array([12, -7, 4])
+    ratio = links.endpoint_ratio(s, s + vector, xyz, xyz + vector, weights, weights)
+    assert ratio.shape == (601,) and np.iscomplexobj(ratio)
+    expected = free.corner_ratio(vector[None, :], H, 0.25)[0]
+    # The two grids share every 25 Hz from 1200 to 1800 Hz.
+    np.testing.assert_allclose(
+        ratio[::25], expected[free.FREQUENCIES >= 1200][::2], atol=1e-13, rtol=0
+    )
+
+
+def test_tilted_image_and_reversed_endpoints(links: ModuleType) -> None:
+    corners = H * np.indices((2, 2, 2)).reshape(3, -1).T
+    a = POINT + H * np.array([3, 0, 4]) + corners
+    b = POINT + H * np.array([6, 5, 8]) + corners
+    ws, wr = np.zeros(8), np.zeros(8)
+    ws[[0, 4]] = [0.75, 0.25]  # source lies on an X edge
+    wr[[0, 1]] = [0.4, 0.6]  # receiver lies on a Z edge
+    s, r = ws @ a, wr @ b
+    plane = (POINT, NORMAL)
+    ratio = links.endpoint_ratio(s, r, a, b, ws, wr, plane=plane)
+    reverse = links.endpoint_ratio(r, s, b, a, wr, ws, plane=plane)
+    np.testing.assert_allclose(ratio, reverse, atol=1e-13, rtol=0)
+
+    def green(x: float, z: float) -> np.ndarray:
+        # Heights add across the image plane. Tangent axes are Y and (0.8, 0, -0.6).
+        d = H * np.sqrt((15 + 0.6 * x + 0.8 * z) ** 2 + 5**2 + (0.8 * x + 0.6 * z) ** 2)
+        return np.exp(-2j * np.pi * np.array([1200, 1524, 1800]) * d / 343.2) / d
+
+    total = 0.30 * green(0, 0) + 0.45 * green(0, 1) + 0.10 * green(1, 0) + 0.15 * green(1, 1)
+    np.testing.assert_allclose(ratio[[0, 324, 600]], total / green(0.25, 0.6), atol=1e-13, rtol=0)
+
+
+def test_singular_endpoints_and_invalid_plane(links: ModuleType) -> None:
+    a = H * np.indices((2, 2, 2)).reshape(3, -1).T + H
+    b = a + 5 * H
+    w = np.full(8, 0.125)
+    with pytest.raises(ValueError):
+        links.endpoint_ratio(w @ a, w @ a, a, a, w, w)
+    with pytest.raises(ValueError):  # distinct points sharing corners
+        links.endpoint_ratio(w @ a, a[0], a, a, w, np.eye(8)[0])
+    with pytest.raises(ValueError):  # normalized weights for the wrong physical endpoint
+        links.endpoint_ratio(a[0], w @ b, a, b, w, w)
+    for normal in (-NORMAL, np.zeros(3), 2 * NORMAL, np.full(3, np.nan)):
+        with pytest.raises(ValueError):
+            links.endpoint_ratio(w @ a, w @ b, a, b, w, w, plane=(POINT, normal))
+
+
+def test_image_intersections_stay_in_the_checked_disk(links: ModuleType) -> None:
+    # Normal distances 1 and 3 put the hit a quarter of the way along the tangent.
+    a = (POINT + H * NORMAL)[None]
+    b = POINT + H * (3 * NORMAL + np.array([[0, 2, 0], [0, -6, 0]]))
+    assert links.hit_radius(a, b, POINT, NORMAL) == pytest.approx(1.5 * H)
+    with pytest.raises(ValueError, match="disk"):
+        links.hit_radius(a, b - [0, 3 * H, 0], POINT, NORMAL)
