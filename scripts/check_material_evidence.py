@@ -128,7 +128,7 @@ def polyester_comparison() -> str:
 
 
 def trim_comparison() -> str:
-    """Liu, Table 6.1. Compare normal incidence with a local-reaction diffuse field."""
+    """Liu, Fig. 3.8. Keep the single-layer fit fixed across incidence and thickness."""
     air = Air(rho0=1.20, c0=343.9)
     frequencies = [500, 1000, 2000, 3150, 4000, 5000]
     # B1 includes its double scrim in the fitted equivalent layer.
@@ -145,6 +145,23 @@ def trim_comparison() -> str:
         ("A1 diffuse", diffuse),
     ):
         rows.append(f"| {label} | " + " | ".join(f"{x:.4f}" for x in values) + " |")
+    # Fig. 3.8b combines two A1 specimens. Assume perfect contact and a rigid back.
+    pair = PorousStack((a1, a1))
+    rows += [
+        "",
+        "| Center (Hz) | Double A1 α | Δα at center | Sampled min Δα | Sampled max Δα |",
+        "| ---: | ---: | ---: | ---: | ---: |",
+    ]
+    ratios = np.exp2(np.linspace(-1 / 6, 1 / 6, 129))
+    mid = len(ratios) // 2
+    for center in frequencies:
+        f = center * ratios
+        double = pair.absorption(f, air=air)
+        delta = double - a1.absorption(f, air=air)
+        rows.append(
+            f"| {center} | {double[mid]:.4f} | {delta[mid]:+.4f} | "
+            f"{delta.min():+.4f} | {delta.max():+.4f} |"
+        )
     return "\n".join(rows)
 
 

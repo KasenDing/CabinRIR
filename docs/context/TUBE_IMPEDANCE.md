@@ -141,6 +141,25 @@ Use only odd indices for the three RMS errors below. **Same** tests the fitting 
 
 For specimen 1, fitting the rigid mounting selects 23,750 Pa·s/m² over the full band. Fitting the 20 mm cavity selects 21,250 Pa·s/m² for the same foam. For specimen 4, both fits select the **lowest admissible grid point**. Limiting both sweeps to 1500 Hz (last row at 1496.558 Hz) lowers that edge to 1500 Pa·s/m² and the selections diverge. Do not apply either reduced-band selection to the original band. The fitted values describe these trials only. Keep independent flow measurements and installation details with a candidate before using it to set [sampling bounds](../specs/material_impedance_spec.md#4-sampling-material-profiles).
 
+## Can the fitted layers predict a stack?
+
+Freeze the two [single-layer selections](#predict-a-second-mounting-with-the-same-layer) for each band and training mount. Stack specimen 4 in front of 1 with perfect contact and a rigid termination. Remove the training cavity even if both single-layer fits used it. Keep the same air, thicknesses and frequency limits. Neither stacked sweep contributes to these selections.
+
+Run the [tube checker](#reproduce-locally) to reproduce the table. Compare three predictions against the **same odd rows of 41**. Use the [production layer model](../specs/material_impedance_spec.md#ordered-porous-layers-and-rear-air-gap) in order 41, reverse the layers as a control, then approximate the original order with [passive discrete branches](../specs/pffdtd_boundary.md#fit-and-acceptance). The [dependence check](#check-whether-the-targets-are-independent) below disqualifies the published 14 column as a second independent target. Failing that identity for 41 leaves its acquisition history unresolved.
+
+Use the Cartesian 8 PPW time step 0.999 / (√3 × 2000 × 8) s and up to eight branches. Fit the predicted impedance over each listed band starting at 312.231 Hz. Keep the tube comparison's assumed air at 343 m/s. Only the clock is borrowed from the cabin experiment. This checks the local boundary transfer without running a propagation solver.
+
+| Last Hz | Held out | Fit gap (mm) | 41 | Reversed | Discrete | Discrete vs 41 model | Fit peak |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1948.755 | 152 | 0 | 0.067791 | 0.441194 | 0.067797 | 0.000632 | 0.002216 |
+| 1948.755 | 152 | 20 | 0.067044 | 0.413933 | 0.066981 | 0.000530 | 0.002213 |
+| 1496.558 | 110 | 0 | 0.049030 | 0.447129 | 0.049066 | 0.000395 | 0.001849 |
+| 1496.558 | 110 | 20 | 0.053429 | 0.408813 | 0.053472 | 0.000504 | 0.002345 |
+
+The first four error columns report RMS complex reflection differences on held-out rows. **Discrete vs 41 model** isolates the extra error from representing the ordered layers with discrete branches. **Fit peak** is the maximum sampled difference between those two predictions on the fitter's refined frequency grid, with a budget of 0.02.
+
+Reversing the layers raises RMS error in all four cases. The discrete approximation contributes less than 0.00064 RMS, much smaller than the 0.049–0.068 disagreement between the layer model and the published target. These four rows reuse the same two specimens. A good numerical approximation cannot establish the mounting, independent repeatability or a range for vehicle materials. The [double-thickness automotive trim](MATERIAL_CHECKS.md#two-commercial-automotive-trims) gives a separate example where reusing fitted parameters even predicts the wrong sign for the absorption change.
+
 ## Predict both layer orders
 
 Assume a linear, symmetric reciprocal front layer with pressure reflection *r* and transmission *t*, referenced to the same air on both sides. Write *A* and *B* for its rigid and gap-backed reflections, *g* for the air gap's round trip, and *b* for the rigid-backed rear layer's reflection. Compute at each frequency separately.
