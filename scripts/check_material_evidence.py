@@ -2,7 +2,7 @@
 
 import argparse
 from dataclasses import replace
-from itertools import product
+from itertools import combinations, product
 from pathlib import Path
 
 import numpy as np
@@ -259,6 +259,43 @@ def seat_comparison() -> str:
         profile.check_source_bands(tag, grid, include_scattering=False)
         alpha = profile.surfaces[tag].model.absorption(grid)
         rows.append(f"| {tag} | " + " | ".join(f"{x:.4f}" for x in alpha) + " |")
+    return "\n".join(rows)
+
+
+def installed_seat_comparison() -> str:
+    """Test a uniform reflection against Aretz (2012), Fig. 9.6, without fitting."""
+    # Approximate Z/Z0 at grid lines. Front and rear cushions, then front and rear backs.
+    points = {
+        500: (1.80 - 1.35j, 1.78 - 1.77j, 1.87 - 2.82j, 1.75 - 2.36j),
+        1000: (1.49 - 0.46j, 1.20 - 0.31j, 1.14 - 0.69j, 1.28 - 0.87j),
+        2000: (1.40 + 1.03j, 1.37 + 1.04j, 0.83 + 0.54j, 1.60 + 0.89j),
+        4000: (2.42 + 1.61j, 1.75 + 0.79j, 2.04 + 1.21j, 1.29 + 0.61j),
+    }
+    example = load_material_profile(EXAMPLE)
+    backings = []
+    for profile in (example, seat_cutouts(example)):
+        profile.check_source_bands("seat_leather", list(points), include_scattering=False)
+        model = profile.surfaces["seat_leather"].model
+        backings.append(model.backing.surface_impedance(list(points)) / Air().z0)
+
+    rows = [
+        "| Hz | Uniform lower bound | With reading allowance | Example Δz | Cutout Δz |",
+        "| ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for k, (hz, values) in enumerate(points.items()):
+        z = np.asarray(values)
+        r = (z - 1) / (z + 1)
+        # Bound the change of R over a disk around each reading.
+        error = np.full(4, np.hypot(0.05, 0.10))
+        if hz == 4000:
+            error[:2] *= 2
+        distance = abs(1 + z)
+        radius = 2 * error / (distance * (distance - error))
+        pairs = list(combinations(range(4), 2))
+        spread = max(abs(r[i] - r[j]) for i, j in pairs)
+        robust = max(abs(r[i] - r[j]) - radius[i] - radius[j] for i, j in pairs)
+        required = " | ".join(f"{z[2] - bare[k]:.2f}" for bare in backings)
+        rows.append(f"| {hz} | {spread / 2:.3f} | {max(0, robust) / 2:.3f} | {required} |")
     return "\n".join(rows)
 
 
@@ -599,6 +636,7 @@ if __name__ == "__main__":
     print("\n" + polyester_comparison())
     print("\n" + roof_comparison())
     print("\n" + seat_comparison())
+    print("\n" + installed_seat_comparison())
     print("\n" + trim_comparison())
     print("\n" + stack_comparison())
     print("\n" + floor_barrier_comparison())

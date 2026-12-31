@@ -192,13 +192,15 @@ class MaterialProfile:
         for tag, spec in self.surfaces.items():
             if not isinstance(spec, MaterialSpec):
                 raise ValueError(f"{tag} requires a MaterialSpec")
-            if tag == "seat_leather" and not isinstance(spec.model, LimpMembrane):
+            if tag == "seat_leather" and not isinstance(
+                spec.model, (LimpMembrane, PermeableFacing)
+            ):
                 # A fit for the whole seat must not be a constant resistor in branch form.
                 if not isinstance(spec.model, PassiveImpedance) or not any(
                     mass or stiffness for mass, _, stiffness in spec.model.branches
                 ):
                     raise ValueError(
-                        "seat_leather requires a limp_membrane over a porous or fitted backing "
+                        "seat_leather requires a limp_membrane or permeable_facing over a backing "
                         "or a passive_impedance with mass or stiffness for the whole assembly"
                     )
             for key in spec.source_ids():
