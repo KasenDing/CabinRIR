@@ -3,6 +3,7 @@
 import json
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, BinaryIO
@@ -13,7 +14,7 @@ pytest.importorskip("numpy")
 pytest.importorskip("scipy")
 import numpy as np
 
-from cabinrir.geometry import load_cabin_spec, resolve_transducers
+from cabinrir.geometry import load_cabin_spec, pillar_microphones, resolve_transducers
 from cabinrir.materials import load_material_profile
 from cabinrir.solvers import _pffdtd_cpu as cpu
 from cabinrir.solvers._wave_signal import drive
@@ -313,9 +314,7 @@ def test_bad_handoff(tmp_path: Path) -> None:
 
 def test_windshield_trim_reduces_pillar_microphone_clearance() -> None:
     pytest.importorskip("cadquery")
-    from dataclasses import replace
 
-    from cabinrir.geometry import pillar_microphones
     from cabinrir.geometry.interior import build_cabin
 
     original = load_cabin_spec(ROOT / "configs/vehicles/pickup.json")
@@ -342,3 +341,38 @@ def test_windshield_trim_reduces_pillar_microphone_clearance() -> None:
         assert receiver.gap_m == pytest.approx(0.05372, abs=5e-6)
         assert receiver.supported_ppw(fcc=False) == (10, 12)
         assert receiver.supported_ppw(fcc=True) == ()
+
+
+def test_rear_pillar_cap_leaves_air_below_the_sill() -> None:
+    pytest.importorskip("cadquery")
+
+    from cabinrir.geometry.interior import build_cabin
+
+    original = load_cabin_spec(ROOT / "configs/vehicles/hatchback.json")
+    assert original.interior is not None
+    spec = replace(original, interior=replace(original.interior, rear_pillar_depth=0.09))
+    env = spec.envelope
+    source = [[1.26, 0, 0.74]]
+    # Both points are 25 mm from the rear wall and the side wall at sill height.
+    x = env.cabin_length - 0.025
+    y = env.cabin_width_shoulder / 2 - 0.025
+    z = env.sill_height
+    plain = build_cabin(original, c0=343.2)
+    trimmed = build_cabin(spec, c0=343.2)
+    for side in (-1, 1):
+        above = [x, side * y, z + 0.01]
+        cap = [x, side * y, z]
+        below = [x, side * y, z - 0.01]
+        wave_clearance(
+            plain, spec=original, source_positions=source, receiver_positions=[above, cap, below]
+        )
+        for point in (above, cap):
+            with pytest.raises(ValueError, match="receiver 0 must lie strictly inside"):
+                wave_clearance(
+                    trimmed, spec=spec, source_positions=source, receiver_positions=[point]
+                )
+        _, mic = wave_clearance(
+            trimmed, spec=spec, source_positions=source, receiver_positions=[below]
+        )
+        assert mic.gap_m == pytest.approx(0.01)
+        assert not mic.supported_ppw(fcc=False)
