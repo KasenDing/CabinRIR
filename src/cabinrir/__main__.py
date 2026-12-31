@@ -142,6 +142,18 @@ def _simulate_array(spec: CabinSpec, args: argparse.Namespace) -> None:
         print("Minimum overlap ratio unavailable")
 
 
+def _render_mics(args: argparse.Namespace) -> None:
+    try:
+        from .rendering._wav import render_wav
+    except ImportError as exc:
+        raise ValueError(f'{exc}. Install with python -m pip install -e ".[rendering]"') from exc
+    count, frames, rate, peak = render_wav(args.path, args.sources, args.output)
+    label = "microphone" if count == 1 else "microphones"
+    print(
+        f"Rendered {count} {label} | {frames} samples at {rate} Hz | peak {peak:.6g} | {args.output}"
+    )
+
+
 def _sample_materials(args: argparse.Namespace) -> None:
     """Validate the full candidate set before writing a single replayable draw."""
     import json
@@ -348,9 +360,19 @@ def main() -> None:
         metavar=("LOW", "HIGH"),
         help="Frequency limits in Hz including filter transitions (default 200 7000)",
     )
+    render = commands.add_parser(
+        "render-mics",
+        help="Render synchronized WAV sources through an HDF5 array (rendering extra)",
+    )
+    render.add_argument("path", type=Path, help="HDF5 RIR tensor")
+    render.add_argument("sources", type=Path, help="One WAV channel per source at the tensor rate")
+    render.add_argument("--output", type=Path, required=True, help="New float32 microphone WAV")
     args = parser.parse_args()
 
     try:
+        if args.command == "render-mics":
+            _render_mics(args)
+            return
         if args.command == "sample-materials":
             _sample_materials(args)
             return

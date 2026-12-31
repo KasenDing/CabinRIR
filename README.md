@@ -162,7 +162,13 @@ print(mics.shape)  # (2, 17919), including the complete response tail
 
 Supply one synchronized track per source. The [renderer](docs/specs/rendering.md) sums all paths to each microphone and preserves relative gains and arrival times. For echo cancellation experiments, [apply playback distortion](docs/specs/playback.md) before convolution. To simulate driving conditions, [mix a synchronized noise recording](docs/specs/noise.md) at a specified SNR after rendering.
 
-To render [the configured array](#simulate-the-configured-array) instead, load `array.h5` and set the input shape to `(4, 16000)`. The two outputs each contain 17,279 samples.
+For [the configured array](#simulate-the-configured-array), use `array.h5` with four source tracks. You can also supply [a four-channel WAV](docs/specs/rendering.md#render-a-microphone-wav) at 16 kHz.
+
+```bash
+python -m cabinrir render-mics array.h5 sources.wav --output mics.wav
+```
+
+One second of input gives 17,279 frames of two-channel float32 audio. Check the reported peak before playback. Levels can exceed 1.
 
 To see which surfaces still reflect sound to a microphone when the driver blocks the direct path, run the [early reflection example](docs/specs/early_reflections.md). It applies microphone and source gains separately on each path, including [SOFA transfer functions](docs/specs/rendering.md#use-sofa-directivity-on-a-visible-path) at sampled bearings. The [directional HDF5 example](docs/specs/rendering.md#render-an-array-through-directional-hdf5) generates synthetic patterns for two sources and three microphones and checks the resulting early sound, including a microphone with a rear null.
 
