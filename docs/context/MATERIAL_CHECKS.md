@@ -405,6 +405,36 @@ The plots report mean absorption and its standard deviation. Tijs cautions that 
 | Spatial variation | Record distinct coordinates on the same installation and any local changes in support or backing. |
 | Across vehicles | Use separate vehicle IDs, matching trim and corresponding marked sites. Retain repeats within each vehicle for the [sampling check](../specs/material_impedance_spec.md#what-stays-together). |
 
+### How do source and probe heights affect reflection?
+
+**Moving the probe can change the apparent reflection even with perfectly calibrated channels.** Record both heights and the reduction method with each acquisition. [Pyzik (2016), §4.1.1](https://odr.chalmers.se/bitstreams/8d135d43-e0ed-412c-87b5-8d18b4b4c4ce/download#page=37) used a mirror source for the [in-car comparison](#passenger-car-floor-and-roof-measurements). [Tijs (2013), §6.2, Figs. 6-1 and 6-2](https://ris.utwente.nl/ws/portalfiles/portal/6033048/thesis_E_Tijs.pdf#page=89) tested three laboratory specimens with source and probe 0.300 and 0.005 m from the surface. The mirror estimate could give negative absorption. Neither study supplies the synthetic readings below.
+
+From the repository root with the `materials` extra, place an ideal point source and a pressure/velocity probe on the same normal. Give their distances from the face in metres, **source first**. The source must be farther from the face than the probe. At 0.300 and 0.010 m the direct path is 0.290 m.
+
+```sh
+for tag in headliner carpet; do
+    python scripts/check_surface_probe.py configs/materials/illustrative_cabin.json "$tag" \
+        --heights-m 0.300 0.010 --frequencies 500 1000 2000 4000
+done
+```
+
+The [forward calculation](../specs/material_impedance_spec.md#check-a-nearby-source-before-fitting) uses one infinite locally reacting surface. It reports the complex normal reflection *R* of the profile, two apparent reflections and each absolute complex difference from *R*. The plane estimate uses the same phase shift as `--front-air-m`. The image estimate assumes one spherical reflection. Air defaults to 1.204 kg/m³ and 343 m/s. Use `--air RHO0 C0` to change both. The script respects model and backing frequency limits and omits scattering.
+
+Repeat the command with each pair of heights. At **1 kHz**, changing the source with the probe fixed gives the first three rows. The last three change the probe with the source fixed.
+
+| Source (m) | Probe (m) | Roof plane error | Roof image error | Carpet plane error | Carpet image error |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.150 | 0.010 | 0.216 | 0.183 | 0.146 | 0.250 |
+| 0.300 | 0.010 | 0.105 | 0.095 | 0.067 | 0.127 |
+| 0.600 | 0.010 | 0.052 | 0.048 | 0.032 | 0.064 |
+| 0.300 | 0.000 | 0.000 | 0.101 | 0.000 | 0.134 |
+| 0.300 | 0.005 | 0.056 | 0.098 | 0.036 | 0.130 |
+| 0.300 | 0.020 | 0.184 | 0.091 | 0.113 | 0.123 |
+
+At the face, *p/u* recovers the specified local impedance. At 0.010 m with the source at 0.300 m, the image estimate improves the roof result at 1 kHz and worsens the carpet result. At 500 Hz its magnitude on the carpet reaches 1.054. Keep the apparent negative absorption visible and check the setup before fitting.
+
+**Can the image estimate explain the octave readings?** For the same 0.300 and 0.010 m heights, compute 1 − |*R*|² from each image estimate. At 1 kHz this gives 0.278 for the carpet, close to the plotted 0.27, and −0.018 for the roof, far from 0.38. Replace the four frequencies above with `$(python -c 'import numpy as np; print(*np.geomspace(1000/np.sqrt(2), 1000*np.sqrt(2), 257))')` to check the [same octave grid](#check-the-octave-bands). The carpet spans 0.049 to 0.561 and the roof −0.096 to 0.100. The assumed geometry and sampling cannot establish the vehicle's band average or correct its curves. Check the actual distances, finite trim, other reflectors, source directivity and probe response.
+
 ### Can the angle of incidence explain the in-car absorption?
 
 **At 500 and 630 Hz, varying the angle alone leaves the illustrative roof and leather seat below the in-car readings on the sampled grid.** The window readings fall within the range of the illustrative glass model. These checks concern local reaction before scattering.

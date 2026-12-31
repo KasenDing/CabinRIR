@@ -935,6 +935,43 @@ The second file differs by 2 Pa·s/m, giving a peak reflection error of 2/818 �
 
 Changing the common drive can alter both channels without changing their ratio. The [repeat check](#check-a-second-measurement-before-export) compares that ratio before any front air correction.
 
+##### Check a nearby source before fitting
+
+A point source on the surface normal still illuminates the plane at many angles. [Try two probe heights on the same material](../context/MATERIAL_CHECKS.md#how-do-source-and-probe-heights-affect-reflection) before treating a change in *p/u* as a change in the trim. The [offline script](../../scripts/check_surface_probe.py) predicts both channels from a known profile. It leaves the CSV reader and fits unchanged.
+
+<details>
+<summary>How the forward calculation and the two reflection estimates differ</summary>
+
+Use a monopole at height *H* and a probe at *h* on the same normal above an infinite locally reacting plane. Measure both distances from the face into the air, including for a roof. Let *k* = 2π*f*/*c*₀, *y* = *Z*₀/*Z* and *q* = *Z*₀*u*, with velocity positive toward the face. For exp(+*jωt*), *q* = (∂*p*/∂*h*)/(*jk*). Take unit source strength and define
+
+```text
+s = H − h                  L = H + h
+G(d) = exp(−jkd)/(4πd)     a(d) = 1 + 1/(jkd)
+(p, q) = G(s) (1, a(s)) + (pᵣ, qᵣ)
+```
+
+In the angular spectrum let *w* be the outward vertical wavenumber divided by *k* for a reflected mode. The condition *q* = *yp* at the face gives *R(w)* = (*w* − *y*)/(*w* + *y*). On axis the reflected field integrates the evanescent (−*j*∞ to 0) and propagating (0 to 1) parts of the monopole spectrum.
+
+```text
+(pᵣ, qᵣ) = −jk/(4π) ∫[−j∞,0,1] exp(−jkLw) (1, −w) R(w) dw
+         = G(L) ∫[0,∞] exp(−t) (1, −w) R(w) dt,   w = 1 − jt/(kL)
+```
+
+The pole at −*y* lies to the left of the contour for positive conductance. The exponential decays below the real axis, so we can move the vertical leg to end at 1. The rigid limit has *R(w)* = 1. Integrate to *t* = 64, subdividing near the pole and where the exponential decays rapidly. Reject either estimate if 16 and 32 Gauss–Legendre nodes per panel disagree by more than 10⁻¹⁰ in absolute value.
+
+Compare two interpretations of the **same total field** with the normal plane-wave target *R*(1).
+
+```text
+Plane    exp(2jkh) (p − q)/(p + q)
+Image    G(s)/G(L) · (a(s)p − q)/(a(L)p + q)
+```
+
+The first removes a plane-wave air path. The second solves for the ratio of a single image strength to the source strength, allowing spherical spreading and near-field velocity on both paths. See [Tijs (2013), Eqs. 2-19 to 2-22](https://ris.utwente.nl/ws/portalfiles/portal/6033048/thesis_E_Tijs.pdf#page=40). The image is exact for a rigid plane. Even a normal match (*y* = 1) reflects other modes at finite range. See also the [time-domain resistive reference](wave_grid.md#finite-distance-reference).
+
+The [tests](../../tests/test_surface_probe.py) integrate the original two legs separately, pass the synthesized channels through the paired CSV reader and solve the two-source system independently.
+
+</details>
+
 ##### Read a two-microphone tube transfer
 
 Use `--tube-transfer-m S D --air RHO0 C0` for headerless `Hz, Re H, Im H` rows. Supply the **calibrated complex pressure ratio H = p_near / p_far** with exp(+*jωt*). Measure both distances along the tube toward the source, in metres. The near microphone is *D* from the specimen face and the far microphone is *D + S* from it. A valid |*H*| can exceed one.
