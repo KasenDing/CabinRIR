@@ -16,15 +16,36 @@ from ..solvers.crossover import combine_bands, crossover_filters
 from ..solvers.early_frequencies import DESIGN_BAND_HZ, passband_hz
 from ..solvers.pffdtd_adapter import _use_reciprocity, required_clearance_m, simulate_wave_band
 from ..solvers.rir_tensor import RIRTensor
-from ..solvers.wave_gradient import Endpoint, simulate_wave_gradient
+from ..solvers.wave_gradient import Endpoint, simulate_wave_gradient, simulate_wave_gradient_pair
 from .devices import device_axis
-from .early import _check_settings
+from .early import FirstOrderDirectivity, _check_settings
 from .early_band import _PathError, directional_impulses
 from .early_tensor import _first_order_patterns
-from .wave_patterns import _first_order_samples
+from .wave_patterns import _first_order_pair_samples, _first_order_samples
 
 _CROSSOVER_HZ = 1500
 _OVERLAP_HZ = (1200, 1800)
+
+
+def _weights(patterns: Sequence[FirstOrderDirectivity | None]) -> NDArray[np.float64] | None:
+    """Only expand a side whose response depends on its orientation."""
+    if all(p is None or p.alpha == 1 for p in patterns):
+        return None
+    return np.array([1.0 if p is None else p.alpha for p in patterns])
+
+
+def _axes(devices: Sequence[DeviceSpec]) -> NDArray[np.float64]:
+    return np.stack([device_axis(device) for device in devices])
+
+
+def _gradient_metadata(
+    endpoint: Endpoint | Literal["both"], step_m: float
+) -> dict[str, str | float]:
+    return {
+        "gradient_endpoint": endpoint,
+        "gradient_step_m": step_m,
+        "integration": "adams_moulton_6",
+    }
 
 
 def _require_overlap(band: tuple[int, int], name: str) -> None:
@@ -103,9 +124,9 @@ def hybrid_rir_tensor(
     """Combine a CPU wave solve and specular sound at 1500 Hz.
 
     Experimental and uncalibrated. By default all points are omnidirectional.
-    On a Cartesian grid supply one first-order alpha per source or per receiver
+    On a Cartesian grid supply first-order alphas for sources, receivers or both
     (0 dipole, 0.5 cardioid, 1 or None omni). Each device faces local +X.
-    Auto excites the smaller group after expanding the directional side to
+    Auto excites the smaller group after expanding each directional side to
     seven probes per device (sources on ties). Both directions return physical
     [source, receiver, sample] order. The 96 ms record includes 23 ms latency.
     max_order (0 for direct only through 3) and design_band_hz apply only
@@ -139,19 +160,13 @@ def hybrid_rir_tensor(
     required_clearance_m(ppw, fcc=fcc)  # Validate grid settings before building the cabin.
     src_patterns = _first_order_patterns(source_alpha, len(src), "source")
     mic_patterns = _first_order_patterns(receiver_alpha, len(mic), "receiver")
-    endpoint: Endpoint | None = None
-    if any(p is not None and p.alpha < 1 for p in src_patterns):
-        endpoint = "source"
-    if any(p is not None and p.alpha < 1 for p in mic_patterns):
-        if endpoint:
-            raise ValueError("hybrid directivity supports only one directional side")
-        endpoint = "receiver"
-    if endpoint and fcc:
+    src_weights, mic_weights = _weights(src_patterns), _weights(mic_patterns)
+    if fcc and (src_weights is not None or mic_weights is not None):
         raise ValueError("hybrid directivity requires a Cartesian grid")
     reciprocal = _use_reciprocity(
         direction,
-        len(src) * (7 if endpoint == "source" else 1),
-        len(mic) * (7 if endpoint == "receiver" else 1),
+        len(src) * (7 if src_weights is not None else 1),
+        len(mic) * (7 if mic_weights is not None else 1),
     )
     _require_overlap(passband_hz(design_band_hz), "design_band_hz")
     shell = build_cabin(spec, seed=seed, c0=air.c0, seats=seats, occupants=occupants)
@@ -192,24 +207,28 @@ def hybrid_rir_tensor(
         ppw=ppw,
         all_angles=all_angles,
     )
-    directivity = {}
-    if endpoint is None:
+    if src_weights is not None and mic_weights is not None:
+        pair = simulate_wave_gradient_pair(shell, **settings)
+        wave = pair.pressure
+        low = _first_order_pair_samples(
+            pair, _axes(sources), _axes(receivers), src_weights, mic_weights, sample_rate_hz
+        )
+        directivity = _gradient_metadata("both", pair.step_m)
+    elif src_weights is None and mic_weights is None:
         wave = simulate_wave_band(shell, fcc=fcc, **settings)
         low = wave.at_rate(sample_rate_hz)
+        directivity = {}
     else:
+        endpoint: Endpoint
+        if src_weights is not None:
+            devices, weights, endpoint = sources, src_weights, "source"
+        else:
+            assert mic_weights is not None
+            devices, weights, endpoint = receivers, mic_weights, "receiver"
         field = simulate_wave_gradient(shell, endpoint=endpoint, **settings)
         wave = field.pressure
-        devices, patterns = (
-            (sources, src_patterns) if endpoint == "source" else (receivers, mic_patterns)
-        )
-        axes = np.stack([device_axis(device) for device in devices])
-        weights = np.array([1.0 if p is None else p.alpha for p in patterns])
-        low = _first_order_samples(field, axes, weights, sample_rate_hz)
-        directivity = {
-            "gradient_endpoint": endpoint,
-            "gradient_step_m": field.step_m,
-            "integration": "adams_moulton_6",
-        }
+        low = _first_order_samples(field, _axes(devices), weights, sample_rate_hz)
+        directivity = _gradient_metadata(endpoint, field.step_m)
     if wave.direction != ("reciprocal" if reciprocal else "forward"):
         raise ValueError("wave and early excitation directions disagree")
     # The wave adapter has already put its receivers back in physical order.
@@ -248,7 +267,7 @@ def hybrid_rir_tensor(
         "receiver_positions": mic,
         "source_orientations_deg": [list(s.orientation_deg) for s in sources],
         "receiver_orientations_deg": [list(r.orientation_deg) for r in receivers],
-        "directivity": "first_order_local_+X" if endpoint else "omnidirectional",
+        "directivity": "first_order_local_+X" if directivity else "omnidirectional",
         "max_order": max_order,
         "path_counts": counts.tolist(),
         "time_origin": "digital_drive_start",
@@ -284,6 +303,8 @@ def hybrid_rir_tensor(
         "overlap_hz": list(_OVERLAP_HZ),
         "overlap": _overlap(low, high, sample_rate_hz),
     }
-    if endpoint:
-        metadata[f"{endpoint}_alpha"] = weights.tolist()
+    if src_weights is not None:
+        metadata["source_alpha"] = src_weights.tolist()
+    if mic_weights is not None:
+        metadata["receiver_alpha"] = mic_weights.tolist()
     return RIRTensor(samples.astype(np.float32), sample_rate_hz, metadata)

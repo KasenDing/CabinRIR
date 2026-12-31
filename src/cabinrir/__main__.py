@@ -763,7 +763,7 @@ def main() -> None:
         "simulate-hybrid",
         help="Write experimental hybrid responses with an external CPU trial",
         description="Combine wave and specular pressure at 1500 Hz. "
-        "All points are omnidirectional by default. Only one side may use alpha below 1. "
+        "Set first-order directivity on either or both sides (omnidirectional by default). "
         "The early passband must cover 1200–1800 Hz. Wave materials must cover 200–2000 Hz. "
         "Seats are installed. Requires geometry and rendering extras and a trusted CPU trial.",
     )
@@ -841,7 +841,7 @@ def main() -> None:
         choices=("auto", "forward", "reciprocal"),
         default="auto",
         help="Excitation order (default auto uses the smaller group after counting "
-        "seven probes per directional device)",
+        "seven probes per device on each side with directivity)",
     )
     early.add_argument(
         "--show-surfaces",

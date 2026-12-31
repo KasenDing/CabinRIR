@@ -137,7 +137,7 @@ The Cartesian grid accepts `--ppw 8`, `10` (default) or `12`. The hatchback door
 
 To simulate two ideal cardioid microphones in the occupied hatchback, add `--receiver-alpha 0.5` to the [48 kHz example](#run-from-the-command-line) and choose a new output filename. Each microphone faces its own local +X axis. The four speakers now drive the grid because the two microphones need 14 probes in total. The default omnidirectional run needs two drives. Keep the same physical channel order when comparing the files.
 
-- Use `--source-alpha` for the speakers or `--receiver-alpha` for all microphones, including added device microphones. A weight of 0 gives a dipole, 0.5 a cardioid and 1 an omnidirectional response. Only one side may have weights below 1. Use the [Python renderer](#use-the-python-renderer) for individual weights, for example `receiver_alpha=[0.5, None]` on this hatchback.
+- Use `--source-alpha` for the speakers and `--receiver-alpha` for all microphones, including added device microphones. A weight of 0 gives a dipole, 0.5 a cardioid and 1 an omnidirectional response. You can [combine the two options](#rotate-both-ends-of-a-hybrid-path). Use the [Python renderer](#use-the-python-renderer) for individual weights, for example `receiver_alpha=[0.5, None]` on this hatchback.
 - Every device on the selected side needs a center and six [Cartesian probes](pffdtd_scene.md#record-a-pressure-gradient), including any omnidirectional channels on that side. At expanded index `j`, the physical index is `j // 7` and `j % 7` selects center, +X, −X, +Y, −Y, +Z or −Z. Recompute the offsets at each resolution. For directional **door speakers** use `--ppw 12`. Their [outer probes](pffdtd_scene.md#check-the-configured-gradient-probes) fail the wall check at 10 PPW.
 - The high branch evaluates the [plane-wave gain](early_reflections.md#rotate-ideal-early-patterns) separately on each path. A null can silence a visible ray without changing the path count. The wave branch retains the [near-field term](rendering.md#check-the-near-field-and-a-rigid-reflection). Expect differences near the device and around nulls. Inspect the overlap even if reciprocity passes.
 
@@ -163,7 +163,103 @@ Changing the pattern weakened cancellation at the worst pair. The full-record le
 To isolate excitation order, run the [external test](../../tests/test_pffdtd_external.py) with `CABINRIR_PFFDTD_TRIAL` set as above. It compares two source drives with seven drives around one cardioid microphone facing −X, using interior points at 8 PPW and 16 kHz. The relative ℓ₂ error must stay below 1% on each full record, without fitting gain or delay.
 
 ```sh
-python -m pytest -qs tests/test_pffdtd_external.py::test_hybrid_cardioid_reciprocity
+python -m pytest -qs 'tests/test_pffdtd_external.py::test_hybrid_cardioid_reciprocity[receiver]'
+```
+
+### Rotate both ends of a hybrid path
+
+For cardioids at both ends, add `--source-alpha 0.5 --receiver-alpha 0.5 --ppw 12` to the [hatchback command](#run-from-the-command-line) and choose a new output file. The four speakers need 28 probes and the two microphones need 14. Auto therefore runs 14 reciprocal drives. Each drive records all 28 speaker probes. The [file](rir_tensor.md#experimental-hybrid-responses) keeps four rows, two columns and the same 23 ms latency. If one side is entirely omnidirectional the solver skips its extra probes. Directivity requires the Cartesian grid.
+
+Each early path gets both signed gains. In the wave branch, let *J* be the [integration rule above](#rotate-a-hybrid-source-or-microphone), *a* and *b* the source and microphone weights, and Dₛ and Dᵣ derivatives along their respective local +X axes. Apply both patterns to the same pressure *P* before resampling.
+
+```text
+a b P + (1 − a) b J(DₛP) + a (1 − b) J(DᵣP) + (1 − a) (1 − b) J(J(DₛDᵣP))
+```
+
+For [two transverse dipoles](rendering.md#why-two-gradients-are-insufficient) the last term alone can carry the signal. The [pulse test](../../tests/test_wave_patterns.py) compares two integrations with 1/(i*k*)² at every integer Hz from 400 through 1800. At 16 and 48 kHz the maximum relative complex error stays below 0.00015 on all three Cartesian grids. The standard drive has zero mean and a small first moment. Its twice-integrated tail stays below four millionths of the peak. This bound applies to a complete drive pulse. A truncated cabin decay can leave a larger residual.
+
+**How much does the mixed term change playback?** Use the [three interior sources and one microphone](pffdtd_scene.md#record-gradients-at-both-endpoints) at 8 PPW. Point the source cardioids along +X and the microphone cardioid along −X. For these axes the projected mixed derivative is the negative XX component. Keep the early branch fixed and remove only the mixed derivative from the wave branch.
+
+At 16 and 48 kHz the relative ℓ₂ changes in source order are **23.91%, 23.39%, 23.12%** for the 80 ms wave branch and **9.95%, 9.93%, 9.91%** for the 96 ms hybrid.
+
+At 16 kHz, reverse both devices so they point away from each other. The changes in the hybrid rise to **97.29%, 104.99%, 121.15%**. Reversing both axes leaves the mixed term unchanged. The full response is now much weaker, so omitting that same term can change the waveform by more than its own norm. These results describe one simulated placement with ideal patterns.
+
+<details>
+<summary>Reproduce the comparison from the recorded pair</summary>
+
+Use `pair`, `shell` and `spec` from the [paired capture](pffdtd_scene.md#record-gradients-at-both-endpoints). Set `s, m = -1, 1` to reverse both axes. No additional wave solve is needed.
+
+```python
+from dataclasses import replace
+
+import numpy as np
+from scipy.signal import lfilter
+
+from cabinrir.geometry import DeviceSpec
+from cabinrir.materials import Air, load_material_profile
+from cabinrir.rendering import FirstOrderDirectivity, directional_impulses
+from cabinrir.solvers.crossover import combine_bands
+
+rate = 16000
+s, m = 1, -1  # Source and microphone axes along +X or −X
+dt = pair.pressure.native_time_step_s
+taps = np.array([475, 1427, -798, 482, -173, 27]) * (343.2 * dt / 1440)
+
+
+def integrate(g):
+    return lfilter(taps, [1, -1], g, axis=-1)
+
+
+def at_rate(x):
+    return replace(pair.pressure, native_samples=x).at_rate(rate)
+
+
+first = s * pair.native_source_gradient[:, :, 0] + m * pair.native_receiver_gradient[:, :, 0]
+base = (pair.pressure.native_samples + integrate(first)) / 4
+mixed = s * m * integrate(integrate(pair.native_mixed_gradient[:, :, 0, 0])) / 4
+positions = [(0.81, -0.05, 0.77), (0.855, 0.05, 0.80), (0.95, -0.03, 0.81)]
+cardioid = FirstOrderDirectivity(0.5)
+
+
+def device(position, sign):
+    return DeviceSpec(position_m=position, orientation_deg=(0, 0, 0 if sign > 0 else 180))
+
+
+early = directional_impulses(
+    shell,
+    spec=spec,
+    profile=load_material_profile("configs/materials/illustrative_cabin.json"),
+    sources=[device(p, s) for p in positions],
+    receivers=[device((1.24, 0.045, 0.86), m)],
+    source_patterns=[cardioid] * 3,
+    receiver_patterns=[cardioid],
+    air=Air(c0=343.2),
+    max_order=2,
+    sample_rate_hz=rate,
+)
+
+
+def hybrid(low):
+    return combine_bands(
+        low, early.samples, sample_rate_hz=rate, crossover_hz=1500, wave_delay_samples=0
+    )[0]
+
+
+def norm(x):
+    return np.linalg.norm(x[:, 0], axis=-1)
+
+
+full, reduced = at_rate(base + mixed), at_rate(base)
+print(norm(full - reduced) / norm(full))
+print(norm(hybrid(full) - hybrid(reduced)) / norm(hybrid(full)))
+```
+
+</details>
+
+For an independent end-to-end check, the [CPU trial](../../tests/test_pffdtd_external.py) uses the first pair at 16 kHz with `s, m = 1, -1`. With seven probes on either side, auto drives the source probes. The reverse run drives the microphone probes. The relative ℓ₂ difference over all 1536 samples was 7.42 × 10⁻¹² without alignment or gain fitting.
+
+```sh
+python -m pytest -qs 'tests/test_pffdtd_external.py::test_hybrid_cardioid_reciprocity[both]'
 ```
 
 ### Check wave boundaries at oblique incidence

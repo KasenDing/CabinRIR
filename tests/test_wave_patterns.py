@@ -11,8 +11,12 @@ import numpy as np
 
 from cabinrir.geometry import DeviceSpec
 from cabinrir.rendering import device_axis, first_order_wave, first_order_wave_pair
-from cabinrir.rendering.wave_patterns import _first_order, _first_order_samples
-from cabinrir.solvers._wave_signal import drive
+from cabinrir.rendering.wave_patterns import (
+    _first_order,
+    _first_order_pair_samples,
+    _first_order_samples,
+)
+from cabinrir.solvers._wave_signal import drive, resample
 from cabinrir.solvers.pffdtd_adapter import WaveBandResponse
 from cabinrir.solvers.wave_gradient import WaveGradientPair, WaveGradientResponse
 
@@ -133,6 +137,61 @@ def pair(field: WaveGradientResponse) -> WaveGradientPair:
     receiver = p[:, :, None, :] * np.array([-1.0, 0.0, 2.0])[:, None]
     mixed = p[:, :, None, None, :] * np.arange(1, 10).reshape(3, 3, 1)
     return WaveGradientPair(field.pressure, field.native_gradient, receiver, mixed, field.step_m)
+
+
+@pytest.mark.parametrize("rate", [16000, 48000])
+@pytest.mark.parametrize(("ppw", "rtol"), [(8, 1.5e-4), (10, 4.5e-5), (12, 2e-5)])
+def test_transverse_dipole_samples(rate: int, ppw: int, rtol: float) -> None:
+    field = _pulse_field(ppw)
+    dt = field.pressure.native_time_step_s
+    pulse = field.pressure.native_samples[0, 0]
+    # Three controls for the mixed term with parallel +X dipoles.
+    mixed = np.zeros((2, 3, 3, 3, pulse.size))
+    mixed[0, 0, 0, 0] = pulse
+    mixed[0, 1, 0, 0, round(0.078 / dt)] = 1  # Late impulse must not wrap around.
+    # A spherical pulse travels along +Z. Its mixed XX derivative is -(dP/dr)/r.
+    r, sigma, c = 0.09, 2e-4, 343.2
+    u = (dt * np.arange(pulse.size) - 0.015 - r / c) / sigma
+    g = np.exp(-0.5 * u**2) / (4 * np.pi * r)
+    field.pressure.native_samples[0, 2] = (u**2 - 1) * g
+    mixed[0, 2, 0, 0] = ((u**2 - 1) / r**2 + (3 * u - u**3) / (c * sigma * r)) * g
+    gradient = np.zeros_like(field.native_gradient)
+    gradient[0, 2, 2] = r * mixed[0, 2, 0, 0]
+    pair = WaveGradientPair(field.pressure, gradient, -gradient, mixed, field.step_m)
+    axes = np.tile([1, 0, 0], (3, 1))
+    samples = _first_order_pair_samples(pair, axes[:2], axes, np.zeros(2), np.zeros(3), rate)
+    q = c * sigma / r
+    expected = resample((q**2 - q * u) * g, dt, rate)
+    assert np.linalg.norm(samples[0, 2] - expected) < 3.5e-5 * np.linalg.norm(expected)
+    assert not samples[0, 1, : round(0.076 * rate)].any()
+    assert samples[0, 1, -1] > 0
+
+    pressure = np.fft.rfft(resample(pulse, dt, rate), n=rate)
+    actual = np.fft.rfft(samples[0, 0], n=rate)
+    ik = 2j * np.pi * np.arange(400, 1801) / c
+    np.testing.assert_allclose(actual[400:1801], pressure[400:1801] / ik**2, rtol=rtol)
+    assert abs(actual[:201]).max() < 0.0035 * abs(actual[400:1801]).max()
+    # Zero sum prevents a ramp, but the first moment leaves a small constant tail.
+    moment = pulse @ (dt * np.arange(pulse.size) - 0.015)
+    tail = samples[0, 0, round(0.040 * rate) :]
+    np.testing.assert_allclose(tail, -(c**2) * moment / rate, atol=2e-14)
+    assert abs(tail).max() < 4e-6 * abs(samples[0, 0]).max()
+
+
+def test_paired_samples_with_per_device_weights(pair: WaveGradientPair) -> None:
+    source = np.array([[1, 0, 0], [0, -1, 0]])
+    receiver = np.diag([1, 1, -1])
+    a, b = np.array([0.5, 0.0]), np.array([0.25, 0.75, 1.0])
+    samples = _first_order_pair_samples(pair, source, receiver, a, b, 16000)
+    assert samples.shape == (2, 3, 1280)
+    pressure = np.fft.rfft(pair.pressure.at_rate(16000))[..., 32:145]
+    ik = 2j * np.pi * np.arange(400, 1801, 12.5) / 343.2
+    gs = np.array([2, 3])[:, None, None]
+    gr = np.array([-1, 0, -2])[:, None]
+    mixed = np.array([[1, 2, -3], [-4, -5, 6]])[..., None]
+    a, b = a[:, None, None], b[:, None]
+    gain = a * b + ((1 - a) * b * gs + a * (1 - b) * gr) / ik + (1 - a) * (1 - b) * mixed / ik**2
+    np.testing.assert_allclose(np.fft.rfft(samples)[..., 32:145], pressure * gain, rtol=4.5e-5)
 
 
 @pytest.mark.parametrize("rate", [16000, 48000])

@@ -22,6 +22,13 @@ class WavePatternResponse:
     latency_s: float
 
 
+def _integrate(values: NDArray[np.float64], dt: float) -> NDArray[np.float64]:
+    # 1/(ik) integrates from rest with a factor c. Six-point Adams–Moulton
+    # uses the current sample and five past samples, including zero prehistory.
+    taps = np.array([475, 1427, -798, 482, -173, 27]) * (C0 * dt / 1440)
+    return lfilter(taps, [1.0, -1.0], values, axis=-1)
+
+
 def _first_order_samples(
     field: WaveGradientResponse,
     axes: NDArray[np.float64],
@@ -33,13 +40,32 @@ def _first_order_samples(
     source = field.endpoint == "source"
     projection = "smct,sc->smt" if source else "smct,mc->smt"
     gradient = np.einsum(projection, field.native_gradient, axes)
-    # 1/(ik) integrates from rest with a factor c. Six-point Adams–Moulton
-    # uses the current sample and five past samples, including zero prehistory.
     dt = pressure.native_time_step_s
-    taps = np.array([475, 1427, -798, 482, -173, 27]) * (C0 * dt / 1440)
-    dipole = lfilter(taps, [1.0, -1.0], gradient, axis=-1)
+    dipole = _integrate(gradient, dt)
     weight = alpha[:, None, None] if source else alpha[None, :, None]
     samples = weight * pressure.native_samples + (1 - weight) * dipole
+    return wave.resample(samples, dt, sample_rate_hz)
+
+
+def _first_order_pair_samples(
+    field: WaveGradientPair,
+    source_axes: NDArray[np.float64],
+    receiver_axes: NDArray[np.float64],
+    source_alpha: NDArray[np.float64],
+    receiver_alpha: NDArray[np.float64],
+    sample_rate_hz: int,
+) -> NDArray[np.float64]:
+    """Combine both projected gradients and their mixed term in physical order."""
+    dt = field.pressure.native_time_step_s
+    a, b = source_alpha[:, None, None], receiver_alpha[None, :, None]
+    source = np.einsum("smct,sc->smt", field.native_source_gradient, source_axes)
+    receiver = np.einsum("smct,mc->smt", field.native_receiver_gradient, receiver_axes)
+    mixed = np.einsum("smijt,si,mj->smt", field.native_mixed_gradient, source_axes, receiver_axes)
+    # Each dipole contributes one 1/(ik). The mixed term shares its second
+    # integral with the first derivatives, before any cut or rate conversion.
+    first = (1 - a) * b * source + a * (1 - b) * receiver
+    second = (1 - a) * (1 - b) * _integrate(mixed, dt)
+    samples = a * b * field.pressure.native_samples + _integrate(first + second, dt)
     return wave.resample(samples, dt, sample_rate_hz)
 
 

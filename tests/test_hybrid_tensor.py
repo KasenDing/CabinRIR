@@ -87,7 +87,7 @@ def settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
         ({"receiver_alpha": [0.5, np.nan]}, "finite"),
         ({"receiver_alpha": [None, -0.1]}, "alpha"),
         ({"receiver_alpha": [0, None], "fcc": True}, "Cartesian"),
-        ({"receiver_alpha": [0.5, 1], "source_alpha": [None, 0, None]}, "one directional"),
+        ({"receiver_alpha": [0.5, 1], "source_alpha": [None, 0, None], "fcc": True}, "Cartesian"),
     ],
 )
 def test_invalid_patterns_before_build(
@@ -345,6 +345,72 @@ def test_directional_playback(
     if role == "source":
         np.testing.assert_array_equal(front.rirs[1], rear.rirs[1])
         np.testing.assert_array_equal(front.rirs[1], scalar.rirs[1])
+
+
+@pytest.mark.parametrize(
+    ("direction", "expected", "drives"), [("auto", "reciprocal", 14), ("forward", "forward", 21)]
+)
+def test_mixed_gradient_playback(
+    settings: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    direction: str,
+    expected: str,
+    drives: int,
+) -> None:
+    """Only the mixed Y/X derivative can reach the output, in either solve order."""
+    from cabinrir.solvers._wave_signal import drive
+    from cabinrir.solvers.wave_gradient import WaveGradientPair
+
+    sources = tuple(
+        replace(s, orientation_deg=(0, 0, yaw))
+        for s, yaw in zip(settings["sources"], (90, 90, -90))
+    )
+    receivers = tuple(replace(r, orientation_deg=(0, 0, 180)) for r in settings["receivers"])
+    settings.update(sources=sources, receivers=receivers, ppw=12, direction=direction)
+    dt = 0.999 / (24000 * np.sqrt(3))
+    pulse = drive(dt)
+    n = int(np.ceil(0.0815 / dt))
+    energy = np.arange(drives) / drives
+    pressure = pffdtd_adapter.WaveBandResponse(np.zeros((3, 2, n)), dt, expected, energy)
+    first = np.zeros((3, 2, 3, n))
+    mixed = np.zeros((3, 2, 3, 3, n))
+    mixed[:, :, 1, 0, : len(pulse)] = pulse
+    field = Mock(return_value=WaveGradientPair(pressure, first, first, mixed, 0.0143))
+    monkeypatch.setattr(hybrid, "simulate_wave_gradient_pair", field)
+    shape = (2, 3, 3) if expected == "reciprocal" else (3, 2, 3)
+    early = EarlyBandResponse(np.zeros((*shape, 1280)), np.zeros(shape, dtype=int), 16000)
+    paths = Mock(return_value=early)
+    monkeypatch.setattr(hybrid, "directional_impulses", paths)
+
+    result = hybrid_rir_tensor(**settings, source_alpha=[None, 0.25, 0], receiver_alpha=[0.5, None])
+    wave = field.call_args.kwargs
+    assert wave["direction"] == direction
+    np.testing.assert_array_equal(wave["source_positions"], [s.position_m for s in sources])
+    np.testing.assert_array_equal(wave["receiver_positions"], [r.position_m for r in receivers])
+    kwargs = paths.call_args.kwargs
+    assert kwargs["sources"] == (receivers if expected == "reciprocal" else sources)
+    src, mic = kwargs["source_patterns"], kwargs["receiver_patterns"]
+    if expected == "reciprocal":
+        src, mic = mic, src
+    assert src[1].alpha == 0.25 and mic[0].alpha == 0.5
+    path = tmp_path / "mixed.h5"
+    save_hdf5(path, result)
+    loaded = load_hdf5(path)
+    meta = loaded.metadata
+    assert meta["direction"] == expected and meta["latency_samples"] == 368
+    assert meta["source_alpha"] == [1, 0.25, 0] and meta["receiver_alpha"] == [0.5, 1]
+    assert meta["wave"]["gradient_endpoint"] == "both"
+    assert meta["wave"]["energy_fraction"] == energy.tolist()
+
+    # The two directional sources face +Y and -Y. The directional mic faces -X.
+    lo, _ = crossover_filters(sample_rate_hz=16000, crossover_hz=1500)
+    ik = 2j * np.pi * 1000 / 343.2
+    g = pulse @ np.exp(-2j * np.pi * 1000 * dt * np.arange(len(pulse)))
+    gains = np.array([[0, 0], [-0.375, 0], [0.5, 0]])
+    reference = gains * g * np.fft.rfft(lo, n=16000)[1000] / ik**2
+    actual = np.fft.rfft(loaded.rirs, n=16000)[..., 1000]
+    np.testing.assert_allclose(actual, reference, rtol=7e-5, atol=1e-12)
 
 
 def test_third_order_opens_an_occluded_channel(
