@@ -80,6 +80,42 @@ At order three the same pair has **13 paths**. The additional 11 include a 1.571
 
 For the [configured hatchback array](../../README.md#simulate-the-configured-array), add `--max-order 3` and use a new output path. At both 16 and 48 kHz the four door speakers and two microphones give 4 direct paths, 29 single, 69 double and 126 triple reflections with the driver present and seed 19. The [saved counts](rir_tensor.md#filtered-early-responses) include each order separately. The hybrid example still uses order two.
 
+### Which paths use a material?
+
+Run the [array example](../../README.md#simulate-the-configured-array) with `--show-surfaces` to count source–microphone pairs with at least one visible path via each material. For example, keep the driver and increase just the reflection order.
+
+```bash
+out=$(mktemp -d)
+for order in 1 2; do
+    python -m cabinrir simulate-early configs/vehicles/hatchback.json \
+        --materials configs/materials/illustrative_cabin.json --occupants --seed 19 \
+        --show-surfaces --max-order "$order" --output "$out/order-$order.h5"
+done
+```
+
+| Maximum order | Pairs with any path | Via carpet | Via headliner |
+| --- | ---: | ---: | ---: |
+| 1 | 8/8 | 0/8 | 2/8 |
+| 2 | 8/8 | 5/8 | 8/8 |
+
+In the first run, changing carpet properties cannot affect any sample. In the second, five pairs could respond to a change. Visibility alone guarantees no minimum signal. A material can absorb the incident sound, a microphone can have a null or paths can interfere. A zero count also occurs when the material is absent from the mesh.
+
+Use `surface_path_counts` on the returned `EarlyBandResponse` or in the [saved metadata](rir_tensor.md#filtered-early-responses). To list the relevant pairs with one-based numbering, run in the same shell.
+
+```sh
+python - "$out/order-2.h5" <<'PY'
+import sys
+import numpy as np
+from cabinrir.solvers.rir_tensor import load_hdf5
+
+counts = load_hdf5(sys.argv[1]).metadata["surface_path_counts"]["carpet"]
+print(np.argwhere(np.any(counts, axis=-1)) + 1)
+# S1 M2, S2 M1, S2 M2, S3 M2, S4 M1
+PY
+```
+
+With `--extended-reaction TAG`, the CLI reports the selected surfaces even without `--show-surfaces`. A zero count is a valid result.
+
 ### Compare local and extended reaction
 
 By default each surface uses its normal-incidence impedance at every angle. A continuous porous layer or air cavity can also support propagation parallel to the panel. Use [extended reaction](material_impedance_spec.md#plane-waves-in-continuous-porous-layers) on selected surfaces to test this assumption. The path geometry, direct sound, spreading, endpoint gains and scattering fractions stay fixed.

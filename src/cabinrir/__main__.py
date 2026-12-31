@@ -160,6 +160,11 @@ def _simulate_array(spec: CabinSpec, args: argparse.Namespace) -> None:
         low, high = meta["passband_hz"]
         print(f"Early only | {shape} | {low}–{high} Hz | {delay}")
         print(f"{paths} | No path {missing}/{len(pairs)} | {args.output}")
+        surfaces = meta["surface_path_counts"]
+        tags = sorted(surfaces) if args.show_surfaces else meta.get("extended_reaction_tags", ())
+        for tag in tags:
+            touched = sum(any(counts) for row in surfaces[tag] for counts in row)
+            print(f"Visible reflections on {tag} | {touched}/{len(pairs)} pairs")
         return
 
     print(
@@ -594,6 +599,11 @@ def main() -> None:
         choices=(0, 1, 2, 3),
         default=1,
         help="Reflection order (default 1)",
+    )
+    early.add_argument(
+        "--show-surfaces",
+        action="store_true",
+        help="Report how many pairs have a visible reflection on each material",
     )
     early.add_argument(
         "--extended-reaction",

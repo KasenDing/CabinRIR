@@ -74,6 +74,9 @@ def test_batch_by_order_matches_complex_paths_and_reciprocity(
     np.testing.assert_array_equal(result.samples, result.by_order.sum(axis=2))
     counts = np.array([[[0, 3, 5, 5], [1, 4, 6, 15], [0, 0, 2, 11]]])
     np.testing.assert_array_equal(result.path_counts, counts[..., : highest + 1])
+    assert result.surface_path_counts.keys() == PROFILE.surfaces.keys()
+    # One of the five paths touches both side windows.
+    assert result.surface_path_counts["glass_side_rear"][0, 0, 2] == 5
     if highest == 3:
         lower = early_impulses(shell, **dict(BATCH, sample_rate_hz=rate, max_order=2))
         np.testing.assert_array_equal(lower.by_order, result.by_order[:, :, :3])
@@ -92,6 +95,9 @@ def test_batch_by_order_matches_complex_paths_and_reciprocity(
         )
         for order in range(highest + 1):
             paths = [p for p in ref.paths if len(p.reflections) == order]
+            for tag, values in result.surface_path_counts.items():
+                expected = sum(any(hit.tag == tag for hit in p.reflections) for p in paths)
+                assert values[0, i, order] == expected
             if not paths:
                 assert not result.by_order[0, i, order].any()
                 continue
@@ -101,6 +107,9 @@ def test_batch_by_order_matches_complex_paths_and_reciprocity(
 
     reverse = early_impulses(shell, source_positions=MICS, receiver_positions=[SOURCE], **args)
     np.testing.assert_array_equal(reverse.path_counts.swapaxes(0, 1), result.path_counts)
+    for tag, values in result.surface_path_counts.items():
+        assert not values.flags.writeable
+        np.testing.assert_array_equal(reverse.surface_path_counts[tag].swapaxes(0, 1), values)
     np.testing.assert_allclose(reverse.by_order.swapaxes(0, 1), result.by_order, atol=1e-13, rtol=0)
 
 

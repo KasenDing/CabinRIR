@@ -121,6 +121,9 @@ def early_rir_tensor(
         "directivity": "applied_per_path_relative_to_local_+X",
         "max_order": max_order,
         "path_counts": response.path_counts.tolist(),
+        "surface_path_counts": {
+            tag: counts.tolist() for tag, counts in response.surface_path_counts.items()
+        },
         "time_origin": "digital_drive_start",
         "latency_samples": round(response.latency_s * sample_rate_hz),
         "passband_hz": list(response.passband_hz),

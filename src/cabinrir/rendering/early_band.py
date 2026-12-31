@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar
 
 import numpy as np
@@ -30,6 +31,7 @@ class EarlyBandResponse:
     sample_rate_hz: int
     latency_s: ClassVar[float] = signal.LATENCY_S
     design_band_hz: tuple[int, int] = signal.DESIGN_BAND_HZ
+    surface_path_counts: Mapping[str, NDArray[np.int64]] = field(default_factory=dict)
     direction: ClassVar[str] = "forward"
 
     @property
@@ -139,6 +141,7 @@ def directional_impulses(
         shell, spec, [s.position_m for s in sources], [r.position_m for r in receivers], air.c0
     )
     counts = np.zeros((len(sources), len(receivers), max_order + 1), dtype=np.int64)
+    by_surface = {tag: np.zeros_like(counts) for tag in sorted(profile.surfaces)}
     weights = np.zeros((*counts.shape, round(signal.OUTPUT_S * sample_rate_hz)))
 
     for i, source in enumerate(sources):
@@ -161,6 +164,18 @@ def directional_impulses(
                     path.transfer, path.delay_s, path.distance_m, sample_rate_hz, design_band_hz
                 )
                 counts[i, j, order] += 1
+                # Count visible paths, even at a directional null. A path may
+                # meet the same material several times, e.g. on opposite windows.
+                for tag in {hit.tag for hit in path.reflections}:
+                    by_surface[tag][i, j, order] += 1
 
     counts.flags.writeable = weights.flags.writeable = False
-    return EarlyBandResponse(weights, counts, sample_rate_hz, design_band_hz)
+    for values in by_surface.values():
+        values.flags.writeable = False
+    return EarlyBandResponse(
+        weights,
+        counts,
+        sample_rate_hz,
+        design_band_hz,
+        surface_path_counts=MappingProxyType(by_surface),
+    )
