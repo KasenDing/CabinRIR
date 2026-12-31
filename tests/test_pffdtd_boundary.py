@@ -19,6 +19,7 @@ from cabinrir.materials import (
     LimpMembrane,
     MikiModel,
     PassiveImpedance,
+    ResistiveFacing,
     ResistiveMaterial,
 )
 from cabinrir.solvers.pffdtd_boundary import fit_boundary
@@ -183,14 +184,16 @@ def test_refine_narrow_peak_between_log_samples() -> None:
 
 
 @pytest.mark.parametrize("all_angles", [False, True])
-def test_check_continuous_target_resonance_between_samples(all_angles: bool) -> None:
-    # Synthetic high-Q branch. At 1700 Hz two parallel Z0 resistors give R = -1/3.
+@pytest.mark.parametrize("covered", [False, True])
+def test_check_continuous_target_resonance_between_samples(all_angles: bool, covered: bool) -> None:
+    # At 1700 Hz two parallel Z0 resistors give R = -1/3. Adding Z0/4 gives R = -1/7.
     # A one-branch wave fit sees almost a matched resistor on the training grid.
     mass = 30_000
-    model = PassiveImpedance(
+    backing = PassiveImpedance(
         branches=((0, AIR.z0, 0), (mass, AIR.z0, mass * (2 * np.pi * 1700) ** 2)),
         frequency_range_hz=(200, 2000),
     )
+    model = ResistiveFacing(AIR.z0 / 4, backing) if covered else backing
     settings = dict(SETTINGS, max_branches=1, all_angles=all_angles)
     with pytest.raises(ValueError, match="complex reflection error"):
         fit_boundary(model, **settings)
@@ -199,8 +202,8 @@ def test_check_continuous_target_resonance_between_samples(all_angles: bool) -> 
     # same coefficients against the physical center, independent of the clock.
     fit = fit_boundary(model, **dict(settings, frequency_range_hz=(200, 1500)))
     wide = replace(fit, frequency_range_hz=(200, 2000), max_reflection_error=0.5)
-    error = abs(wide.reflection([1700])[0] + 1 / 3)
-    assert error > 0.3
+    error = abs(wide.reflection([1700])[0] + (1 / 7 if covered else 1 / 3))
+    assert error > (0.25 if covered else 0.3)
     assert wide.max_error == pytest.approx(error)
 
 
