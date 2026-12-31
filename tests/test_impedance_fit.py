@@ -97,6 +97,26 @@ def test_resonance_support_and_total_reflection_change() -> None:
         )
 
 
+@pytest.mark.parametrize("edge,far", [(8.0, 7.0), (8.5, 7.0), (9.5, 11.0), (10.0, 11.0)])
+def test_resonance_tail_uses_complex_change_at_the_edge(edge: float, far: float) -> None:
+    # The first branch's half-power band is [8, 10] rad/s. Only the near
+    # endpoint is inside. Compute the reflection change from parallel impedances.
+    rows = np.array([[1.0, 2.0, 80.0], [0.1, 1.0, 0.0]])
+    grid = np.sort([edge, far])
+    peak = 2 + 1j * (edge - 80 / edge)
+    other = 1 + 0.1j * edge
+    both = peak * other / (peak + other)
+    change = abs((both - 1) / (both + 1) - (other - 1) / (other + 1))
+    assert _unresolved_resonance(grid, rows, change - 1e-10) == pytest.approx(edge / (2 * np.pi))
+    assert _unresolved_resonance(grid, rows, change + 1e-10) is None
+
+
+def test_resonance_tails_with_no_overlap_or_enough_samples() -> None:
+    rows = np.array([[1.0, 2.0, 80.0]])
+    for grid in ([7, 7.99], [10.01, 11], [7, 8, 8.5], [9.5, 10, 11]):
+        assert _unresolved_resonance(np.array(grid), rows, 0.001) is None
+
+
 def test_one_sample_at_resonance_cannot_resolve_width() -> None:
     air = Air()
     omega = 2 * np.pi * np.array([200, 850, 1500, 2150, 2800])
@@ -116,12 +136,16 @@ def test_one_sample_at_resonance_cannot_resolve_width() -> None:
     assert difference[-1] > 0.5
 
 
-def test_retry_uses_only_training_grid(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("center,width,reported", [(200, 1, 200), (90, 160, 100)])
+def test_retry_uses_only_training_grid(
+    monkeypatch: pytest.MonkeyPatch, center: int, width: int, reported: int
+) -> None:
     f = np.arange(100.0, 1000.0, 100.0)
     z = AIR.z0 * (1 + 2j * np.pi * f * 0.0001)
     pair = np.array([[0.0002, 2.0, 0.0]] * 2)
-    # A held-out frequency exactly at the narrow peak cannot justify keeping it.
-    narrow = np.array([[1.0, 0.1, (2 * np.pi * f[1]) ** 2]])
+    # The held-out 200 Hz sample is either the peak or the only other sample
+    # on a tail reaching 200.4 Hz. Neither can justify keeping the branch.
+    narrow = 0.01 * np.array([[1.0, 2 * np.pi * width, (2 * np.pi * center) ** 2]])
     calls = []
 
     def solve(s: np.ndarray, y: np.ndarray, centers: np.ndarray, limit: int) -> np.ndarray:
@@ -137,7 +161,7 @@ def test_retry_uses_only_training_grid(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(ValueError, match="validation reflection error"):
         fit_impedance(f, z, air=AIR, max_reflection_error=0.01)
     assert calls == [3, 2]  # No further search on a validation failure.
-    with pytest.raises(ValueError, match="unresolved resonance at 200 Hz"):
+    with pytest.raises(ValueError, match=f"unresolved resonance at {reported} Hz"):
         fit_impedance(f, z, air=AIR, max_reflection_error=0.01, max_branches=1)
 
 
@@ -155,17 +179,25 @@ def test_sparse_occupant_sweep_avoids_spurious_peak() -> None:
     assert np.abs(error).max() < 0.01
 
 
-@pytest.mark.parametrize("f,budget", [(np.linspace(200, 7000, 19), 0.02), (F, 0.002)])
-def test_leather_seat_resonance_near_lower_edge(f: np.ndarray, budget: float) -> None:
-    seat = LimpMembrane(0.765, MikiModel(16_000, 0.08))
+@pytest.mark.parametrize(
+    "mass,depth,sparse_budget", [(0.765, 0.08, 0.02), (1.2, 0.06, 0.01), (1.2, 0.08, 0.01)]
+)
+@pytest.mark.parametrize("sparse", [True, False])
+def test_leather_seat_resonance_near_lower_edge(
+    sparse: bool, mass: float, depth: float, sparse_budget: float
+) -> None:
+    seat = LimpMembrane(mass, MikiModel(16_000, depth))
+    f = np.linspace(200, 7000, 19) if sparse else F
+    budget = sparse_budget if sparse else 0.002
     air = Air()
     try:
         fit = fit_impedance(f, seat.surface_impedance(f), air=air, max_reflection_error=budget)
     except ValueError as exc:
         # Sparse sweeps may require a repeat with more samples near the resonance.
-        assert f.size == 19 and "unresolved resonance at" in str(exc)
+        assert sparse and "unresolved resonance at" in str(exc)
         return
-    # The old 19-point fit passed both sampled checks but missed by 0.209 at 236 Hz.
+    # The 60 mm case used to pass both sampled checks but miss by 0.226 at
+    # 222 Hz. The influential branch was centered just below 200 Hz.
     dense = np.arange(200, 7001)
     z = seat.surface_impedance(dense)
     pred = fit.model.surface_impedance(dense)
