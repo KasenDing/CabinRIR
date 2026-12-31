@@ -199,6 +199,40 @@ def test_position_spans(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "All | 108 | 1.5500 | 2.1300 | 1.0000 | Y | -0.5300" in cli.position_spans(shifted, env)
 
 
+def test_headrest_spans(monkeypatch: pytest.MonkeyPatch) -> None:
+    root = Path(__file__).resolve().parents[1]
+    monkeypatch.syspath_prepend(str(root / "scripts"))
+    import measure_mcvampire as cli
+
+    spec = cli.load_cabin_spec(root / "configs/vehicles/mpv_3row.json")
+    with _archive() as archive:
+        records = [r for r in iter_responses(archive) if r.mouth_angle_deg in (None, 0)]
+    # Outer centers differ by (0.18, 0.24, 0.40) m, giving a 0.50 m distance.
+    # Use distinct directions to expose accidental use of the acoustic points.
+    m13 = records[0].microphones_m[12]
+    records[6] = replace(records[6], center_m=m13 + [0, -0.33, 0])
+    records[7] = replace(records[7], center_m=m13 + [0, 0.33, 0])
+    records[8] = replace(
+        records[8], center_m=m13 + [0, -0.1, 0], direction=np.array([0.0, -1.0, 0.0])
+    )
+    records[9] = replace(records[9], center_m=m13 + [0, 0.02, 0])
+    records[10] = replace(records[10], center_m=m13 + [0.18, 0.14, 0.4])
+    table = cli.position_spans(records, spec.envelope, spec.interior)
+    assert "| 1 | +65.0, -65.0 | 660.000 | 610.000 | 0.000 |" in table
+    assert "| 2 | +340.0, +20.0, -300.0 | 500.000 | 700.000 | 100.000 |" in table
+
+    def move(points: np.ndarray) -> np.ndarray:
+        return points[..., [2, 0, 1]] + [0.5, -1.5, 0.75]
+
+    moved = [
+        replace(r, center_m=move(r.center_m), microphones_m=move(r.microphones_m)) for r in records
+    ]
+    rotated = cli.position_spans(moved, spec.envelope, spec.interior)
+    assert "| 2 | +440.0, +0.0, -260.0 | 500.000 | 700.000 | 100.000 |" in rotated
+    with pytest.raises(ValueError, match="seat order"):
+        cli.position_spans(reversed(records), spec.envelope, spec.interior)
+
+
 def test_spans_command(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -217,6 +251,9 @@ def test_spans_command(
     cli.main(args)
     report = capsys.readouterr().out
     assert cli.CREDIT in report and "All | 108" in report and "T60" not in report
+    assert "M13 at Y = 0" in report
+    cli.main([*args[:-1], str(root / "configs/vehicles/sedan.json")])
+    assert "M13 at Y = 0" not in capsys.readouterr().out
 
 
 def _noise_wav(samples: np.ndarray, rate: int = 24000, width: int = 3) -> bytes:

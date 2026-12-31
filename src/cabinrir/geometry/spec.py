@@ -14,6 +14,7 @@ from .._config import unique_fields
 BodyClass = Literal["sedan", "hatchback", "suv", "mpv_3row", "pickup", "coupe"]
 SeatValues = float | tuple[float, ...]
 SEAT_WIDTH_M = 0.36
+HEADREST_WIDTH_M = SEAT_WIDTH_M / 2
 
 
 def _check_number(name: str, value: float, unit: str) -> None:

@@ -163,6 +163,20 @@ Derived from Müller and Wolff's [V1.0 `geometry.mat` and documentation](IN_CAR_
 
 These are nominal positions of built-in loudspeakers. The archive does not establish coordinate uncertainty or a displacement from each mounting surface to an equivalent point source. Do not use the span as a measured cabin width or move the points inward to pass validation. A comparison of the built-in channels needs documented speaker mounting and a compatible source representation.
 
+### Can the mouth centers align with the headrests?
+
+The [same `--spans` command](#check-point-spans-before-registration) also checks 2/3/3 layouts. It uses the simulator centers from the eight forward conditions, before the 70 mm acoustic offset. With [microphone 13 on the centerline](EARLY_WINDOWS.md#placement-assumptions), subtract each [seat center Y](../specs/parametric_cabin_spec.md#individual-seats) from the corresponding simulator Y. Positive offsets point toward vehicle right. All entries below are in mm.
+
+| Row | Y offsets in seat order | Outer center distance | Inner edge gap | Lower bound |
+| --- | --- | ---: | ---: | ---: |
+| 1 | -5.0, +35.0 | 830.241 | 610.000 | 0.000 |
+| 2 | +100.0, +10.0, -100.0 | 680.074 | 700.000 | 9.963 |
+| 3 | -40.0, +0.0, +60.0 | 980.459 | 700.000 | 0.000 |
+
+**S3 and S5 each fall 10 mm outside the lateral span of their assigned headrest.** Could another rigid placement bring both inside? For each row, take the 3D distance *d* between the two outer simulator centers. No rigid transform can give them a Y separation greater than *d*. The inner edges of the outer headrests are separated by the seat center spacing minus one headrest width (180 mm). If this gap exceeds *d*, at least one center must lie outside its span by at least half the difference. A zero lower bound leaves alignment unresolved.
+
+Derived from Müller and Wolff, [In-Car McVAMPIRE V1.0](IN_CAR_MCVAMPIRE.md#attribution-and-reuse) (2024, CC BY 4.0), `geometry.mat` and dataset notes §§1.1 and 2. The authors positioned a stand-mounted simulator at passenger mouth height. No measured headrest coordinates or position tolerances are given. The bound tests a hypothesis about the synthetic MPV at nominal coordinates. It cannot identify a blocked path or explain the [second-row prediction errors](IN_CAR_MCVAMPIRE.md#can-low-frequency-wave-responses-predict-an-omitted-site) on its own.
+
 ### Register a survey from paired landmarks
 
 If you have a local survey and independently identified points in the [cabin frame](../adr/0002-cabin-coordinate-frame.md), fit **one rigid transform** for the entire array. Convert both sets to meters and right-handed frames before fitting. Use corresponding landmarks in the same row order. Choose well-separated fixed points across the volume. Keep additional check points and the devices out of the fit.

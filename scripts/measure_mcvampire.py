@@ -12,7 +12,8 @@ from download_mcvampire import ARCHIVE, CREDIT, verify_archive
 
 from cabinrir.calibration.mcvampire import SAMPLE_RATE_HZ, MeasuredResponse, iter_responses
 from cabinrir.calibration.metrics import evaluate_rirs
-from cabinrir.geometry import CabinEnvelope, load_cabin_spec
+from cabinrir.geometry import CabinEnvelope, InteriorSpec, load_cabin_spec
+from cabinrir.geometry.spec import HEADREST_WIDTH_M
 
 _Measures = dict[str, list[float | None]]
 
@@ -89,10 +90,42 @@ def summarize(responses: Iterable[MeasuredResponse]) -> str:
     return "\n".join(rows)
 
 
-def position_spans(responses: Iterable[MeasuredResponse], envelope: CabinEnvelope) -> str:
-    """Screen a shared translation against the outer box in cabin axes."""
+def _headrest_spans(forward: list[MeasuredResponse], layout: InteriorSpec) -> list[str]:
+    """Compare simulator centers with seat centerlines, independently of the acoustic offset."""
+    if [r.member for r in forward] != [f"ir/ir_mouth_pos{i}_0.wav" for i in range(1, 9)]:
+        raise ValueError("expected eight forward mouths in seat order")
+    centers = np.stack([r.center_m for r in forward])
+    centers[:, 1] -= forward[0].microphones_m[12, 1]  # M13 on the cabin centerline.
+    rows = [
+        "Mouth simulator center Y minus seat Y, with M13 at Y = 0. All values in mm.",
+        "The last column bounds how far at least one outer center must fall outside its "
+        "headrest's Y span under any rigid placement. Zero leaves alignment unresolved.",
+        "",
+        "| Row | Y offsets in seat order | Outer center distance | Inner edge gap | Lower bound |",
+        "| --- | --- | ---: | ---: | ---: |",
+    ]
+    start = 0
+    for row, seats in enumerate(layout.seat_rows_y, 1):
+        points = centers[start : start + len(seats)]
+        start += len(seats)
+        offsets = ", ".join(f"{v * 1000:+.1f}" for v in points[:, 1] - seats)
+        # No rotation can make the Y separation greater than the 3D distance.
+        distance = np.linalg.norm(points[-1] - points[0])
+        gap = seats[-1] - seats[0] - HEADREST_WIDTH_M
+        miss = max(0.0, (gap - distance) / 2)
+        cells = " | ".join(f"{v * 1000:.3f}" for v in (distance, gap, miss))
+        rows.append(f"| {row} | {offsets} | {cells} |")
+    return rows
+
+
+def position_spans(
+    responses: Iterable[MeasuredResponse],
+    envelope: CabinEnvelope,
+    layout: InteriorSpec | None = None,
+) -> str:
+    """Screen the outer box and, for matching rows, the headrest Y spans."""
     microphones = None
-    speakers, mouths = [], []
+    speakers, mouths, forward = [], [], []
     for r in responses:
         if microphones is None:
             microphones = r.microphones_m
@@ -100,6 +133,8 @@ def position_spans(responses: Iterable[MeasuredResponse], envelope: CabinEnvelop
             raise ValueError("all source conditions must share microphone coordinates")
         group = speakers if r.mouth_angle_deg is None else mouths
         group.append(r.source_m)
+        if r.mouth_angle_deg == 0:
+            forward.append(r)
     if microphones is None or not speakers or not mouths:
         raise ValueError("expected microphones, built-in speakers and mouth positions")
 
@@ -120,6 +155,15 @@ def position_spans(responses: Iterable[MeasuredResponse], envelope: CabinEnvelop
         i = int(np.argmin(spare))
         cells = " | ".join(f"{x:.4f}" for x in span)
         rows.append(f"| {label} | {len(points)} | {cells} | {'XYZ'[i]} | {spare[i]:+.4f} |")
+    rows.extend(
+        [
+            "",
+            "A nonpositive difference rules out a strictly interior translation."
+            " Positive differences still require registration and mesh checks.",
+        ]
+    )
+    if layout is not None and layout.row_sizes == (2, 3, 3):
+        rows.extend(["", *_headrest_spans(forward, layout)])
     return "\n".join(rows)
 
 
@@ -130,7 +174,7 @@ def main(argv: list[str] | None = None) -> None:
         "--spans",
         type=Path,
         metavar="CABIN",
-        help="compare measured point spans with a cabin envelope instead of computing metrics",
+        help="check the cabin envelope and, for 2/3/3 layouts, the headrest spans",
     )
     args = parser.parse_args(argv)
     try:
@@ -140,12 +184,8 @@ def main(argv: list[str] | None = None) -> None:
             if args.spans is None:
                 table = summarize(responses)
             else:
-                envelope = load_cabin_spec(args.spans).envelope
-                table = position_spans(responses, envelope)
-                table += (
-                    "\n\nA nonpositive difference rules out a strictly interior translation."
-                    " Positive differences still require registration and mesh checks."
-                )
+                spec = load_cabin_spec(args.spans)
+                table = position_spans(responses, spec.envelope, spec.interior)
     except (OSError, ValueError, BadZipFile) as exc:
         parser.error(str(exc))
     print(f"Derived from {CREDIT}\n\n{table}")
