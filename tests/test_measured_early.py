@@ -80,6 +80,41 @@ def test_common_visibility_coherent_sum_and_paired_medians(cli: ModuleType) -> N
         cli.summarize(measured, times, times, runs)
 
 
+def test_third_order_uses_signed_pressure_and_common_pairs(cli: ModuleType) -> None:
+    # Two equal visible channels per seat. Only the actual sign matches the reference.
+    weights = np.zeros((2, 3, 4, 1280))
+    weights[:, :2, 0, 240] = 1
+    weights[:, :2, 1:3, 336] = 0.25
+    weights[:, :2, 3, 336] = 0.25
+    measured = weights.sum(axis=2)
+    # Include this blocked microphone only in the full-array spatial score.
+    measured[:, 2] = measured[:, 0]
+    weights[:, 2, 3] = -measured[:, 0]
+    counts = np.any(weights, axis=-1).astype(np.int64)
+    runs = [(1.27, 0.03, EarlyBandResponse(weights, counts, 16000))]
+    times = np.zeros((2, 3))
+    report = cli.summarize(measured, times, times, runs)
+    assert "4 of 6 pairs" in report
+    assert "| 1.27 | 2.5 | -3.522 | +0.000 | +3.522 | 4 | -6.021 |" in report
+    assert "1.27 m, +3.522, +3.522" in report
+    # For all three microphones the steering vectors are proportional to
+    # [1,1,0] and [1,1,-1]. Against [1,1,1] the losses are 1/3 and 8/9.
+    assert "| 1.27 | 6 | Common | 0.000000 | 0.000000 |" in report
+    assert "| 1.27 | 6 | All | 0.333333 | 0.888889 | 0 |" in report
+    counts[0, 1, 0] = 0
+    with pytest.raises(ValueError, match="two common"):
+        cli.summarize(measured, times, times, runs)
+
+
+def test_spatial_bins_keep_the_filtered_tail(cli: ModuleType) -> None:
+    taps = np.zeros(1840)
+    taps[-1] = 0.5
+    target = 0.5 * np.exp(-2j * np.pi * np.arange(500, 4001, 10) * 1839 / 16000)
+    np.testing.assert_allclose(cli._spectra(taps), target, atol=1e-12, rtol=0)
+    with pytest.raises(ValueError, match="200 ms"):
+        cli._spectra(np.zeros(3201))
+
+
 def test_rigid_placement_and_filtering(cli: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
     rows = np.repeat([0.91, 1.81, 2.66], [2, 3, 3])
     mics = np.zeros((14, 3))

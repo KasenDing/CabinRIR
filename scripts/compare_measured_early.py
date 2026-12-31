@@ -3,6 +3,7 @@
 import argparse
 from collections.abc import Iterable
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
@@ -19,6 +20,7 @@ from cabinrir.calibration.mcvampire import (
     MeasuredResponse,
     iter_responses,
 )
+from cabinrir.calibration.spatial import spatial_loss
 from cabinrir.geometry import CabinSpec, load_cabin_spec, resolve_transducers
 from cabinrir.geometry.clearance import inspect_points
 from cabinrir.geometry.interior import build_cabin
@@ -100,6 +102,80 @@ def summarize(
                 errors.append(np.abs(error))
                 row += f" {np.median(model):+.2f} | {np.median(error):+.2f} |"
             rows.append(row + f" {np.count_nonzero(errors[1] < errors[0])} |")
+    if runs[0][2].path_counts.shape[-1] == 4:
+        rows.extend(["", _third_order(measured, arrival_s, flight_s, runs, common)])
+    return "\n".join(rows)
+
+
+def _spectra(samples: Array) -> Array:
+    """Zero-pad full records to 200 ms, then keep 500 to 4000 Hz every 10 Hz."""
+    size = RATE // 5
+    if samples.shape[-1] > size:
+        raise ValueError("record exceeds 200 ms")
+    return np.fft.rfft(samples, n=size)[..., 100:801:2]
+
+
+def _third_order(
+    measured: Array,
+    arrival_s: Array,
+    flight_s: Array,
+    runs: list[tuple[float, float, EarlyBandResponse]],
+    common: Array,
+) -> str:
+    """Compare orders two and three on identical channels without fitting a gain or delay."""
+    if (common.sum(axis=1) < 2).any():
+        raise ValueError("need two common microphones per seat for the spatial comparison")
+    rows = [
+        "Positive improvement means a smaller absolute window error in dB. "
+        "Flip reverses only the third-order pressure.",
+        "",
+        "| Z (m) | Split (ms) | Δ2 | Δ3 | Improvement | Closer | Flip improvement |",
+        "| ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    seats = np.nonzero(common)[0]
+    per_seat = []
+    spatial = []
+    reference = _spectra(measured)
+    for z, _, response in runs:
+        second = response.by_order[..., :3, :].sum(axis=2)
+        extra = response.by_order[..., 3, :]
+        third = second + extra
+        for split in (2.5, 2.0, 3.0):
+            target = window_db(measured[common], arrival_s[common], split)
+            two, three, flip = (
+                window_db(taps[common], flight_s[common], split) - target
+                for taps in (second, third, second - extra)
+            )
+            gain = abs(two) - abs(three)
+            rows.append(
+                f"| {z:.2f} | {split:.1f} | {np.median(two):+.3f} | {np.median(three):+.3f} "
+                f"| {np.median(gain):+.3f} | {np.count_nonzero(gain > 0)} "
+                f"| {np.median(abs(two) - abs(flip)):+.3f} |"
+            )
+            if split == 2.5:
+                medians = [np.median(gain[seats == i]) for i in range(len(common))]
+                per_seat.append(f"- {z:.2f} m, " + ", ".join(f"{v:+.3f}" for v in medians))
+        predictions = _spectra(second), _spectra(third)
+        count = response.path_counts[..., 3].sum()
+        for name, mask in (("Common", common), ("All", np.ones_like(common))):
+            keep = mask[..., None]
+            old, new = (spatial_loss(x * keep, reference * keep) for x in predictions)
+            spatial.append(
+                f"| {z:.2f} | {count} | {name} | {old.mean():.6f} | {new.mean():.6f} "
+                f"| {np.count_nonzero(new < old)} |"
+            )
+    rows += [
+        "",
+        "Median improvement at 2.5 ms in seat order (dB)",
+        "",
+        *per_seat,
+        "",
+        "Full-record spatial loss, 500–4000 Hz. Triple counts cover all channels.",
+        "",
+        "| Z (m) | Triples | Mics | Order ≤2 | Order ≤3 | Seats improved |",
+        "| ---: | ---: | --- | ---: | ---: | ---: |",
+        *spatial,
+    ]
     return "\n".join(rows)
 
 
@@ -256,6 +332,7 @@ def experiment(
     drops_m: tuple[float, ...] = DROPS_M,
     mpv: SeatedMPV | None = None,
     all_angles: bool = False,
+    max_order: int = 2,
 ) -> Experiment:
     """Use the dataset's seat order and one shared translation for each trial."""
     mouths = (
@@ -280,7 +357,7 @@ def experiment(
             receiver_positions=mics + shift,
             sample_rate_hz=RATE,
             air=mpv.air,
-            max_order=2,
+            max_order=max_order,
         )
         _, gaps, _ = closest_point_naive(shell.mesh, np.vstack([sources, mics]) + shift)
         runs.append((shift, float(gaps.min()), response))
@@ -289,8 +366,8 @@ def experiment(
     return Experiment(sources, mics, np.stack([r.rirs for r in mouths]), lengths, runs, mpv.air.c0)
 
 
-def compare(responses: Iterable[MeasuredResponse]) -> str:
-    data = experiment(responses)
+def compare(responses: Iterable[MeasuredResponse], *, max_order: int = 2) -> str:
+    data = experiment(responses, max_order=max_order)
     sources, mics, raw = data.sources, data.microphones, data.raw
     flight = np.linalg.norm(sources[:, None] - mics, axis=-1) / data.c0
     arrival = measured_arrivals(raw, flight)
@@ -324,6 +401,11 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="check side-window delays against competing paths and measured mouth sweeps",
     )
+    modes.add_argument(
+        "--third-order",
+        action="store_true",
+        help="add a third reflection and compare window errors and spatial loss",
+    )
     args = parser.parse_args(argv)
     if args.side_arrivals:
         from _side_arrivals import compare as command
@@ -336,7 +418,7 @@ def main(argv: list[str] | None = None) -> None:
         command = clearance
         description = "Translated positions. Minimum wall gaps and channels failing the grid check."
     else:
-        command = compare
+        command = partial(compare, max_order=3 if args.third_order else 2)
         description = "Translated positions and resampled, filtered impulse responses."
     try:
         verify_archive(args.archive)

@@ -48,6 +48,32 @@ The synthetic cabin has seats and no occupants. We use omnidirectional points, 3
 | 3.0 | 1.24 | -1.41 | -13.00 | -10.54 | -8.49 | -6.30 | 83 |
 | 3.0 | 1.21 | -1.41 | -16.85 | -12.37 | -8.70 | -6.42 | 88 |
 
+## Does a third reflection help?
+
+**The later window gains energy, but the relative microphone responses move farther from the measurements.** Keep the same archive and three assumed placements. Run `python scripts/compare_measured_early.py --third-order` with the [early array setup](../../README.md#simulate-the-configured-array). The command repeats the order-one and order-two comparison above, then [adds the third-order paths](../specs/early_reflections.md#include-third-order-reflections) before computing the window energies. It changes no material, source gain or arrival time.
+
+For each of the 90 common pairs, subtract the absolute error through order three from the absolute error through order two. Positive values indicate improvement. Report the **median of those paired changes** alongside the two signed median errors. For a control, subtract the third-order pressure instead of adding it. This sign flip preserves the third order's energy in isolation and changes its interference with the earlier paths.
+
+| M1 height (m) | Triple paths across all 112 pairs | Δ2 (dB) | Δ3 (dB) | Improvement (dB) | Closer / 90 | Sign flip improvement (dB) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1.27 | 1450 | −6.584 | −5.729 | +0.528 | 66 | +1.244 |
+| 1.24 | 1549 | −5.567 | −4.234 | +0.770 | 72 | +1.730 |
+| 1.21 | 1436 | −5.899 | −4.469 | +1.400 | 80 | +1.635 |
+
+These rows use the 2.5 ms split. At 1.27 m the front two seats improve by 5.013 and 4.428 dB at the median, but seat 4 worsens by 0.029 dB. The 2.0 and 3.0 ms splits favor the third order on 57–81 pairs. **The flipped control improves the median more at all nine settings.** This window statistic alone cannot validate the phase or identify a missing path. Keep the physical sign.
+
+### Relative microphone response
+
+Compare the [spatial loss](../specs/material_impedance_spec.md#5-in-situ-calibration) for complete filtered records. Zero-pad to 200 ms at 16 kHz to include the resampled measurement and FIR tail. Use 500 through 4000 Hz every 10 Hz. At each frequency normalize the measured and modeled complex microphone vectors separately. Subtract the squared magnitude of their inner product from one, then average over frequency and equally across the eight seats. This cancels a common gain and delay. Lower is better.
+
+| M1 height (m) | Common, ≤2 | Common, ≤3 | Seats improved | All, ≤2 | All, ≤3 | Seats improved |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1.27 | 0.659448 | 0.678334 | 2 | 0.696893 | 0.720262 | 2 |
+| 1.24 | 0.690941 | 0.704481 | 1 | 0.726671 | 0.738793 | 1 |
+| 1.21 | 0.673771 | 0.684400 | 1 | 0.713626 | 0.722559 | 1 |
+
+The common sets contain 9, 9, 10, 14, 10, 12, 14 and 12 microphones in seat order. The second comparison keeps all 14 at every seat. Both show higher average loss at every height. Keep the lower-order baselines when testing steering. The missing diffuse field, uncertain mounting, omnidirectional transducers and later measured arrivals all limit what this one vehicle can establish.
+
 ## Compare the wave and geometric predictions on a shared band
 
 At a 2.5 ms split the wave response brings **55 of 90 paths at 10 PPW** and **53 at 12 PPW** closer to the measured energy ratio than the two-reflection MPV at the same height. Changing the assumed height by 60 mm brings 54 paths closer without changing solver. Threshold crossings in the filtered responses move considerably when the threshold changes.
