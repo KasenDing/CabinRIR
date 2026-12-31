@@ -188,6 +188,25 @@ The gap uses *z* = 1 and *k* = ω / *c*₀. Scaling the matrix by exp(−*j*θ) 
 
 See the [layer order comparison](../context/MATERIAL_CHECKS.md#layer-order-in-automotive-absorbers) for a single fitted foam, a 70 mm numerical reference and six simulated automotive constructions.
 
+#### Plane waves in continuous porous layers
+
+Use `PorousStack.plane_wave_reflection` to check how [local reaction](#specular-pressure-gain-at-oblique-incidence) affects the complex pressure reflection. The method models laterally infinite, parallel, isotropic layers and a rigid wall. It returns the reflection coefficient at the exposed face **before scattering**. Wrap a single equivalent fluid in a one-layer stack. A fitted surface impedance alone cannot supply the internal wavenumber.
+
+```python
+from cabinrir.materials import Air, MikiModel, PorousStack
+
+stack = PorousStack((MikiModel(99000, 0.00865),), air_gap=0.030)
+mu = 0.5  # 60 degrees from the normal
+r = stack.plane_wave_reflection([2000], incidence_cosine=mu)
+z = mu * stack.surface_impedance([2000])
+local = (z - Air().z0) / (z + Air().z0)
+print(abs(r - local), 1 - abs(r) ** 2)  # about 0.3215 and 0.8237
+```
+
+For incident cosine μ in (0, 1], conserve the tangential wavenumber *k*ₜ = (ω / *c*₀) √(1 − μ²) at each interface. In the transfer matrix above replace *k* by the normal wavenumber *q* = √(*k*² − *k*ₜ²) and *Z*<sub>c</sub> by *Z*<sub>c</sub> *k* / *q* to match normal velocity. Choose the decaying root Im *q* ≤ 0 for exp(−*j q x*). For the air gap, use *q*₀ = μ ω / *c*₀ and *Z*₀ / μ. If *Z* is pressure divided by normal velocity at the face, return (μ *Z* − *Z*₀) / (μ *Z* + *Z*₀). At μ = 1 the calculation reduces to the normal response.
+
+The [carpet comparison](../context/MATERIAL_CHECKS.md#does-the-incidence-angle-matter) holds mounting and material fixed. The calculation excludes finite edges, cavity partitions, frame motion and facing sheets. A compartmented backing may suppress lateral propagation. The renderer, diffuse absorption estimate and wave boundary export retain their local models.
+
 #### Fit a complex impedance sweep
 
 Supply normal-incidence specific impedance in Pa·s/m at the material surface. Use pressure divided by normal velocity **into the material** and exp(+*jωt*). The Python API requires dimensional values. The [CLI can convert a normalized sweep](#read-an-air-normalized-sweep) using the measurement air. Confirm the phase convention and reference plane from the instrument. A scalar absorption table lacks the required phase.

@@ -356,6 +356,23 @@ At 2 kHz, the nominal model overstates the gain by about 0.10 for C4 and C5. All
 
 Treat this as a sensitivity check. The nine inputs sample individual thickness and resistivity choices. They provide neither statistical confidence limits nor a bound on model error. We lack paired thickness and flow measurements on the acoustically tested disks. Overlap for a difference can mask large absolute errors at **both** mountings, as for C5 at 4 kHz.
 
+### Does the incidence angle matter?
+
+Keep the three nominal [compressed carpets](#compressed-carpets-with-and-without-a-rear-cavity), rigid wall and both mountings. Compare the [plane-wave calculation](../specs/material_impedance_spec.md#plane-waves-in-continuous-porous-layers) with local reaction before scattering. Both use the same incident angle. Only the plane-wave calculation allows propagation along the layers and through a continuous air cavity at that angle. The cited tube measurements cover normal incidence only.
+
+Run `python scripts/check_material_evidence.py`. For each incidence angle from the normal (0°, 30°, 60°, 75°), sample 1500–4000 Hz every 25 Hz. Let ΔR denote the magnitude of the difference between the complex pressure coefficients and Δα the absolute difference in absorbed energy fractions (1 − |R|²). Take the two maxima separately over frequency. At 0° all six pairs agree. At 60° the largest sampled changes are
+
+| Carpet | Gap (mm) | Max ΔR | Hz | Max Δα | Hz |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| C3 | 0 | 0.120120 | 4000 | 0.111516 | 2500 |
+| C3 | 30 | 0.510946 | 4000 | 0.259469 | 1500 |
+| C4 | 0 | 0.084932 | 3800 | 0.077225 | 2250 |
+| C4 | 30 | 0.401219 | 4000 | 0.241251 | 1500 |
+| C5 | 0 | 0.064170 | 3575 | 0.057040 | 2075 |
+| C5 | 30 | 0.327289 | 4000 | 0.213008 | 1500 |
+
+For C4 at 2 kHz and 60°, adding the 30 mm gap increases ΔR from 0.0654 to 0.3215. With that gap the local model gives α = 0.9869 and the plane-wave model gives 0.8237. The largest ΔR on the whole grid is 0.5818 for C3 at 75°, 1500 Hz and 30 mm. These are differences between assumptions. Check whether the installed gap is continuous or partitioned and obtain angle-resolved measurements before choosing a model for a vehicle.
+
 ## Dashboard transmission and reflection
 
 L. Dejaeger, J.-F. Rondeau, P. Chanudet and B. Auffray, [*Transmission Loss trim FEM simulation of lightweight automotive dashboard insulators with consideration of the instrument panel*](https://dael.euracoustics.org/confs/acoustics2012/data/articles/000201.pdf#page=3), Acoustics 2012 Nantes, §§1–2, Fig. 3, p. 723, compare two assemblies in coupled reverberation rooms. The baseline dash insulator has openings. Adding the instrument panel and under-panel increased transmission loss by about 3–4 dB overall. The paper also reports simulations separately.

@@ -1,4 +1,4 @@
-"""Passive normal-incidence boundaries in SI units, with exp(+j omega t) time dependence."""
+"""Passive acoustic boundaries in SI units, with exp(+j omega t) time dependence."""
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, fields
@@ -73,6 +73,27 @@ def _diffuse_rule() -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     return t**2, 2 * weights * t**3
 
 
+def _frequencies(f_hz: ArrayLike) -> NDArray[np.float64]:
+    # NumPy would promote True to 1 Hz in a mixed sequence.
+    if isinstance(f_hz, (list, tuple)) and any(isinstance(f, (bool, np.bool_)) for f in f_hz):
+        raise ValueError("f_hz must contain real frequencies, excluding booleans")
+    if np.ma.isMaskedArray(f_hz):
+        raise ValueError("f_hz must contain unmasked frequencies")
+    f = np.asarray(f_hz)
+    if f.ndim != 1 or not f.size or f.dtype.kind not in "iuf":
+        raise ValueError("f_hz must be a nonempty vector of real frequencies in Hz")
+    f = f.astype(np.float64, copy=False)
+    if not np.all(np.isfinite(f) & (f > 0)):
+        raise ValueError("f_hz must contain only finite positive frequencies in Hz")
+    return f
+
+
+def _passive(impedance: NDArray[np.complex128]) -> NDArray[np.complex128]:
+    if not np.all(np.isfinite(impedance) & (impedance.real >= 0)):
+        raise ValueError("surface impedance must be finite and passive")
+    return impedance
+
+
 class _Boundary(_PositiveParameters, ABC):
     @abstractmethod
     def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
@@ -80,21 +101,7 @@ class _Boundary(_PositiveParameters, ABC):
 
     def surface_impedance(self, f_hz: ArrayLike, *, air: Air = Air()) -> NDArray[np.complex128]:
         """Return pressure divided by particle velocity into the material (Pa·s/m)."""
-        # NumPy would promote True to 1 Hz in a mixed sequence.
-        if isinstance(f_hz, (list, tuple)) and any(isinstance(f, (bool, np.bool_)) for f in f_hz):
-            raise ValueError("f_hz must contain real frequencies, excluding booleans")
-        if np.ma.isMaskedArray(f_hz):
-            raise ValueError("f_hz must contain unmasked frequencies")
-        f = np.asarray(f_hz)
-        if f.ndim != 1 or not f.size or f.dtype.kind not in "iuf":
-            raise ValueError("f_hz must be a nonempty vector of real frequencies in Hz")
-        f = f.astype(np.float64, copy=False)
-        if not np.all(np.isfinite(f) & (f > 0)):
-            raise ValueError("f_hz must contain only finite positive frequencies in Hz")
-        impedance = self._impedance(f, air)
-        if not np.all(np.isfinite(impedance) & (impedance.real >= 0)):
-            raise ValueError("surface impedance must be finite and passive")
-        return impedance
+        return _passive(self._impedance(_frequencies(f_hz), air))
 
     def absorption(self, f_hz: ArrayLike, *, air: Air = Air()) -> NDArray[np.float64]:
         """Normal-incidence absorbed energy fraction in the original frequency order."""
@@ -237,12 +244,44 @@ class PorousStack(_Boundary):
         object.__setattr__(self, "air_gap", _positive("air_gap", self.air_gap, allow_zero=True))
 
     def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
-        # Propagate (pressure, Z0 * velocity) from a rigid wall. Keeping both
+        return self._normal_impedance(f, air, 1.0)
+
+    def plane_wave_reflection(
+        self, f_hz: ArrayLike, *, incidence_cosine: float, air: Air = Air()
+    ) -> NDArray[np.complex128]:
+        """Pressure reflection of a plane wave on infinite parallel layers, before scattering.
+
+        Conserve tangential wavenumber through the stack and gap. The incident angle
+        is measured from the surface normal. Exact grazing has no incident normal flux.
+        """
+        cosine = _positive("incidence_cosine", incidence_cosine)
+        if cosine > 1:
+            raise ValueError("incidence_cosine must be at most 1")
+        if not isinstance(air, Air):
+            raise ValueError("air must be an Air instance")
+        z0 = _positive("air.z0", air.z0)
+        f = _frequencies(f_hz)
+        z = _passive(self._normal_impedance(f, air, cosine)) * cosine
+        return (z - z0) / (z + z0)
+
+    def _normal_impedance(
+        self, f: NDArray[np.float64], air: Air, cosine: float
+    ) -> NDArray[np.complex128]:
+        # Propagate (pressure, Z0 * normal velocity) from a rigid wall. Keeping both
         # components avoids divisions at pressure or velocity nodes in the gap.
-        phase = 2 * np.pi * f * self.air_gap / air.c0
-        p, u = np.cos(phase), 1j * np.sin(phase)
+        phase = 2 * np.pi * f * self.air_gap / air.c0 * cosine
+        p, u = np.cos(phase), 1j * cosine * np.sin(phase)
+        tangent = None
+        if cosine != 1:
+            tangent = (2 * np.pi * f / air.c0) * np.sqrt((1 - cosine) * (1 + cosine))
         for layer in reversed(self.layers):
             zc, k = layer._waves(f, air)
+            if tangent is not None:
+                # Forward waves exp(-j q x) must decay into the stack. Project
+                # velocity onto the normal, so the impedance scales by k/q.
+                q = np.sqrt((k - tangent) * (k + tangent))
+                q = np.where(q.imag > 0, -q, q)
+                zc, k = zc * (k / q), q
             z = zc / air.z0
             # Scale cos(kh) and j sin(kh) by exp(-jkh) to avoid exponential
             # growth in lossy media. The common scale cancels in the ratio.
