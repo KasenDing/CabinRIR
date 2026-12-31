@@ -101,6 +101,9 @@ def headrest_speakers(spec: CabinSpec, *, seat_index: int) -> tuple[DeviceSpec, 
     count = sum(layout.row_sizes)
     if type(seat_index) is not int or not 0 <= seat_index < count:
         raise ValueError(f"seat_index must be an integer in [0, {count})")
+    offset = 0.065
+    if layout.headrest_widths[seat_index] < 2 * offset:
+        raise ValueError(f"headrest_width at seat_index {seat_index} cannot fit the 0.13 m pair")
     slides = _seat_values("seat_fore_aft_offset", layout.seat_fore_aft_offset, count)
     angles = _seat_values("seatback_recline_deg", layout.seatback_recline_deg, count)
     index = seat_index
@@ -116,7 +119,7 @@ def headrest_speakers(spec: CabinSpec, *, seat_index: int) -> tuple[DeviceSpec, 
     z = cushion_height(env) + rise + layout.headrest_height / 2
     pair = tuple(
         DeviceSpec(position_m=(front - 0.05, centers[index] + dy, z), orientation_deg=(0, 0, 180))
-        for dy in (-0.065, 0.065)
+        for dy in (-offset, offset)
     )
     for speaker in pair:
         speaker.check_position(env)

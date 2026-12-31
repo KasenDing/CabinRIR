@@ -42,6 +42,8 @@ def test_presets(
     assert isinstance(spec.interior, InteriorSpec)
     assert spec.interior.row_sizes == rows
     assert "seat_center_y" not in spec.to_dict()["interior"]
+    assert "headrest_width" not in spec.to_dict()["interior"]
+    assert spec.interior.headrest_widths == (0.18,) * sum(rows)
     for size, centers in zip(rows, spec.interior.seat_rows_y, strict=True):
         lane = spec.interior.console_width / 2 + 0.27
         assert centers == pytest.approx((-lane, lane) if size == 2 else (-0.44, 0, 0.44))
@@ -189,6 +191,13 @@ def test_explicit_groups_preserve_order_without_interior() -> None:
         ("interior", "seat_center_y", [-0.4, 0.4, -0.45, float("nan"), 0.45], "finite number"),
         ("interior", "seat_center_y", [-1, 0.4, -0.45, 0, 0.45], "shoulder width"),
         ("interior", "seat_fore_aft_offset", [0, 0], "seat_fore_aft_offset"),
+        ("interior", "headrest_width", [0.20, 0.22], "one value per seat"),
+        ("interior", "headrest_width", True, "headrest_width"),
+        ("interior", "headrest_width", float("inf"), "headrest_width"),
+        ("interior", "headrest_width", 0.0, "headrest_width"),
+        ("interior", "headrest_width", -0.1, "headrest_width"),
+        ("interior", "headrest_width", 0.36, "headrest_width"),
+        ("interior", "headrest_width", [0.2, 0.2, 0.2, 0.4, 0.2], "headrest_width for seat 4"),
         ("interior", "seatback_recline_deg", [22, 22, 22, 22, True], "seatback_recline_deg"),
         ("interior", "headrest_height", float("nan"), "headrest_height"),
         ("interior", "seat_trim_type", "vinyl", "seat_trim_type"),
@@ -353,6 +362,25 @@ def test_headrest_speakers_follow_only_the_selected_seat(tmp_path: Path) -> None
     path.write_text(json.dumps(explicit.to_dict()), encoding="utf-8")
     assert resolve_transducers(load_cabin_spec(path)) == devices
     assert devices.arbitrary_devices == base.transducers.arbitrary_devices
+
+
+def test_headrest_width_and_fixed_speaker_spacing(tmp_path: Path) -> None:
+    spec = load_cabin_spec(VEHICLES / "sedan.json")
+    assert spec.interior is not None
+    shared = replace(spec.interior, headrest_width=0.2)
+    assert shared.headrest_widths == (0.2,) * 5
+    assert replace(spec, interior=shared).to_dict()["interior"]["headrest_width"] == 0.2
+    widths = (0.18, 0.18, 0.13, 0.12, 0.20)
+    varied = replace(spec, interior=replace(shared, headrest_width=widths))
+    data = varied.to_dict()
+    assert data["interior"]["headrest_width"] == list(widths)
+    path = tmp_path / "headrests.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert load_cabin_spec(path) == varied
+    for i in (2, 4):
+        assert headrest_speakers(varied, seat_index=i) == headrest_speakers(spec, seat_index=i)
+    with pytest.raises(ValueError, match="headrest_width.*seat_index 3"):
+        headrest_speakers(varied, seat_index=3)
 
 
 def test_headrest_requires_a_valid_seat() -> None:

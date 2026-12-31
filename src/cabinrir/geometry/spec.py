@@ -90,6 +90,7 @@ class InteriorSpec:
     seat_fore_aft_offset: SeatValues
     seatback_recline_deg: SeatValues
     headrest_height: float
+    headrest_width: SeatValues | None = None
     seat_trim_type: Literal["fabric", "leather"]
     dash_depth: float
     console_width: float
@@ -104,6 +105,12 @@ class InteriorSpec:
         if self.seats_per_row is not None:
             return self.seats_per_row
         return (2, 3) if self.num_rows == 2 else (2, 3, 3)
+
+    @property
+    def headrest_widths(self) -> tuple[float, ...]:
+        """Resolved widths in meters, including vacant seats in occupant mask order."""
+        width = HEADREST_WIDTH_M if self.headrest_width is None else self.headrest_width
+        return _seat_values("interior.headrest_width", width, sum(self.row_sizes))
 
     @property
     def seat_rows_y(self) -> tuple[tuple[float, ...], ...]:
@@ -154,6 +161,11 @@ class InteriorSpec:
                     raise ValueError(f"interior.{name} must be positive in m")
         if self.row3_x is not None:
             _check_range("interior.row3_x", self.row3_x, 2.40, 2.85, "m")
+        for index, width in enumerate(self.headrest_widths, start=1):
+            name = f"interior.headrest_width for seat {index}"
+            _check_number(name, width, "m")
+            if not 0 < width < SEAT_WIDTH_M:
+                raise ValueError(f"{name} must be positive and below {SEAT_WIDTH_M} m")
         if self.seat_center_y is not None:
             if not isinstance(self.seat_center_y, tuple) or len(self.seat_center_y) != sum(
                 self.row_sizes

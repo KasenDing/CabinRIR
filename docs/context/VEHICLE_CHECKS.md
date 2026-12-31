@@ -72,6 +72,51 @@ In the main vehicle file take the absolute X difference between wheel rotation a
 
 Node 9000074 is labeled centerline. It does not locate the floor beneath the windshield base. Before an air volume comparison, establish that origin, identify the cabin-facing trim and glazing, account for the floor tunnel and rear shelf, and document which openings are closed and which solids are retained. The headrests alone establish neither empty nor trimmed volume.
 
+#### Which direct paths cross a wider headrest?
+
+In the occupied synthetic sedan, widening just the front headrests blocks **S2→M3, S3→M2 and S4→M1** at either seat spacing. All three pairs retain first and second reflections. Moving only the seat centers changes some reflections but leaves direct visibility unchanged. These are simulated paths for a fixed 6 × 4 array. The two projected foam widths and midpoint spacing above are inputs to a sensitivity check. They do not predict measured sound in a Camry.
+
+| Front spacing (m) | Front widths (m) | Direct | Single | Double |
+| ---: | --- | ---: | ---: | ---: |
+| 0.760 | 0.180 / 0.180 | 17 | 83 | 160 |
+| 0.79981835 | 0.180 / 0.180 | 17 | 85 | 158 |
+| 0.760 | 0.2529111 / 0.2529228 | 14 | 83 | 159 |
+| 0.79981835 | 0.2529111 / 0.2529228 | 14 | 82 | 157 |
+
+Keep the [geometry target](../specs/parametric_cabin_spec.md#individual-seats) at 2000 Hz in all four runs. The shortest triangle altitude with the wider pair is 48.89 mm. At 343 m/s the preset's 1420 Hz target requires 60.39 mm and the build fails. At 2000 Hz it requires 42.875 mm. Check wave solver stability separately.
+
+Run from the repository root with the geometry and rendering extras. The seated driver follows the seat. The rear row and all transducers stay fixed. Each printed row sums the forward path counts over all 24 pairs.
+
+```python
+from dataclasses import replace
+
+import numpy as np
+from cabinrir.geometry import load_cabin_spec, resolve_transducers
+from cabinrir.materials import load_material_profile
+from cabinrir.rendering import early_rir_tensor
+
+sedan = replace(load_cabin_spec("configs/vehicles/sedan.json"), target_transition_hz=2000)
+array = resolve_transducers(sedan)
+profile = load_material_profile("configs/materials/illustrative_cabin.json")
+half = 0.79981835 / 2
+for widths in (None, (0.2529111, 0.2529228, 0.18, 0.18, 0.18)):
+    for centers in (None, (-half, half, -0.44, 0, 0.44)):
+        seats = replace(sedan.interior, headrest_width=widths, seat_center_y=centers)
+        result = early_rir_tensor(
+            replace(sedan, interior=seats),
+            profile=profile,
+            sources=array.speaker_layout,
+            receivers=array.mic_array_layout,
+            sample_rate_hz=16000,
+            occupants=True,
+            seed=19,
+            max_order=2,
+        )
+        print(np.sum(result.metadata["path_counts"], axis=(0, 1)))
+```
+
+The [regression test](../../tests/test_headrest_paths.py) uses two synthetic 0.253 m widths at the original spacing. It checks the lost paths independently by intersecting each segment with the front headrest boxes and tracing the omnidirectional paths in reverse.
+
 ### Rogue geometry candidate
 
 George Mason University's Center for Collision Safety and Analysis (CCSA) lists the [2020 Nissan Rogue FE Model v3](https://www.ccsa.gmu.edu/models/2020-nissan-rogue/) (August 2024). [Pages 2–3 of the presentation](https://www.ccsa.gmu.edu/wp-content/uploads/2024/08/2020-nissan-rogue-documentation-v3.pdf#page=2) identify the S FWD vehicle. The [DataCite record](https://api.datacite.org/dois/10.13021/xb7g-8z06) covers the presentation and lists no license. Terms for using, adapting and redistributing the v3 model remain unverified. No model files were used here.
@@ -213,7 +258,7 @@ The [same `--spans` command](#check-point-spans-before-registration) also checks
 | 2 | +100.0, +10.0, -100.0 | 680.074 | 700.000 | 9.963 |
 | 3 | -40.0, +0.0, +60.0 | 980.459 | 700.000 | 0.000 |
 
-**S3 and S5 each fall 10 mm outside the lateral span of their assigned headrest.** Could another rigid placement bring both inside? For each row, take the 3D distance *d* between the two outer simulator centers. No rigid transform can give them a Y separation greater than *d*. The inner edges of the outer headrests are separated by the seat center spacing minus one headrest width (180 mm). If this gap exceeds *d*, at least one center must lie outside its span by at least half the difference. A zero lower bound leaves alignment unresolved.
+**S3 and S5 each fall 10 mm outside the lateral span of their assigned headrest.** Could another rigid placement bring both inside? For each row, take the 3D distance *d* between the two outer simulator centers. No rigid transform can give them a Y separation greater than *d*. To find the gap between the inner edges, subtract half of each outer headrest's width from the seat center spacing (90 mm per side here). If this gap exceeds *d*, at least one center must lie outside its span by at least half the difference. A zero lower bound leaves alignment unresolved.
 
 Derived from Müller and Wolff, [In-Car McVAMPIRE V1.0](IN_CAR_MCVAMPIRE.md#attribution-and-reuse) (2024, CC BY 4.0), `geometry.mat` and dataset notes §§1.1 and 2. The authors positioned a stand-mounted simulator at passenger mouth height. No measured headrest coordinates or position tolerances are given. The bound tests a hypothesis about the synthetic MPV at nominal coordinates. It cannot identify a blocked path or explain the [second-row prediction errors](IN_CAR_MCVAMPIRE.md#can-low-frequency-wave-responses-predict-an-omitted-site) on its own.
 

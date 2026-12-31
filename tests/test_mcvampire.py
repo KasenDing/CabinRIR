@@ -220,6 +220,10 @@ def test_headrest_spans(monkeypatch: pytest.MonkeyPatch) -> None:
     table = cli.position_spans(records, spec.envelope, spec.interior)
     assert "| 1 | +65.0, -65.0 | 660.000 | 610.000 | 0.000 |" in table
     assert "| 2 | +340.0, +20.0, -300.0 | 500.000 | 700.000 | 100.000 |" in table
+    widths = (0.18, 0.18, 0.16, 0.19, 0.24, 0.18, 0.18, 0.18)
+    custom = replace(spec.interior, headrest_width=widths)
+    table = cli.position_spans(records, spec.envelope, custom)
+    assert "| 2 | +340.0, +20.0, -300.0 | 500.000 | 680.000 | 90.000 |" in table
 
     def move(points: np.ndarray) -> np.ndarray:
         return points[..., [2, 0, 1]] + [0.5, -1.5, 0.75]

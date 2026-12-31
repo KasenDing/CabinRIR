@@ -5,7 +5,6 @@ from dataclasses import replace
 from pathlib import Path
 
 from cabinrir.geometry import CabinSpec, load_cabin_spec
-from cabinrir.geometry.spec import HEADREST_WIDTH_M
 
 VEHICLES = Path(__file__).resolve().parents[1] / "configs/vehicles"
 # GM U/X drawing ANB01673b, front and rear views, projected Y and Z spans in meters.
@@ -33,6 +32,7 @@ def headrest_table(left: tuple[float, float], right: tuple[float, float]) -> str
     if interior is None or interior.row_sizes[0] != 2:
         raise ValueError("the sedan comparison requires two front seats")
     y_left, y_right = interior.seat_rows_y[0]
+    left_width, right_width = interior.headrest_widths[:2]
     spacing = y_right - y_left
     gap = right[0] - left[1]
     centers = (sum(right) - sum(left)) / 2
@@ -40,10 +40,10 @@ def headrest_table(left: tuple[float, float], right: tuple[float, float]) -> str
         [
             "| Front headrests | Sedan | Camry v5a | Absolute difference | Relative difference |",
             "| --- | ---: | ---: | ---: | ---: |",
-            compare("Left width (m)", HEADREST_WIDTH_M, left[1] - left[0]),
-            compare("Right width (m)", HEADREST_WIDTH_M, right[1] - right[0]),
+            compare("Left width (m)", left_width, left[1] - left[0]),
+            compare("Right width (m)", right_width, right[1] - right[0]),
             compare("Midpoint spacing (m)", spacing, centers),
-            compare("Inner gap (m)", spacing - HEADREST_WIDTH_M, gap),
+            compare("Inner gap (m)", spacing - (left_width + right_width) / 2, gap),
         ]
     )
 
