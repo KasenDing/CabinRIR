@@ -135,6 +135,27 @@ Run the [same offline command](#reproduce-the-comparison) with the CCSA and FHWA
 
 These comparisons cancel any common translation. Before comparing air volumes, locate the floor reference, identify cabin-facing surfaces, account for the tunnel and rear shelf, and state which openings are closed and which solids remain. The width midpoint here defines a repeatable cut through the glass. It does not establish the vehicle centerline.
 
+#### How much space separates the roof and front floor?
+
+Run the [same Camry check](#reproduce-the-comparison). At 1.00 m behind the lower glass, the middle of the front floor sits **143 mm above** the mean of the two side samples. The outer roof rises by only 16 mm over the same span. The [empty synthetic sedan](../specs/parametric_cabin_spec.md#empty-cabin-shells) has a flat floor and no lateral roof curvature. A single adjustment to its height cannot match both the middle and sides.
+
+Use the [lower windshield crossing](#does-the-front-floor-reach-the-windshield-base) as the horizontal reference. Move rearward by the X offset and cast vertical lines at Y offsets −0.40, 0 and +0.40 m. At each location subtract front floor Z (2000125) from outer roof Z (2000222). All distances in the table are in metres. Floor rise is the middle floor Z minus the mean of left and right floor Z. A dash marks a missing intersection.
+
+| X offset | Left | Middle | Right | Floor rise | Roof member | Drop at middle |
+| ---: | ---: | ---: | ---: | ---: | --- | ---: |
+| 1.00 | 1.196567 | 1.068609 | 1.196210 | 0.143357 | 2000277 | 0.021266 |
+| 1.25 | 1.240596 | 1.117103 | 1.243588 | 0.137276 | 2000624 | 0.014300 |
+| 1.40 | 1.249188 | — | 1.251123 | — | — | — |
+| 1.50 | 1.252453 | 1.202822 | 1.252893 | 0.061594 | 2000286 | 0.012783 |
+| 1.55 | 1.253464 | 1.212732 | 1.254824 | 0.053170 | 2000286 | 0.026870 |
+| 1.60 | 1.253664 | 1.217126 | 1.253793 | 0.048386 | — | — |
+
+The final columns give the lowest of four selected roof parts at mid-width and its drop below the outer sheet. Check the front header bracket (2000277), two crossmembers (2000624 and 2000287) and the roof bow (2000286). Moving just 50 mm rearward from X = 1.50 m changes the bow drop by 14.1 mm. Record the position relative to each reinforcement when measuring a headliner.
+
+The [reader](../../scripts/_camry.py) splits each quadrilateral along corners 1–3, interpolates Z using barycentric coordinates in XY and counts a shared edge once. Distinct heights on the same part would be ambiguous. As a sensitivity check, cycling each quad by one corner selects diagonal 2–4. Both splits give 18 roof hits and 17 floor hits. The middle at X = 1.40 m misses part 2000125 on both splits. Leave it open. The maximum changes are below 0.075 mm for the 17 spans, 0.019 mm for floor rise and 0.009 mm for the reported roof drops. These figures quantify interpolation sensitivity only.
+
+**These are structural spans.** The planes in `combine.key` and the mass entries in `set-camry-detailed-v5a.key` serve other purposes. The ground wall for node set 1000003 sets road height to zero. Under `Added Masses (for missing components)`, the roof and front floor receive about 15 and 11 kg respectively. Those entries add no surfaces. The table excludes seat and console solids, panel thicknesses and [local carpet supports](MATERIAL_CHECKS.md#is-the-carpet-a-fixed-distance-above-the-floor). It cannot set the cabin floor origin, headliner air gap or enclosed air volume.
+
 ### Rogue geometry candidate
 
 George Mason University's Center for Collision Safety and Analysis (CCSA) lists the [2020 Nissan Rogue FE Model v3](https://www.ccsa.gmu.edu/models/2020-nissan-rogue/) (August 2024). [Pages 2–3 of the presentation](https://www.ccsa.gmu.edu/wp-content/uploads/2024/08/2020-nissan-rogue-documentation-v3.pdf#page=2) identify the S FWD vehicle. The [DataCite record](https://api.datacite.org/dois/10.13021/xb7g-8z06) covers the presentation and lists no license. Terms for using, adapting and redistributing the v3 model remain unverified. No model files were used here.

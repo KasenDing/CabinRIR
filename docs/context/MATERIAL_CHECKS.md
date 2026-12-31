@@ -587,6 +587,12 @@ Run `python scripts/check_material_evidence.py`. The [stack example](../specs/ma
 
 At 2 kHz the same mass in the two positions gives a phase difference of about 31°. The [in-car floor and roof study](#check-the-mounting-before-transferring-impedance) also reports buried airtight backings but supplies no matching mass for this calculation. These predictions test layer order. The cited dimensions alone cannot establish reflection phase, foam frame motion or installed absorption.
 
+### Is the carpet a fixed distance above the floor?
+
+In the 2008 Accord, [Noguchi et al. (2007), §3.2, Figs. 2–6, pp. 73–74](https://global.honda/en/technical-review/PDF/019-2/Vol.19-2e.pdf#page=78) show a face, a porous layer, a heavy layer and a second porous layer. Moving frame members inside the cabin increased **average** carpet thickness by about 30% relative to the previous model. Fig. 6 shows an expanded polypropylene pad under only part of the section. Fig. 5 gives area fractions along a thin-to-thick axis without a millimetre scale.
+
+Record local thickness and pad coverage at the measurement site. The percentage cannot set a uniform thickness multiplier or a distribution across vehicles. The [complete vehicle comparison](https://doi.org/10.69239/hondatechnicalreview.2007_19_2_13) also changes floor beads, dimples and damping sheets. It leaves the installed reflection phase open. Keep the Accord layout separate from both [John's barrier mass](#where-does-the-heavy-layer-go) and the [Camry structural sections](VEHICLE_CHECKS.md#how-much-space-separates-the-roof-and-front-floor).
+
 ## Compressed carpets with and without a rear cavity
 
 Deborah Lupescu, Mathieu Robert and Said Elkoun (2025), [*Development of Acoustic Insulating Carpets from Milkweed Fibers Using Air-Laid Spike Process*](https://doi.org/10.3390/fib13010004), *Fibers* 13(1), 4, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We read approximate values from Figures 7 and 9 and computed the predictions below. The specimens are automotive carpet prototypes.
