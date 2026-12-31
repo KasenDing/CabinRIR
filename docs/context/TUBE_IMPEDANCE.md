@@ -84,6 +84,27 @@ The fitted profile covers 312.231–1948.755 Hz. Its digest identifies the conve
 
 The rigid result reproduces the withheld maximum above. Using the same model with the gap sweep raises RMS reflection error by a factor of about 35. This is a deliberate mounting mismatch. The fitted impedance represents the full rigid-backed assembly. Its coefficients alone cannot predict the effect of changing the gap.
 
+## Predict a second mounting with the same layer
+
+**Changing only the gap improves the prediction for both specimens, in both directions.** A fitted flow resistivity can still depend on the mounting and the frequency band.
+
+Run the same [checker](#reproduce-locally) with the four verified files. Fit a homogeneous [Miki layer](../specs/material_impedance_spec.md#33-equivalent-fluids) to one mounting at a time. Keep the reported thickness, air and rigid termination fixed. Search positive multiples of 50 Pa·s/m² that satisfy *f*max < *σ* < 100 *f*min on the entire grid. Select the lowest mean squared complex reflection error on even indices starting at zero, breaking ties toward lower resistivity. The search step controls numerical resolution. It represents no measurement precision.
+
+Use only odd indices for the three RMS errors below. **Same** tests the fitting mount. **Changed** and **Fixed** both target the other measurement of that specimen. Changed uses the target gap with the selected layer. Fixed keeps the fitting gap as a control. The second sweep never enters selection.
+
+| Last Hz | Held out | Specimen | Fit gap (mm) | σ (Pa·s/m²) | Grid | Same | Changed | Fixed |
+| ---: | ---: | --- | ---: | ---: | --- | ---: | ---: | ---: |
+| 1948.755 | 152 | 1 | 0 | 23750 | interior | 0.098244 | 0.112159 | 0.347330 |
+| 1948.755 | 152 | 1 | 20 | 21250 | interior | 0.105186 | 0.103171 | 0.232614 |
+| 1948.755 | 152 | 4 | 0 | 1950 | lower | 0.047737 | 0.087912 | 0.572889 |
+| 1948.755 | 152 | 4 | 20 | 1950 | lower | 0.087912 | 0.047737 | 0.603711 |
+| 1496.558 | 110 | 1 | 0 | 21650 | interior | 0.064049 | 0.091895 | 0.353661 |
+| 1496.558 | 110 | 1 | 20 | 19250 | interior | 0.082410 | 0.069579 | 0.251574 |
+| 1496.558 | 110 | 4 | 0 | 1750 | interior | 0.050537 | 0.071804 | 0.515709 |
+| 1496.558 | 110 | 4 | 20 | 1500 | lower | 0.054515 | 0.053500 | 0.539394 |
+
+For specimen 1, fitting the rigid mounting selects 23,750 Pa·s/m² over the full band. Fitting the 20 mm cavity selects 21,250 Pa·s/m² for the same foam. For specimen 4, both fits select the **lowest admissible grid point**. Limiting both sweeps to 1500 Hz (last row at 1496.558 Hz) lowers that edge to 1500 Pa·s/m² and the selections diverge. Do not apply either reduced-band selection to the original band. The fitted values describe these trials only. Keep independent flow measurements and installation details with a candidate before using it to set [sampling bounds](../specs/material_impedance_spec.md#4-sampling-material-profiles).
+
 ## Predict both layer orders
 
 Assume a linear, symmetric reciprocal front layer with pressure reflection *r* and transmission *t*, referenced to the same air on both sides. Write *A* and *B* for its rigid and gap-backed reflections, *g* for the air gap's round trip, and *b* for the rigid-backed rear layer's reflection. Compute at each frequency separately.
