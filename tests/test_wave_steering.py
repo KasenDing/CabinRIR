@@ -305,6 +305,7 @@ def test_hybrid_uses_full_band_and_reverses_early_paths(
     for rate in (16, 48):
         assert f"Hybrid 10 at {rate} kHz | +3.01 | +1.94 | 2/2" in report
     assert "| 10 | Box | -4.08 |" in report
+    assert "MPV minus Box, paired ΔSIR at this placement: +0.00 dB median, 0/2 better" in report
     for name in ("Wave 10", "Hybrid 10"):
         assert f"| {name} | 0.000000 | 2/2 | 2/2 |" in report
     assert "| MPV direct | 0.200000 |" in report

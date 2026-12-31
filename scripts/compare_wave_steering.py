@@ -272,7 +272,17 @@ def compare(
         references[f"{method} {ppw} at 16 kHz"] = delta
 
     if hybrid:
-        lines.extend(["", *diagnostics])
+        # Compare the early control and Box at the wave placement and sound speed.
+        diff = references["MPV"] - references["Box"]
+        lines.extend(
+            [
+                "",
+                *diagnostics,
+                "",
+                f"MPV minus Box, paired ΔSIR at this placement: {np.median(diff):+.2f} dB median, "
+                f"{improvements(diff)}/{diff.size} better.",
+            ]
+        )
     lines.extend(
         [
             "",
