@@ -12,8 +12,18 @@ from .library import MaterialProfile, _hz, _model_kind
 from .models import Air, PassiveImpedance, _positive
 
 
-def read_sweep(path: Path) -> tuple[list[float], NDArray[np.complex128], str]:
-    """Read and fingerprint the same bytes, with no normalization or interpolation."""
+def sweep_units(air: Air, normalized: bool) -> str:
+    """Record the interpretation of all input columns, including any repeat."""
+    if normalized:
+        return f"CSV input Z/Z0, scaled by Z0 = {air.z0} Pa·s/m."
+    return "CSV input Z in Pa·s/m."
+
+
+def read_sweep(
+    path: Path, *, normalized_by: Air | None = None
+) -> tuple[list[float], NDArray[np.complex128], str]:
+    """Fingerprint the original bytes and return dimensional complex impedance."""
+    scale = 1.0 if normalized_by is None else _positive("air.z0", normalized_by.z0)
     raw = path.read_bytes()
     frequencies: list[float] = []
     values: list[complex] = []
@@ -21,6 +31,8 @@ def read_sweep(path: Path) -> tuple[list[float], NDArray[np.complex128], str]:
     try:
         for row in reader:
             hz, resistance, reactance = map(float, row)
+            resistance *= scale
+            reactance *= scale
             if not np.isfinite([hz, resistance, reactance]).all() or resistance <= 0:
                 raise ValueError("expected finite values and positive resistance")
             if hz <= 0 or (frequencies and hz <= frequencies[-1]):
@@ -41,9 +53,11 @@ def repeat_report(
     model: PassiveImpedance,
     air: Air,
     budget: float,
+    *,
+    normalized: bool = False,
 ) -> str:
     """Check the frozen fit against every row of a second run at the same mounting."""
-    frequencies, repeat, digest = read_sweep(path)
+    frequencies, repeat, digest = read_sweep(path, normalized_by=air if normalized else None)
     if frequencies != grid:
         raise ValueError(f"{path}: the repeat must use the same frequencies as the first sweep")
     if np.array_equal(first, repeat):
@@ -98,6 +112,8 @@ def response_report(
     air: Air,
     frequencies: list[float] | None,
     sweep: Path | None,
+    *,
+    normalized: bool = False,
 ) -> str:
     """Validate the full selected grid before returning any output."""
     z0 = _positive("air.z0", air.z0)
@@ -123,10 +139,11 @@ def response_report(
         )
 
     if sweep is not None:
-        grid, measured, digest = read_sweep(sweep)
+        grid, measured, digest = read_sweep(sweep, normalized_by=air if normalized else None)
         rows.extend(
             [
                 f"Sweep | {len(grid)} points | [{_hz(grid[0])}, {_hz(grid[-1])}] Hz | No fit",
+                sweep_units(air, normalized),
                 f"SHA-256 | {digest}",
             ]
         )

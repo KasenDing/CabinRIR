@@ -313,6 +313,16 @@ def test_impedance_sweep_matches_resistor_and_weights_each_row_equally(
     assert metrics["abs(ΔR)"] == pytest.approx([0.15**0.5, 0.5, 1700])
     assert metrics["abs(Δ(1-|R|²))"] == pytest.approx([((0.2**2 + 0.25**2) / 3) ** 0.5, 0.25, 1700])
 
+    # Same complex sweep in units of the measurement air's 375 Pa·s/m.
+    sweep.write_bytes(b"100,1,0\r\n101,1,1\r\n1700,0.3333333333333333,0\r\n")
+    _check_materials(
+        monkeypatch, materials, *args, "--compare-impedance", str(sweep), "--normalized"
+    )
+    out = capsys.readouterr().out
+    assert "Z/Z0" in out and "Z0 = 375 Pa·s/m" in out
+    assert hashlib.sha256(sweep.read_bytes()).hexdigest() in out
+    assert _sweep_metrics(out) == metrics
+
 
 def test_impedance_sweep_detects_phase_change_at_equal_absorption(
     materials: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -382,6 +392,14 @@ def test_impedance_sweep_rejects_bad_input_before_output(
     reject(*query, "--air", "1", "inf")
     reject(*query, "--frequencies", "500")
     reject(*query, "--ray-rate", "16000")
+    assert "--normalized" in reject(*query, "--normalized")
+    assert "--normalized" in reject("--normalized")
+    air = ("--air", "1.25", "300")
+    assert "--normalized" in reject(
+        "--response", "carpet", "--frequencies", "500", *air, "--normalized"
+    )
+    sweep.write_bytes(b"500,1,1e307\n")  # Finite input, overflow on conversion to Pa·s/m.
+    assert "line 1" in reject(*query, *air, "--normalized")
 
 
 def test_material_grid_coverage(
