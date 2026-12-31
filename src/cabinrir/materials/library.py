@@ -26,6 +26,7 @@ from .models import (
     PorousStack,
     ResistiveFacing,
     ResistiveMaterial,
+    RigidAirGap,
     _frequency_band,
     _positive,
 )
@@ -51,7 +52,7 @@ def _model_kind(model: Boundary) -> str:
     kind = next((name for name, cls in _MODELS.items() if type(model) is cls), None)
     if kind is None:
         raise ValueError(f"unsupported boundary model {type(model).__name__}")
-    if isinstance(model, Facing):
+    if isinstance(model, Facing) and type(model.backing) is not RigidAirGap:
         _model_kind(model.backing)
     elif isinstance(model, PorousStack):
         for layer in model.layers:
@@ -176,8 +177,8 @@ class MaterialSpec:
             if not isinstance(air, Air):
                 raise ValueError("air must be an Air instance")
             z0 = _positive("air.z0", air.z0)
-            z = self.model.surface_impedance(f_hz, air=air) * cosine
-            reflection = (z - z0) / (z + z0)
+            p, v = self.model._local_state(f_hz, air)
+            reflection = (p * cosine - z0 * v) / (p * cosine + z0 * v)
         # Pressure scales with the square root of the retained specular energy fraction.
         return np.sqrt(1 - self.scattering) * reflection
 
@@ -307,7 +308,10 @@ def _model_dict(model: Boundary) -> dict[str, Any]:
     kind = _model_kind(model)
     values = asdict(model)
     if isinstance(model, Facing):
-        values["backing"] = _model_dict(model.backing)
+        if type(model.backing) is RigidAirGap:
+            values["backing"]["type"] = "rigid_air_gap"
+        else:
+            values["backing"] = _model_dict(model.backing)
     elif isinstance(model, PorousStack):
         if model.termination is None:
             del values["termination"]
@@ -351,10 +355,17 @@ def _read_model(data: object, *, backing: bool = False) -> Boundary:
     cls = _MODELS[kind]
     if backing and not issubclass(cls, FacingBacking):
         raise ValueError(
-            "facing backing must be miki, jca, jcal, porous_stack or passive_impedance"
+            "facing backing must be miki, jca, jcal, porous_stack, passive_impedance "
+            "or (for a permeable textile) rigid_air_gap"
         )
     if issubclass(cls, Facing):
-        values["backing"] = _read_model(values.get("backing"), backing=True)
+        load = _object(values.get("backing"), "backing")
+        if load.get("type") == "rigid_air_gap":
+            fields = load.copy()
+            del fields["type"]
+            values["backing"] = RigidAirGap(**fields)
+        else:
+            values["backing"] = _read_model(load, backing=True)
     elif cls is PorousStack:
         layers = values.get("layers")
         if not isinstance(layers, list):

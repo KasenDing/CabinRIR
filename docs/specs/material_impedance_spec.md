@@ -142,14 +142,14 @@ At 250 Hz this gives *Z*ₙ ≈ (452.82 − 31.46*j*) Pa·s/m and α ≈ 0.997. 
 
 For an acoustically thin textile, `PermeableFacing` adds a path for flow through the moving sheet. Supply positive, finite surface mass *m′* in kg/m² and specific airflow resistance *R*ₛ in Pa·s/m. For uniform through-thickness flow, multiply the **fabric** resistivity in Pa·s/m² by its thickness in meters. Do not use the backing resistivity for this conversion.
 
-With *s* = *jω*, both paths see the same pressure drop. Their velocities add. The resulting sheet impedance acts in series with the porous backing.
+With *s* = *jω*, both paths see the same pressure drop. Their velocities add. The resulting sheet impedance acts in series with the backing.
 
 ```text
 1 / Z_sheet = 1 / (s m′) + 1 / Rₛ
 Zₙ = Z_back + Z_sheet
 ```
 
-The sheet pole is at −*R*ₛ / *m′*. The real part of its impedance is nonnegative. At fixed positive frequency the sheet tends to the impervious mass as resistance grows and to a transparent layer as resistance approaches zero. The backing retains its own frequency limits. This model assumes direct contact with the foam and neglects fabric tension, bending stiffness, gaps between textile and foam and the motion of the foam frame.
+The sheet pole is at −*R*ₛ / *m′*. The real part of its impedance is nonnegative. At fixed positive frequency the sheet tends to the impervious mass as resistance grows and to a transparent layer as resistance approaches zero. The backing retains its own frequency limits. The model neglects fabric tension and bending stiffness. On foam it assumes direct contact and neglects motion of the foam frame.
 
 ```python
 from cabinrir.materials import JCAModel, PermeableFacing
@@ -176,6 +176,28 @@ print(fixed.surface_impedance([1000]))  # Synthetic, Pa·s/m
 The series sum *Z*ₙ = *Z*<sub>back</sub> + *R*ₛ keeps the backing reactance and adds a finite positive resistance in Pa·s/m. It is causal and passive for a passive backing. At any positive frequency this is the large-mass limit of the [moving sheet](#permeable-woven-facing). No sheet mass is needed for the fixed case. A standalone `ResistiveMaterial` describes the entire load and would discard the cushion response.
 
 Check how the facing was attached. A support can introduce its own resonances and a clamped edge can still allow motion. The [supported-sheet measurements](../context/MATERIAL_CHECKS.md#does-the-sheet-move-in-the-tube) illustrate both limits. Neither model identifies the mounting from absorption alone.
+
+#### Textile over a rigid air gap
+
+Use `RigidAirGap(depth=d)` when only air separates the textile from a rigid wall. Measure *d* in meters from the sheet to the wall. The load at the sheet is −*jZ*₀ cot(2π*f d* / *c*₀) for the supplied air. This local model assumes no propagation along the face. Count the space once, inside the boundary. If a porous layer lies between the sheet and the gap, use the [ordered stack](#ordered-porous-layers-and-rear-air-gap) instead.
+
+Reproduce the [3501BD tube example](../context/MATERIAL_CHECKS.md#does-the-sheet-move-in-the-tube) with the `materials` extra.
+
+```python
+from cabinrir.materials import PermeableFacing, ResistiveFacing, RigidAirGap
+
+gap = RigidAirGap(depth=0.100)
+fixed = ResistiveFacing(specific_resistance=202.1, backing=gap)
+moving = PermeableFacing(surface_mass=0.050, specific_resistance=202.1, backing=gap)
+for sheet in (fixed, moving):
+    print(sheet.absorption([500, 800]).round(4))
+# [0.6971 0.878 ]
+# [0.4377 0.6991]
+```
+
+For a JSON profile use `"backing": {"type": "rigid_air_gap", "depth": 0.100}` inside the facing. Record the fixture and usable band in the source. The tube depth applies only to that experiment.
+
+At *f* = *n c*₀ / (2*d*) for positive integers *n*, absorption is zero and local pressure reflection is +1 before scattering. The [finite impedance check](../adr/0021-air-backed-textiles.md) rejects these frequencies in `surface_impedance` and `check-materials --response`. The first pole for 100 mm at 343 m/s is 1715 Hz, above the 50–1600 Hz tube band.
 
 #### Ordered porous layers and rear air gap
 
@@ -358,9 +380,10 @@ A `limp_membrane`, `permeable_facing` or `resistive_facing` surface can also inc
 | `jca` | The Miki input names plus `porosity`, `tortuosity`, `viscous_length` (m) and `thermal_length` (m) |
 | `jcal` | All `jca` fields plus `thermal_permeability` (m²) |
 | `porous_stack` | A nonempty `layers` array of `miki`, `jca` or `jcal` fluids with optional [internal `limp_sheet` elements](#put-a-barrier-behind-the-exposed-layer) in cabin-to-wall order. Optional `air_gap` (m) defaults to zero. For a [finite rear load](#specify-the-load-behind-a-lining), set `termination` to a `passive_impedance` object. Omit it for a rigid wall. |
-| `permeable_facing` | `surface_mass` (kg/m²), `specific_resistance` (Pa·s/m) and `backing`, a complete `miki`, `jca`, `jcal`, `porous_stack` or `passive_impedance` model |
+| `rigid_air_gap` | Finite positive `depth` (m). Only as the [entire backing of a permeable textile](#textile-over-a-rigid-air-gap). |
+| `permeable_facing` | `surface_mass` (kg/m²), `specific_resistance` (Pa·s/m) and `backing`, a complete `miki`, `jca`, `jcal`, `porous_stack`, `passive_impedance` or `rigid_air_gap` model |
 | `resistive_facing` | `specific_resistance` (Pa·s/m) and the same `backing` choices as `permeable_facing`. The sheet is stationary. |
-| `limp_membrane` | `surface_mass` (kg/m²) and the same `backing` choices as `permeable_facing`. The [leather seat](#fit-a-complete-leather-seat) can also use a complete assembly fit. |
+| `limp_membrane` | `surface_mass` (kg/m²) and a porous or fitted `backing` (`miki`, `jca`, `jcal`, `porous_stack` or `passive_impedance`). The [leather seat](#fit-a-complete-leather-seat) can also use a complete assembly fit. |
 
 ```python
 from cabinrir.materials import load_material_profile

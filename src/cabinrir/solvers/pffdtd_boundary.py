@@ -12,7 +12,14 @@ from pathlib import Path
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from ..materials import Air, MaterialProfile, PassiveImpedance, PorousStack, ResistiveMaterial
+from ..materials import (
+    Air,
+    MaterialProfile,
+    PassiveImpedance,
+    PorousStack,
+    ResistiveMaterial,
+    RigidAirGap,
+)
 from ..materials._fit import fit_branches
 from ..materials._reflection import angular_peak
 from ..materials.library import Boundary, Facing, _model_dict, _model_kind
@@ -40,6 +47,12 @@ def _check_inputs(
             raise ValueError("time step, frequencies and error budget must be finite and positive")
     if band[0] >= band[1] or float(band[1]) * float(dt) >= 0.5:
         raise ValueError("expected increasing frequencies strictly below Nyquist")
+    if isinstance(model, Facing) and isinstance(model.backing, RigidAirGap):
+        # The fit needs finite impedance and nonzero admittance over the full
+        # interval, including velocity nodes between the sampled frequencies.
+        low, high = model.backing._half_waves(np.asarray(band, dtype=float), air)
+        if np.ceil(low) <= high:
+            raise ValueError("wave fit band contains a rigid air gap impedance pole")
 
 
 def _frequency(f: RealArray, dt: float) -> ComplexArray:

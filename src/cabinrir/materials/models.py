@@ -103,23 +103,32 @@ class _Boundary(_PositiveParameters, ABC):
         """Return pressure divided by particle velocity into the material (Pa·s/m)."""
         return _passive(self._impedance(_frequencies(f_hz), air))
 
+    def _local_state(
+        self, f_hz: ArrayLike, air: Air
+    ) -> tuple[NDArray[np.complex128], float | NDArray[np.float64]]:
+        """Pressure and normal velocity at the face, with a common arbitrary scale."""
+        return self.surface_impedance(f_hz, air=air), 1.0
+
     def absorption(self, f_hz: ArrayLike, *, air: Air = Air()) -> NDArray[np.float64]:
         """Normal-incidence absorbed energy fraction in the original frequency order."""
-        z = self.surface_impedance(f_hz, air=air) / air.z0
-        # |z+1|² = 4 Re(z) + |z-1|². This form stays bounded even near a
-        # perfect match, where computing the two terms separately can give α > 1.
-        absorbed = 4 * z.real
-        return absorbed / (absorbed + np.abs(z - 1) ** 2)
+        p, v = self._local_state(f_hz, air)
+        p = p / air.z0
+        # For real v, |p+v|² = 4 v Re(p) + |p-v|². Keep α bounded near a
+        # perfect match and avoid dividing by v at a velocity node.
+        absorbed = 4 * p.real * v
+        return absorbed / (absorbed + np.abs(p - v) ** 2)
 
     def diffuse_absorption(self, f_hz: ArrayLike, *, air: Air = Air()) -> NDArray[np.float64]:
         """Local-reaction energy loss averaged over isotropic incident intensity."""
         if not isinstance(air, Air):
             raise ValueError("air must be an Air instance")
-        z = self.surface_impedance(f_hz, air=air) / _positive("air.z0", air.z0)
+        p, v = self._local_state(f_hz, air)
+        p = p / _positive("air.z0", air.z0)
         cosine, weights = _diffuse_rule()
-        projected = z[:, None] * cosine
-        absorbed = 4 * projected.real
-        alpha = absorbed / (absorbed + np.abs(projected - 1) ** 2)
+        projected = p[:, None] * cosine
+        velocity = np.asarray(v)[..., None]
+        absorbed = 4 * projected.real * velocity
+        alpha = absorbed / (absorbed + np.abs(projected - velocity) ** 2)
         return alpha @ weights
 
 
@@ -370,19 +379,54 @@ class PassiveImpedance(_Boundary):
         return 1 / np.sum(1 / (s * m + r + k / s), axis=1)
 
 
+@dataclass(frozen=True)
+class RigidAirGap(_PositiveParameters):
+    """Lossless local air column from a permeable screen to a rigid wall."""
+
+    depth: float  # m
+
+    def _half_waves(self, f: NDArray[np.float64], air: Air) -> NDArray[np.float64]:
+        count = 2 * f * self.depth / air.c0
+        if not np.all(np.isfinite(count) & (count > 0)):
+            raise ValueError("air gap phase must be finite and positive")
+        # Roundoff in n*c0/(4*depth) can move a pressure or velocity node.
+        nearest = np.rint(2 * count) / 2
+        return np.where(np.abs(count - nearest) <= 4 * np.finfo(float).eps * count, nearest, count)
+
+    def _state(
+        self, f: NDArray[np.float64], air: Air
+    ) -> tuple[NDArray[np.complex128], NDArray[np.float64]]:
+        # A half wavelength changes the sign of both components. Reduce first
+        # so that both velocity nodes and quarter-wave pressure nodes are exact.
+        phase = self._half_waves(f, air) % 1
+        p = -1j * air.z0 * np.sin(np.pi * (0.5 - phase))
+        v = np.sin(np.pi * np.minimum(phase, 1 - phase))
+        return p, v
+
+    def surface_impedance(self, f_hz: ArrayLike, *, air: Air = Air()) -> NDArray[np.complex128]:
+        """Return the load at the sheet in Pa·s/m where the impedance is finite."""
+        p, v = self._state(_frequencies(f_hz), air)
+        if np.any(v == 0):
+            raise ValueError("rigid air gap has an impedance pole at a half-wave multiple")
+        return _passive(p / v)
+
+
 PorousBacking = PorousLayer | PorousStack
 FacingBacking = PorousBacking | PassiveImpedance
+TextileBacking = FacingBacking | RigidAirGap
 
 
-def _check_backing(backing: FacingBacking) -> None:
+def _check_backing(backing: TextileBacking, *, permeable: bool = False) -> None:
+    if permeable and type(backing) is RigidAirGap:
+        return
     if not isinstance(backing, FacingBacking):
-        raise ValueError("backing must be a porous layer, PorousStack or PassiveImpedance")
+        raise ValueError("expected a porous or fitted backing, or a rigid air gap for a textile")
 
 
 class _Facing(_Boundary):
     """A local pressure jump in series with the load at the contact plane."""
 
-    backing: FacingBacking
+    backing: TextileBacking
 
     @abstractmethod
     def _sheet_impedance(self, f: NDArray[np.float64]) -> float | NDArray[np.complex128]:
@@ -390,6 +434,15 @@ class _Facing(_Boundary):
 
     def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
         return self.backing.surface_impedance(f, air=air) + self._sheet_impedance(f)
+
+    def _local_state(
+        self, f_hz: ArrayLike, air: Air
+    ) -> tuple[NDArray[np.complex128], float | NDArray[np.float64]]:
+        if not isinstance(self.backing, RigidAirGap):
+            return super()._local_state(f_hz, air)
+        f = _frequencies(f_hz)
+        p, v = self.backing._state(f, air)
+        return _passive(p + self._sheet_impedance(f) * v), v
 
 
 @dataclass(frozen=True)
@@ -412,12 +465,12 @@ class ResistiveFacing(_Facing):
     """Thin stationary screen in contact with the backing. Only air flows through it."""
 
     specific_resistance: float  # Pa·s/m
-    backing: FacingBacking
+    backing: TextileBacking
 
     def __post_init__(self) -> None:
         value = _positive("specific_resistance", self.specific_resistance)
         object.__setattr__(self, "specific_resistance", value)
-        _check_backing(self.backing)
+        _check_backing(self.backing, permeable=True)
 
     def _sheet_impedance(self, f: NDArray[np.float64]) -> float:
         return self.specific_resistance
@@ -425,16 +478,16 @@ class ResistiveFacing(_Facing):
 
 @dataclass(frozen=True)
 class PermeableFacing(_Facing):
-    """Acoustically thin, freely moving textile in contact with a porous or fitted backing."""
+    """Acoustically thin, freely moving textile at the front of its backing."""
 
     surface_mass: float  # kg/m²
     specific_resistance: float  # Pa·s/m
-    backing: FacingBacking
+    backing: TextileBacking
 
     def __post_init__(self) -> None:
         for name in ("surface_mass", "specific_resistance"):
             object.__setattr__(self, name, _positive(name, getattr(self, name)))
-        _check_backing(self.backing)
+        _check_backing(self.backing, permeable=True)
 
     def _sheet_impedance(self, f: NDArray[np.float64]) -> NDArray[np.complex128]:
         # The pressure drop drives sheet motion and flow through the fabric in parallel.
