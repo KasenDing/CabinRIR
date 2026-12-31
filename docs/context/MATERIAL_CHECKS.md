@@ -934,3 +934,53 @@ At 500 Hz the model reproduces the opposite directions of change for these two s
 As a **synthetic sensitivity check**, assign the 3501BD tube fixture to the `occupant` tag in a copy of the illustrative profile. Use the [two sheet models](../specs/material_impedance_spec.md#textile-over-a-rigid-air-gap) in turn, the same 100 mm gap, the 50–1600 Hz source band and unchanged scattering. This deliberately transfers the fixture to a visible patch to check the renderer. There is no evidence for a uniform 100 mm clothing gap.
 
 Run the [occupied hatchback](../specs/early_reflections.md#which-paths-use-a-material) with seed 19, `--max-order 2 --design-band 300 1600 --show-surfaces`. Both 16 and 48 kHz runs give 4 direct, 29 first-order and 69 second-order paths. Only S2–M1 and S2–M2 encounter the patch. For those pairs the norm of the sample difference divided by the fixed-sheet response norm is 0.0652 and 0.0686 respectively at both rates. All six other pairs match sample for sample. The comparison covers the 500–1400 Hz passband of the early response.
+
+## What changes when passengers switch seats?
+
+**Changing the other three seats produces much less variation in the early simulation than in a measured car.** At the back-right listener, the measured 8 kHz left-ear level spans 7.46 dB. The synthetic left probe spans 0.03 dB through three reflections. Check the paths and the receiver model before adjusting the clothing.
+
+### A measured five-seat car
+
+Linda Liang, Miao Ren, Linghui Liao, Ye Zhao, Wei Xiong and Liuying Ou (2024), [*Experimental Study of the Influence of Occupants on Speech Intelligibility in an Automotive Cabin*](https://doi.org/10.3390/app14177942), §§2.1 and 3.2, Tables 1–2, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The table below selects the three outboard listeners in Group 1 and compares the reported ranges with new calculations.
+
+A forward-facing artificial mouth at the driver seat (D) and microphones at the blocked ear canals of a forward-facing dummy head stayed fixed for each comparison. Zero to three additional people in thin summer T-shirts occupied the remaining seats in all eight combinations. The doors and windows were shut and air conditioning was off. Keep the front passenger (FP), back-left (BL) and back-right (BR) results separate.
+
+Let *W* be the maximum minus minimum level across the eight states. For left and right levels *L* and *R* in dB, the range of their difference satisfies
+
+$$
+W(L-R) \geq |W(L)-W(R)|.
+$$
+
+This follows from the range of a sum being at most the sum of the ranges. The ear extrema can occur in different states. For BR at 8 kHz the reported ranges therefore require **at least 5.98 dB** of change in the left-minus-right level (5.97 dB allowing rounding to 0.01 dB). Adding one common dB offset to both ear levels in each band and state would leave that difference constant. The published ranges alone do not identify which seats caused the change.
+
+### Repeat the seating comparison
+
+Install `geometry` and `rendering`. Run the [offline comparison](../../scripts/compare_occupancy.py) from the repository root.
+
+```sh
+for seat in FP BL BR; do
+    python scripts/compare_occupancy.py "$seat"
+done
+python scripts/compare_occupancy.py BR --order 2
+python scripts/compare_occupancy.py BR --omni
+```
+
+Use the [sedan](../../configs/vehicles/sedan.json) with fabric seats, [illustrative profile](../../configs/materials/illustrative_cabin.json), 1.70 m occupants and seed 19. Leave the driver seat empty except for a forward cardioid at (0.73, −0.38, 0.889) m. Keep a faceted torso and head at the listener. Center two omnidirectional probes at (0.78, 0.38), (1.58, −0.44) or (1.58, 0.44) m in XY for FP, BL or BR. Offset the probes by −0.10 and +0.10 m in Y at Z = 0.942 m. Only the source and ear heights come from the experiment. The points are outside the head and omit ear-canal and pinna effects.
+
+Sum complex direct and reflected pressures before squaring. Average squared magnitude at 512 uniformly spaced midpoints in each octave from *f*/√2 to *f*√2. Compute level ranges in dB and subtract the two levels **within each state** for the last column. A silent state leaves the affected comparison undefined. No overall gain or per-seat correction is fitted.
+
+| Listener | kHz | Reported L / R (dB) | Simulated L / R (dB) | Simulated range of L − R (dB) |
+| --- | ---: | ---: | ---: | ---: |
+| FP | 2 | 0.54 / 0.74 | 0.007 / 0.010 | 0.017 |
+| FP | 4 | 0.60 / 0.39 | 0.010 / 0.002 | 0.009 |
+| FP | 8 | 0.91 / 0.41 | 0.002 / 0.004 | 0.005 |
+| BL | 2 | 2.01 / 2.79 | 0 / 0.057 | 0.057 |
+| BL | 4 | 1.65 / 1.88 | 0 / 0.163 | 0.163 |
+| BL | 8 | 1.50 / 4.05 | 0 / 0.121 | 0.121 |
+| BR | 2 | 1.95 / 2.00 | 0.335 / 0.013 | 0.335 |
+| BR | 4 | 4.92 / 1.87 | 0.013 / 0.001 | 0.013 |
+| BR | 8 | 7.46 / 1.48 | 0.031 / <0.001 | 0.031 |
+
+At BR through two reflections the path counts stay at 14 left and 7 right, with no level changes. Through three they range from 21 to 28 left and 17 to 18 right. At 2 kHz moving just one extra passenger spans the full 0.335 dB on the left. Omitting paths that reflect off **any** body, including the listener, leaves a 0.168 dB range. This keeps blockage and covered upholstery intact. The two ranges cannot be subtracted to obtain an absorption contribution.
+
+Changing the source to omnidirectional gives a BR left-minus-right range of 0.019 dB at 8 kHz. The car, device patterns, head geometry and band processing are unmatched. The measured responses include later energy, diffraction and scattering that the [early model](../specs/early_reflections.md#pressure-and-limitations) omits. The discrepancy cannot establish a clothing impedance or a change in speech intelligibility.
