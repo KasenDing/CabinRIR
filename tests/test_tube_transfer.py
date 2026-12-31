@@ -33,11 +33,12 @@ def test_recover_face_from_two_pressure_waves(tube: SweepReference, tmp_path: Pa
     assert abs(h[-1]) > 1
     path = tmp_path / "tube.csv"
     np.savetxt(path, np.column_stack((hz, h.real, h.imag)), delimiter=",")
-    frequencies, impedance, digest = tube.read(path)
-    np.testing.assert_array_equal(frequencies, hz)
+    sweep = tube.read_sweep(path)
+    np.testing.assert_array_equal(sweep.grid, hz)
     expected = 375 * (1 + reflection) / (1 - reflection)
-    np.testing.assert_allclose(impedance, expected, rtol=1e-13)
-    assert digest == sha256(path.read_bytes()).hexdigest()
+    np.testing.assert_allclose(sweep.impedance, expected, rtol=1e-13)
+    np.testing.assert_array_equal(sweep.ratio, h)
+    assert sweep.digest == sha256(path.read_bytes()).hexdigest()
 
     # Without the air correction, the same H gives R at the near microphone.
     # Its 75 mm offset reverses the sign at 1 kHz (quarter wavelength each way).

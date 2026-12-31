@@ -103,20 +103,30 @@ def test_angular_pair_can_still_set_the_limit(
     assert _bound(report) == pytest.approx(1 / 3)
 
 
+@pytest.mark.parametrize("resistance", [1, 25])
 def test_common_gain_does_not_establish_a_second_tube_measurement(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    resistance: int,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     f = np.arange(500, 2001, 100)
-    near = np.exp(2j * np.pi * f * 0.075 / 340)
-    far = np.exp(2j * np.pi * f * 0.125 / 340)
+    k = 2 * np.pi * f / 340
+    near = resistance * np.cos(k * 0.075) + 1j * np.sin(k * 0.075)
+    far = resistance * np.cos(k * 0.125) + 1j * np.sin(k * 0.125)
     paths = [tmp_path / "a.csv", tmp_path / "b.csv"]
     for path, gain in zip(paths, (1, 5 + 3j), strict=True):
         h = (gain * near) / (gain * far)
         np.savetxt(path, np.column_stack((f, h.real, h.imag)), delimiter=",")
     assert paths[0].read_bytes() != paths[1].read_bytes()
-    with pytest.raises(SystemExit):
-        _run(monkeypatch, paths, "--tube-transfer-m", "0.05", "0.075")
-    assert "identical impedance" in capsys.readouterr().err
+    # A distinct first run must not hide a copy of the second.
+    first = tmp_path / "first.csv"
+    np.savetxt(first, np.column_stack((f, np.zeros_like(f), -np.ones_like(f))), delimiter=",")
+    with pytest.raises(SystemExit) as exc:
+        _run(monkeypatch, [first, *paths], "--tube-transfer-m", "0.05", "0.075")
+    result = capsys.readouterr()
+    assert exc.value.code == 2 and not result.out
+    assert "b.csv: identical impedance" in result.err
 
 
 def test_pressure_velocity_common_gain_and_relative_delay(

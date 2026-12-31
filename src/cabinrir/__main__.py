@@ -300,7 +300,8 @@ def _fit_impedance(args: argparse.Namespace) -> None:
         raise ValueError(f"source ID {args.source_id!r} already exists")
     source = MaterialSource(kind=args.kind, reference=args.reference, conditions=args.conditions)
     plane = _sweep_reference(args)
-    f, z, digest = plane.read(args.csv)
+    primary = plane.read_sweep(args.csv)
+    f, digest = primary.grid, primary.digest
     units = plane.describe()
     scope = (
         "Normal-incidence input. Errors cover all angles assuming local reaction. "
@@ -310,7 +311,7 @@ def _fit_impedance(args: argparse.Namespace) -> None:
     try:
         fit = fit_impedance(
             f,
-            z,
+            primary.impedance,
             air=plane.air,
             max_branches=args.max_branches,
             max_reflection_error=args.max_reflection_error,
@@ -324,8 +325,7 @@ def _fit_impedance(args: argparse.Namespace) -> None:
         try:
             repeat = repeat_report(
                 args.repeat,
-                f,
-                z,
+                primary,
                 fit.model,
                 plane,
                 args.max_reflection_error,
