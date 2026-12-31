@@ -78,6 +78,61 @@ def test_nominal_placement_and_paired_snr(cli: ModuleType, monkeypatch: pytest.M
     assert report.count("2/2 |") == 13
 
 
+def test_reverse_m13_in_observations_and_weights(cli: ModuleType) -> None:
+    rng = np.random.default_rng(240)
+    shape = (8, 14, 4)
+    spectra = rng.normal(size=shape) + 1j * rng.normal(size=shape)
+    original = spectra.copy()
+    flipped = cli.reverse_m13(spectra)
+    expected = original.copy()
+    expected[:, 12] *= -1
+    np.testing.assert_array_equal(spectra, original)
+    np.testing.assert_array_equal(flipped, expected)
+    with pytest.raises(ValueError, match="14 microphone"):
+        cli.reverse_m13(spectra[:, :13])
+
+    # A sign convention shared by the model and the data cancels in wᴴ x.
+    weights = cli.unit_weights(spectra[::-1])
+    other = cli.reverse_m13(weights)
+    for a, b in zip(cli.evaluate(weights, spectra), cli.evaluate(other, flipped), strict=True):
+        np.testing.assert_allclose(a, b, atol=1e-12)
+    np.testing.assert_allclose(cli.noise_gain(weights, spectra), cli.noise_gain(other, flipped))
+
+
+def test_paired_polarity_keeps_both_noise_and_target_signs(
+    cli: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Unit pressure at M1. M13 has amplitude q, all other channels are silent.
+    # The sum beam changes gain by 20 log10((1-q)/(1+q)) under reversal.
+    measured = np.zeros((8, 14, 351))
+    measured[:, 0] = 1
+    measured[:, 12] = 0.25
+    measured[2:5, 12] = 0.5
+    nearest = np.zeros_like(measured)
+    nearest[:, 12] = 1
+    models = {name: np.ones_like(measured) for name in ("Free", "Box", "MPV")}
+    models["Nearest"] = nearest
+    speeds = []
+
+    def noise(archive, speed):
+        speeds.append(speed)
+        samples = np.zeros((14, 2400))
+        samples[[0, 12], 800] = [1, 0.125]
+        return samples
+
+    monkeypatch.setattr(cli, "read_driving_noise", noise)
+    with pytest.raises(ValueError, match="eight forward"):
+        cli.polarity_report(None, models, measured[:7])
+    report = cli.polarity_report(None, models, measured)
+    assert speeds == [0, *range(30, 151, 10)]
+    assert "| Free | +0.00 | +0.00 | +0.00 | 15/56 | -5.11 | -5.11 | -5.11 |" in report
+    assert "| MPV | +0.72 | -1.53 | -2.25 | 0/112 | -7.36 | -7.36 | -7.36 |" in report
+    nearest_rows = [line for line in report.splitlines() if line.startswith("| Nearest")]
+    for row, count in zip(nearest_rows, (56, 112), strict=True):
+        _, _, original, flipped, delta, better, *_ = row.split("|")
+        assert original == flipped and float(delta) == 0 and better.strip() == f"0/{count}"
+
+
 def test_reject_unverified_zip(
     cli: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
