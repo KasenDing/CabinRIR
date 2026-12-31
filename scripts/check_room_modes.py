@@ -69,12 +69,13 @@ def measure(traces: np.ndarray, dt: float) -> tuple[np.ndarray, float]:
     """Infer the unforced recurrence coefficient without using predicted frequencies."""
     if (
         traces.ndim != 2
-        or traces.shape[0] != len(MODES)
+        or not traces.shape[0]
+        or traces.dtype.kind not in "fiu"
         or traces.shape[1] < 5
         or not np.isfinite(traces).all()
         or not 0 < dt < np.inf
     ):
-        raise ValueError("expected six finite modal records and a positive clock")
+        raise ValueError("expected finite modal records and a positive clock")
     # Forcing occurs in updates 0 and 1. Fit a[n+1]+a[n-1] = b a[n] for n >= 2.
     center = traces[:, 2:-1]
     neighbors = traces[:, 1:-2] + traces[:, 3:]

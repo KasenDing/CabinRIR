@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 from itertools import combinations
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 from _mode_shapes import ModeFields, common_samples, overlap, participation
@@ -99,7 +101,19 @@ def export(folder: Path) -> None:
         )
 
 
-def measure(path: Path, ppw: int) -> tuple[str, str, ModeFields, np.ndarray]:
+@dataclass
+class Cavity:
+    grid: Any
+    scene: Any
+    dt: float
+    inside: np.ndarray
+    hz: np.ndarray
+    fields: np.ndarray
+    modes: ModeFields
+    spectrum: str
+
+
+def prepare(path: Path, ppw: int) -> Cavity:
     """Use the pinned voxelizer in isolation. Ignore all material admittances."""
     from fdtd.sim_consts import SimConsts
     from voxelizer.cart_grid import CartGrid
@@ -134,20 +148,28 @@ def measure(path: Path, ppw: int) -> tuple[str, str, ModeFields, np.ndarray]:
     data[inside] = fields[:, 6:9]
     data.reshape(-1, 3)[scene.bn_ixyz] = np.nan
     modes = ModeFields((grid.xv, grid.yv, grid.zv), data)
-    pair = ModeFields(modes.axes, data[..., :2])
     sim.save(Path.cwd())
     grid.save(Path.cwd())
-    s, r = participation(pair, grid, scene, POINTS_M)
+    return Cavity(grid, scene, sim.Ts, inside, freq[6:9], fields[:, 6:9], modes, spectrum)
+
+
+def measure(path: Path, ppw: int) -> tuple[str, str, ModeFields, np.ndarray]:
+    cavity = prepare(path, ppw)
+    pair = ModeFields(cavity.modes.axes, cavity.modes.values[..., :2])
+    s, r = participation(pair, cavity.grid, cavity.scene, POINTS_M)
     products = s * r
     entries = [*abs(s), *abs(r), *products, products.sum(), np.linalg.norm(s), np.linalg.norm(r)]
     coupling = f"| {path.stem} | {ppw} | " + " | ".join(f"{v:.5f}" for v in entries) + " |"
-    return spectrum, coupling, modes, freq[6:9]
+    return cavity.spectrum, coupling, cavity.modes, cavity.hz
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path, help="Path for the two JSON scenes")
     action = parser.add_mutually_exclusive_group()
+    action.add_argument(
+        "--drive", action="store_true", help="Drive modes 7–9 in the rigid CPU cavity"
+    )
     action.add_argument("--export", action="store_true", help="Create scenes in a new folder")
     action.add_argument(
         "--array",
@@ -165,7 +187,24 @@ def main() -> None:
     if args.export:
         export(args.folder)
         return
+    if not __debug__:
+        parser.error("PFFDTD requires Python assertions")
     folder = args.folder.resolve()
+    if args.drive:
+        from _driven_modes import probe
+
+        reports = [
+            "| State | h (m) | Δf (Hz) | Recurrence | Trace | Drift | Reciprocal dB | "
+            "Pair 85 | Pair 60 | Mic 85 | Mic 60 |",
+            "| --- |" + " ---: |" * 10,
+        ]
+        for ppw in PPWS:
+            for state in STATES:
+                with cpu.scratch_directory():
+                    cavity = prepare(folder / f"{state}.json", ppw)
+                    reports.append(probe(cavity, POINTS_M, state))
+        print("\n".join(reports))
+        return
     if args.array or args.predict:
         from _modal_array import load_layout, sampling_report
 
