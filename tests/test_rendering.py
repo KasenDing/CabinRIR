@@ -66,15 +66,33 @@ def render_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path,
 
 
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize(
+    ("convention", "label"),
+    [
+        (None, "unspecified"),
+        ("custom", "unspecified"),
+        ("pra", "pra (1/r)"),
+        ("green", "green (1/(4*pi*r))"),
+    ],
+)
 def test_render_mics_reciprocal_float_wav(
-    render_files: tuple[Path, Path, Path], dtype: type, capsys: pytest.CaptureFixture[str]
+    render_files: tuple[Path, Path, Path],
+    dtype: type,
+    capsys: pytest.CaptureFixture[str],
+    convention: str | None,
+    label: str,
 ) -> None:
     paths, dry, out = render_files
     h, signals, expected = _delayed_mix()
-    save_hdf5(paths, _tensor(h, direction="reciprocal"))
+    tensor = _tensor(h, direction="reciprocal")
+    if convention is not None:
+        tensor.metadata["source_normalization"] = convention
+    save_hdf5(paths, tensor)
     wavfile.write(dry, 16000, signals.T.astype(dtype))
     main()
-    assert "Rendered 3 microphones | 6 samples at 16000 Hz | peak 4" in capsys.readouterr().out
+    message = capsys.readouterr().out
+    assert "Rendered 3 microphones | 6 samples at 16000 Hz | peak 4" in message
+    assert f"source normalization {label} |" in message
     rate, data = wavfile.read(out)
     assert rate == 16000 and data.dtype == np.float32
     np.testing.assert_allclose(data, expected.T, atol=1e-7)

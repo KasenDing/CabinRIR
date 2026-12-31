@@ -25,7 +25,7 @@ The input WAV has one channel per physical source, in tensor order. Use mono for
 
 WAV arrays use `[frame, channel]` order. The output stores one float32 channel per physical microphone, even for a reciprocal solve. All $N + L - 1$ frames are retained for $N$ input frames and $L$ response taps. Here this gives 17,279 frames. For [the experimental 48 kHz hybrid array](crossover.md#render-an-experimental-hybrid-array), regenerate the pulses with `rate = 48000` and use the hybrid HDF5 and a new output path. The result has 52,607 frames.
 
-The command refuses to overwrite files. It applies no resampling, normalization or clipping. Check the reported absolute peak before listening, especially if it exceeds 1.
+The command refuses to overwrite files. It reports the stored [source normalization](rir_tensor.md#source-normalization) and applies no resampling, gain adjustment or clipping. Check the reported absolute peak before listening, especially if it exceeds 1.
 
 ## Place microphones on a device
 

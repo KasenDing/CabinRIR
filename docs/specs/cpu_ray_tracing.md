@@ -115,6 +115,30 @@ the model's open validity span of 100. A limp membrane inherits the bounds of
 its backing. Use inputs validated over the required bands. Keep the original
 complex impedance model for wave calculations.
 
+## Compare direct gains across solvers
+
+The default `simulate_rir(..., source_normalization="pra")` keeps the native
+pyroomacoustics direct pressure gain of 1/r at distance r in meters. Early and
+hybrid paths use the free-space Green function convention 1/(4πr). To use that
+reference for the ray example as well, run
+
+```bash
+python scripts/simulate_hatchback.py --source-normalization green --output green.h5
+```
+
+This multiplies **every** pressure sample by 1/(4π) once, including the
+stochastic tail. It preserves relative microphone levels, timing and the
+direct-to-reverberant ratio. Treat the factor as a source convention. It
+does not calibrate sound pressure level, boundary losses or tail energy.
+
+The [direct-path test](../../tests/test_cpu_cabin.py) uses a seated, occupied
+three-row MPV with a clear 0.686 m path at 343 m/s, fully absorbing ray
+boundaries and zero reflection order for the early solver. At 1 kHz, native
+ray magnitudes exceed the early result by 21.988 and 21.986 dB at 16 and
+48 kHz respectively. With `green`, the differences are +0.004 and +0.002 dB.
+The direct peaks arrive at 2 ms after removing the early filter's 15 ms delay.
+This integer-delay check leaves fractional arrivals and reflected paths open.
+
 ## Timing and reproducibility
 
 The adapter reverses triangle corners for pyroomacoustics and uses image

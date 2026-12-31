@@ -39,8 +39,8 @@ def _read_sources(path: Path) -> tuple[int, np.ndarray]:
     return rate, tracks
 
 
-def render_wav(paths: Path, sources: Path, output: Path) -> tuple[int, int, int, float]:
-    """Write exclusive float32 WAV and return microphone count, frames, rate and peak."""
+def render_wav(paths: Path, sources: Path, output: Path) -> tuple[int, int, int, float, str]:
+    """Write exclusive float32 WAV and report shape, rate, peak and stored source reference."""
     if output.exists() or output.is_symlink():
         raise FileExistsError(f"choose a new output file: {output}")
     if not output.parent.is_dir():
@@ -54,4 +54,10 @@ def render_wav(paths: Path, sources: Path, output: Path) -> tuple[int, int, int,
     frames = signals.T.astype(np.float32)
     with output.open("xb") as stream:
         wavfile.write(stream, rate, frames)
-    return signals.shape[0], signals.shape[1], rate, peak
+    convention = tensor.metadata.get("source_normalization")
+    reference = "unspecified"
+    if convention == "pra":
+        reference = "pra (1/r)"
+    elif convention == "green":
+        reference = "green (1/(4*pi*r))"
+    return signals.shape[0], signals.shape[1], rate, peak, reference

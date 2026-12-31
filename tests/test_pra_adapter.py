@@ -61,6 +61,25 @@ def test_forward_timing_reciprocity_and_spreading(rate: int) -> None:
     np.testing.assert_allclose(reverse.rirs.transpose(1, 0, 2), direct.rirs, atol=1e-6)
 
 
+@pytest.mark.parametrize("rate", [16000, 48000])
+def test_green_scales_complete_seeded_response_once(rate: int, tmp_path: Path) -> None:
+    args = _box(rate)
+    native = simulate_rir(**args)
+    assert native.metadata["source_normalization"] == "pra"
+    assert np.any(native.rirs[..., rate // 20 :])
+    np.testing.assert_array_equal(
+        simulate_rir(**args, source_normalization="pra").rirs, native.rirs
+    )
+    green = simulate_rir(**args, source_normalization="green")
+    path = tmp_path / "green.h5"
+    save_hdf5(path, green)
+    saved = load_hdf5(path)
+    assert saved.metadata == {**native.metadata, "source_normalization": "green"}
+    np.testing.assert_allclose(saved.rirs, native.rirs.astype(np.float64) / (4 * np.pi), rtol=2e-7)
+    with pytest.raises(ValueError, match="source_normalization"):
+        simulate_rir(**args, source_normalization="auto")
+
+
 def test_seeded_tail_energy_and_storage(tmp_path: Path) -> None:
     args = _box()
     args["c0"] = 340.0

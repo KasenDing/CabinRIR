@@ -46,6 +46,19 @@ An optional `descriptors` object can hold computed values such as T60 and EDT
 in seconds or DRR and C50 in dB. Additional JSON fields are preserved. Include
 the settings and conventions needed to reproduce the specific solver pass.
 
+## Source normalization
+
+New CPU ray, early and hybrid tensors store `source_normalization`. The value
+`pra` denotes the native ray direct pressure reference 1/r and `green` denotes
+1/(4πr) for distance r in meters. Early and hybrid use `green`. The ray
+adapter [offers both conventions](cpu_ray_tracing.md#compare-direct-gains-across-solvers).
+These are nominal free-space gains before directivity and filtering. Check
+latency separately when comparing complex responses.
+
+This field is optional in v1. Replay uses the stored samples as supplied.
+For a missing or unfamiliar value, `render-mics` reports `unspecified`.
+Check the original simulation settings before comparing levels.
+
 ## Device microphone channels
 
 When [adding microphones to an installed array](rendering.md#add-device-microphones-to-the-installed-array), the early and hybrid commands include an optional `device_mics` list in argument order. Each entry maps a zero-based `receiver_index` on the physical receiver axis to a zero-based `device_index` in `cabin_spec.transducers.arbitrary_devices` and a local XYZ `offset_m` in meters. The configured array occupies the preceding channels. The original cabin snapshot is unchanged.

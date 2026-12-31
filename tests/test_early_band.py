@@ -202,6 +202,7 @@ def test_occupied_channel_layouts(
     save_hdf5(path, result)
     tensor = load_hdf5(path)
     assert tensor.rirs.shape == (ns, nr, 1280)
+    assert tensor.metadata["source_normalization"] == "green"
     assert tensor.metadata["source_positions"] == [list(p.position_m) for p in src]
     assert tensor.metadata["receiver_positions"] == [list(p.position_m) for p in mic]
     direct = np.asarray(tensor.metadata["path_counts"])[:, :, 0]

@@ -133,6 +133,7 @@ def test_clock_order_and_replay(
     loaded = load_hdf5(tmp_path / "response.h5")
     meta = loaded.metadata
     assert meta == tensor.metadata and str(tmp_path) not in str(meta)
+    assert meta["source_normalization"] == "green"
     assert meta["time_origin"] == "digital_drive_start"
     assert meta["direction"] == ("reciprocal" if reverse else "forward")
     assert meta["latency_samples"] == 23 * rate // 1000

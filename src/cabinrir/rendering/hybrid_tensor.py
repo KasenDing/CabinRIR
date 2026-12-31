@@ -168,6 +168,7 @@ def hybrid_rir_tensor(
     )
     shared = round(early.latency_s * sample_rate_hz)
     metadata = {
+        "source_normalization": "green",
         "solver_version": "cabinrir.hybrid.experimental.v1",
         "direction": wave.direction,
         "cabin_spec": spec.to_dict(),
