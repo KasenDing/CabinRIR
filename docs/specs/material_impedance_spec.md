@@ -309,7 +309,7 @@ The [carpet comparison](../context/MATERIAL_CHECKS.md#does-the-incidence-angle-m
 
 For a **contact sheet**, calculate the pressure jump at the same normal velocity as the porous backing. Add the sheet impedance to the angle-dependent backing impedance, then apply μ to the sum once. The sheet law remains local. This applies to a limp membrane, a stationary resistive facing or a mobile permeable facing. It excludes tension, bending and propagation along the sheet. Internal limp sheets also keep normal velocity continuous.
 
-To retain the scattering split, call `MaterialSpec.specular_gain(..., extended_reaction=True)`. Check `surface.supports_extended_reaction` for a Miki, JCA, JCAL or porous stack body, bare or covered. A single layer uses a one-layer stack. A standalone resistor or a fitted load, even behind a facing, supplies no internal propagation model. The [early renderer](early_reflections.md#compare-local-and-extended-reaction) accepts selected tags. Diffuse absorption and wave boundary export retain their local models.
+To retain the scattering split, call `MaterialSpec.specular_gain(..., extended_reaction=True)`. Check `surface.supports_extended_reaction` for a Miki, JCA, JCAL or porous stack body, bare or covered. A single layer uses a one-layer stack. A standalone resistor or a fitted load, even behind a facing, supplies no internal propagation model. The [early renderer](early_reflections.md#compare-local-and-extended-reaction) and [diffuse area estimate](#diffuse-absorption-area) accept selected tags. Wave boundary export retains its local model.
 
 #### Fit a complex impedance sweep
 
@@ -906,6 +906,44 @@ total_m2 = sum(areas.values())
 For each locally reacting surface, let *z* = *Z*ₙ / (ρ₀ *c*₀) and *u* = cos θ. The model's `diffuse_absorption` integrates 2*u* (1 − |(*uz* − 1) / (*uz* + 1)|²) from grazing to normal incidence. The factor 2*u* accounts for projected flux and solid angle. Substitute *u* = *t*² for finer resolution near grazing and use 64-point Gauss–Legendre quadrature on [0, 1]. Multiplication by exposed area gives equivalent absorption area in m² at each input frequency, in order.
 
 Only model and backing source bands constrain this estimate. Scattering redistributes reflected energy and must stay out of the absorption sum. The estimate assumes isotropic incidence and ignores shadowing and modal structure. The [CPU energy inputs](#37-cpu-solver-band-coverage) still use normal incidence.
+
+For an individual `MaterialSpec`, call `surface.diffuse_absorption([1000, 2000], extended_reaction=True)` to recompute *z* at each angle using [continuous layers](#plane-waves-in-continuous-porous-layers). Only a profile has the source records to check declared bands. Use `profile.absorption_areas(..., extended_reaction_tags=...)` to select each exposed tag at most once. Each selected surface needs a porous body and rigid termination. An air gap and contact facing are optional. Both methods accept `air=Air(...)` and default to local reaction. See [ADR 0024](../adr/0024-diffuse-extended-reaction.md) and the [automotive pad comparison](../context/MATERIAL_CHECKS.md#diffuse-absorption-of-automotive-pads).
+
+**Numerical limit.** For extended reaction, integrate with 32 Gauss–Legendre points per equal interval of *t*. Double the number of intervals from 1 to 64. At each frequency require two consecutive refinements with absolute changes at most 10⁻⁸. This tests stability between refinements and cannot guarantee accuracy for an arbitrarily narrow peak. If any frequency remains unresolved, the call raises `ValueError` with the first such frequency. The [tests](../../tests/test_absorption_areas.py) cover a 200 mm rear gap and two sheet resonances that reach this limit.
+
+#### Does extended reaction always increase the total?
+
+Run from the repository root with the `geometry` and `materials` extras. Keep the occupied hatchback and its illustrative materials fixed.
+
+```python
+from dataclasses import replace
+from cabinrir.geometry import load_cabin_spec
+from cabinrir.geometry.interior import build_cabin
+from cabinrir.materials import load_material_profile
+
+base = load_cabin_spec("configs/vehicles/hatchback.json")
+spec = replace(base, interior=replace(base.interior, seat_trim_type="leather"))
+cabin = build_cabin(spec, seats=True, occupants=True, seed=37)
+areas = cabin.report.area_by_tag_m2
+profile = load_material_profile("configs/materials/trim_comparison.json")
+tags = ("carpet", "headliner", "seat_leather")
+grid = [1500, 2000, 3000, 4000]
+local = profile.absorption_areas(areas, grid)
+extended = profile.absorption_areas(areas, grid, extended_reaction_tags=tags)
+print(sum(local.values()), sum(extended.values()))
+for tag in tags:
+    print(tag, extended[tag] - local[tag])
+```
+
+| Equivalent area (m²) | 1500 Hz | 2000 Hz | 3000 Hz | 4000 Hz |
+| --- | ---: | ---: | ---: | ---: |
+| Total, local | 4.6655 | 5.0581 | 6.3855 | 5.2702 |
+| Total, three tags extended | 5.0844 | 5.2523 | 6.3541 | 6.0237 |
+| Change from carpet | +0.1146 | +0.1275 | +0.1194 | +0.0970 |
+| Change from headliner | +0.0980 | +0.1252 | +0.1539 | +0.1604 |
+| Change from covered seats | +0.2062 | −0.0585 | −0.3047 | +0.4961 |
+
+At 3 kHz the seat loss outweighs both gains, reducing the total by 0.0314 m². At 4 kHz all three contributions rise and the total increases by 0.7535 m². This comparison isolates the angle assumption. It cannot establish a vehicle's decay time or received pressure.
 
 ## 4. Sampling material profiles
 

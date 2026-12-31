@@ -90,24 +90,10 @@ def _check_settings(
         raise ValueError("max_order must be 0, 1, 2 or 3")
     if not isinstance(profile, MaterialProfile) or not isinstance(air, Air):
         raise ValueError("expected a MaterialProfile and Air")
-    if isinstance(extended_reaction_tags, (str, bytes)) or not isinstance(
-        extended_reaction_tags, Sequence
-    ):
-        raise ValueError("extended_reaction_tags must be a sequence of surface tags")
-    tags = tuple(extended_reaction_tags)
-    if not tags:
-        return ()
-    if max_order == 0:
+    tags = profile._extended_tags(extended_reaction_tags)
+    if tags and max_order == 0:
         raise ValueError("extended reaction requires at least one reflection order")
-    selected = profile.exposed_tags(tags)
-    if len(selected) != len(tags):
-        raise ValueError("duplicate surface in extended_reaction_tags")
-    for tag in selected:
-        if not profile.surfaces[tag].supports_extended_reaction:
-            raise ValueError(
-                f"{tag}: extended reaction requires a porous layer or stack with a rigid termination"
-            )
-    return tuple(selected)
+    return tags
 
 
 def early_response(

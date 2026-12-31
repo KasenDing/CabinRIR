@@ -229,6 +229,7 @@ def test_automotive_trim_predictions() -> None:
     assert "A1 normal | 0.1210 | 0.3093 | 0.6113" in table
     assert "B1 normal | 0.0992 | 0.2711 | 0.6058" in table
     assert "A1 diffuse | 0.1886 | 0.4108 | 0.6823" in table
+    assert "A1 diffuse, extended | 0.1974 | 0.4274 | 0.6998" in table
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
 
 
@@ -415,6 +416,14 @@ def test_scarf_airflow_resistance_and_occupant_layer() -> None:
     table = SCRIPT["scarf_comparison"]()
     assert "Scarf at 0.09 m/s | 0.00514 | 56.9 | 11,071 (apparent)" in table
     assert "Synthetic occupant | 0.025 | 300 | 12,000 (input)" in table
+    assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
+
+
+def test_automotive_pad_means_match_independent_angle_integration() -> None:
+    table = SCRIPT["pad_comparison"]()
+    # Adaptive angle integration of the rigid-backed Miki input impedance.
+    assert "A3 | 34600 | 0.008 | 0.482 | 0.3205 | 0.4211" in table
+    assert "C17 | 35000 | 0.027 | 0.897 | 0.7526 | 0.7792" in table
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
 
 

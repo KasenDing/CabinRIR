@@ -17,6 +17,7 @@ from cabinrir.materials import (
     MaterialBounds,
     MaterialProfile,
     MaterialSource,
+    MaterialSpec,
     MikiModel,
     PermeableFacing,
     PorousStack,
@@ -250,6 +251,49 @@ def polyester_comparison() -> str:
     return "\n".join(rows)
 
 
+def _diffuse_specimen(model: MikiModel | JCAModel, source: str) -> MaterialSpec:
+    # Only the layer enters the angular integral. No scattering data are inferred.
+    return MaterialSpec(
+        model=model, model_source=source, scattering=1.0, scattering_source="unused"
+    )
+
+
+def pad_comparison() -> str:
+    """Zent & Long (2007), doi:10.4271/2007-01-2186, Tables 2–4. No scrim or film."""
+    centers = (
+        400,
+        500,
+        630,
+        800,
+        1000,
+        1250,
+        1600,
+        2000,
+        2500,
+        3150,
+        4000,
+        5000,
+        6300,
+        8000,
+        10000,
+    )
+    rows = [
+        "| Pad | σ (Pa·s/m²) | Depth (m) | Chamber mean | Local mean | Extended mean |",
+        "| --- | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for name, sigma, depth, measured in (
+        ("A3", 34_600, 0.008, 0.482),
+        ("C17", 35_000, 0.027, 0.897),
+    ):
+        specimen = _diffuse_specimen(MikiModel(sigma, depth), "zent_long")
+        local = specimen.diffuse_absorption(centers)
+        extended = specimen.diffuse_absorption(centers, extended_reaction=True)
+        rows.append(
+            f"| {name} | {sigma} | {depth} | {measured} | {local.mean():.4f} | {extended.mean():.4f} |"
+        )
+    return "\n".join(rows)
+
+
 def trim_comparison() -> str:
     """Liu, Fig. 3.8. Keep the single-layer fit fixed across incidence and thickness."""
     air = Air(rho0=1.20, c0=343.9)
@@ -262,10 +306,14 @@ def trim_comparison() -> str:
         "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     diffuse = a1.diffuse_absorption(frequencies, air=air)
+    extended = _diffuse_specimen(a1, "liu").diffuse_absorption(
+        frequencies, air=air, extended_reaction=True
+    )
     for label, values in (
         ("A1 normal", a1.absorption(frequencies, air=air)),
         ("B1 normal", b1.absorption(frequencies, air=air)),
         ("A1 diffuse", diffuse),
+        ("A1 diffuse, extended", extended),
     ):
         rows.append(f"| {label} | " + " | ".join(f"{x:.4f}" for x in values) + " |")
     # Fig. 3.8b combines two A1 specimens. Assume perfect contact and a rigid back.
@@ -749,6 +797,7 @@ if __name__ == "__main__":
     print("\n" + roof_comparison())
     print("\n" + seat_comparison())
     print("\n" + installed_seat_comparison())
+    print("\n" + pad_comparison())
     print("\n" + trim_comparison())
     print("\n" + stack_comparison())
     print("\n" + floor_barrier_comparison())
