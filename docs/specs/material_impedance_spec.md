@@ -258,7 +258,7 @@ A `limp_membrane` or `permeable_facing` surface can also include `backing_source
 | `jcal` | All `jca` fields plus `thermal_permeability` (m²) |
 | `porous_stack` | A nonempty `layers` array of complete `miki`, `jca` or `jcal` objects in cabin-to-wall order. Optional `air_gap` (m) defaults to zero. |
 | `permeable_facing` | `surface_mass` (kg/m²), `specific_resistance` (Pa·s/m) and `backing`, a complete `miki`, `jca`, `jcal` or `porous_stack` model |
-| `limp_membrane` | `surface_mass` (kg/m²) and `backing`, a complete `miki`, `jca`, `jcal` or `porous_stack` model. Required for `seat_leather` in this format. |
+| `limp_membrane` | `surface_mass` (kg/m²) and `backing`, a complete `miki`, `jca`, `jcal` or `porous_stack` model. The [leather seat](#fit-a-complete-leather-seat) can also use a complete assembly fit. |
 
 ```python
 from cabinrir.materials import load_material_profile
@@ -270,6 +270,42 @@ print(profile.sources[floor.model_source].reference)
 ```
 
 Use `profile.surfaces[tag]` directly with the tags in `CabinShell.tags`. `profile.to_dict()` returns an independent, JSON-compatible copy. The illustrated layers share the open interval 160 < *f* < 12,000 Hz imposed by their Miki inputs. Each model checks its own band at evaluation time.
+
+#### Fit a complete leather seat
+
+For `seat_leather`, choose a `limp_membrane` over a specified cushion or a [passive fit](#fit-a-complex-impedance-sweep) of the **complete mounted assembly**. The latter already includes the cushion. Set `model_source` to the assembly record and remove `backing_source`. Keep scattering separate. A bare foam, scalar resistance or set of purely resistive branches cannot represent the facing here. At least one fitted branch must contain mass or stiffness. This input check alone cannot verify a seat construction.
+
+To check the workflow without measurements, fit the example seat's complex response and substitute the fit in a copy of the profile. Install the `calibration` extra.
+
+```python
+from dataclasses import replace
+
+import numpy as np
+
+from cabinrir.calibration.impedance import fit_impedance
+from cabinrir.materials import Air, MaterialSource, load_material_profile
+
+base = load_material_profile("configs/materials/illustrative_cabin.json")
+seat = base.surfaces["seat_leather"]
+f = np.geomspace(200, 7000, 241)
+z = seat.model.surface_impedance(f)
+fit = fit_impedance(f, z, air=Air(), max_reflection_error=0.002)
+source = MaterialSource(
+    kind="illustrative",
+    reference="Synthetic sweep of the example leather and cushion",
+    conditions="Complete assembly, normal incidence, rigid support, default air",
+    frequency_range_hz=(200, 7000),
+)
+whole = replace(seat, model=fit.model, model_source="assembly", backing_source=None)
+profile = replace(
+    base,
+    surfaces={**base.surfaces, "seat_leather": whole},
+    sources={**base.sources, "assembly": source},
+)
+print(fit.fit_error, fit.validation_error)
+```
+
+In this synthetic check the maximum error in complex pressure reflection was about 0.00055 on the 120 withheld frequencies. The [profile tests](../../tests/test_impedance_profile.py) also check a narrower source interval, a seeded draw and wave export. For an actual seat the sweep must cover the exposed face, cushion, support and mounting as a unit. The [cutout absorption plots](../context/MATERIAL_CHECKS.md#automotive-seat-cutouts) alone do not supply reflection phase.
 
 #### Declared source frequencies
 

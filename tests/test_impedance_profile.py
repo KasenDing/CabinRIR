@@ -87,45 +87,77 @@ def test_invalid_band(band: tuple) -> None:
         PassiveImpedance(branches=BRANCHES, frequency_range_hz=band)
 
 
+def test_assembly_fit_replaces_both_facing_and_backing() -> None:
+    seat = load_material_profile(EXAMPLE).surfaces["seat_leather"]
+    model = PassiveImpedance(branches=BRANCHES, frequency_range_hz=BAND)
+    with pytest.raises(ValueError, match="backing_source"):
+        replace(seat, model=model)
+
+
+@pytest.mark.parametrize("rows", [((0, 300, 0),), ((0, 300, 0), (0, 600, 0))])
+def test_leather_rejects_purely_resistive_branches(rows: tuple) -> None:
+    base = load_material_profile(EXAMPLE)
+    seat = replace(
+        base.surfaces["seat_leather"],
+        model=PassiveImpedance(branches=rows, frequency_range_hz=BAND),
+        backing_source=None,
+    )
+    with pytest.raises(ValueError, match="seat_leather"):
+        replace(base, surfaces={**base.surfaces, "seat_leather": seat})
+
+
+@pytest.fixture(params=["door_panel", "seat_leather"])
+def tag(request: pytest.FixtureRequest) -> str:
+    return request.param
+
+
 @pytest.fixture
-def profile() -> MaterialProfile:
+def profile(tag: str) -> MaterialProfile:
     base = load_material_profile(EXAMPLE)
     source = MaterialSource(
         kind="illustrative",
-        reference="Synthetic two-branch panel",
-        conditions="Normal incidence",
+        reference=f"Synthetic two-branch {tag}",
+        conditions="Normal incidence, complete assembly",
         frequency_range_hz=(250, 3000),
     )
-    door = replace(
-        base.surfaces["door_panel"],
+    surface = replace(
+        base.surfaces[tag],
+        backing_source=None,
         model=PassiveImpedance(branches=BRANCHES, frequency_range_hz=BAND),
         model_source="panel",
     )
     return replace(
         base,
         sources={**base.sources, "panel": source},
-        surfaces={**base.surfaces, "door_panel": door},
+        surfaces={**base.surfaces, tag: surface},
     )
 
 
-def test_sample_replay_and_independent_limits(profile: MaterialProfile, tmp_path: Path) -> None:
+def test_sample_replay_and_independent_limits(
+    profile: MaterialProfile, tag: str, tmp_path: Path
+) -> None:
     candidates = (load_material_profile(EXAMPLE), profile)
-    with pytest.raises(ValueError, match="door_panel.*panel.*200 Hz"):
+    with pytest.raises(ValueError, match=rf"{tag}.*panel.*200 Hz"):
         MaterialBounds(profiles=candidates, frequencies_hz=[200])
-    with pytest.raises(ValueError, match="door_panel"):
+    with pytest.raises(ValueError, match=tag):
         MaterialBounds(profiles=candidates, frequencies_hz=[2100])
     bounds = MaterialBounds(profiles=candidates, frequencies_hz=[250, 1000, 2000])
-    sample = sample_material_profile(seed=19, bounds=bounds)
-    assert sample == sample_material_profile(seed=19, bounds=bounds)
+    sample = sample_material_profile(seed=0, bounds=bounds)
+    assert sample == sample_material_profile(seed=0, bounds=bounds)
     data = sample.to_dict()
-    assert data["surfaces"]["door_panel"]["model"] == MODEL
-    assert sample.sources[sample.surfaces["door_panel"].model_source] == profile.sources["panel"]
+    assert data["surfaces"][tag]["model"] == MODEL
+    got, original = sample.surfaces[tag], profile.surfaces[tag]
+    assert got.backing_source is None and got.scattering == original.scattering
+    assert sample.sources[got.model_source] == profile.sources["panel"]
+    assert sample.sources[got.scattering_source] == profile.sources[original.scattering_source]
     path = tmp_path / "sample.json"
     path.write_text(json.dumps(data, allow_nan=False), encoding="utf-8")
     assert load_material_profile(path) == sample
 
 
-def test_wave_export_retains_original_si_model(profile: MaterialProfile, tmp_path: Path) -> None:
+def test_wave_export_retains_original_si_model(
+    profile: MaterialProfile, tag: str, tmp_path: Path
+) -> None:
     pytest.importorskip("scipy")
     h5py = pytest.importorskip("h5py")
     from cabinrir.solvers.pffdtd_boundary import fit_profile
@@ -133,13 +165,13 @@ def test_wave_export_retains_original_si_model(profile: MaterialProfile, tmp_pat
     air = Air(c0=343.2)
     fit = fit_profile(
         profile,
-        ["door_panel"],
+        [tag],
         air=air,
         time_step_s=0.999 / 16000,
         frequency_range_hz=(250, 1800),
         max_branches=2,
         max_reflection_error=0.025,
-    )["door_panel"]
+    )[tag]
     f = np.linspace(250, 1800, 1001)
     z = _impedance(f)
     np.testing.assert_allclose(fit.reflection(f), (z - air.z0) / (z + air.z0), rtol=0, atol=0.025)
