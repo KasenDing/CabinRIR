@@ -49,6 +49,30 @@ def test_cabin_trim_octaves_use_normal_incidence_and_full_bands() -> None:
         SCRIPT["cabin_trim_bands"](replace(profile, sources=sources))
 
 
+def test_assemblies_use_diffuse_absorption_over_third_octaves() -> None:
+    profile = load_material_profile(SCRIPT["EXAMPLE"])
+    table = SCRIPT["assembly_comparison"](profile)
+    assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
+    # Midpoint integration over incidence cosine, weighted by projected area.
+    u = (np.arange(8192) + 0.5) / 8192
+    for tag in ("headliner", "door_panel", "dashboard_trim"):
+        surface = profile.surfaces[tag]
+        for center in (500, 1000, 2000):
+            f = center * np.array([2 ** (-1 / 6), 1, 2 ** (1 / 6)])
+            z = surface.model.surface_impedance(f)[:, None] / Air().z0
+            alpha = (8 * u**2 * z.real / np.abs(1 + z * u) ** 2).mean(axis=1)
+            assert (
+                f"| {tag} | {center} | {alpha[1]:.3f} | {alpha.min():.3f} | {alpha.max():.3f} |"
+                in table
+            )
+
+    key = profile.surfaces["door_panel"].model_source
+    sources = dict(profile.sources)
+    sources[key] = replace(sources[key], frequency_range_hz=(500, 3000))
+    with pytest.raises(ValueError, match="door_panel source"):
+        SCRIPT["assembly_comparison"](replace(profile, sources=sources))
+
+
 def test_sheet_motion_over_an_air_space() -> None:
     table = SCRIPT["sheet_comparison"]()
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")

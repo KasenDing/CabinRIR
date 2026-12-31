@@ -35,22 +35,39 @@ CARPET_TUBE = {
 }
 
 
-def cabin_trim_bands(profile: MaterialProfile) -> str:
-    """Compare center values with the range over each ideal octave at normal incidence."""
+def _trim_bands(
+    profile: MaterialProfile, tags: tuple[str, ...], centers: tuple[int, ...], *, diffuse: bool
+) -> str:
+    """Check complete ideal bands, keeping center values distinct from band averages."""
+    column = "Diffuse α" if diffuse else "α"
+    offsets = np.linspace(-1 / 6, 1 / 6, 129) if diffuse else np.linspace(-0.5, 0.5, 257)
     rows = [
-        "| Example | Center (Hz) | α at center | Sampled minimum | Sampled maximum |",
+        f"| Example | Center (Hz) | {column} at center | Sampled minimum | Sampled maximum |",
         "| --- | ---: | ---: | ---: | ---: |",
     ]
-    for tag in ("carpet", "headliner"):
-        for center in (500, 1000, 2000, 4000):
-            f = center * np.exp2(np.linspace(-0.5, 0.5, 257))
+    for tag in tags:
+        model = profile.surfaces[tag].model
+        for center in centers:
+            f = center * np.exp2(offsets)
             profile.check_source_bands(tag, f, include_scattering=False)
-            alpha = profile.surfaces[tag].model.absorption(f)
+            alpha = model.diffuse_absorption(f) if diffuse else model.absorption(f)
             rows.append(
                 f"| {tag} | {center} | {alpha[len(f) // 2]:.3f} | "
                 f"{alpha.min():.3f} | {alpha.max():.3f} |"
             )
     return "\n".join(rows)
+
+
+def cabin_trim_bands(profile: MaterialProfile) -> str:
+    """Compare octave bands at normal incidence with the in-car measurements."""
+    return _trim_bands(profile, ("carpet", "headliner"), (500, 1000, 2000, 4000), diffuse=False)
+
+
+def assembly_comparison(profile: MaterialProfile) -> str:
+    """Compare diffuse third octaves with assemblies in the reverberation chamber."""
+    return _trim_bands(
+        profile, ("headliner", "door_panel", "dashboard_trim"), (500, 1000, 2000), diffuse=True
+    )
 
 
 def panel_comparison() -> str:
@@ -453,7 +470,9 @@ if __name__ == "__main__":
         "--cabin", action="store_true", help="include hatchback areas (geometry extra)"
     )
     args = parser.parse_args()
-    print(cabin_trim_bands(load_material_profile(EXAMPLE)))
+    example = load_material_profile(EXAMPLE)
+    print(cabin_trim_bands(example))
+    print("\n" + assembly_comparison(example))
     print("\n" + panel_comparison())
     print("\n" + polyester_comparison())
     print("\n" + roof_comparison())
@@ -465,7 +484,7 @@ if __name__ == "__main__":
     print("\n" + facing_comparison())
     print("\n" + textile_comparison())
     print("\n" + scarf_comparison())
-    print("\n" + knit_comparison(load_material_profile(EXAMPLE)))
+    print("\n" + knit_comparison(example))
     print("\n" + sheet_comparison())
     if args.cabin:
         try:
