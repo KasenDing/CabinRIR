@@ -25,6 +25,30 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = runpy.run_path(str(ROOT / "scripts/check_material_evidence.py"))
 
 
+def test_cabin_trim_octaves_use_normal_incidence_and_full_bands() -> None:
+    profile = load_material_profile(SCRIPT["EXAMPLE"])
+    table = SCRIPT["cabin_trim_bands"](profile)
+    assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
+    for tag in ("carpet", "headliner"):
+        surface = profile.surfaces[tag]
+        for center in (500, 1000, 2000, 4000):
+            # Denser, linear frequency grid and independent pressure-to-power conversion.
+            f = np.linspace(center / np.sqrt(2), center * np.sqrt(2), 4097)
+            z = surface.model.surface_impedance(np.r_[center, f]) / Air().z0
+            alpha = 4 * z.real / np.abs(z + 1) ** 2
+            assert (
+                f"| {tag} | {center} | {alpha[0]:.3f} | {alpha.min():.3f} | {alpha.max():.3f} |"
+                in table
+            )
+
+    # All centers are supported, but part of the first octave is outside the source band.
+    key = profile.surfaces["headliner"].model_source
+    sources = dict(profile.sources)
+    sources[key] = replace(sources[key], frequency_range_hz=(400, 6000))
+    with pytest.raises(ValueError, match="headliner source"):
+        SCRIPT["cabin_trim_bands"](replace(profile, sources=sources))
+
+
 def test_sheet_motion_over_an_air_space() -> None:
     table = SCRIPT["sheet_comparison"]()
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")

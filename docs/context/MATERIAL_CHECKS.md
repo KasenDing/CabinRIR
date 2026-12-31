@@ -1,6 +1,6 @@
 # Material evidence for cabin surfaces
 
-The [material example](../../configs/materials/illustrative_cabin.json) uses published inputs for individual layers. These checks cover roof and floor constructions, [two commercial trims](#two-commercial-automotive-trims), [layer order](#layer-order-in-automotive-absorbers), [woven covers](#woven-fabric-on-recycled-foam), [seat facing mass](#automotive-synthetic-leather), a jute felt spectrum, [scarf airflow](#scarf-airflow-and-the-occupant-layer) and [worn clothing](#worn-clothing-and-the-occupant-layer).
+The [material example](../../configs/materials/illustrative_cabin.json) uses published inputs for individual layers. These checks cover [passenger-car roof and floor measurements](#passenger-car-floor-and-roof-measurements), [two commercial trims](#two-commercial-automotive-trims), [layer order](#layer-order-in-automotive-absorbers), [woven covers](#woven-fabric-on-recycled-foam), [seat facing mass](#automotive-synthetic-leather), a jute felt spectrum, [scarf airflow](#scarf-airflow-and-the-occupant-layer) and [worn clothing](#worn-clothing-and-the-occupant-layer).
 
 The [complex impedance checks](TUBE_IMPEDANCE.md) use separate foam and fiber samples to test mounting and phase. One stack is algebraically linked to other columns. Its close agreement cannot establish independent validation.
 
@@ -140,6 +140,45 @@ Propagate unit pressure and zero velocity from the rigid wall through the gap an
 | 45 | 0.930 | 0.916 | 0.198 | +41.4 | [0.159, 0.244] | [+31.9, +51.7] |
 
 Both columns predict the mounted response. Agreement on resistivity or absorption alone cannot verify surface phase. The plot supplies no installation details for a passenger car. Keep this specimen separate from the illustrative headliner.
+
+## Passenger-car floor and roof measurements
+
+**The example absorbs more at the floor and less at the roof than Pyzik's in-car octave readings near 1 kHz.** Check the two surfaces separately. Similar overall absorption could hide the difference in where energy is lost.
+
+### Check the octave bands
+
+Aleksandra Pyzik (2016), [*High frequency modelling of a car audio system*](https://hdl.handle.net/20.500.12380/241377), Chalmers 2016:79, §§4.1.1 and 5.1.2, pp. 24–26 and 49–50. The Volvo XC90 study used a Microflown pressure and particle velocity probe with the mirror source method. Read the **solid normal-incidence curves** on [p. 50](https://odr.chalmers.se/bitstreams/8d135d43-e0ed-412c-87b5-8d18b4b4c4ce/download#page=62). Divide the percent scale by 100. Read the four octaves at 500, 1000, 2000 and 4000 Hz in order.
+
+- **Floor carpet**, Fig. 5.4a, about 0.17, 0.27, 0.44 and 0.58. Figure 5.6b covers a different surface under a seat.
+- **Headliner**, Fig. 5.5b, about 0.28, 0.38, 0.58 and 0.78.
+
+Allow roughly 0.01 for reading the plots. Measurement uncertainty is separate. The author reports nearby reflections in the footwell and diffraction at the headliner. Exclude the converted random-incidence curves and edited ray-model inputs, including the extrapolation above 4 kHz.
+
+Run `python scripts/check_material_evidence.py` with the `materials` extra. The first table uses default air and the rigid-backed [example](../../configs/materials/illustrative_cabin.json). Evaluate normal incidence at 257 log-spaced frequencies from *f* / √2 to *f* √2 per octave, including both edges. The sampled range shows sensitivity to frequency within an ideal band. The measurement's exact weighting is unknown.
+
+| Example | Center (Hz) | α at center | Sampled minimum | Sampled maximum |
+| --- | ---: | ---: | ---: | ---: |
+| carpet | 500 | 0.236 | 0.168 | 0.334 |
+| carpet | 1000 | 0.478 | 0.334 | 0.667 |
+| carpet | 2000 | 0.858 | 0.667 | 0.956 |
+| carpet | 4000 | 0.891 | 0.823 | 0.957 |
+| headliner | 500 | 0.069 | 0.043 | 0.107 |
+| headliner | 1000 | 0.165 | 0.107 | 0.253 |
+| headliner | 2000 | 0.383 | 0.253 | 0.559 |
+| headliner | 4000 | 0.752 | 0.559 | 0.889 |
+
+At 1 kHz the carpet reading lies below the entire sampled range and the headliner reading above it. At 4 kHz the roof reading falls inside that range, while the carpet still lies below it. Neither the facing, adhesive, cavity depth nor the measurement reference plane is established for a matched simulation. Keep the examples illustrative.
+
+### Check the mounting before transferring impedance
+
+Marc Aretz (2012), [*Combined Wave And Ray Based Room Acoustic Simulations Of Small Rooms*](https://d-nb.info/1029471134/34#page=151), Ch. 9, pp. 138, 141–142 and 147–151. This independent study covered two car models but measured the materials in only one. Keep these assemblies separate from Pyzik's.
+
+- **Floor.** [§9.2.2 and Figs. 9.8–9.9](https://d-nb.info/1029471134/34#page=160) describe a porous carpet with a thin airtight backing glued to heavy foam of variable thickness. A removable mat adds another layer. The author covered nearby surfaces with absorbers to reduce reflections in the footwell. For mat over carpet, the car and rigid tube without the heavy foam give roughly 1.7 − 3.3*j* and 3.8 − 2.2*j* for *Z* / *Z*₀ at 1 kHz. The 50 mm foam depth is a modeling assumption.
+- **Roof.** [§9.2.3 and Figs. 9.10–9.11](https://d-nb.info/1029471134/34#page=162) describe a thin porous facing with a light airtight backing about 50 mm from the metal roof. With the 48 mm tube gap, the sign of reactance differs from the in-car reading. At 1 kHz the in-car and tube curves give about 3.4 − 4.4*j* and 3.0 + 3.8*j* respectively. The text describes a rigid tube termination. The right plot also labels metal sheeting and an anechoic trap. Check the termination before using the comparison as a boundary condition.
+
+Read real and imaginary parts at the 1 kHz tick of the right-hand panels, red dashed for the car and green dash-dot for the tube. Treat the values as approximate to a few tenths. Applying (*z* − 1) / (*z* + 1) to the two normalized roof readings gives reflection phases near −16° and +19°. The upper absorption panels use third octaves. Clamping affected the roof samples, while diffraction and close reflections interfered in the car. The author ultimately used chamber measurements of the assembled roof for average absorption.
+
+These checks cannot isolate the effect of the 2 mm difference in nominal gap. A usable [complex sweep](../specs/material_impedance_spec.md#fit-a-complex-impedance-sweep) still needs a matched layer stack and termination, air properties, reference plane, reliable frequency range and repeatability. Neither source provides scattering measurements for these assemblies.
 
 ## What changes in a headliner assembly
 

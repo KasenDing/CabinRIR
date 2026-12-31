@@ -436,6 +436,8 @@ A successful command computes the differences. Set acceptance limits separately 
 
 #### What the example establishes
 
+The [passenger-car measurements](../context/MATERIAL_CHECKS.md#passenger-car-floor-and-roof-measurements) show why the floor and roof still need installation data. Near 1 kHz the illustrative floor absorbs more and the roof less than the reported in-car octave readings. In a separate car the headliner reactance changes sign between the probe and the tube. Keep the measured mounting and phase with each surface.
+
 The [A1 and B1 automotive trim fits](../context/MATERIAL_CHECKS.md#two-commercial-automotive-trims) provide two additional rigid-backed JCA checks. A separate chamber measurement tests the A1 diffuse-field estimate. Keep the mounting and frequency limits with each specimen.
 
 The example combines published layer inputs and facing mass with synthetic trim. All absorption values below are **new rigid-backed calculations** at normal incidence using the air in Section 3.2.
