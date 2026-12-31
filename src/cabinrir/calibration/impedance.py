@@ -28,15 +28,23 @@ def _unresolved_resonance(
     for i, (mass, resistance, stiffness) in enumerate(normalized):
         if mass == 0 or stiffness == 0:
             continue
-        center = np.sqrt(stiffness / mass)
-        if not omega[0] < center < omega[-1]:
-            continue
-        # Branch admittance squared is at least half its peak when |X| <= R.
         inertial, elastic = mass * omega, stiffness / omega
+        reactance = inertial - elastic
         rounding = 4 * np.finfo(float).eps * (inertial + elastic)
-        if np.any(np.abs(inertial - elastic) <= resistance + rounding):
+        # X increases through zero at the center. Include peaks on either band edge.
+        if reactance[0] > rounding[0] or reactance[-1] < -rounding[-1]:
+            continue
+        # A sample at the peak alone says nothing about the width. Require two
+        # distinct training frequencies bracketing zero within |X| <= R.
+        inside = np.flatnonzero(np.abs(reactance) <= resistance + rounding)
+        if (
+            inside.size >= 2
+            and reactance[inside[0]] <= rounding[inside[0]]
+            and reactance[inside[-1]] >= -rounding[inside[-1]]
+        ):
             continue
 
+        center = np.sqrt(stiffness / mass)
         # At resonance this branch adds 1/R to the other normalized admittances.
         # Difference of (1-Y)/(1+Y) with and without it, avoiding cancellation.
         y = 1 / (r + 1j * (center * m - k / center))
@@ -59,7 +67,7 @@ def fit_impedance(
 
     Supply increasing frequencies and pressure divided by velocity into the material.
     Reserve odd interior indices for validation. Both endpoints enter the fit.
-    Reduce the branch limit for influential resonances missed by the training grid.
+    Retry with fewer branches if the training grid misses either side of an influential peak.
     The caller must establish the usable measurement band and mounting conditions.
     """
     if not isinstance(air, Air):
@@ -102,8 +110,9 @@ def fit_impedance(
             limit = len(normalized) - 1
             if limit == 0:
                 raise ValueError(
-                    f"unresolved resonance at {missed:g} Hz: no training sample in the "
-                    f"half-power band and reflection change exceeds {budget:g}. "
+                    f"unresolved resonance at {missed:g} Hz: need two training frequencies "
+                    "bracketing the peak in the half-power band. "
+                    f"Reflection change exceeds {budget:g}. "
                     "Supply a denser sweep near this frequency."
                 )
         rows = tuple(tuple(row) for row in (normalized * z0).tolist())

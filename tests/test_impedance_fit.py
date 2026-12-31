@@ -7,7 +7,7 @@ pytest.importorskip("scipy")
 import numpy as np
 
 from cabinrir.calibration.impedance import _unresolved_resonance, fit_impedance
-from cabinrir.materials import Air, MikiModel
+from cabinrir.materials import Air, LimpMembrane, MikiModel
 
 AIR = Air(c0=346, rho0=1.17)
 F = np.geomspace(200, 7000, 241)
@@ -77,8 +77,43 @@ def test_resonance_support_and_total_reflection_change() -> None:
     assert _unresolved_resonance(grid, rows, 0.19) == pytest.approx(np.sqrt(80) / (2 * np.pi))
     assert _unresolved_resonance(grid, rows, 0.2) is None
     assert _unresolved_resonance(grid + 10, rows, 0.01) is None
-    for edge in (8, 10):  # X = -2 and +2 at the two inclusive half-power limits.
-        assert _unresolved_resonance(np.array([7, edge, 11]), rows, 0.01) is None
+    # X = -2 and +2 at the inclusive half-power limits. A center at the
+    # edge of the measurement band still needs a second training sample.
+    center = np.sqrt(80)
+    for pair in ([8, 10], [8, center], [center, 10], [np.nextafter(8, 7), np.nextafter(10, 11)]):
+        assert _unresolved_resonance(np.array(pair), rows, 0.01) is None
+    for points in (
+        [7, 8, 11],
+        [7, 10, 11],
+        [7, 8, 8.5, 11],
+        [7, 9, 10, 11],
+        [7, center],
+        [center, 11],
+        [7, np.nextafter(center, 7)],
+        [np.nextafter(center, 11), 11],
+    ):
+        assert _unresolved_resonance(np.array(points), rows, 0.01) == pytest.approx(
+            center / (2 * np.pi)
+        )
+
+
+def test_one_sample_at_resonance_cannot_resolve_width() -> None:
+    air = Air()
+    omega = 2 * np.pi * np.array([200, 850, 1500, 2150, 2800])
+    center = omega[2]
+    # The two panels agree at the peak and nearly agree at all four other
+    # sweep frequencies. A separate point 10 Hz away distinguishes them.
+    responses = []
+    for mass in (3, 6):
+        stiffness = mass * center**2
+        rows = np.array([[mass, 125, stiffness]]) / air.z0
+        assert _unresolved_resonance(omega[::2], rows, 0.02) == pytest.approx(1500)
+        w = np.append(omega, 2 * np.pi * 1510)
+        z = 125 + 1j * (mass * w - stiffness / w)
+        responses.append((z - air.z0) / (z + air.z0))
+    difference = abs(responses[0] - responses[1])
+    assert difference[2] < 1e-12 and max(difference[:-1]) < 0.02
+    assert difference[-1] > 0.5
 
 
 def test_retry_uses_only_training_grid(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -118,6 +153,24 @@ def test_sparse_occupant_sweep_avoids_spurious_peak() -> None:
     pred = fit.model.surface_impedance(dense)
     error = (pred - air.z0) / (pred + air.z0) - (z - air.z0) / (z + air.z0)
     assert np.abs(error).max() < 0.01
+
+
+@pytest.mark.parametrize("f,budget", [(np.linspace(200, 7000, 19), 0.02), (F, 0.002)])
+def test_leather_seat_resonance_near_lower_edge(f: np.ndarray, budget: float) -> None:
+    seat = LimpMembrane(0.765, MikiModel(16_000, 0.08))
+    air = Air()
+    try:
+        fit = fit_impedance(f, seat.surface_impedance(f), air=air, max_reflection_error=budget)
+    except ValueError as exc:
+        # Sparse sweeps may require a repeat with more samples near the resonance.
+        assert f.size == 19 and "unresolved resonance at" in str(exc)
+        return
+    # The old 19-point fit passed both sampled checks but missed by 0.209 at 236 Hz.
+    dense = np.arange(200, 7001)
+    z = seat.surface_impedance(dense)
+    pred = fit.model.surface_impedance(dense)
+    error = (pred - air.z0) / (pred + air.z0) - (z - air.z0) / (z + air.z0)
+    assert np.abs(error).max() < budget
 
 
 @pytest.mark.parametrize(
