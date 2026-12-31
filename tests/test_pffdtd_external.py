@@ -19,6 +19,7 @@ from cabinrir.geometry.shell import build_shell
 from cabinrir.materials import load_material_profile
 from cabinrir.solvers import _wave_signal as wave
 from cabinrir.solvers.pffdtd_adapter import simulate_burst, simulate_wave_band
+from cabinrir.solvers.wave_gradient import simulate_wave_gradient
 
 ROOT = Path(__file__).resolve().parents[1]
 TRIAL = Path(os.environ["CABINRIR_PFFDTD_TRIAL"])
@@ -173,3 +174,33 @@ def test_hybrid_rir_tensor() -> None:
         assert np.all(peak > 1e-3 * spectrum.max(axis=-1))
     error = np.linalg.norm(forward.rirs - reverse.rirs, axis=-1)
     assert np.all(error < 0.01 * np.linalg.norm(forward.rirs, axis=-1))
+
+
+def test_wave_gradient_reciprocity() -> None:
+    spec = load_cabin_spec(ROOT / "configs/vehicles/hatchback.json")
+    shell = build_cabin(spec, occupants=True, seed=19, c0=343.2)
+    points = dict(
+        source_positions=[[0.81, -0.05, 0.77], [0.855, 0.05, 0.80], [0.95, -0.03, 0.81]],
+        receiver_positions=[[1.24, 0.045, 0.86]],
+    )
+    forward = simulate_wave_gradient(shell, spec=spec, **points, **SETTINGS)
+    reverse = simulate_wave_gradient(shell, spec=spec, direction="reciprocal", **points, **SETTINGS)
+    assert forward.pressure.direction == "forward" and reverse.pressure.direction == "reciprocal"
+    assert forward.pressure.energy_fraction.shape == (3,)
+    assert reverse.pressure.energy_fraction.shape == (7,)
+    assert forward.pressure.native_time_step_s == reverse.pressure.native_time_step_s
+
+    def relative(a: np.ndarray, b: np.ndarray) -> float:
+        # Compare each physical pair separately. Combine XYZ for the vector error.
+        x, y = a.reshape(3, -1), b.reshape(3, -1)
+        return float(np.max(np.linalg.norm(x - y, axis=1) / np.linalg.norm(x, axis=1)))
+
+    errors = [relative(forward.pressure.native_samples, reverse.pressure.native_samples)]
+    gradients = [relative(forward.native_gradient, reverse.native_gradient)]
+    for rate in (16000, 48000):
+        errors.append(relative(forward.pressure.at_rate(rate), reverse.pressure.at_rate(rate)))
+        gradients.append(relative(forward.gradient_at_rate(rate), reverse.gradient_at_rate(rate)))
+    print(f"Relative errors at native, 16 and 48 kHz: {errors=} {gradients=}")
+    for batch in (forward, reverse):
+        print(batch.pressure.direction, batch.pressure.energy_fraction.max())
+    assert np.all(np.array(errors + gradients) < 0.01)

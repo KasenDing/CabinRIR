@@ -68,11 +68,9 @@ The [PFFDTD scene exporter](specs/pffdtd_scene.md) writes verified inward meshes
 
 ### 4.2 Reciprocity Batching for Multi-Device Scenarios
 
-When simulating *N*<sub>s</sub> sources (built-in speakers, multiple talkers, and arbitrary devices) and *N*<sub>m</sub> microphones:
+For scalar point responses with *S* sources and *M* microphones, the CPU adapter needs min(*S*, *M*) excitations. Each excitation records the opposite set. [Cartesian pressure gradients](specs/pffdtd_scene.md#record-a-pressure-gradient) expand the differentiated side to seven points per device before comparing the costs. The [physical endpoint](adr/0013-wave-gradients.md) stays fixed when excitation reverses.
 
-1. If transducers are omnidirectional (or decomposed into spherical harmonic / pressure-gradient components), run FDTD from min(*N*<sub>s</sub>, *N*<sub>m</sub>) excitation points.
-2. Record full-cabin pressure (and local finite-difference pressure gradients at target device/mouth zones) in a single GPU pass per excitation.
-3. Synthesize arbitrary talker head directivity or cardioid/beamforming mic patterns in post-processing without re-running the wave solver.
+The goal is to record these observables on GPU and apply directional patterns in post-processing. Pressure and a local gradient can describe first-order spatial variation at one endpoint. General patterns need additional components, and directing both endpoints requires their joint response.
 
 ## 5. Calibration & Validation Strategy
 

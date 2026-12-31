@@ -277,6 +277,52 @@ assert band.at_rate(48000).shape == (1, 2, 3840)
 
 The [offline tests](../../tests/test_wave_signal.py) use all six native clocks. They compare the complex drive with a pure delay and check rejection outside the fit on a 131072-point FFT grid. Six synthetic direct paths per clock preserve gain and fractional output delay to within 10⁻⁴ relative complex error at the passband bins. A separate synthetic impulse pair exercises alignment and coherent reconstruction in the crossover interval at both rates. These checks isolate the filters from grid dispersion.
 
+### Record a pressure gradient
+
+Use the same `shell`, `spec` and `trial` as in the [point batch](#run-omnidirectional-point-batches). The [Cartesian adapter](../../src/cabinrir/solvers/wave_gradient.py) records center pressure and a derivative at **one** physical endpoint.
+
+```python
+from cabinrir.solvers.wave_gradient import simulate_wave_gradient
+
+field = simulate_wave_gradient(
+    shell,
+    spec=spec,
+    profile=load_material_profile("configs/materials/illustrative_cabin.json"),
+    source_positions=[[0.81, -0.05, 0.77], [0.855, 0.05, 0.80], [0.95, -0.03, 0.81]],
+    receiver_positions=[[1.24, 0.045, 0.86]],
+    python_executable=trial / "env/bin/python",
+    pffdtd_root=trial / "pffdtd",
+    endpoint="receiver",
+    ppw=8,
+)
+p = field.pressure.at_rate(16000)  # (3, 1, 1280)
+g = field.gradient_at_rate(16000)  # (3, 1, 3, 1280)
+print(field.pressure.direction, field.step_m)  # forward 0.02145
+```
+
+- For each chosen point **x**, record the center, +X, −X, +Y, −Y, +Z, −Z in that order. A clearance error at expanded index `j` refers to physical point `j // 7` and offset `j % 7`. Each offset must pass the [wall and interpolation checks](#check-point-clearance-offline). Check again after changing PPW, since the offsets also move.
+- For each positive cabin axis **e**, compute `[p(x + h e) − p(x − h e)] / (2 h)` with *h* = 343.2 / (2000 × PPW) m. The step is 21.45, 17.16 or 14.30 mm at 8, 10 or 12 PPW. The last two axes of `native_gradient` and `gradient_at_rate` are XYZ and time. Units are scalar response per meter. The 400–1800 Hz band, 15 ms latency, scaling and 80 ms outputs at 16 and 48 kHz match the center. A pressure derivative alone does not specify particle velocity or a device pattern.
+- For *S* sources and *M* receivers, auto uses min(*S*, 7*M*) excitations at `endpoint="receiver"` and min(7*S*, *M*) at `endpoint="source"`. Ties run forward. `pressure.energy_fraction` keeps the actual excitation sequence. The [derivative](../adr/0013-wave-gradients.md) stays at the requested point when reversing excitation. A derivative on the other side of a reflected path can have a different direction.
+
+Run two independent checks with the [pinned trial](#run-the-cpu-reference).
+
+```bash
+PYTHONPATH="$PWD/src:$trial/pffdtd/python" "$trial/env/bin/python" -B scripts/check_wave_gradients.py
+CABINRIR_PFFDTD_TRIAL="$trial" python -m pytest -qs tests/test_pffdtd_external.py -k wave_gradient
+```
+
+The first command records five free-space paths, including off-grid endpoints, with one Gaussian drive per grid. The 3.5 ms records end before any numerical return from the grid faces. Divide by the complex drive spectrum at 113 frequencies from 400 to 1800 Hz. For distance *r*, wavenumber *k* and unit source-to-receiver vector **u**, the receiver gradient of *G* = exp(−i*k r*) / (4π*r*) is −(1/*r* + i*k*) *G* **u**. Retain the amplitude derivative even at short distances.
+
+Each column gives a separate maximum over paths and frequencies, normalized by the exact gradient magnitude. Compare the simulated vector with the exact derivative, repeat with exact pressures at the six offsets, measure the simulated component transverse to **u**, then measure the change from removing the last 0.35 ms.
+
+| PPW | Vector error | Exact-pressure difference error | Transverse fraction | Tail sensitivity |
+| ---: | ---: | ---: | ---: | ---: |
+| 8 | 0.149913 | 0.080074 | 0.004626 | 7.68e-07 |
+| 10 | 0.094949 | 0.051682 | 0.002112 | 1.34e-09 |
+| 12 | 0.065562 | 0.036055 | 0.000401 | 3.77e-09 |
+
+The second command repeats the three-source example on an occupied hatchback with seed 19. At 8 PPW it makes three forward drives and seven reciprocal drives. For each physical pair, divide the L2 norm of the difference by the forward norm over time, combining XYZ for the gradient. Over all three pairs and all three clocks the largest relative errors were below 1.08 × 10⁻¹⁴ for center pressure and 2.03 × 10⁻¹⁴ for the gradient. The largest final energy fraction was 4.46 × 10⁻⁵. These results check symmetry and energy on one grid. Only the free-space experiment above measures spatial accuracy against an analytical gradient.
+
 ### Reproduce the physical checks
 
 With the same environment variable set and the `dev` extra installed, run `python -m pytest -qs tests/test_pffdtd_external.py`. By default the [external checks](../../tests/test_pffdtd_external.py) are skipped. The [offline tests](../../tests/test_pffdtd_adapter.py) use a synthetic worker output to exercise direction selection and reject malformed responses.
