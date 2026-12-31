@@ -1,4 +1,4 @@
-"""Compare forward mouth sweeps with the MPV or check wave clearance at all angles."""
+"""Compare forward mouth sweeps with the MPV or check placement of measured points."""
 
 import argparse
 from collections.abc import Iterable
@@ -20,6 +20,7 @@ from cabinrir.calibration.mcvampire import (
     iter_responses,
 )
 from cabinrir.geometry import CabinSpec, load_cabin_spec, resolve_transducers
+from cabinrir.geometry.clearance import inspect_points
 from cabinrir.geometry.interior import build_cabin
 from cabinrir.geometry.shell import CabinShell
 from cabinrir.materials import Air, MaterialProfile, load_material_profile
@@ -201,6 +202,41 @@ def clearance(responses: Iterable[MeasuredResponse]) -> str:
     return "\n".join(rows)
 
 
+def speaker_gaps(responses: Iterable[MeasuredResponse]) -> str:
+    """Inspect all built-in speakers and microphones under two shared translations."""
+    records = [r for r in responses if r.mouth_angle_deg in (None, 0)]
+    speakers, mouths = records[:6], records[6:]
+    if [r.member for r in speakers] != [f"ir/ir_ls{i}.wav" for i in range(1, 7)] or any(
+        r.mouth_angle_deg is not None for r in speakers
+    ):
+        raise ValueError("expected LS1 through LS6 in archive order")
+    if [r.member for r in mouths] != [f"ir/ir_mouth_pos{i}_0.wav" for i in range(1, 9)]:
+        raise ValueError("expected eight forward-facing mouths in seat order")
+    spec = load_cabin_spec(CONFIGS / "vehicles/mpv_3row.json")
+    nominal = _translation(spec, mouths)
+    mics = mouths[0].microphones_m
+    if any(not np.array_equal(r.microphones_m, mics) for r in speakers):
+        raise ValueError("expected the same 14 microphones for every speaker")
+    shell = build_cabin(spec, seats=True, occupants=False, c0=C0)
+    points = np.vstack([np.stack([r.source_m for r in speakers]), mics])
+    shifts = (nominal, nominal - [0, 0, 0.06])
+    runs = [inspect_points(shell, spec=spec, positions=points + s, c0=C0) for s in shifts]
+    labels = [f"LS{i}" for i in range(1, 7)] + [f"M{i}" for i in range(1, 15)]
+    rows = [
+        f"Assumed M1 placement at X {nominal[0]:+.3f} m and Y {nominal[1]:+.3f} m. "
+        "Positive gaps lie in air.",
+        "",
+        f"| Point | Gap at M1 Z {shifts[0][2]:.2f} m (mm) | Nearest tag "
+        f"| Gap at M1 Z {shifts[1][2]:.2f} m (mm) | Nearest tag |",
+        "| --- | ---: | --- | ---: | --- |",
+    ]
+    for label, a, b in zip(labels, *runs, strict=True):
+        rows.append(
+            f"| {label} | {a.gap_m * 1000:+.2f} | {a.tag} | {b.gap_m * 1000:+.2f} | {b.tag} |"
+        )
+    return "\n".join(rows)
+
+
 def experiment(
     responses: Iterable[MeasuredResponse],
     *,
@@ -254,25 +290,36 @@ def compare(responses: Iterable[MeasuredResponse]) -> str:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", nargs="?", type=Path, default=Path("data/mcvampire") / ARCHIVE)
-    parser.add_argument(
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument(
         "--clearance",
         action="store_true",
         help="check all 88 mouth positions and 14 mics without rendering",
     )
+    modes.add_argument(
+        "--speaker-gaps",
+        action="store_true",
+        help="report signed gaps for all six built-in speakers and 14 mics without rendering",
+    )
     args = parser.parse_args(argv)
+    if args.speaker_gaps:
+        command = speaker_gaps
+        description = "Translated positions. Signed gaps to the seated MPV air boundary."
+    elif args.clearance:
+        command = clearance
+        description = "Translated positions. Minimum wall gaps and channels failing the grid check."
+    else:
+        command = compare
+        description = "Translated positions and resampled, filtered impulse responses."
     try:
         verify_archive(args.archive)
         with ZipFile(args.archive) as archive:
-            command = clearance if args.clearance else compare
             report = command(iter_responses(archive))
     except (OSError, ValueError, BadZipFile) as exc:
         parser.error(str(exc))
     print(f"Derived from In-Car McVAMPIRE V1.0 by {CREDIT}")
     print("https://creativecommons.org/licenses/by/4.0/")
-    if args.clearance:
-        print("Translated positions. Minimum wall gaps and channels failing the grid check.\n")
-    else:
-        print("Translated positions and resampled, filtered impulse responses.\n")
+    print(description, end="\n\n")
     print(report)
 
 

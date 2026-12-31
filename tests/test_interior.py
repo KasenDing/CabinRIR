@@ -16,14 +16,72 @@ pytest.importorskip("trimesh")
 import cadquery as cq
 import numpy as np
 
+from cabinrir.geometry.clearance import PointGap, inspect_points
 from cabinrir.geometry.interior import build_cabin
 from cabinrir.geometry.shell import _panels, build_shell
-from cabinrir.geometry.verify import SHELL_TAGS
+from cabinrir.geometry.verify import SHELL_TAGS, verify_shell
 from cabinrir.materials import load_material_profile
 
 VEHICLES = Path(__file__).resolve().parents[1] / "configs/vehicles"
 MINIMAL = VEHICLES.parent / "examples/sedan_envelope.json"
 PRESETS = ("coupe", "hatchback", "mpv_3row", "pickup", "sedan", "suv")
+
+
+def test_inspect_points_in_occupied_air_and_solids() -> None:
+    spec = load_cabin_spec(VEHICLES / "hatchback.json")
+    shell = build_cabin(spec, occupants=True, c0=343.2)
+    above = [0.85, 0, 0.31]
+    points = [above, [0.85, 0, 0.1], [0.785, -0.355, 0.9], [1.4, 0.735, 0.42], above]
+    gaps = inspect_points(shell, spec=spec, positions=points, c0=343.2)
+    assert isinstance(gaps, tuple) and isinstance(gaps[0], PointGap)
+    assert gaps[0] == gaps[-1]
+    assert [g.tag for g in gaps] == [
+        "dashboard_trim",
+        "dashboard_trim",
+        "occupant",
+        "door_panel",
+        "dashboard_trim",
+    ]
+    assert [g.gap_m for g in gaps] == pytest.approx([0.02, -0.095, -0.07, -0.025, 0.02])
+    assert gaps[0].closest_m == pytest.approx((0.85, 0, 0.29))
+    assert gaps[3].closest_m == pytest.approx((1.4, 0.71, 0.42))
+
+
+def test_inspect_points_surface_tolerance() -> None:
+    spec = load_cabin_spec(MINIMAL)
+    shell = build_shell(spec)
+    points = [[1, 0, z] for z in (-2e-9, -1e-9, 0, 1e-9, 2e-9)]
+    gaps = inspect_points(shell, spec=spec, positions=[*points, shell.mesh.vertices[0]])
+    assert [g.gap_m for g in gaps] == pytest.approx([-2e-9, 0, 0, 0, 2e-9, 0], abs=1e-14)
+    for g in gaps[:-1]:
+        assert g.tag == "carpet"
+        assert g.closest_m == pytest.approx((1, 0, 0))
+
+
+def test_inspect_points_rechecks_coordinates_and_shell() -> None:
+    spec = load_cabin_spec(MINIMAL)
+    shell = build_shell(spec)
+    valid = [[1, 0, 0.5]]
+    for points in (
+        [],
+        [1, 0, 1],
+        [[0, 0]],
+        [[1, True, 1]],
+        [[1, 1j, 0]],
+        [[1, 0, np.nan]],
+        [[1, np.inf, 0]],
+        np.ma.array(valid, mask=True),
+    ):
+        with pytest.raises(ValueError):
+            inspect_points(shell, spec=spec, positions=points)
+    with pytest.raises(ValueError):
+        inspect_points(shell, spec=spec, positions=valid, c0=0)
+    with pytest.raises(ValueError, match="tag"):
+        inspect_points(replace(shell, tags=shell.tags[:-1]), spec=spec, positions=valid)
+    shell.mesh.apply_translation([0, 0, 0.1])
+    report = verify_shell(shell.mesh, shell.tags, spec)
+    with pytest.raises(ValueError, match="bounds"):
+        inspect_points(replace(shell, report=report), spec=spec, positions=valid)
 
 
 @pytest.mark.parametrize("preset", PRESETS)

@@ -4,6 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
+from zipfile import ZipFile
 
 import pytest
 
@@ -15,6 +16,7 @@ import numpy as np
 import trimesh
 
 from cabinrir.calibration.mcvampire import MeasuredResponse
+from cabinrir.geometry.clearance import PointGap
 from cabinrir.rendering import EarlyBandResponse
 from cabinrir.solvers.pffdtd_adapter import PointClearance, required_clearance_m
 
@@ -211,3 +213,77 @@ def test_clearance_checks_every_sweep(cli: ModuleType) -> None:
     ]:
         with pytest.raises(ValueError, match=error):
             cli.clearance([*mouths[:-1], bad])
+
+
+def _speaker_sweeps() -> list[MeasuredResponse]:
+    mouths = _mouth_sweeps()
+    speakers = [
+        replace(
+            mouths[0],
+            member=f"ir/ir_ls{i}.wav",
+            center_m=np.array([0.1 * i, -0.3, -0.6]),
+            mouth_angle_deg=None,
+        )
+        for i in range(1, 7)
+    ]
+    return speakers + mouths
+
+
+def test_speaker_gaps_in_archive_order(
+    cli: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    responses = _speaker_sweeps()
+    positions = np.vstack([[r.center_m for r in responses[:6]], responses[0].microphones_m])
+    calls = []
+
+    def build(spec, *, seats, occupants, c0):
+        assert seats and not occupants and c0 == 343.2
+        return spec
+
+    def inspect(shell, *, spec, positions, c0):
+        assert shell is spec and c0 == 343.2
+        calls.append(positions)
+        sign, tag = (-1, "door_panel") if len(calls) == 1 else (1, "headliner")
+        return tuple(PointGap(sign * i / 1000, (0, 0, 0), tag) for i in range(1, 21))
+
+    archive = tmp_path / "synthetic.zip"
+    with ZipFile(archive, "w"):
+        pass
+    monkeypatch.setattr(cli, "verify_archive", lambda path: None)
+    monkeypatch.setattr(cli, "iter_responses", lambda archive: iter(responses))
+    monkeypatch.setattr(cli, "build_cabin", build)
+    monkeypatch.setattr(cli, "inspect_points", inspect)
+    cli.main([str(archive), "--speaker-gaps"])
+    report = capsys.readouterr().out
+    assert cli.CREDIT in report and "resampled" not in report
+    first, second = calls
+    np.testing.assert_allclose(first, positions + [0.635, -0.420, 1.27], atol=1e-12)
+    np.testing.assert_allclose(second, first - [0, 0, 0.06], atol=1e-12)
+    labels = [f"LS{i}" for i in range(1, 7)] + [f"M{i}" for i in range(1, 15)]
+    assert report.splitlines()[-20:] == [
+        f"| {label} | -{i}.00 | door_panel | +{i}.00 | headliner |"
+        for i, label in enumerate(labels, 1)
+    ]
+    with pytest.raises(SystemExit):
+        cli.main(["--clearance", "--speaker-gaps"])
+    assert "not allowed with argument" in capsys.readouterr().err
+
+
+def test_speaker_gaps_requires_complete_ordered_geometry(cli: ModuleType) -> None:
+    records = [r for r in _speaker_sweeps() if r.mouth_angle_deg in (None, 0)]
+    for bad, error in [
+        (records[1:], "LS1"),
+        ([records[1], records[0], *records[2:]], "LS1"),
+        (records[:-1], "mouths"),
+        ([*records[:6], *reversed(records[6:])], "mouths"),
+    ]:
+        with pytest.raises(ValueError, match=error):
+            cli.speaker_gaps(bad)
+    for i in (5, 13):
+        bad = records.copy()
+        bad[i] = replace(records[i], microphones_m=records[i].microphones_m + [0, 0, 0.01])
+        with pytest.raises(ValueError, match="microphones"):
+            cli.speaker_gaps(bad)

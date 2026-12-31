@@ -110,6 +110,28 @@ Derived from Müller and Wolff's [V1.0 `geometry.mat` and documentation](IN_CAR_
 
 These are nominal positions of built-in loudspeakers. The archive does not establish coordinate uncertainty or a displacement from each mounting surface to an equivalent point source. Do not use the span as a measured cabin width or move the points inward to pass validation. A comparison of the built-in channels needs documented speaker mounting and a compatible source representation.
 
+### Locate the built-in speakers and microphones
+
+Use [the same verified archive](IN_CAR_MCVAMPIRE.md#download-and-inspect) to check **which** surfaces exclude each channel. The command reports all six speakers and all 14 microphones individually, including points outside the air. It accepts a local ZIP path before the flag.
+
+```bash
+python -m pip install -e ".[geometry,rendering,calibration]"
+python scripts/compare_measured_early.py --speaker-gaps
+```
+
+Apply the [mouth-based translation](EARLY_WINDOWS.md#placement-assumptions) to the complete layout, then repeat with every point 60 mm lower. Use the seated MPV without occupants at 343.2 m/s. M1 is at X = 0.635 m and Y = −0.420 m for both placements. Each [signed distance](../specs/parametric_cabin_spec.md#inspect-device-positions) is measured to the nearest mesh triangle. Ranges below summarize individual channels, in mm.
+
+| Channels | M1 at Z = 1.27 m | Nearest tag | M1 at Z = 1.21 m | Nearest tag |
+| --- | ---: | --- | ---: | --- |
+| LS1–2 | −285.00 | `dashboard_trim` | −285.00 | `dashboard_trim` |
+| LS3–4 | −25.00 | `door_panel` | −25.00 | `door_panel` |
+| LS5–6 | +100.00 | `door_panel` | +100.00 | `door_panel` |
+| M1–4 | +5.61 | `glass_windshield` | +52.89 | `glass_windshield` |
+| M5–12 | +132.45 to +145.35 | `headliner` | +158.81 | `glass_side_rear` |
+| M13–14 | +142.84 to +143.93 | `headliner` | +202.83 to +203.92 | `headliner` |
+
+Derived from Kaspar Müller and Tobias Wolff (Cerence GmbH), [In-Car McVAMPIRE V1.0](https://doi.org/10.5281/zenodo.12806684), 2024, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The translations preserve the measured relative positions. The lower placement improves M1–4 clearance but leaves LS1–4 outside the modeled air. Only the second speaker pair has a translation-independent width conflict in the box check above. The dashboard result depends on the assumed registration. These distances describe a synthetic cabin and cannot determine actual mounting offsets.
+
 ### Check all mouth positions against the wave grid
 
 The [early-response comparison](EARLY_WINDOWS.md#placement-assumptions) uses eight forward-facing mouths. A turn moves the acoustic point on a 70 mm radius about its center. Test every measured orientation at the same three assumed translations before choosing a grid. Use the [local V1.0 archive](IN_CAR_MCVAMPIRE.md#download-and-inspect) and run from the repository root.

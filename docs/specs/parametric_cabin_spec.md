@@ -277,6 +277,27 @@ A count requires an interior. The minimal sedan omits transducers. The full seda
 
 The resolver checks the envelope. The [mesh tests](../../tests/test_occupants.py) also check every channel of the longest layouts in all six interiors with seats alone and with occupants. For a custom build, check actual points against the final air volume and [inspect wave-grid clearance](pffdtd_scene.md#check-point-clearance-offline). A point inside the air can still have an obstructed path to another device.
 
+#### Inspect device positions
+
+Use the `geometry` extra to check every physical point against the trimmed mesh before preparing a solver scene. This example uses the configured driver.
+
+```python
+from cabinrir.geometry import load_cabin_spec, resolve_transducers
+from cabinrir.geometry.clearance import inspect_points
+from cabinrir.geometry.interior import build_cabin
+
+spec = load_cabin_spec("configs/vehicles/hatchback.json")
+shell = build_cabin(spec, seats=True, occupants=True)
+mics = resolve_transducers(spec).mic_array_layout
+points = [mic.position_m for mic in mics]
+for item in inspect_points(shell, spec=spec, positions=points):
+    print(item.tag, item.gap_m, item.closest_m)
+```
+
+Both points are 0.102759 m from the headliner. Pass a nonempty array of XYZ rows in meters and the same sound speed as the build (default 343 m/s). The [diagnostic](../../src/cabinrir/geometry/clearance.py) checks the shell report and frame bounds and returns one result per row, keeping duplicates. A positive gap means air, zero means within 1 nm of the boundary and a negative gap means outside the air, including inside an occupant. At a tie it reports one nearest face's tag and closest point.
+
+The [measured speaker comparison](../context/VEHICLE_CHECKS.md#locate-the-built-in-speakers-and-microphones) shows why a full report helps. It leaves all points in place. The solver still requires strict interior placement, and a positive gap alone does not guarantee enough room for a wave stencil.
+
 #### Headrest and front pillar pairs
 
 Use these [placement functions](../../src/cabinrir/geometry/layouts.py) to [render an explicit two-by-two array](rendering.md#headrest-speakers-to-pillar-microphones). Both return tuples of `DeviceSpec` in vehicle left-to-right order. The count presets stay unchanged. Regenerate the tuples after changing dimensions or moving a seat. Saved poses are fixed coordinates.
