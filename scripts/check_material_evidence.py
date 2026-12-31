@@ -20,6 +20,8 @@ from cabinrir.materials import (
     MikiModel,
     PermeableFacing,
     PorousStack,
+    ResistiveFacing,
+    RigidAirGap,
     load_material_profile,
 )
 
@@ -590,18 +592,16 @@ SHEETS = (("3501BD", 0.050, 202.1), ("RW2250", 0.250, 1350.0))
 
 def sheet_comparison() -> str:
     """Normal incidence on two nonwovens over a rigidly terminated 100 mm air space."""
-    air = Air()
-    omega = 2 * np.pi * np.array([500.0, 800.0])
-    gap = -1j * air.z0 / np.tan(omega * 0.100 / air.c0)
+    gap = RigidAirGap(depth=0.100)
     rows = [
         "| Sheet | Motion | Predicted at 500 Hz | Predicted at 800 Hz |",
         "| --- | --- | ---: | ---: |",
     ]
     for name, mass, resistance in SHEETS:
-        moving = 1 / (1 / resistance + 1 / (1j * omega * mass))
-        for label, sheet in (("Fixed", resistance), ("Free", moving)):
-            z = gap + sheet
-            alpha = 1 - np.abs((z - air.z0) / (z + air.z0)) ** 2
+        fixed = ResistiveFacing(resistance, gap)
+        moving = PermeableFacing(mass, resistance, gap)
+        for label, sheet in (("Fixed", fixed), ("Free", moving)):
+            alpha = sheet.absorption([500, 800])
             rows.append(f"| {name} | {label} | {alpha[0]:.4f} | {alpha[1]:.4f} |")
     return "\n".join(rows)
 

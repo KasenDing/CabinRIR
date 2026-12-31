@@ -747,11 +747,17 @@ E. Mert, A. Psikuta, M.-A. Bueno and R. M. Rossi (2017), [*The effect of body po
 
 The jacket gap is about 23 mm when standing (U1). The chair obscures the seated back and buttocks. A regional distance to cloth cannot supply a uniform porous thickness. These garments differ from the knits above, and the scans give no impedance.
 
+### How reflective is a trouser leg?
+
+H. Braren, M. Kohnen, M. Vorländer and J. Fels (2022), [*On the Influence of Knee Reflections in HRTF Measurements*](https://www.pub.dega-akustik.de/DAGA_2022/data/articles/000126.pdf#page=1), DAGA, p. 364, “Simulation”, report a reflection factor above 0.95 below 2 kHz for chino trousers with a rigid backing in a Kundt tube. The seated and standing manikin comparisons are simulations.
+
+Run `python -m cabinrir check-materials configs/materials/illustrative_cabin.json --response occupant --frequencies 500 1000 1600`. Taking the magnitude of the complex pressure reflection before scattering gives 0.918, 0.785 and 0.600. These are predictions for the illustrative 25 mm porous layer. The paper gives no lower frequency limit, pointwise phase or air spacing for the trousers. The reported bound cautions against applying that porous layer to every body region. It cannot set a gap depth or identify a sheet impedance.
+
 ### Does the sheet move in the tube?
 
 S. Sakamoto, R. Iizuka, T. Nozawa and M. Vašina (2022), [*Effect of Sheet Vibration on the Theoretical Analysis and Experimentation of Nonwoven Fabric Sheet with Back Air Space*](https://doi.org/10.3390/ma15113840), Sections 2.1–2.2, Table 1 and Fig. 6b,f ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). These **nonwovens** are separate from both garment studies. Select the lightest and heaviest sheets. The 0.19 mm polyester 3501BD has mass 0.050 kg/m² and resistance 202.1 Pa·s/m. The 0.82 mm polypropylene RW2250 has mass 0.250 kg/m² and resistance 1350 Pa·s/m. Resistance was measured at 0.040 m/s.
 
-The normal-incidence tube used a 100 mm rear air space and covered 50–1600 Hz. For the [calculation](../../scripts/check_material_evidence.py), add the impedance of a rigidly terminated lossless air space, −*jZ*₀ cot(ω × 0.100 m / *c*₀), to either the resistance alone or the [moving sheet](../specs/material_impedance_spec.md#permeable-woven-facing) term. Use `Air()` and compute 1 − |*R*|² from the pressure reflection coefficient. This tests the sheet term separately from any foam.
+The normal-incidence tube used a 100 mm rear air space and covered 50–1600 Hz. Run `python scripts/check_material_evidence.py` to regenerate the table. The [calculation](../../scripts/check_material_evidence.py) uses the same [rigid air gap and textile models](../specs/material_impedance_spec.md#textile-over-a-rigid-air-gap) as a material profile, with default air and no foam.
 
 | Sheet | Motion | Predicted at 500 Hz | Predicted at 800 Hz |
 | --- | --- | ---: | ---: |
@@ -768,3 +774,9 @@ The solid and dashed black curves give the following approximate absorption valu
 | RW2250 | 0.65 / 0.92 | 0.69 / 0.80 |
 
 At 500 Hz the model reproduces the opposite directions of change for these two sheets. At 800 Hz it misses the increase for RW2250. The support has 73% open area and its own feature near 650 Hz. Neither idealization captures support dynamics or fabric tension. A worn assembly still needs paired airflow, motion, local spacing and acoustic measurements before it can replace the illustrative occupant or define sampling bounds.
+
+### Which channels respond to the sheet?
+
+As a **synthetic sensitivity check**, assign the 3501BD tube fixture to the `occupant` tag in a copy of the illustrative profile. Use the [two sheet models](../specs/material_impedance_spec.md#textile-over-a-rigid-air-gap) in turn, the same 100 mm gap, the 50–1600 Hz source band and unchanged scattering. This deliberately transfers the fixture to a visible patch to check the renderer. There is no evidence for a uniform 100 mm clothing gap.
+
+Run the [occupied hatchback](../specs/early_reflections.md#which-paths-use-a-material) with seed 19, `--max-order 2 --design-band 300 1600 --show-surfaces`. Both 16 and 48 kHz runs give 4 direct, 29 first-order and 69 second-order paths. Only S2–M1 and S2–M2 encounter the patch. For those pairs the norm of the sample difference divided by the fixed-sheet response norm is 0.0652 and 0.0686 respectively at both rates. All six other pairs match sample for sample. The comparison covers the 500–1400 Hz passband of the early response.
