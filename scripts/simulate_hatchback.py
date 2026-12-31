@@ -14,6 +14,12 @@ def main() -> None:
         help="Place the two microphones on the first configured device",
     )
     parser.add_argument("--seed", type=int, default=37, help="Ray tracing seed (default 37)")
+    parser.add_argument(
+        "--source-normalization",
+        choices=("pra", "green"),
+        default="pra",
+        help="Direct gain convention, 1/r (pra) or 1/(4πr) (green)",
+    )
     args = parser.parse_args()
 
     try:
@@ -48,6 +54,7 @@ def main() -> None:
             materials,
             source_positions=[[0.785, -0.55, 0.90]],
             receiver_positions=receivers,
+            source_normalization=args.source_normalization,
             seed=args.seed,
         )
         result.metadata["cabin_spec"].update(

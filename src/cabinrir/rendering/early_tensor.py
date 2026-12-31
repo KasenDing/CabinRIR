@@ -100,6 +100,7 @@ def early_rir_tensor(
         design_band_hz=design_band_hz,
     )
     metadata = {
+        "source_normalization": "green",
         "solver_version": "cabinrir.early.v1",
         "direction": response.direction,
         "cabin_spec": spec.to_dict(),

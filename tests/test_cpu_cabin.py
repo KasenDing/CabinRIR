@@ -13,11 +13,46 @@ import numpy as np
 
 from cabinrir.geometry import DeviceSpec, load_cabin_spec
 from cabinrir.geometry.interior import build_cabin
-from cabinrir.rendering import device_positions, render_microphones
+from cabinrir.materials import load_material_profile
+from cabinrir.rendering import device_positions, early_impulses, render_microphones
 from cabinrir.solvers.pra_adapter import simulate_rir
 from cabinrir.solvers.rir_tensor import load_hdf5
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_mpv_direct_source_normalization() -> None:
+    spec = load_cabin_spec(ROOT / "configs/vehicles/mpv_3row.json")
+    profile = load_material_profile(ROOT / "configs/materials/illustrative_cabin.json")
+    cabin = build_cabin(spec, seats=True, occupants=True, seed=19)
+    points = dict(source_positions=[[0.65, -0.343, 0.90]], receiver_positions=[[0.65, 0.343, 0.90]])
+    # Exactly 2 ms at 343 m/s. Check sample timing too since 1 kHz repeats every ms.
+    distance = 0.686
+    expected = np.exp(-2j * np.pi * 1000 * distance / 343) / (4 * np.pi * distance)
+    for rate, bands in [(16000, 7), (48000, 8)]:
+        early = early_impulses(
+            cabin, spec=spec, profile=profile, max_order=0, sample_rate_hz=rate, **points
+        )
+        absorbing = {
+            tag: {"absorption": [1.0] * bands, "scattering": 0.1} for tag in set(cabin.tags)
+        }
+        mesh = (cabin.mesh.vertices, cabin.mesh.faces, cabin.tags, absorbing)
+        options = dict(**points, sample_rate_hz=rate, seed=19, n_rays=64)
+        default = simulate_rir(*mesh, **options)
+        green = simulate_rir(*mesh, source_normalization="green", **options)
+        assert default.metadata["source_normalization"] == "pra"
+        assert green.metadata["source_normalization"] == "green"
+        assert np.argmax(abs(early.samples[0, 0])) == round(0.017 * rate)
+        reference = np.fft.rfft(early.samples[0, 0], n=rate)[1000]
+        reference *= np.exp(2j * np.pi * 1000 * early.latency_s)
+        assert reference == pytest.approx(expected, rel=1e-4)
+        for tensor, scale in [(default, 4 * np.pi), (green, 1.0)]:
+            taps = tensor.rirs[0, 0]
+            assert np.argmax(abs(taps)) == round(0.002 * rate)
+            transfer = np.fft.rfft(taps, n=rate)[1000]
+            assert abs(transfer / reference) == pytest.approx(scale, rel=1e-3)
+            # The backend's finite filters also introduce a small phase error.
+            assert transfer == pytest.approx(scale * expected, rel=0.01)
 
 
 def test_driver_blocks_only_the_cross_cabin_direct_path() -> None:
@@ -70,7 +105,7 @@ def test_hatchback_example(tmp_path: Path, device_mics: bool) -> None:
             sys.executable,
             str(ROOT / "scripts/simulate_hatchback.py"),
             "--driver",
-            *(["--device-mics"] if device_mics else []),
+            *(["--device-mics", "--source-normalization", "green"] if device_mics else []),
             "--output",
             str(output),
         ],
@@ -78,6 +113,7 @@ def test_hatchback_example(tmp_path: Path, device_mics: bool) -> None:
         check=True,
     )
     result = load_hdf5(output)
+    assert result.metadata["source_normalization"] == ("green" if device_mics else "pra")
     assert result.rirs.shape == (1, 2, 1920)
     assert np.all(np.sum(result.rirs**2, axis=-1) > 0)
     scene = result.metadata["cabin_spec"]

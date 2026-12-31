@@ -184,10 +184,11 @@ def _render_mics(args: argparse.Namespace) -> None:
         from .rendering._wav import render_wav
     except ImportError as exc:
         raise ValueError(f'{exc}. Install with python -m pip install -e ".[rendering]"') from exc
-    count, frames, rate, peak = render_wav(args.path, args.sources, args.output)
+    count, frames, rate, peak, reference = render_wav(args.path, args.sources, args.output)
     label = "microphone" if count == 1 else "microphones"
     print(
-        f"Rendered {count} {label} | {frames} samples at {rate} Hz | peak {peak:.6g} | {args.output}"
+        f"Rendered {count} {label} | {frames} samples at {rate} Hz | peak {peak:.6g} "
+        f"| source normalization {reference} | {args.output}"
     )
 
 

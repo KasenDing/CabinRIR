@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from dataclasses import asdict
 from sys import float_info
 from threading import Lock
+from typing import Literal
 
 import numpy as np
 import pyroomacoustics as pra
@@ -115,13 +116,18 @@ def simulate_rir(
     n_rays: int = 2048,
     duration_s: float = 0.12,
     receiver_radius_m: float = 0.08,
+    source_normalization: Literal["pra", "green"] = "pra",
 ) -> RIRTensor:
     """Trace from source to receiver using inward triangles and native octave energy bands.
 
     Positions and vertices are rows of XYZ coordinates in meters. Supply a material
     profile or a complete energy table from 125 Hz to 8 kHz (16 kHz at a 48 kHz rate).
+    Default "pra" retains 1/r spreading. Select "green" to scale the entire
+    pressure response by 1/(4π), matching the early direct-path convention.
     See docs/specs/cpu_ray_tracing.md for timing, random state and limitations.
     """
+    if not isinstance(source_normalization, str) or source_normalization not in ("pra", "green"):
+        raise ValueError("source_normalization must be 'pra' or 'green'")
     if type(seed) is not int or seed < 0:
         raise ValueError("seed must be a nonnegative integer")
     centers = octave_centers(sample_rate_hz)
@@ -203,6 +209,10 @@ def simulate_rir(
         start = int(arrivals[i, j])
         rirs[i, j, start : len(channel)] = channel[start:]
 
+    # Keep the direct-to-reverberant ratio and interchannel levels intact.
+    if source_normalization == "green":
+        rirs *= 1 / (4 * np.pi)
+
     return RIRTensor(
         rirs,
         sample_rate_hz,
@@ -216,6 +226,7 @@ def simulate_rir(
             "source_positions": sources.tolist(),
             "receiver_positions": receivers.tolist(),
             "direction": "forward",
+            "source_normalization": source_normalization,
             "solver_version": f"pyroomacoustics {pra.__version__}",
             "seed": seed,
             "c0": c0,
