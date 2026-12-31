@@ -119,7 +119,7 @@ For other layouts, [render headrest speakers to front pillar microphones](docs/s
 
 For early sound, add `--design-band 500 4000` to use [700–3800 Hz](docs/specs/early_reflections.md#choose-a-smaller-design-interval). The [seat comparison](docs/context/MATERIAL_CHECKS.md#how-seat-cutouts-change-the-early-response) uses the same band for both profiles.
 
-To add a wave solver below 1500 Hz, prepare the [separate CPU trial](docs/specs/pffdtd_scene.md#run-the-cpu-reference) first. Then run the [experimental hybrid command](docs/specs/crossover.md#run-from-the-command-line) with a trusted trial directory. The command reports the physical channel with the strongest crossover cancellation.
+To add a wave solver below 1500 Hz, prepare the [separate CPU trial](docs/specs/pffdtd_scene.md#run-the-cpu-reference) first. Then run the [experimental hybrid command](docs/specs/crossover.md#run-from-the-command-line) with a trusted trial directory. The command reports the physical channel with the strongest crossover cancellation. Add [`--all-angles`](docs/specs/crossover.md#check-wave-boundaries-at-oblique-incidence) to check wave boundary fits at oblique incidence.
 
 ```sh
 python -m cabinrir simulate-hybrid configs/vehicles/hatchback.json --materials configs/materials/illustrative_cabin.json --occupants --seed 19 --trial "$trial" --output hybrid.h5
