@@ -208,26 +208,41 @@ def test_cannot_mix_speech_sets(cli: ModuleType, capsys: pytest.CaptureFixture[s
     assert "--libritts-dir" in capsys.readouterr().err
 
 
-def test_frozen_replay_uses_only_first_quarter_second(
-    cli: ModuleType, monkeypatch: pytest.MonkeyPatch
+def test_long_pilot_requires_fixed_tests(
+    cli: ModuleType, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # A pilot impulse at sample 3999 gives exactly one update to the first
+    with pytest.raises(SystemExit):
+        cli.main(["--pilot-ms", "1000"])
+    assert "requires --libritts-dir" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        cli.main(["--libritts-dir", "clips", "--pilot-ms", "500"])
+    assert "invalid choice" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("pilot_ms", "samples"), [(250, 4000), (1000, 16000)])
+def test_frozen_replay_stops_at_pilot_boundary(
+    cli: ModuleType, monkeypatch: pytest.MonkeyPatch, pilot_ms: int, samples: int
+) -> None:
+    # An impulse at the last pilot sample gives exactly one update to the first
     # coefficient. The next sample and filter tail must never enter adaptation.
-    train = np.zeros(4002)
-    train[3999:] = [1, -10, 15]
+    train = np.zeros(samples + 2)
+    train[samples - 1 :] = [1, -10, 15]
     h = np.array([[1.0, -0.25]])
     tests = {"A": np.array([1.0, 2.0]), "B": np.array([-1.0, 3.0, 2.0])}
     prior = {"Uniform": np.ones_like(h)}
     monkeypatch.setattr(cli, "adapt", Mock(wraps=cli.adapt))
-    scores = cli.replay(h, prior, train, tests)
+    scores = cli.replay(h, prior, train, tests, pilot_ms=pilot_ms)
     cli.adapt.assert_called_once()
+    pilot, echoes, _ = cli.adapt.call_args.args
+    np.testing.assert_array_equal(pilot, train[:samples])
+    np.testing.assert_allclose(echoes, pilot[None], atol=1e-12)
     for name, test in tests.items():
         expected = np.convolve(test, h[0])
         cancelled = np.convolve(test, [0.5 / (1 + 1e-8), 0.0])
         ratio = np.sum(expected**2) / np.sum((expected - cancelled) ** 2)
         np.testing.assert_allclose(scores[name]["Uniform"], 10 * np.log10(ratio), atol=1e-12)
     with pytest.raises(ValueError, match="adaptation"):
-        cli.replay(h, prior, train[:3999], tests)
+        cli.replay(h, prior, train[: samples - 1], tests, pilot_ms=pilot_ms)
 
 
 @pytest.mark.parametrize("hybrid", [False, True])
@@ -238,7 +253,8 @@ def test_report_reverses_split_and_pairs_before_taking_median(
     tracks = {names[0]: np.array([1]), names[1]: np.array([2])}
     splits = []
 
-    def scores(plant, priors, train, tests):
+    def scores(plant, priors, train, tests, *, pilot_ms):
+        assert pilot_ms == 250
         ((key, test),) = tests.items()
         splits.append((train[0], test[0]))
         box = np.repeat([0.0, 1.0, 10.0], [10, 9, 9])
@@ -260,8 +276,9 @@ def test_report_reverses_split_and_pairs_before_taking_median(
 
 
 @pytest.mark.parametrize("candidate", ["Hybrid", "MPV"])
+@pytest.mark.parametrize("duration", [250, 1000])
 def test_fixed_split_counts_strict_path_reversals_on_both_axes(
-    cli: ModuleType, monkeypatch: pytest.MonkeyPatch, candidate: str
+    cli: ModuleType, monkeypatch: pytest.MonkeyPatch, candidate: str, duration: int
 ) -> None:
     # [pilot, test, path], all other paths tied. Values exactly at ±1e-10 are ties.
     t = 1e-10
@@ -275,7 +292,8 @@ def test_fixed_split_counts_strict_path_reversals_on_both_axes(
     speech = {f"gt{i}_orig": np.array([i]) for i in range(1, 6)}
     pilots = []
 
-    def replay(plant, priors, train, tests):
+    def replay(plant, priors, train, tests, *, pilot_ms):
+        assert pilot_ms == duration
         pilots.append(train[0])
         assert list(tests) == ["gt4_orig", "gt5_orig"]
         return {
@@ -292,7 +310,7 @@ def test_fixed_split_counts_strict_path_reversals_on_both_axes(
     priors = {"MPV": plant, candidate: plant}
     with pytest.raises(ValueError, match="complete"):
         cli.compare(plant, priors, {"gt1_orig": speech["gt1_orig"]})
-    report = cli.compare(plant, priors, speech)
+    report = cli.compare(plant, priors, speech, pilot_ms=duration)
     assert pilots == [1, 2, 3]
     assert report.count(f"| {candidate} |") == 6
     assert ("Hybrid minus MPV" in report) == (candidate == "Hybrid")
