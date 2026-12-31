@@ -307,6 +307,31 @@ print(fit.fit_error, fit.validation_error)
 
 In this synthetic check the maximum error in complex pressure reflection was about 0.00055 on the 120 withheld frequencies. The [profile tests](../../tests/test_impedance_profile.py) also check a narrower source interval, a seeded draw and wave export. For an actual seat the sweep must cover the exposed face, cushion, support and mounting as a unit. The [cutout absorption plots](../context/MATERIAL_CHECKS.md#automotive-seat-cutouts) alone do not supply reflection phase.
 
+#### Save a fitted profile from a CSV
+
+Install the `calibration` extra. Start with a contiguous [impedance sweep](#compare-a-profile-with-a-local-sweep) in Pa·s/m and a complete base profile. To reproduce the synthetic seat above, save its `f` and `z` arrays before running the two commands.
+
+```python
+with open("seat.csv", "x", encoding="utf-8") as out:
+    np.savetxt(out, np.column_stack((f, z.real, z.imag)), delimiter=",")
+```
+
+```sh
+python -m cabinrir fit-impedance configs/materials/illustrative_cabin.json seat_leather \
+    seat.csv --source-id assembly --kind illustrative --air 1.204 343 \
+    --reference "Synthetic sweep of the example leather and cushion" \
+    --conditions "Complete assembly, normal incidence, rigid support, default air" \
+    --max-reflection-error 0.002 --output fitted.json
+python -m cabinrir check-materials fitted.json --response seat_leather \
+    --compare-impedance seat.csv --air 1.204 343
+```
+
+The first command fits a whole boundary using the [alternating holdout](#fit-a-complex-impedance-sweep). The example budget of 0.002 applies to both the training and withheld peak complex reflection errors. Use `--max-branches` to set the limit (default 8). The second command checks **all** 241 rows against the saved model. Only the odd interior rows were withheld during fitting.
+
+Choose a new source ID and output path. Supply the measurement air with `--air`, the correct source kind, a traceable reference and the assembly conditions. The new source records the CSV digest, band, air, settings and both errors. Keep the original CSV separately. The selected model now includes its backing, so its separate `backing_source` is removed. Other surfaces and source records stay intact. Verify the retained scattering estimate independently before using the profile.
+
+The [two-backing experiment](../context/TUBE_IMPEDANCE.md#check-the-backing-with-the-same-fitted-model) uses a narrower measured interval. The stored band continues to limit simulation. If the default design band is too wide, choose a [smaller interval](early_reflections.md#choose-a-smaller-design-interval) that includes both transitions.
+
 #### Declared source frequencies
 
 A source record can include an inclusive `frequency_range_hz` pair. Set two finite positive endpoints in increasing order, using only a documented continuous band. Omit the field when coverage is unknown. An omitted band stays absent on export and adds no source constraint. Model limits such as the open Miki interval always apply.

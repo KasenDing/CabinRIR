@@ -12,7 +12,7 @@ from .library import MaterialProfile, _hz, _model_kind
 from .models import Air, _positive
 
 
-def _sweep(path: Path) -> tuple[list[float], NDArray[np.complex128], str]:
+def read_sweep(path: Path) -> tuple[list[float], NDArray[np.complex128], str]:
     """Read and fingerprint the same bytes, with no normalization or interpolation."""
     raw = path.read_bytes()
     frequencies: list[float] = []
@@ -88,7 +88,7 @@ def response_report(
         )
 
     if sweep is not None:
-        grid, measured, digest = _sweep(sweep)
+        grid, measured, digest = read_sweep(sweep)
         rows.extend(
             [
                 f"Sweep | {len(grid)} points | [{_hz(grid[0])}, {_hz(grid[-1])}] Hz | No fit",

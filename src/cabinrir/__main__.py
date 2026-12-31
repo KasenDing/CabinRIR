@@ -191,10 +191,16 @@ def _render_mics(args: argparse.Namespace) -> None:
     )
 
 
-def _sample_materials(args: argparse.Namespace) -> None:
-    """Validate the full candidate set before writing a single replayable draw."""
+def _write_profile(path: Path, data: dict[str, object]) -> None:
     import json
 
+    payload = json.dumps(data, allow_nan=False, sort_keys=True, indent=2)
+    with path.open("x", encoding="utf-8") as stream:
+        stream.write(payload + "\n")
+
+
+def _sample_materials(args: argparse.Namespace) -> None:
+    """Validate the full candidate set before writing a single replayable draw."""
     try:
         from .materials import MaterialBounds, load_material_profile, sample_material_profile
         from .solvers.early_frequencies import frequencies_hz
@@ -221,10 +227,64 @@ def _sample_materials(args: argparse.Namespace) -> None:
 
     bounds = MaterialBounds(profiles=profiles, frequencies_hz=grid)
     draw = sample_material_profile(args.seed, bounds=bounds)
-    payload = json.dumps(draw.to_dict(), allow_nan=False, sort_keys=True, indent=2)
-    with args.output.open("x", encoding="utf-8") as stream:
-        stream.write(payload + "\n")
+    _write_profile(args.output, draw.to_dict())
     print(f"Seed {args.seed} | {len(profiles)} profiles | {len(grid)} frequencies | {args.output}")
+
+
+def _fit_impedance(args: argparse.Namespace) -> None:
+    """Replace one whole assembly and leave scattering and other boundaries intact."""
+    try:
+        from .calibration.impedance import fit_impedance
+        from .materials import Air, MaterialSource, load_material_profile
+        from .materials._report import read_sweep
+    except ImportError as exc:
+        raise ValueError(f'{exc}. Install with python -m pip install -e ".[calibration]"') from exc
+
+    if args.output.exists() or args.output.is_symlink():
+        raise FileExistsError(f"choose a new output file: {args.output}")
+    profile = load_material_profile(args.path)
+    if args.source_id in profile.sources:
+        raise ValueError(f"source ID {args.source_id!r} already exists")
+    source = MaterialSource(kind=args.kind, reference=args.reference, conditions=args.conditions)
+    air = Air(rho0=args.air[0], c0=args.air[1])
+    f, z, digest = read_sweep(args.csv)
+    try:
+        fit = fit_impedance(
+            f,
+            z,
+            air=air,
+            max_branches=args.max_branches,
+            max_reflection_error=args.max_reflection_error,
+        )
+    except (ArithmeticError, RuntimeError, ValueError) as exc:
+        raise ValueError(f"{args.csv}: {exc}") from exc
+
+    source = replace(
+        source,
+        frequency_range_hz=fit.model.frequency_range_hz,
+        conditions=(
+            f"{source.conditions}\nCSV SHA-256 {digest}. "
+            f"Normal incidence, exp(+jωt), {len(f)} points. "
+            f"Air {air.rho0} kg/m³, {air.c0} m/s. "
+            f"max_branches={args.max_branches}, max_reflection_error={args.max_reflection_error}. "
+            f"Fit error {fit.fit_error}, validation error {fit.validation_error}."
+        ),
+    )
+    surface = replace(
+        profile.surfaces[args.tag],
+        model=fit.model,
+        model_source=args.source_id,
+        backing_source=None,
+    )
+    fitted = replace(
+        profile,
+        sources={**profile.sources, args.source_id: source},
+        surfaces={**profile.surfaces, args.tag: surface},
+    )
+    _write_profile(args.output, fitted.to_dict())
+    print(f"{args.tag} | Branches {len(fit.model.branches)} | {f[0]}–{f[-1]} Hz | {args.output}")
+    print(f"Fit error {fit.fit_error:.9g} | Validation error {fit.validation_error:.9g}")
+    print(f"SHA-256 | {digest}")
 
 
 def _check_materials(args: argparse.Namespace) -> None:
@@ -315,6 +375,32 @@ def main() -> None:
         metavar=("RHO0", "C0"),
         help="Density (kg/m³) and sound speed (m/s) for --response (default 1.204 343)",
     )
+    fit = commands.add_parser(
+        "fit-impedance",
+        help="Fit one complete assembly into a new profile (calibration extra)",
+        description="Fit a passive boundary to normal specific impedance, exp(+jωt). "
+        "Keep the existing scattering estimate. Check that it applies to this assembly.",
+    )
+    fit.add_argument("path", type=Path, metavar="PROFILE", help="Base JSON material profile")
+    fit.add_argument("tag", choices=sorted(SURFACE_TAGS), metavar="TAG", help="Surface to replace")
+    fit.add_argument("csv", type=Path, metavar="CSV", help="Headerless Hz, Re Z, Im Z in Pa·s/m")
+    fit.add_argument("--source-id", required=True, help="Unused source ID in the new profile")
+    fit.add_argument("--kind", required=True, choices=("measurement", "literature", "illustrative"))
+    fit.add_argument("--reference", required=True, help="Record ID or publication and locator")
+    fit.add_argument("--conditions", required=True, help="Specimen, method, mounting and backing")
+    fit.add_argument(
+        "--air",
+        nargs=2,
+        type=float,
+        required=True,
+        metavar=("RHO0", "C0"),
+        help="Measurement air density (kg/m³) and sound speed (m/s)",
+    )
+    fit.add_argument(
+        "--max-reflection-error", type=float, required=True, help="Absolute complex error budget"
+    )
+    fit.add_argument("--max-branches", type=int, default=8, help="Branch limit, 1–12 (default 8)")
+    fit.add_argument("--output", type=Path, required=True, help="New JSON material profile")
     sample = commands.add_parser(
         "sample-materials", help="Draw one profile from supplied candidates (materials extra)"
     )
@@ -448,6 +534,9 @@ def main() -> None:
     try:
         if args.command == "render-mics":
             _render_mics(args)
+            return
+        if args.command == "fit-impedance":
+            _fit_impedance(args)
             return
         if args.command == "sample-materials":
             _sample_materials(args)

@@ -48,37 +48,27 @@ Keep the rigid-backed model for specimen 4 fixed and compare both backing condit
 
 ```sh
 python - "$data" <<'PY'
-import json
 import sys
-from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
 
-from cabinrir.calibration.impedance import fit_impedance
-from cabinrir.materials import Air
 from scripts.check_tube_impedance import read_sweeps
 
 data = Path(sys.argv[1])
 f, z = read_sweeps(data)
-fit = fit_impedance(f, z["4"], air=Air(), max_branches=8, max_reflection_error=0.15)
-profile = json.loads(Path("configs/materials/illustrative_cabin.json").read_text(encoding="utf-8"))
-profile["sources"]["tube"] = dict(
-    kind="measurement",
-    reference="Prieto et al. (2019), doi:10.6084/m9.figshare.7898003.v2, sample 4",
-    conditions="45 mm fibrous layer, rigid termination, assumed default air",
-    frequency_range_hz=[f[0], f[-1]],
-)
-profile["surfaces"]["headliner"].update(
-    model=dict(type="passive_impedance", **asdict(fit.model)), model_source="tube"
-)
-with (data / "tube.json").open("x", encoding="utf-8") as out:
-    json.dump(profile, out)
+with (data / "full.csv").open("x", encoding="utf-8") as out:
+    np.savetxt(out, np.column_stack((f, z["4"].real, z["4"].imag)), delimiter=",")
 for key, name in [("4", "rigid"), ("4 gap", "gap")]:
     rows = np.column_stack((f, z[key].real, z[key].imag))[1:-1:2]
     with (data / f"{name}.csv").open("x", encoding="utf-8") as out:
         np.savetxt(out, rows, delimiter=",")
 PY
+python -m cabinrir fit-impedance configs/materials/illustrative_cabin.json headliner \
+    "$data/full.csv" --source-id tube --kind measurement --air 1.204 343 \
+    --reference "Prieto et al. (2019), doi:10.6084/m9.figshare.7898003.v2, sample 4" \
+    --conditions "45 mm fibrous layer in a tube, rigid termination, assumed default air" \
+    --max-reflection-error 0.15 --output "$data/tube.json"
 for name in rigid gap; do
     python -m cabinrir check-materials "$data/tube.json" --response headliner \
         --compare-impedance "$data/$name.csv"
@@ -89,6 +79,8 @@ done
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Rigid | 17.963 | 0.016891 | 0.058174 | 371.448 | 0.016474 |
 | 20 mm air gap | 265.702 | 0.592175 | 0.762426 | 1921.838 | 0.096906 |
+
+The fitted profile covers 312.231–1948.755 Hz. Its digest identifies the converted three-column `full.csv`. The [checker](../../scripts/check_tube_impedance.py) verifies the four original files separately. In a synthetic array check the default 200–7000 Hz interval was rejected. Using `--design-band 313 1948` gave a usable 513–1748 Hz passband.
 
 The rigid result reproduces the withheld maximum above. Using the same model with the gap sweep raises RMS reflection error by a factor of about 35. This is a deliberate mounting mismatch. The fitted impedance represents the full rigid-backed assembly. Its coefficients alone cannot predict the effect of changing the gap.
 

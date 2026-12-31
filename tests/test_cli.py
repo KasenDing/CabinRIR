@@ -86,6 +86,11 @@ def test_cli_reports_bad_files(tmp_path: Path, content: str | None) -> None:
         ("check-materials", ["--response", "door_panel", "--frequencies", "500"]),
         ("check-materials", ["--response", "door_panel", "--compare-impedance", "sweep.csv"]),
         ("sample-materials", []),
+        (
+            "fit-impedance",
+            "seat_leather sweep.csv --source-id sample --kind illustrative --reference test "
+            "--conditions synthetic --air 1.204 343 --max-reflection-error 0.01".split(),
+        ),
     ],
 )
 def test_optional_materials_install_hint(command: str, extra: list[str], tmp_path: Path) -> None:
@@ -95,6 +100,8 @@ def test_optional_materials_install_hint(command: str, extra: list[str], tmp_pat
     out = tmp_path / "draw.json"
     if command == "sample-materials":
         args.extend(["--seed", "19", "--output", str(out), "--design-band", "500", "4000"])
+    elif command == "fit-impedance":
+        args.extend(["--output", str(out)])
     result = subprocess.run(
         args,
         cwd=SEDAN.parents[2] / "src",
@@ -102,7 +109,8 @@ def test_optional_materials_install_hint(command: str, extra: list[str], tmp_pat
         text=True,
     )
     assert result.returncode != 0
-    assert ".[materials]" in result.stderr and "Traceback" not in result.stderr
+    expected = ".[calibration]" if command == "fit-impedance" else ".[materials]"
+    assert expected in result.stderr and "Traceback" not in result.stderr
     assert not out.exists()
 
 
