@@ -324,6 +324,43 @@ def test_impedance_sweep_matches_resistor_and_weights_each_row_equally(
     assert _sweep_metrics(out) == metrics
 
 
+def test_upstream_sweep_removes_only_the_front_air_path(
+    materials: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import numpy as np
+
+    data = json.loads(materials.read_text(encoding="utf-8"))
+    data["surfaces"]["door_panel"]["model"] = dict(type="resistive", resistance=1125)
+    materials.write_text(json.dumps(data), encoding="utf-8")
+    sweep = materials.with_suffix(".csv")
+    # Reference 75 mm upstream, at a quarter wavelength at 1000 Hz.
+    f = np.array([500, 1000, 1300])
+    r = 0.5 * np.exp(-4j * np.pi * f * 0.075 / 300)
+    z = (1 + r) / (1 - r)
+    np.savetxt(sweep, np.column_stack((f, z.real, z.imag)), delimiter=",")
+    args = (
+        "--response",
+        "door_panel",
+        "--air",
+        "1.25",
+        "300",
+        "--compare-impedance",
+        str(sweep),
+        "--normalized",
+    )
+    _check_materials(monkeypatch, materials, *args)
+    raw = capsys.readouterr().out
+    assert _sweep_metrics(raw)["abs(ΔR)"][1:] == [1, 1000]
+    assert _sweep_metrics(raw)["abs(Δ(1-|R|²))"][1] < 1e-14
+    _check_materials(monkeypatch, materials, *args, "--front-air-m", "0")
+    assert capsys.readouterr().out == raw
+    _check_materials(monkeypatch, materials, *args, "--front-air-m", "0.075")
+    out = capsys.readouterr().out
+    assert "0.075 m of lossless air" in out
+    assert hashlib.sha256(sweep.read_bytes()).hexdigest() in out
+    assert _sweep_metrics(out)["abs(ΔZ) (Pa·s/m)"][1] < 1e-10
+
+
 def test_impedance_sweep_detects_phase_change_at_equal_absorption(
     materials: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -392,6 +429,12 @@ def test_impedance_sweep_rejects_bad_input_before_output(
     reject(*query, "--air", "1", "inf")
     reject(*query, "--frequencies", "500")
     reject(*query, "--ray-rate", "16000")
+    assert "--front-air-m" in reject(*query, "--front-air-m", "0.005")
+    assert "--front-air-m" in reject(
+        "--front-air-m", "0.005", "--air", "1", "340", "--frequencies", "500"
+    )
+    for bad_distance in ("nan", "inf", "-0.005"):
+        assert "--front-air-m" in reject(*query, "--front-air-m", bad_distance, "--air", "1", "340")
     assert "--normalized" in reject(*query, "--normalized")
     assert "--normalized" in reject("--normalized")
     air = ("--air", "1.25", "300")

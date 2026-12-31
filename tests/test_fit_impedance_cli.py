@@ -38,6 +38,7 @@ def _fit(
     repeat: tuple[np.ndarray, np.ndarray] | None = None,
     normalized: bool = False,
     explicit_air: bool = True,
+    front_air_m: float | None = None,
 ) -> None:
     sweep = tmp_path / "seat.csv"
     scale = 1.17 * 346 if normalized else 1
@@ -50,6 +51,8 @@ def _fit(
         command += ["--air", "1.17", "346"]
     if normalized:
         command.append("--normalized")
+    if front_air_m is not None:
+        command += ["--front-air-m", str(front_air_m)]
     if repeat is not None:
         path = tmp_path / "repeat.csv"
         _sweep(path, repeat[0], repeat[1] / scale)
@@ -123,6 +126,39 @@ def test_repeat_checks_the_one_sweep_fit(
         assert float(match[1]) == pytest.approx(delta[i], rel=1e-5)
 
 
+@pytest.mark.parametrize("normalized", [False, True])
+def test_recover_face_before_fitting_and_checking_repeat(
+    normalized: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    z0 = 1.17 * 346
+    d = 0.005
+
+    def upstream(z: np.ndarray) -> np.ndarray:
+        r = (z - z0) / (z + z0) * np.exp(-2j * OMEGA * d / 346)
+        return z0 * (1 + r) / (1 - r)
+
+    first, second = upstream(Z), upstream(Z + 0.25j)
+    _fit(
+        monkeypatch,
+        tmp_path,
+        primary=first,
+        repeat=(F, second),
+        normalized=normalized,
+        front_air_m=d,
+    )
+    profile = load_material_profile(tmp_path / "new.json")
+    np.testing.assert_allclose(profile.surfaces[TAG].model.surface_impedance(F), Z, rtol=1e-6)
+    report = capsys.readouterr().out
+    for text in (report, profile.sources["myid"].conditions):
+        assert "0.005 m of lossless air" in text
+        assert "Repeat model peak" in text
+        for name in ("seat.csv", "repeat.csv"):
+            assert hashlib.sha256((tmp_path / name).read_bytes()).hexdigest() in text
+
+
 @pytest.mark.parametrize("frequency", [200, 300, 2200])
 def test_repeat_rejects_phase_only_error(
     frequency: int,
@@ -146,6 +182,8 @@ def test_repeat_rejects_phase_only_error(
         (dict(repeat=(F, Z)), "identical"),  # Different line endings, same numbers.
         (dict(repeat=(F + (F == 700), Z)), "same frequencies"),
         (dict(normalized=True, explicit_air=False), "--air"),
+        (dict(front_air_m=-0.01), "--front-air-m"),
+        (dict(front_air_m=1e308), "front air correction failed"),
         (dict(source="trim"), "trim"),
         (dict(reference=" "), "reference"),
         (dict(conditions=" "), "conditions"),
