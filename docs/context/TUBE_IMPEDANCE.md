@@ -143,6 +143,40 @@ Use only odd indices for the three RMS errors below. **Same** tests the fitting 
 
 For specimen 1, fitting the rigid mounting selects 23,750 Pa·s/m² over the full band. Fitting the 20 mm cavity selects 21,250 Pa·s/m² for the same foam. For specimen 4, both fits select the **lowest admissible grid point**. Limiting both sweeps to 1500 Hz (last row at 1496.558 Hz) lowers that edge to 1500 Pa·s/m² and the selections diverge. Do not apply either reduced-band selection to the original band. The fitted values describe these trials only. Keep independent flow measurements and installation details with a candidate before using it to set [sampling bounds](../specs/material_impedance_spec.md#4-sampling-material-profiles).
 
+### Does one cavity explain the measured complex reflection?
+
+**For specimen 4, a different air gap at each frequency leaves a peak error floor of 0.091. One depth across the band raises that floor to 0.123.** An illustrative 0.10 limit would miss this incompatibility with the per-frequency check alone.
+
+Freeze the full-band layers selected on the rigid mount above. Use the 152 odd rows of the measured 20 mm cavity sweeps and the [same air and phase convention](#specimens-and-conventions). Each entry below is a peak absolute complex pressure reflection error. For the last column allow 0–60 mm behind the same layer and minimize the peak over one shared depth.
+
+| Specimen | Any depth per frequency | Reported 20 mm | Best shared depth (mm) | Shared peak |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 0.13938 | 0.14865 | 22.529 | 0.13938 |
+| 4 | 0.09097 | 0.13682 | 19.453 | 0.12326 |
+
+Use the four [verified CSVs](#reproduce-locally) in `$data` from the repository root.
+
+```sh
+PYTHONPATH=scripts python - "$data" <<'PY'
+import sys
+from pathlib import Path
+
+from check_tube_impedance import AIR, fit_layer, read_sweeps, reflection
+from cabinrir.materials._backing import backing_errors, shared_gap_bounds
+
+f, z = read_sweeps(Path(sys.argv[1]))
+for key, thickness in (("1", 0.032), ("4", 0.045)):
+    layer, _ = fit_layer(f, z[key], thickness, 0.0)
+    test = f[1::2]
+    target = reflection(z[key + " gap"][1::2])
+    print(key, max(backing_errors((layer,), test, target, air=AIR)[2]))
+    for limits in ((0.020, 0.020), (0.0, 0.060)):
+        print(shared_gap_bounds((layer,), test, limits, air=AIR, reflection=target))
+PY
+```
+
+Each tuple gives the [lower bound, achieved peak and tested depth in metres](../specs/material_impedance_spec.md#can-one-rear-gap-explain-the-whole-sweep). The search uses the target sweep to choose depth. Only the reported 20 mm column tests a mounting fixed before seeing that sweep. A cavity alone cannot bring either frozen layer within 0.10 in this range. This comparison leaves the cause of the residual open.
+
 ## Can the fitted layers predict a stack?
 
 Freeze the two [single-layer selections](#predict-a-second-mounting-with-the-same-layer) for each band and training mount. Stack specimen 4 in front of 1 with perfect contact and a rigid termination. Remove the training cavity even if both single-layer fits used it. Keep the same air, thicknesses and frequency limits. Neither stacked sweep contributes to these selections.

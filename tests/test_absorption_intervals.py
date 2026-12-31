@@ -77,6 +77,34 @@ def test_saved_stack_and_free_backing_have_different_bounds(
         assert float(out.split("lower bound ")[-1].split()[0]) == pytest.approx(gap)
 
 
+def test_one_gap_per_c4_mounting_keeps_saved_model_decisions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Lupescu et al., Fig. 7e. Allow ±0.02 for each plotted absorption reading.
+    direct, cavity = tmp_path / "direct.csv", tmp_path / "30mm.csv"
+    direct.write_text(HEADER + "1500,0.26,0.30\n2000,0.46,0.50\n3000,0.69,0.73\n4000,0.84,0.88\n")
+    cavity.write_text(HEADER + "1500,0.90,0.94\n2000,0.90,0.94\n3000,0.85,0.89\n4000,0.79,0.83\n")
+    args = "--air 1.204 343 --fixed-layers 1 --gap-range-m 0 0.06 --max-reflection-error 0.1"
+    # Both files admit a gap meeting 0.1. Only the cavity file rejects the saved stack.
+    repeats = ("--compare-absorption", str(cavity), "--compare-absorption", str(direct))
+    with pytest.raises(SystemExit) as exc:
+        _run(
+            monkeypatch, CONFIG / "trim_comparison.json", "carpet", direct, *args.split(), *repeats
+        )
+    result = capsys.readouterr()
+    assert exc.value.code == 2 and not result.out and "1 of 3 comparisons failed" in result.err
+    rows = [s.split(" | ") for s in result.err.splitlines() if s.startswith("One rigid-backed")]
+    expected = [(0.00450922, 0.00121102), (0.02663089, 0.02602919), (0.00450922, 0.00121102)]
+    assert len(rows) == len(expected)
+    for row, (bound, depth) in zip(rows, expected):
+        assert row[:2] == ["One rigid-backed air gap", "[0, 0.06] m"]
+        lower = float(row[2].removeprefix("Peak |ΔR| lower bound "))
+        at, gap, unit = row[3].split()
+        achieved = row[4].removeprefix("Peak distance to magnitude intervals ")
+        assert (at, unit) == ("At", "m") and float(gap) == pytest.approx(depth, abs=1e-6)
+        assert bound - 1e-6 <= lower <= float(achieved) <= bound + 1e-6
+
+
 def test_almost_matched_load_and_velocity_node(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -138,6 +166,7 @@ def test_bad_absorption_data_never_print_partial_results(
         ("--frequencies", "2000"),
         ("--compare-impedance", str(path)),
         ("--fixed-layers", "2"),
+        ("--gap-range-m", "0", "0.06"),
     ):
         with pytest.raises(SystemExit):
             _run(monkeypatch, profile, "carpet", path, "--air", "1.204", "343", *options)

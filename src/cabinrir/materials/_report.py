@@ -13,7 +13,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ._absorption import absorption_bounds
-from ._backing import ROUND_OFF, Layers, backing_errors
+from ._backing import ROUND_OFF, Layers, backing_errors, shared_gap_report
 from ._reflection import covering_radius, plane_errors, reflection_errors
 from .library import Boundary, Facing, MaterialProfile, _hz, _model_kind
 from .models import Air, PassiveImpedance, PorousLayer, PorousStack, _positive
@@ -336,7 +336,11 @@ def _fixed_layers(model: Boundary, count: int) -> Layers:
 
 
 def _backing_report(
-    layers: Layers, grid: list[float], measured: NDArray[np.complex128], air: Air
+    layers: Layers,
+    grid: list[float],
+    measured: NDArray[np.complex128],
+    air: Air,
+    gap_range_m: tuple[float, float] | None,
 ) -> list[str]:
     with np.errstate(over="raise", divide="raise", invalid="raise"):
         target = (measured - air.z0) / (measured + air.z0)
@@ -357,6 +361,8 @@ def _backing_report(
         rows.append(
             f"{name} | {np.count_nonzero(errors)}/{len(grid)} | {rms:.9g} | {errors[peak]:.9g} | {hz}"
         )
+    if gap_range_m is not None:
+        rows.append(shared_gap_report(layers, grid, gap_range_m, air=air, reflection=target))
     return rows
 
 
@@ -369,6 +375,7 @@ def response_report(
     *,
     absorption: Path | None = None,
     fixed_layers: int | None = None,
+    gap_range_m: tuple[float, float] | None = None,
     all_angles: bool = False,
     plane_tolerance_m: float | None = None,
     budget: float | None = None,
@@ -407,7 +414,9 @@ def response_report(
     if absorption is not None:
         try:
             with np.errstate(over="raise", divide="raise", invalid="raise"):
-                report, bound = absorption_bounds(profile, tag, absorption, air, layers)
+                report, bound = absorption_bounds(
+                    profile, tag, absorption, air, layers, gap_range_m
+                )
         except ArithmeticError as exc:
             raise ValueError(f"{tag} absorption comparison failed ({exc})") from exc
         rows.extend(report)
@@ -449,7 +458,7 @@ def response_report(
 
     try:
         if layers is not None:
-            rows.extend(_backing_report(layers, grid, measured, air))
+            rows.extend(_backing_report(layers, grid, measured, air, gap_range_m))
         if isinstance(surface.model, Facing):
             rows.extend(_required_facing(surface.model, grid, measured, air))
         rows.extend(_errors(grid, predicted, measured, z0))

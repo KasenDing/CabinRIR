@@ -381,6 +381,8 @@ def _check_scattering(args: argparse.Namespace) -> None:
 def _check_response_options(args: argparse.Namespace) -> None:
     """Keep phase-dependent operations exclusive to complex measurements."""
     comparing = args.compare_impedance is not None or args.compare_absorption is not None
+    if args.gap_range_m is not None and args.fixed_layers is None:
+        raise ValueError("--gap-range-m requires --fixed-layers N")
     if args.response is None and (comparing or args.air is not None):
         raise ValueError(
             "--compare-impedance, --compare-absorption and --air require --response TAG"
@@ -439,6 +441,7 @@ def _check_materials(args: argparse.Namespace) -> None:
                 path if args.compare_impedance else None,
                 absorption=path if args.compare_absorption else None,
                 fixed_layers=args.fixed_layers,
+                gap_range_m=tuple(args.gap_range_m) if args.gap_range_m is not None else None,
                 all_angles=args.all_angles,
                 plane_tolerance_m=args.plane_tolerance_m,
                 budget=args.max_reflection_error,
@@ -693,6 +696,15 @@ def main() -> None:
         help="With either comparison, bound reflection errors for any passive load "
         "behind the first N stack layers, counting internal air layers and sheets. "
         "Complex sweeps also test a lossless air gap against a rigid wall.",
+    )
+    materials.add_argument(
+        "--gap-range-m",
+        type=float,
+        nargs=2,
+        metavar=("MIN", "MAX"),
+        help="With --fixed-layers, check one rigid-backed air gap across all frequencies "
+        "in each file. Give the inclusive depth range in metres. The limit still applies "
+        "to the saved model.",
     )
     check_grid.add_argument(
         "--compare-impedance",

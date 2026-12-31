@@ -796,6 +796,23 @@ At 2 kHz, the nominal model overstates the gain by about 0.10 for C4 and C5. All
 
 Treat this as a sensitivity check. The nine inputs sample individual thickness and resistivity choices. They provide neither statistical confidence limits nor a bound on model error. We lack paired thickness and flow measurements on the acoustically tested disks. Overlap for a difference can mask large absolute errors at **both** mountings, as for C5 at 4 kHz.
 
+### Can one cavity match the four carpet readings?
+
+**Each C4 reading can match a different gap. No single depth brings all four within 0.02 in reflection magnitude.** Use the [30 mm tube readings](#compressed-carpets-with-and-without-a-rear-cavity) for the C4 prototype. The [reproduction command](../specs/material_impedance_spec.md#can-one-rear-gap-explain-the-whole-sweep) first allows ±0.02 in **absorption** for reading the plot. Convert each interval to a reflection magnitude interval before applying the separate 0.02 pressure criterion.
+
+At 343 m/s, all four frequencies are multiples of 500 Hz. Increasing a lossless rigid-backed cavity by 343 mm adds an integer number of half wavelengths at every point. Thus 0–343 mm covers all possible gaps in this model. It does not describe a likely range inside a car.
+
+| C4 readings used | Example depth (mm) | Peak distance to the allowed magnitude intervals |
+| --- | ---: | ---: |
+| All four at the reported mounting | 30 | 0.11623 |
+| Omit 1500 Hz | 24.68 | < 0.02 |
+| Omit 2000 Hz | 258.15 | < 0.02 |
+| Omit 3000 Hz | 279.27 | < 0.02 |
+| Omit 4000 Hz | 29.83 | < 0.02 |
+| All four at the best shared depth | 26.029 | 0.02663 |
+
+The [offline test](../../tests/test_backing.py) evaluates the four three-point controls with the ordinary stack model. The last row rounds the depth after evaluating the full sweep. Deleting any one reading can therefore hide the mismatch. The result holds for the nominal 8.65 mm and 99,000 Pa·s/m². Uncertainty in those inputs, sample variation and tube errors are outside the plot allowance. Keep the reported 30 mm mounting with the specimen when [drawing profiles](../specs/material_impedance_spec.md#separate-the-backing-from-the-carpet).
+
 ### Does the incidence angle matter?
 
 Keep the three nominal [compressed carpets](#compressed-carpets-with-and-without-a-rear-cavity), rigid wall and both mountings. Compare the [plane-wave calculation](../specs/material_impedance_spec.md#plane-waves-in-continuous-porous-layers) with local reaction before scattering. Both use the same incident angle. Only the plane-wave calculation allows propagation along the layers and through a continuous air cavity at that angle. The cited tube measurements cover normal incidence only.
