@@ -335,6 +335,45 @@ def test_impedance_sweep_matches_resistor_and_weights_each_row_equally(
     assert "complex pressure reflection R" in out
     assert hashlib.sha256(sweep.read_bytes()).hexdigest() in out
     assert _sweep_metrics(out) == metrics
+    assert "Peak |ΔR|" not in out
+
+    # The limit is inclusive and uses the peak complex reflection error.
+    compare = (*args, "--compare-impedance", str(sweep), "--reflection")
+    _check_materials(monkeypatch, materials, *compare, "--max-reflection-error", "0.5")
+    normal = capsys.readouterr().out
+    assert normal.startswith(out) and "Peak |ΔR| 0.5 at 1700 Hz" in normal
+    assert "cos(theta)" not in normal
+
+
+def test_saved_model_exceeds_the_limit_only_at_oblique_incidence(
+    materials: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    data = json.loads(materials.read_bytes())
+    data["surfaces"]["door_panel"]["model"] = dict(type="resistive", resistance=37500)
+    materials.write_text(json.dumps(data), encoding="utf-8")
+    sweep = materials.with_suffix(".csv")
+    # A quarter wave of air inverts the normalized face resistance of 25.
+    sweep.write_bytes(b"500,0.04,0\n")
+    original = {path: path.read_bytes() for path in (materials, sweep)}
+    args = ("--response", "door_panel", "--compare-impedance", str(sweep))
+    args += ("--normalized", "--air", "1.25", "300", "--front-air-m", "0.15")
+    limit = ("--max-reflection-error", "0.15")
+    _check_materials(monkeypatch, materials, *args, *limit)
+    normal = _sweep_metrics(capsys.readouterr().out)
+    assert normal["abs(ΔR)"][1] == pytest.approx(99 / 101 - 24 / 26)
+
+    # The peak occurs at the geometric mean of the two normalized admittances.
+    _check_materials(monkeypatch, materials, *args, "--all-angles")
+    angular = capsys.readouterr().out
+    assert "local reaction" in angular and "at 500 Hz, cos(theta)=0.02" in angular
+    assert float(angular.split("Peak |ΔR| ")[1].split()[0]) == pytest.approx(2 / 3)
+    assert _sweep_metrics(angular) == normal
+    with pytest.raises(SystemExit) as error:
+        _check_materials(monkeypatch, materials, *args, "--all-angles", *limit)
+    rejected = capsys.readouterr()
+    assert error.value.code == 2 and not rejected.out
+    assert angular in rejected.err and "exceeds the limit 0.15" in rejected.err
+    assert {path: path.read_bytes() for path in materials.parent.iterdir()} == original
 
 
 def test_upstream_sweep_removes_only_the_front_air_path(
@@ -479,6 +518,16 @@ def test_fixed_layers_use_corrected_face_and_keep_full_model_errors(
             peak, hz = row.split(" | ")[-2:]
             assert float(peak) == pytest.approx(0.30409764) and hz == "1500"
 
+    # A free passive load could match the sweep, but the saved backing fails.
+    with pytest.raises(SystemExit) as error:
+        _check_materials(
+            monkeypatch, materials, *args, "--fixed-layers", "1", "--max-reflection-error", "0.1"
+        )
+    rejected = capsys.readouterr()
+    assert error.value.code == 2 and not rejected.out
+    assert "Complex R | 0/3 | 0 | 0 | —" in rejected.err
+    assert _sweep_metrics(rejected.err) == _sweep_metrics(reference)
+
 
 def test_fixed_layer_count_and_model_errors_before_output(
     materials: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -563,6 +612,13 @@ def test_impedance_sweep_rejects_bad_input_before_output(
 
     sweep.write_bytes(b"500,375,0\n")
     reject(*compare)
+    assert "--response" in reject(*compare, "--all-angles")
+    assert "--compare-impedance" in reject("--max-reflection-error", "0.1")
+    assert "--compare-impedance" in reject(
+        "--response", "carpet", "--frequencies", "500", "--all-angles"
+    )
+    for bad_limit in ("0", "-0.1", "inf", "nan"):
+        assert "finite positive" in reject(*query, "--max-reflection-error", bad_limit)
     reject("--air", "1", "340", "--frequencies", "500")
     reject(*query, "--air", "0", "340")
     reject(*query, "--air", "1", "inf")

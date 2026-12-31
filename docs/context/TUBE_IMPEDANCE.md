@@ -377,6 +377,20 @@ The last three columns use the optional angular fit with the same branch limit a
 
 This test supplies no measured oblique response or vehicle installation data. A [discrete wave check](../specs/pffdtd_boundary.md#check-oblique-incidence) compares a different pair of responses, the fitted continuous model and its discrete approximation.
 
+### Check a saved profile on a repeat
+
+Run the [export example](#check-the-export-decision) with `sample=A2-G` and the normal fit. Keep that JSON file. To [check the same coefficients](../specs/material_impedance_spec.md#check-a-saved-model-against-a-reflection-limit) against r2, only the `materials` extra is needed.
+
+```sh
+python -m cabinrir check-materials "$data/$sample.json" --response headliner \
+    --compare-impedance "$data/$sample-r2.csv" --reflection --air 1.202 343.24 \
+    --max-reflection-error 0.15
+```
+
+The normal peak is 0.059300 at 612 Hz. Append `--all-angles` to the same command. It exits with status 2 and reports 0.193165 at 1592 Hz, $\cos\theta \approx 0.088932$ (84.90° from the normal). Sampling every 15° from normal through 75° would give only 0.131015. These angles are predictions under local reaction.
+
+The 0.113387 value for r2 in the [table above](#does-the-normal-fit-hold-at-other-angles) comes from running `fit-impedance --all-angles`. That command can change the model using r1. Use `check-materials` to evaluate the profile already used for a simulation.
+
 ## Can a bare backing predict a covered surface?
 
 The stationary sheet gave a smaller complex reflection error than the moving sheet for every woven cut on both supports. For the nonwoven fabric, even a small change in the assumed reference plane could change the choice. Measure the completed assembly before selecting a sheet model for an installation.

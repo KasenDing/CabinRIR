@@ -654,7 +654,15 @@ The [report](../../src/cabinrir/materials/_report.py) fingerprints the exact inp
 - **Pressure reflection** retains both phase and magnitude. Reversing the sign of reactance conjugates the reflection and can leave a large error.
 - **Unreflected fraction** compares $1-|R|^2$. Conjugation leaves this unchanged. In a transmitting assembly this fraction can include transmitted power as well as dissipated power.
 
-A successful command computes the differences. Set acceptance limits separately for the experiment. The [tube comparison](../context/TUBE_IMPEDANCE.md#check-the-backing-with-the-same-fitted-model) demonstrates the effect of changing just the backing while retaining the fitted model.
+By default the command reports differences without a pass criterion. The [tube comparison](../context/TUBE_IMPEDANCE.md#check-the-backing-with-the-same-fitted-model) demonstrates the effect of changing just the backing while retaining the fitted model.
+
+##### Check a saved model against a reflection limit
+
+Choose the limit before inspecting the sweep. Add `--max-reflection-error B` to the comparison above to require a peak $|\Delta R| \le B$ at normal incidence. Use a finite positive number. The limit applies to the complete saved model before scattering, even when the report also analyzes a facing or an alternative backing.
+
+Add `--all-angles` to check the peak over $0 < \cos\theta \le 1$ at every measured frequency. Both predictions use [local reaction](#check-a-fit-at-oblique-incidence) with the normal impedance at the specimen face. The three error rows remain at normal incidence. The extra line reports the angular peak, frequency and incidence cosine. Omit the limit to inspect this peak without rejecting the model.
+
+If the peak exceeds the limit, the command sends the full report to standard error and exits with status 2. Neither file changes. [Try the same saved profile on a repeat sweep](../context/TUBE_IMPEDANCE.md#check-a-saved-profile-on-a-repeat) before deciding whether to fit a new one.
 
 ##### Can changing the backing explain the sweep?
 
