@@ -24,12 +24,13 @@ from .models import (
     PorousBacking,
     PorousLayer,
     PorousStack,
+    ResistiveFacing,
     ResistiveMaterial,
     _frequency_band,
     _positive,
 )
 
-Facing = LimpMembrane | PermeableFacing
+Facing = LimpMembrane | PermeableFacing | ResistiveFacing
 Boundary = PorousBacking | Facing | ResistiveMaterial | PassiveImpedance
 _MODELS = {
     "miki": MikiModel,
@@ -40,6 +41,7 @@ _MODELS = {
     "passive_impedance": PassiveImpedance,
     "limp_membrane": LimpMembrane,
     "permeable_facing": PermeableFacing,
+    "resistive_facing": ResistiveFacing,
 }
 
 
@@ -121,7 +123,9 @@ class MaterialSpec:
         if self.backing_source is not None:
             _text(self.backing_source, "backing_source")
             if not isinstance(self.model, Facing):
-                raise ValueError("backing_source requires a limp_membrane or permeable_facing")
+                raise ValueError(
+                    "backing_source requires a limp_membrane, permeable_facing or resistive_facing"
+                )
 
     def source_ids(self, *, include_scattering: bool = True) -> tuple[str, ...]:
         """The model source covers the entire assembly unless a backing source is given."""

@@ -333,6 +333,23 @@ class LimpMembrane(_Boundary):
 
 
 @dataclass(frozen=True)
+class ResistiveFacing(_Boundary):
+    """Thin stationary screen in contact with the backing. Only air flows through it."""
+
+    specific_resistance: float  # Pa·s/m
+    backing: PorousBacking
+
+    def __post_init__(self) -> None:
+        value = _positive("specific_resistance", self.specific_resistance)
+        object.__setattr__(self, "specific_resistance", value)
+        if not isinstance(self.backing, PorousBacking):
+            raise ValueError("backing must be a porous layer or PorousStack")
+
+    def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
+        return self.backing.surface_impedance(f, air=air) + self.specific_resistance
+
+
+@dataclass(frozen=True)
 class PermeableFacing(_Boundary):
     """Acoustically thin, freely moving woven fabric in contact with a porous layer or stack."""
 
