@@ -2,6 +2,8 @@
 
 Which simulated transfer functions help an overhead array isolate a passenger? In this test the **nearest microphone** gives the largest median improvement in signal-to-interference ratio (SIR) at **8.15 dB**. Free-space steering gives 7.77 dB. At the nominal placement the rectangular room gives 5.64 dB and the seated MPV through two reflections gives 4.90 dB. The MPV beats the box on 17 of 56 ordered seat pairs. These are frequency-domain calculations on measured impulse responses in one vehicle. The [turning test](#hold-the-beam-fixed-while-either-passenger-turns) checks what changes when the target or interferer faces another direction. [Updating the target point](#update-the-target-mouth-position) tests how much a known position helps.
 
+These results use the released microphone signs. See [how reversing M13 changes the comparison](#how-sensitive-is-steering-to-m13-polarity) before interpreting small differences.
+
 ## Reproduce the comparison
 
 Use the [opt-in download](IN_CAR_MCVAMPIRE.md#download-and-inspect). Then run the [offline comparison](../../scripts/compare_beamforming.py) from the repository root. An optional positional argument selects another local ZIP. The command verifies its checksum before reading any recordings.
@@ -109,6 +111,36 @@ Entries are median ΔSNR over the eight seats in dB. **MPV − Box** uses within
 | 150 | +5.68 | +6.04 | +4.18 | +6.04 | +4.50 | +3.78 | -0.15 | 4/8 |
 
 The paired MPV difference stays negative at every speed. Each row describes the spatial filtering of that particular recording. The normalization removes absolute noise level, so comparing rows cannot estimate how loud the vehicle gets. These calculations neither mix speech nor model adaptation. A [separate example](../specs/noise.md#replay-a-measured-driving-condition) applies a gain and a seeded offset to an actual time-domain mix.
+
+## How sensitive is steering to M13 polarity?
+
+**Nearest still gives the largest median ΔSIR when M13 changes sign.** MPV gains on 42 of 56 passenger pairs, but its median remains below Box. This test uses the [M13 polarity hypothesis](IN_CAR_MCVAMPIRE.md#does-m13-have-the-same-relative-polarity) from the same vehicle. The [original results](#results) and default commands keep the released signs.
+
+Run the comparison with the [same dependencies and verified archive](#reproduce-the-comparison).
+
+```bash
+python scripts/compare_driving_noise.py --polarity
+```
+
+Keep the nominal 1.27 m placement, the four sets of model weights and all 351 bins at 500–4000 Hz fixed. Multiply WAV channel 13 by −1 in copies of the eight forward mouth spectra and every synchronized noise block. This preserves timing and mean microphone power, the reference for both ratios. Nearest uses only one channel, so even if it selects M13 the sign cancels when computing power. Reversing the same channel in both observations and weights would also leave every beam unchanged. The [offline tests](../../tests/test_driving_noise.py) check both cases.
+
+**Released** and **M13 reversed** are medians over 56 ordered seat pairs for ΔSIR and 112 target and speed combinations for ΔSNR (eight targets at all 14 speeds). **Paired** takes the median after subtracting released from reversed on each task. **Better** counts increases above 10⁻¹⁰ dB. S3–S5 give each second-row target's median difference across seven interferers or 14 speeds.
+
+| ΔSIR (dB) | Released | M13 reversed | Paired | Better | S3 | S4 | S5 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Nearest | +8.15 | +8.15 | +0.00 | 0/56 | +0.00 | +0.00 | +0.00 |
+| Free | +7.77 | +7.91 | +0.25 | 40/56 | -0.04 | -0.25 | +0.35 |
+| Box | +5.64 | +5.63 | +0.02 | 30/56 | -0.19 | -0.25 | +0.12 |
+| MPV | +4.90 | +5.28 | +0.16 | 42/56 | +0.15 | +0.04 | +0.58 |
+
+| ΔSNR (dB) | Released | M13 reversed | Paired | Better | S3 | S4 | S5 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Nearest | +5.70 | +5.70 | +0.00 | 0/112 | +0.00 | +0.00 | +0.00 |
+| Free | +5.81 | +5.63 | +0.17 | 75/112 | -0.46 | -0.50 | -0.16 |
+| Box | +4.14 | +3.99 | +0.04 | 64/112 | -0.17 | -0.44 | +0.20 |
+| MPV | +3.55 | +3.74 | +0.19 | 95/112 | +0.00 | -0.01 | +0.42 |
+
+For Free, the median ΔSNR falls by 0.18 dB even though the typical paired change is positive. All three second-row targets have negative paired medians. These comparisons share mouth responses and edited noise recordings. This post hoc check cannot establish the recording chain's polarity or predict speech intelligibility.
 
 ## Band-limited wave steering
 
