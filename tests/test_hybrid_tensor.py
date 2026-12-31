@@ -91,6 +91,55 @@ def test_invalid_early_interval_before_build(
     build.assert_not_called()
 
 
+@pytest.mark.parametrize("direction", ["forward", "auto"])
+@pytest.mark.parametrize("tags", [(), ("carpet", "headliner")])
+def test_failed_path_in_physical_order_before_wave_launch(
+    settings: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    direction: str,
+    tags: tuple[str, ...],
+) -> None:
+    from cabinrir.rendering import DirectPath, early_band
+    from cabinrir.solvers import _cavity
+
+    solve = Mock()
+    monkeypatch.setattr(hybrid, "simulate_wave_band", solve)
+    monkeypatch.setattr(_cavity, "verify_points", Mock())
+    source, mic = settings["sources"][2], settings["receivers"][0]
+
+    def paths(
+        shell: object,
+        pair: DirectPath,
+        profile: object,
+        air: Air,
+        order: int,
+        f: np.ndarray,
+        *args: object,
+        **kwargs: object,
+    ) -> SimpleNamespace:
+        if (pair.source, pair.receiver) == (source, mic):
+            hits = tags
+        elif (pair.source, pair.receiver) == (mic, source):
+            hits = tags[::-1]
+        else:
+            return SimpleNamespace(paths=())
+        transfer = np.zeros_like(f, dtype=complex)
+        transfer[f == 1235] = 1j
+        path = SimpleNamespace(
+            reflections=tuple(SimpleNamespace(tag=tag) for tag in hits),
+            transfer=transfer,
+            delay_s=1.5 / air.c0,
+            distance_m=1.5,
+        )
+        return SimpleNamespace(paths=(path,))
+
+    monkeypatch.setattr(early_band, "_evaluate_pair", paths)
+    route = " -> ".join(tags) or "direct"
+    with pytest.raises(ValueError, match=rf"S3/M1.*{route}.*1\.5 m.*passband.*1235 Hz"):
+        hybrid_rir_tensor(**settings, direction=direction)
+    solve.assert_not_called()
+
+
 @pytest.mark.parametrize(("rate", "reverse"), [(16000, False), (48000, True)])
 @pytest.mark.parametrize("band", [None, (1000, 2000)])
 def test_clock_order_and_replay(

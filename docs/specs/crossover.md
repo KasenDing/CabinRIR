@@ -147,6 +147,8 @@ Choose one [early interval](early_reflections.md#choose-a-smaller-design-interva
 
 Each reflection must have impedance and scattering data over the selected early interval. Every exposed wave boundary must independently support its fixed impedance interval. For example, a fit starting at 500 Hz can work for early sound alone and still fail the wave check at 200 Hz. Neither branch extrapolates a fit. To replay a [saved run](rir_tensor.md#experimental-hybrid-responses), use `tuple(loaded.metadata["early"]["design_band_hz"])` for the early interval.
 
+If a path fails the [finite response check](early_reflections.md#locate-a-failed-finite-path), inspect the reported peaks before adjusting the interval. Even in a reciprocal solve the error lists the physical source, microphone and reflecting surfaces in source-to-microphone order. The first path checked can differ between directions.
+
 ### Use the Python renderer
 
 The equivalent Python example below writes its own file. Choose another output name if you ran the command above. To replay the CLI file directly, start at `loaded = load_hdf5("hybrid.h5")` after importing NumPy, `load_hdf5` and `render_microphones`.
