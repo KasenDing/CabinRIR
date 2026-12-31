@@ -8,7 +8,7 @@ pytest.importorskip("numpy")
 import numpy as np
 
 from cabinrir.geometry import DeviceSpec
-from cabinrir.geometry.registration import fit_registration
+from cabinrir.geometry.registration import fit_registration, registration_displacement_bounds
 
 SURVEY = np.array([[0, 0, 0], [1.2, 0, 0], [0, 0.8, 0], [0, 0, 0.5], [0.2, 0.4, 0.1]])
 # Proper rotation from the quaternion (1, 2, 3, 4) / sqrt(30).
@@ -42,6 +42,41 @@ def _rotate(rows: np.ndarray, angles: tuple[float, ...]) -> np.ndarray:
         parallel = np.outer(rows @ axis, axis)
         rows = parallel + np.cos(angle) * (rows - parallel) + np.sin(angle) * np.cross(axis, rows)
     return rows
+
+
+def test_displacement_bound_attained_by_rotation_and_translation() -> None:
+    anchors = np.array([[x, y, 0] for x in (-0.5, 0.5) for y in (-0.06, 0.06)])
+    point = np.array([[0, 0, 0.08]])
+    angles = (60, 0, 0)
+    # A 60° turn moves each anchor 60 mm, perpendicular to the point's
+    # 80 mm motion. Translate another 45 mm along the point's displacement.
+    delta = _rotate(point, angles) - point
+    shift = 0.045 * delta / np.linalg.norm(delta)
+    moves = _rotate(anchors, angles) + shift - anchors
+    np.testing.assert_allclose(np.linalg.norm(moves, axis=1), 0.075, rtol=1e-14)
+    actual = np.linalg.norm(delta + shift, axis=1)
+    np.testing.assert_allclose(actual, [0.125], rtol=1e-14)
+    bound = registration_displacement_bounds(anchors, point, max_anchor_shift_m=0.075)
+    np.testing.assert_allclose(bound, actual, rtol=1e-14)
+
+
+@pytest.mark.parametrize("scale", [1e-4, 1.0, 1e4])
+def test_displacement_bounds_follow_units_and_point_order(scale: float) -> None:
+    # Each corner lies 50 mm from the long axis. A 120 mm lever arm gives
+    # an amplification of 13/5. The centroid can only translate.
+    corners = np.array(
+        [[x, y, z] for x in (-0.2, 0.2) for y in (-0.04, 0.04) for z in (-0.03, 0.03)]
+    )
+    points = np.array([[0, 0, 0.12], [0, 0, 0], [0, 0, 0.12]])
+    anchors = scale * (corners @ ROTATION.T + SHIFT)
+    devices = scale * (points @ ROTATION.T + SHIFT)
+    bounds = registration_displacement_bounds(anchors, devices, max_anchor_shift_m=scale * 0.005)
+    assert bounds.shape == (3,) and bounds.dtype == np.float64
+    np.testing.assert_allclose(bounds / scale, [0.013, 0.005, 0.013], rtol=1e-13)
+
+    # Even a half-turn can add at most twice the distance to the centroid.
+    large = registration_displacement_bounds(anchors, devices, max_anchor_shift_m=scale * 0.2)
+    np.testing.assert_allclose(large / scale, [0.44, 0.2, 0.44], rtol=1e-13)
 
 
 def test_registered_pose_maps_local_offsets_in_channel_order() -> None:
@@ -145,3 +180,24 @@ def test_invalid_anchors_and_channel_positions() -> None:
 def test_invalid_error_budget(limit: object) -> None:
     with pytest.raises(ValueError, match="max_error_m"):
         fit_registration(SURVEY, CABIN, max_error_m=limit)
+
+
+def test_displacement_bounds_require_valid_landmarks_even_at_zero_shift() -> None:
+    fixed = registration_displacement_bounds(SURVEY[:3], CABIN, max_anchor_shift_m=0)
+    np.testing.assert_array_equal(fixed, np.zeros(len(CABIN)))
+    for anchors, message in [
+        (SURVEY[:2], "three"),
+        (SURVEY[[0, 1, 2, 2]], "distinct"),
+        (np.arange(9).reshape(3, 3), "noncollinear"),
+        (np.ma.array(SURVEY), "anchors_m"),
+    ]:
+        with pytest.raises(ValueError, match=message):
+            registration_displacement_bounds(anchors, CABIN, max_anchor_shift_m=0)
+    for bad in ([], [[0, 1, True]], [[0, np.inf, 1]], [[0, 1j, 0]]):
+        with pytest.raises(ValueError, match="points_m"):
+            registration_displacement_bounds(SURVEY, bad, max_anchor_shift_m=0.002)
+    for limit in (True, "1", 1j, -1, np.inf, np.nan, [0.1]):
+        with pytest.raises(ValueError, match="max_anchor_shift_m"):
+            registration_displacement_bounds(SURVEY, CABIN, max_anchor_shift_m=limit)
+    with pytest.raises(ValueError, match="finite"):
+        registration_displacement_bounds(SURVEY, [[1e308, 0, 0]], max_anchor_shift_m=1e308)

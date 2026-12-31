@@ -379,6 +379,100 @@ python -m cabinrir simulate-early registered.json --occupants --seed 19 \
 
 The [unrotated example](../specs/rendering.md#add-device-microphones-to-the-installed-array) has the same center but places the capsules along cabin X. Both placements clear the cabin. Each capsule moves 84.85 mm between placements. In this synthetic case S1 reaches the two phone channels by three first-order reflections each with the registered orientation and two each with the unrotated orientation. The two overhead responses per source are unchanged.
 
+### How far can a device move if the landmarks barely move?
+
+**Check the spread of landmarks before a survey.** In the [measured minivan layout](IN_CAR_MCVAMPIRE.md#channel-order-and-coordinates), M5–M8 span 1.13 m across the cabin but only 30 mm front to back. A rotation that moves each of those four microphones by **0.5 mm** can move the sixth mouth point by **31.78 mm**. Using M1, M4, M10 and M12 as landmarks instead limits the movement of every forward mouth point to **1.28 mm** under the same constraint.
+
+The [registration helper](../../src/cabinrir/geometry/registration.py) needs only NumPy. Pass at least three distinct noncollinear landmarks and the points of interest as XYZ rows in the same survey frame. The result gives one upper bound in meters per point, in input order. The comparison is between **two proper rigid placements** of those coordinates. Check handedness independently, especially with coplanar landmarks.
+
+Set `max_anchor_shift_m` to a bound on the distance **between** the placements at each landmark. If each placement can miss the same targets by 2 mm, use 4 mm. To compare one known fit with a placement satisfying that tolerance, use `max(fit.residuals_m) + 0.002`. Include any uncertainty in the correspondence itself. Independent offsets of a capsule or a mouth relative to its mount need a separate allowance.
+
+<details>
+<summary>Why the bound holds for finite rotations</summary>
+
+Let *b* be the landmark shift limit, *r* the distance of a device to the landmark centroid and *h* the smallest RMS distance of the landmarks to a line through that centroid. Compute *h* as the root sum of squares of the two smaller singular values of the centered landmark matrix divided by the square root of the number of landmarks.
+
+For the relative motion let *t* be the distance moved by the centroid and *q* = 2 sin(θ/2) for a rotation angle θ between 0 and π. A point at distance *d* from the rotation axis through the centroid moves *qd* due to rotation. These rotation displacements sum to zero over the landmarks, so their cross term with the translation cancels in the mean square. Hence $t^2+q^2 h^2 \leq b^2$. The device moves by at most $t+qr$. Cauchy–Schwarz bounds that sum by $b \sqrt{1+(r/h)^2}$. A half turn also limits it to $b+2r$. Take the smaller value.
+
+The [offline tests](../../tests/test_registration.py) include a rotation and translation attaining the first bound. A bound larger than a clearance leaves the outcome open. A smaller bound than the distance to a fixed surface keeps the point on the same side, but a ray connecting two points can still meet a different obstruction.
+
+</details>
+
+#### Compare four landmarks at a time
+
+Use the [verified local archive](IN_CAR_MCVAMPIRE.md#download-and-inspect) and the `calibration` extra. From the repository root run
+
+```python
+from pathlib import Path
+from zipfile import ZipFile
+
+import numpy as np
+from scripts.download_mcvampire import ARCHIVE, verify_archive
+
+from cabinrir.calibration.mcvampire import iter_responses
+from cabinrir.geometry.registration import registration_displacement_bounds
+
+path = Path("data/mcvampire") / ARCHIVE
+verify_archive(path)
+with ZipFile(path) as archive:
+    forward = [r for r in iter_responses(archive) if r.mouth_angle_deg == 0]
+mics = forward[0].microphones_m
+mouths = np.stack([r.source_m for r in forward])
+for group in ([5, 6, 7, 8], [1, 4, 10, 12]):
+    anchors = mics[np.array(group) - 1]
+    limits = registration_displacement_bounds(anchors, mouths, max_anchor_shift_m=0.0005)
+    print(group, np.round(1000 * limits, 3))
+```
+
+| Landmarks | S1 | S2 | S3 | S4 | S5 | S6 | S7 | S8 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| M5–M8 | 33.307 | 34.292 | 15.124 | 10.019 | 15.131 | 35.585 | 31.153 | 35.053 |
+| M1, M4, M10, M12 | 1.034 | 1.061 | 0.687 | 0.596 | 0.689 | 1.274 | 1.162 | 1.258 |
+
+Values are upper bounds in mm for the eight acoustic points, including the 70 mm mouth offset. Use the unrounded values for clearance checks. The 0.5 mm limit is hypothetical. The archive gives **relative positions** only.
+
+#### Check a rotation that changes direct visibility
+
+Start with the [1.21 m placement](EARLY_WINDOWS.md#placement-assumptions) in the synthetic MPV. Pitch the entire set of points about the +Y axis through the M5–M8 centroid. Each of the four landmarks lies 15 mm from this axis. With *q* = 1/30 they move 0.5 mm. S6 is 905 mm away along X and 300 mm below, so its displacement is √(905² + 300²) / 30 mm. Continue the example with `geometry` and `rendering` installed.
+
+```python
+from scipy.spatial.transform import Rotation
+
+from cabinrir.geometry import load_cabin_spec
+from cabinrir.geometry.interior import build_cabin
+from cabinrir.materials import load_material_profile
+from cabinrir.rendering import early_impulses
+
+spec = load_cabin_spec("configs/vehicles/mpv_3row.json")
+shell = build_cabin(spec, seats=True, occupants=False)
+profile = load_material_profile("configs/materials/illustrative_cabin.json")
+points = np.vstack([mics, mouths]) + [0.635, -0.420, 1.21]
+center = points[4:8].mean(axis=0)
+turn = Rotation.from_rotvec([0, 2 * np.arcsin(1 / 60), 0])
+tilted = center + turn.apply(points - center)
+shift_mm = 1000 * np.linalg.norm(tilted - points, axis=1)
+print(shift_mm[4:8], shift_mm[14 + 5])
+
+visibility = []
+for layout in (points, tilted):
+    response = early_impulses(
+        shell,
+        spec=spec,
+        profile=profile,
+        source_positions=layout[14:],
+        receiver_positions=layout[:14],
+        sample_rate_hz=16000,
+        max_order=0,
+    )
+    visibility.append(response.path_counts[..., 0] > 0)
+before, after = visibility
+print(before.sum(), after.sum(), np.argwhere(before != after) + 1)
+```
+
+The 1.91° turn leaves all 22 points in air. Direct visibility increases from **90 to 94 of 112 pairs**. S1 gains M5 and M6. S2 gains M7 and M8. The simulation uses the same fabric seats and no occupants in both runs. The test cannot determine the actual tilt, visibility or mounting error in the measured vehicle.
+
+Positions derived from Kaspar Müller and Tobias Wolff (Cerence GmbH), [In-Car McVAMPIRE V1.0](https://doi.org/10.5281/zenodo.12806684), Zenodo 2024, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We used the published coordinates and transformed the points without scoring any recordings.
+
 ### Locate the built-in speakers and microphones
 
 Use [the same verified archive](IN_CAR_MCVAMPIRE.md#download-and-inspect) to check **which** surfaces exclude each channel. The command reports all six speakers and all 14 microphones individually, including points outside the air. It accepts a local ZIP path before the flag.

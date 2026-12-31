@@ -284,7 +284,7 @@ The resolver checks the envelope. The [mesh tests](../../tests/test_occupants.py
 
 #### Inspect device positions
 
-Use the `geometry` extra to check every physical point against the trimmed mesh before preparing a solver scene. If the points come from a separate survey, [register the survey using landmarks](../context/VEHICLE_CHECKS.md#register-a-survey-from-paired-landmarks) before calling this function. This example uses the configured driver.
+Use the `geometry` extra to check every physical point against the trimmed mesh before preparing a solver scene. If the points come from a separate survey, [register the survey using landmarks](../context/VEHICLE_CHECKS.md#register-a-survey-from-paired-landmarks) before calling this function. [Bound the movement of each device](../context/VEHICLE_CHECKS.md#how-far-can-a-device-move-if-the-landmarks-barely-move) from the spacing of the landmarks and an independent tolerance. Include local microphone offsets before checking clearance. This example uses the configured driver.
 
 ```python
 from cabinrir.geometry import load_cabin_spec, resolve_transducers
