@@ -51,7 +51,14 @@ def room_data(*, resistive: bool = False) -> dict[str, Any]:
 
 
 def check_floor(
-    grid: Any, scene: Any, com: Any, steps: int, fcc: bool, *, resistive: bool = False
+    grid: Any,
+    scene: Any,
+    com: Any,
+    steps: int,
+    fcc: bool,
+    *,
+    resistive: bool = False,
+    midpoint_m: float = 0.0,
 ) -> int:
     """Verify every link that can affect a monitor, returning the first Z index above zero."""
     # Match the CPU stencil column order independently of the voxelizer.
@@ -80,11 +87,22 @@ def check_floor(
         if lower < 3 or upper >= len(axis) - 3 or not -A < axis[lower - 1] < axis[upper + 1] < A:
             raise ValueError("a non-floor boundary could affect the record")
 
+    if midpoint_m and (resistive or fcc):
+        raise ValueError("shifted midpoint requires a rigid Cartesian floor")
+    if not abs(midpoint_m) < grid.h / 2:
+        raise ValueError("expected the physical floor strictly between two layers")
     k = int(np.searchsorted(grid.zv, 0.0))
-    if not lo[2] < k <= hi[2] or not np.allclose(
-        grid.zv[k - 1 : k + 1], [-grid.h / 2, grid.h / 2], atol=1e-12, rtol=0
+    if (
+        not lo[2] < k <= hi[2]
+        or not grid.zv[k - 1] < 0 < grid.zv[k]
+        or not np.allclose(
+            grid.zv[k - 1 : k + 1],
+            [midpoint_m - grid.h / 2, midpoint_m + grid.h / 2],
+            atol=1e-12,
+            rtol=0,
+        )
     ):
-        raise ValueError("expected a half-cell floor inside the checked region")
+        raise ValueError("expected the specified half-cell midpoint inside the checked region")
     front, shadow = np.split(probes[2], 2)
     if min(source[2].min(), front.min()) < k or shadow.max() >= k:
         raise ValueError("unexpected side of the floor for a point stencil")

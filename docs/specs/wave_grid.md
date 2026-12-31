@@ -334,6 +334,42 @@ At 8 PPW the FCC mirror gap reaches 0.148 on R2 even though the independent disc
 
 The [regression checks](../../tests/test_rigid_floor.py) require error below 0.30, phase below 0.20 rad, tail change below 0.005, discrete error below 10⁻¹¹ and reverse error below 0.01. The gap limits are 10⁻¹² on Cartesian and 0.16 on FCC. These limits describe these two paths only. The window comparison does not bound the missing tail. The experiment supplies no wall displacement, fitted channel correction or validation of impedance boundaries.
 
+### Shift the grid across a fixed rigid floor
+
+How much of a single reflection's phase error can the position of the blocked links explain? Use the [same box and two receivers](#isolate-one-rigid-reflection). Keep the physical floor at *z* = 0 and every source and receiver position fixed. Move the origin of the Cartesian lattice vertically by *s* = ±*h*/4. This changes both the physical points' interpolation weights and the height of the plane halfway between the blocked layers.
+
+```bash
+OPENBLAS_NUM_THREADS=1 NUMBA_NUM_THREADS=1 PYTHONPATH="$trial/pffdtd/python:$PWD/src" \
+    "$trial/env/bin/python" -B scripts/check_rigid_floor.py --ppw 8 10 12 --shift-floor-grid
+```
+
+The [link check](../../scripts/_rigid_box.py) verifies that the two layers straddle the physical floor at *s* − *h*/2 and *s* + *h*/2. The rigid Cartesian update has a discrete mirror plane at their midpoint. In free air, record the two original receivers and the two probes mirrored about that midpoint. A receiver at height *z* has its mirror at 2*s* − *z*. Keep the material-free box, direct subtraction, shadow silence, energy, finite-window, reciprocity and other-wall checks above. Only the numerical shadow probes move.
+
+Let *r*₀ be the source distance to the image of the receiver across the physical floor and *r*ₛ the corresponding distance across the midpoint. Compare the same isolated pressure with each spherical image separately. Use signed Δ*r* = *r*ₛ − *r*₀. A lower midpoint lengthens the path.
+
+- **Geometry** gives the predicted phase change −2π*f*Δ*r* / *c*₀ at 1500 Hz, in radians. **Observed** is the phase of the numerical reflection relative to the physical image at that frequency, including propagation and interpolation errors.
+- **Physical** and **Midpoint** are the maximum absolute complex errors relative to the corresponding continuum image, including its spreading factor, over 1200–1800 Hz. Take each maximum separately. The earlier rigid regression limits use the midpoint reference and the full native band.
+- **Discrete** compares the isolated waveform with the free-air mirror at the midpoint. **Reverse** compares the full forward and reverse pressure traces. Both use relative L₂.
+
+| PPW | *s* / *h* | Probe | Δ*r* (mm) | Geometry | Observed | Physical | Midpoint | Discrete | Reverse |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 8 | -0.25 | R1 | +10.725 | -0.294524 | -0.377344 | 0.482943 | 0.181953 | 2.32e-15 | 4.25e-16 |
+| 8 | -0.25 | R2 | +9.088 | -0.249570 | -0.286272 | 0.354895 | 0.073255 | 2.36e-15 | 7.44e-16 |
+| 8 | +0.25 | R1 | -10.725 | +0.294524 | +0.201955 | 0.201949 | 0.163232 | 3.46e-15 | 7.05e-16 |
+| 8 | +0.25 | R2 | -8.975 | +0.246475 | +0.213484 | 0.239826 | 0.061666 | 2.96e-15 | 1.00e-15 |
+| 10 | -0.25 | R1 | +8.580 | -0.235619 | -0.297125 | 0.380256 | 0.110240 | 2.80e-15 | 7.18e-16 |
+| 10 | -0.25 | R2 | +7.262 | -0.199422 | -0.222177 | 0.275339 | 0.050413 | 2.80e-15 | 8.97e-16 |
+| 10 | +0.25 | R1 | -8.580 | +0.235619 | +0.186429 | 0.194581 | 0.108644 | 4.78e-15 | 5.99e-16 |
+| 10 | +0.25 | R2 | -7.190 | +0.197441 | +0.175780 | 0.200711 | 0.041718 | 6.04e-15 | 8.23e-16 |
+| 12 | -0.25 | R1 | +7.150 | -0.196350 | -0.233497 | 0.297146 | 0.075661 | 2.77e-15 | 6.74e-16 |
+| 12 | -0.25 | R2 | +6.047 | -0.166053 | -0.183315 | 0.226009 | 0.031034 | 2.03e-15 | 8.47e-16 |
+| 12 | +0.25 | R1 | -7.150 | +0.196350 | +0.157387 | 0.166601 | 0.074634 | 6.27e-15 | 8.44e-16 |
+| 12 | +0.25 | R2 | -5.997 | +0.164678 | +0.151006 | 0.173532 | 0.035613 | 4.75e-15 | 9.63e-16 |
+
+On R1 at 10 PPW the midpoint moves by 8.58 mm between the two trials. The image path changes by twice that amount. The geometric phase change between trials is 0.471239 rad and the observed change is 0.483554 rad. R2 is oblique and changes by 0.397957 rad in the same records. A single delay would miss that path dependence.
+
+Across all 12 cases the discrete return agrees with its free-air mirror within 7 × 10⁻¹⁵, yet the physical-image error reaches 0.482943. Changing the reference to the midpoint reduces the maximum error on each tested path. The remainder includes dispersion and endpoint interpolation. These two isolated rigid paths cannot establish an equivalent shift for sloping glass, a lossy panel or the [combined cabin response](crossover.md#resolve-the-s4m1-dip-by-reflection-order).
+
 ## Check a resistive floor
 
 A point source near a resistive plane produces a return that continues after the specular image pulse. The same [two-probe experiment](#isolate-one-rigid-reflection) now uses a constant local normal resistance *Z* = 2ρ₀*c*₀ on the air side of the floor. Its normalized admittance β = ρ₀*c*₀ / *Z* is 0.5. This is a synthetic reference. It has no scattering term or fitted vehicle parameters.

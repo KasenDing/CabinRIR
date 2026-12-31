@@ -68,7 +68,38 @@ def compare(
     return np.column_stack((error, phase, gap, tail, discrete, reciprocal))
 
 
-def probe(ppw: int, fcc: bool, *, resistive: bool = False, crossover: bool = False) -> str:
+def mirror_points(receivers: np.ndarray, midpoint_m: float) -> np.ndarray:
+    """Reflect the acoustic points about a horizontal plane at the given height."""
+    return receivers * [1, 1, -1] + [0, 0, 2 * midpoint_m]
+
+
+def offset_metrics(
+    t: np.ndarray,
+    physical_distances: np.ndarray,
+    effective_distances: np.ndarray,
+    pressure: np.ndarray,
+) -> np.ndarray:
+    """Compare the isolated return with two analytical spherical image paths."""
+    drive = free.pulse(t)
+    physical, _ = free.transfer(t, drive, pressure, physical_distances)
+    effective, _ = free.transfer(t, drive, pressure, effective_distances)
+    change = effective_distances - physical_distances
+    center = np.flatnonzero(free.FREQUENCIES == 1500).item()
+    overlap = free.FREQUENCIES >= 1200
+    return np.column_stack(
+        (
+            change,
+            -2 * np.pi * 1500 * change / cpu.C0,
+            np.angle(physical[:, center]),
+            np.max(np.abs(physical[:, overlap] - 1), axis=1),
+            np.max(np.abs(effective[:, overlap] - 1), axis=1),
+        )
+    )
+
+
+def probe(
+    ppw: int, fcc: bool, *, resistive: bool = False, crossover: bool = False, shift: float = 0.0
+) -> str:
     """Run air and box on the same grid, then reverse both interior paths."""
     from common.room_geo import RoomGeo
     from fdtd.sim_consts import SimConsts
@@ -86,10 +117,13 @@ def probe(ppw: int, fcc: bool, *, resistive: bool = False, crossover: bool = Fal
     sim = SimConsts(Tc=20, rh=50, fmax=cpu.FMAX, PPW=ppw, fcc=fcc)
     cpu.check_clock(sim, ppw, fcc)
     sim.save(root)
-    grid = CartGrid(h=sim.h, offset=3.5, bmin=room.bmin, bmax=room.bmax, fcc=fcc)
+    # Keep the room, source and physical receivers fixed. Move only the Z lattice.
+    midpoint = shift * sim.h
+    minimum = room.bmin + [0, 0, midpoint]
+    grid = CartGrid(h=sim.h, offset=3.5, bmin=minimum, bmax=room.bmax, fcc=fcc)
     grid.save(root)
     s, r = room.Sxyz[0], room.Rxyz
-    monitors = np.vstack([r, r * [1, 1, -1]])
+    monitors = np.vstack([r, mirror_points(r, midpoint)])
     t = np.arange(int(np.ceil(free.DURATION / sim.Ts))) * sim.Ts
     x = free.pulse(t)
     dry = cpu.prepare_points(grid, free.write_air(grid, fcc), s, monitors, fcc=fcc)
@@ -104,7 +138,7 @@ def probe(ppw: int, fcc: bool, *, resistive: bool = False, crossover: bool = Fal
         # SimComms flattens receiver IDs on save.
         if not np.array_equal(getattr(com, field).ravel(), getattr(dry, field).ravel()):
             raise ValueError("point mapping changed between air and box")
-    k = check_floor(grid, scene, com, len(t), fcc, resistive=resistive)
+    k = check_floor(grid, scene, com, len(t), fcc, resistive=resistive, midpoint_m=midpoint)
     prediction = None
     if fcc or resistive:
         prediction = reflected(
@@ -149,6 +183,14 @@ def probe(ppw: int, fcc: bool, *, resistive: bool = False, crossover: bool = Fal
     else:
         distances = np.linalg.norm(s - monitors[2:], axis=1)
         values = compare(t, distances, air, box, reverse, prediction)
+        if shift:
+            physical = np.linalg.norm(s - mirror_points(r, 0), axis=1)
+            offsets = offset_metrics(t, physical, distances, box[:2] - air[:2])
+            return "\n".join(
+                f"| {ppw} | {shift:+.2f} | R{i + 1} | {dr * 1000:+.3f} | {expected:+.6f} | "
+                f"{actual:+.6f} | {initial:.6f} | {residual:.6f} | {values[i, 4]:.2e} | {values[i, 5]:.2e} |"
+                for i, (dr, expected, actual, initial, residual) in enumerate(offsets)
+            )
         rows = [
             f"| {grid_name} | {ppw} | R{i} | {error:.6f} | {phase:.6f} | {gap:.3e} | "
             f"{tail:.2e} | {discrete:.2e} | {reciprocal:.2e} |"
@@ -170,10 +212,22 @@ if __name__ == "__main__":
     parser.add_argument(
         "--crossover", action="store_true", help="also cross the full front records"
     )
+    parser.add_argument(
+        "--shift-floor-grid",
+        action="store_true",
+        help="shift the rigid Cartesian lattice vertically by ±h/4",
+    )
     args = parser.parse_args()
+    if args.shift_floor_grid and (args.resistive or args.crossover):
+        parser.error("--shift-floor-grid requires the native rigid experiment")
     if not __debug__:
         parser.error("PFFDTD requires Python assertions")
     for resolution in sorted(set(args.ppw)):
+        if args.shift_floor_grid:
+            for fraction in (-0.25, 0.25):
+                with cpu.scratch_directory():
+                    print(probe(resolution, False, shift=fraction), flush=True)
+            continue
         for use_fcc in (False, True):
             with cpu.scratch_directory():
                 print(
