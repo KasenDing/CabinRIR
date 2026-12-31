@@ -115,13 +115,15 @@ To [keep both overhead microphones and add a phone pair](docs/specs/rendering.md
 
 For other layouts, [render headrest speakers to front pillar microphones](docs/specs/rendering.md#headrest-speakers-to-pillar-microphones) with and without the driver or [move a two-microphone phone](docs/specs/rendering.md#compare-three-front-seat-phone-positions) between the dashboard, hand and lap.
 
-For materials with a narrower range, add `--design-band 500 4000` to use [700–3800 Hz](docs/specs/early_reflections.md#choose-a-smaller-design-interval). The [seat comparison](docs/context/MATERIAL_CHECKS.md#how-seat-cutouts-change-the-early-response) uses the same band for both profiles.
+For early sound, add `--design-band 500 4000` to use [700–3800 Hz](docs/specs/early_reflections.md#choose-a-smaller-design-interval). The [seat comparison](docs/context/MATERIAL_CHECKS.md#how-seat-cutouts-change-the-early-response) uses the same band for both profiles.
 
 To add a wave solver below 1500 Hz, prepare the [separate CPU trial](docs/specs/pffdtd_scene.md#run-the-cpu-reference) first. Then run the [experimental hybrid command](docs/specs/crossover.md#run-from-the-command-line) with a trusted trial directory. The command reports the physical channel with the strongest crossover cancellation.
 
 ```sh
 python -m cabinrir simulate-hybrid configs/vehicles/hatchback.json --materials configs/materials/illustrative_cabin.json --occupants --seed 19 --trial "$trial" --output hybrid.h5
 ```
+
+For a [hybrid run with a 200–4000 Hz fit](docs/specs/crossover.md#use-a-limited-material-band), add `--design-band 200 4000`. This limits the early branch. Wave boundaries still need data from 200 to 2000 Hz.
 
 ### Simulate two microphones on CPU
 

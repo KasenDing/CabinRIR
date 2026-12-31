@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -15,7 +16,7 @@ import h5py
 import numpy as np
 
 from cabinrir.geometry import load_cabin_spec, resolve_transducers
-from cabinrir.materials import Air, load_material_profile
+from cabinrir.materials import Air, MaterialSource, PassiveImpedance, load_material_profile
 from cabinrir.rendering import EarlyBandResponse, hybrid_rir_tensor, render_microphones
 from cabinrir.rendering import hybrid_tensor as hybrid
 from cabinrir.solvers import pffdtd_adapter
@@ -79,15 +80,30 @@ def settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
     )
 
 
+@pytest.mark.parametrize("band", [(1001, 4000), (200, 1999)])
+def test_invalid_early_interval_before_build(
+    settings: dict[str, Any], monkeypatch: pytest.MonkeyPatch, band: tuple[int, int]
+) -> None:
+    build = Mock()
+    monkeypatch.setattr("cabinrir.geometry.interior.build_cabin", build)
+    with pytest.raises(ValueError, match="design_band_hz.*1200–1800 Hz"):
+        hybrid_rir_tensor(**settings, design_band_hz=band)
+    build.assert_not_called()
+
+
 @pytest.mark.parametrize(("rate", "reverse"), [(16000, False), (48000, True)])
+@pytest.mark.parametrize("band", [None, (1000, 2000)])
 def test_clock_order_and_replay(
     settings: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     rate: int,
     reverse: bool,
+    band: tuple[int, int] | None,
 ) -> None:
     settings.update(sample_rate_hz=rate, direction="auto" if reverse else "forward")
+    if band is not None:
+        settings["design_band_hz"] = band
     src, mic = settings["sources"], settings["receivers"]
     pressure = np.zeros((3, 2, 80 * rate // 1000))
     delay = 15 * rate // 1000
@@ -99,6 +115,7 @@ def test_clock_order_and_replay(
 
     def wave(shell: object, **kwargs: Any) -> SimpleNamespace:
         assert builds == [shell]
+        assert "design_band_hz" not in kwargs
         assert kwargs["spec"] is SPEC and kwargs["profile"] is PROFILE
         assert kwargs["direction"] == settings["direction"]
         assert kwargs["ppw"] == 10 and kwargs["fcc"] is False
@@ -120,11 +137,13 @@ def test_clock_order_and_replay(
         assert kwargs["spec"] is SPEC and kwargs["air"].c0 == 343.2 and kwargs["max_order"] == 2
         assert kwargs["sources"] == (mic if reverse else src)
         assert kwargs["receivers"] == (src if reverse else mic)
+        assert kwargs["design_band_hz"] == (band or (200, 7000))
         by_order = np.zeros((*counts.shape, pressure.shape[-1]))
         by_order[:, :, 1] = pressure
         if reverse:
-            return EarlyBandResponse(by_order.swapaxes(0, 1), counts.swapaxes(0, 1), rate)
-        return EarlyBandResponse(by_order, counts, rate)
+            by_order = by_order.swapaxes(0, 1)
+        visible = counts.swapaxes(0, 1) if reverse else counts
+        return EarlyBandResponse(by_order, visible, rate, kwargs["design_band_hz"])
 
     monkeypatch.setattr(hybrid, "simulate_wave_band", wave)
     monkeypatch.setattr(hybrid, "directional_impulses", paths)
@@ -138,6 +157,11 @@ def test_clock_order_and_replay(
     assert meta["direction"] == ("reciprocal" if reverse else "forward")
     assert meta["latency_samples"] == 23 * rate // 1000
     assert meta["wave"]["latency_samples"] == meta["early"]["latency_samples"] == delay
+    assert meta["wave"]["design_band_hz"] == [200, 2000]
+    assert meta["wave"]["passband_hz"] == [400, 1800]
+    assert meta["early"]["design_band_hz"] == list(band or (200, 7000))
+    assert meta["early"]["passband_hz"] == ([1200, 1800] if band else [400, 6000])
+    assert meta["overlap_hz"] == [1200, 1800]
     assert meta["crossover_latency_samples"] == 8 * rate // 1000
     assert meta["crossover_hz"] == 1500 and meta["path_counts"] == counts.tolist()
     assert meta["build"] == {"seats": True, "occupants": True}
@@ -161,7 +185,24 @@ def test_saved_boundaries_match_worker_files(
     upstream = tmp_path / "python/fdtd"
     upstream.mkdir(parents=True)
     (upstream / "sim_fdtd.py").touch()
-    source, receiver = DEVICES.speaker_layout[0], DEVICES.mic_array_layout[0]
+    source, receiver = DEVICES.speaker_layout[1], DEVICES.mic_array_layout[0]
+    band = (200, 4000)
+    lining = replace(
+        PROFILE.surfaces["headliner"],
+        model=PassiveImpedance(branches=((0.0, 500.0, 0.0),), frequency_range_hz=band),
+        model_source="sample",
+    )
+    sample = MaterialSource(
+        kind="illustrative",
+        reference="Synthetic sample",
+        conditions="Locally reacting resistor",
+        frequency_range_hz=band,
+    )
+    profile = replace(
+        PROFILE,
+        sources={**PROFILE.sources, "sample": sample},
+        surfaces={**PROFILE.surfaces, "headliner": lining},
+    )
     sent = {}
 
     def worker(cmd: list[str], *, cwd: Path, **kwargs: object) -> None:
@@ -187,9 +228,8 @@ def test_saved_boundaries_match_worker_files(
     solve = Mock(wraps=pffdtd_adapter.fit_profile)
     monkeypatch.setattr(pffdtd_adapter, "fit_profile", solve)
     monkeypatch.setattr(subprocess, "run", worker)
-    tensor = hybrid_rir_tensor(
-        SPEC,
-        profile=PROFILE,
+    options = dict(
+        profile=profile,
         sources=[source],
         receivers=[receiver],
         seats=True,
@@ -198,17 +238,24 @@ def test_saved_boundaries_match_worker_files(
         python_executable="unused",
         pffdtd_root=tmp_path,
     )
+    with pytest.raises(ValueError, match="headliner.*4001 Hz outside"):
+        hybrid_rir_tensor(SPEC, **options)
+    solve.assert_not_called()
+    tensor = hybrid_rir_tensor(SPEC, **options, design_band_hz=band)
     solve.assert_called_once()
     path = tmp_path / "hybrid.h5"
     save_hdf5(path, tensor)
     meta = load_hdf5(path).metadata
     wave = meta["wave"]
+    assert meta["material_spec"] == profile.to_dict()
+    assert meta["early"]["passband_hz"] == [400, 3800]
+    assert wave["design_band_hz"] == [200, 2000]
     assert wave["boundary_fits"] == sent
     assert "seat_fabric" in sent and "seat_leather" not in sent and "occupant" not in sent
     air = Air(**meta["air"])
     f = np.array([200, 675, 1100, 2000])
     for tag, record in wave["boundary_fits"].items():
-        model = PROFILE.surfaces[tag].model
+        model = profile.surfaces[tag].model
         fit = BoundaryFit(
             model=model,
             air=air,

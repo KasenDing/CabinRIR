@@ -131,7 +131,21 @@ Minimum overlap ratio 0.054876 at 1524 Hz on S4/M1
 
 The default output rate is 16000 Hz. Seats are always installed. Add `--occupants` to use the configured occupancy mask. Use `--direction auto` (default), `forward` or `reciprocal`. The summary uses **one-based** physical speaker and microphone numbers in either direction. A pair without a specular path can still have wave pressure. If no pair has two active branches, the [overlap diagnostic](#inspect-cancellation-before-replay) is unavailable.
 
-The Cartesian grid accepts `--ppw 8`, `10` (default) or `12`. The hatchback door sources have 50 mm wall clearance, which rules out 8 PPW. Check [positions](pffdtd_scene.md#check-point-clearance-offline) before a long run. The command keeps the 1500 Hz split and reflections through order two. Only `simulate-early` accepts `--max-order` and `--design-band`.
+The Cartesian grid accepts `--ppw 8`, `10` (default) or `12`. The hatchback door sources have 50 mm wall clearance, which rules out 8 PPW. Check [positions](pffdtd_scene.md#check-point-clearance-offline) before a long run. The command keeps the 1500 Hz split and reflections through order two. Only `simulate-early` accepts `--max-order`.
+
+### Use a limited material band
+
+If a [fitted profile](material_impedance_spec.md#save-a-fitted-profile-from-a-csv) covers 200–4000 Hz, add `--design-band 200 4000` to the command above or pass `design_band_hz=(200, 4000)` to `hybrid_rir_tensor`. The CLI reports both passbands when you supply the option.
+
+| Branch | Required design interval | Usable passband |
+| --- | --- | --- |
+| Wave, always | 200–2000 Hz | 400–1800 Hz |
+| Early, default | 200–7000 Hz | 400–6000 Hz |
+| Early, this example | 200–4000 Hz | 400–3800 Hz |
+
+Choose one [early interval](early_reflections.md#choose-a-smaller-design-interval) for the entire array. After reserving the filter transitions, the passband must include **all of 1200–1800 Hz**. A lower design limit above 1000 Hz or an upper limit below 2000 Hz fails before cabin construction. Keep the interval fixed when comparing materials.
+
+Each reflection must have impedance and scattering data over the selected early interval. Every exposed wave boundary must independently support its fixed impedance interval. For example, a fit starting at 500 Hz can work for early sound alone and still fail the wave check at 200 Hz. Neither branch extrapolates a fit. To replay a [saved run](rir_tensor.md#experimental-hybrid-responses), use `tuple(loaded.metadata["early"]["design_band_hz"])` for the early interval.
 
 ### Use the Python renderer
 
@@ -190,7 +204,7 @@ For each pair, evaluate the two filtered pressures *A* and *B* at 1 Hz intervals
 
 In the occupied hatchback run above, the two microphones excited the reciprocal solve. The file held 4 × 2 × 4608 samples with 1104 samples of latency. Four pairs had direct sound and all eight had a specular contribution. The minimum ratio was 0.05488 (−25.21 dB) on speaker 4 to microphone 1 at 1524 Hz, a path with one direct, two first-order and seven second-order contributions. Each final wave energy fraction was below 0.00011. Sending one impulse through the reloaded file reproduced the two stored channels of speaker 1.
 
-The renderer evaluates the specular paths first so missing material coverage over 200–7000 Hz on a reflection can fail before launching PFFDTD. The wave passband is 400–1800 Hz. The early passband is 400–6000 Hz. The wave boundary is locally reacting. Specular reflection removes the scattered share without adding a diffuse tail. The low cabin modes below 400 Hz, late decay and real transducer responses remain unresolved. The shared clock preserves dispersion and phase differences between the branches. No channel has a fitted gain or delay.
+The renderer evaluates the specular paths first so missing material coverage over the selected early interval can fail before launching PFFDTD. The wave boundary is locally reacting. Specular reflection removes the scattered share without adding a diffuse tail. The low cabin modes below 400 Hz, late decay and real transducer responses remain unresolved. The shared clock preserves dispersion and phase differences between the branches. No channel has a fitted gain or delay.
 
 Run `python -m pytest tests/test_hybrid_tensor.py` with the dev, geometry and rendering extras for the offline checks. With the external environment variable above, run `python -m pytest tests/test_pffdtd_external.py::test_hybrid_rir_tensor` to compare both directions on two interior sources and one microphone at 16 kHz and 8 PPW. The relative ℓ₂ error on each full channel must stay below 1%.
 

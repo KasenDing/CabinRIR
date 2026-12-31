@@ -239,6 +239,7 @@ The [experimental hybrid](specs/crossover.md#render-an-experimental-hybrid-array
 - [x] [Check the propagation phase along each leg](specs/wave_grid.md#check-propagation-along-each-reflection-leg) in unbounded air and compare the two-leg estimate with each rigid return ([#229](https://github.com/KasenDing/CabinRIR/issues/229)).
 - [x] Export an [experimental wave and early tensor](specs/crossover.md#render-an-experimental-hybrid-array) at 16 and 48 kHz. Preserve the full clock, check reciprocal order and report missing paths and cancellation per channel ([#157](https://github.com/KasenDing/CabinRIR/issues/157)).
 - [x] [Render a hybrid array from the command line](specs/crossover.md#run-from-the-command-line) and report direction, missing specular paths and crossover cancellation in physical channel order ([#174](https://github.com/KasenDing/CabinRIR/issues/174)).
+- [x] [Use a limited material band in a hybrid array](specs/crossover.md#use-a-limited-material-band). Keep both transitions clear of the crossover and check the wave boundaries independently ([#324](https://github.com/KasenDing/CabinRIR/issues/324)).
 
 </details>
 
