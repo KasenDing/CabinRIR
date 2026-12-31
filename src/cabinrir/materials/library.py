@@ -14,6 +14,7 @@ from .._config import unique_fields
 from ..surfaces import SURFACE_TAGS
 from .models import (
     Air,
+    AirLayer,
     FacingBacking,
     JCALModel,
     JCAModel,
@@ -27,12 +28,14 @@ from .models import (
     ResistiveFacing,
     ResistiveMaterial,
     RigidAirGap,
+    StackLayer,
     _frequency_band,
     _positive,
 )
 
 Facing = LimpMembrane | PermeableFacing | ResistiveFacing
 Boundary = FacingBacking | Facing | ResistiveMaterial
+_INTERNAL = {"air_layer": AirLayer, "limp_sheet": LimpSheet}
 _MODELS = {
     "miki": MikiModel,
     "jca": JCAModel,
@@ -56,7 +59,7 @@ def _model_kind(model: Boundary) -> str:
         _model_kind(model.backing)
     elif isinstance(model, PorousStack):
         for layer in model.layers:
-            if type(layer) is not LimpSheet:
+            if type(layer) not in _INTERNAL.values():
                 _model_kind(layer)
     return kind
 
@@ -317,12 +320,7 @@ def _model_dict(model: Boundary) -> dict[str, Any]:
             del values["termination"]
         else:
             values["termination"] = _model_dict(model.termination)
-        values["layers"] = [
-            {"type": "limp_sheet", **asdict(layer)}
-            if isinstance(layer, LimpSheet)
-            else _model_dict(layer)
-            for layer in model.layers
-        ]
+        values["layers"] = [_layer_dict(layer) for layer in model.layers]
     elif isinstance(model, PassiveImpedance):
         values["branches"] = [list(row) for row in model.branches]
         values["frequency_range_hz"] = list(model.frequency_range_hz)
@@ -335,15 +333,22 @@ def _object(value: object, name: str) -> dict[str, Any]:
     return value
 
 
-def _read_layer(data: object) -> PorousLayer | LimpSheet:
-    # A mass sheet has no termination and cannot stand alone as a boundary.
+def _layer_dict(layer: StackLayer) -> dict[str, Any]:
+    for name, cls in _INTERNAL.items():
+        if type(layer) is cls:
+            return {"type": name, **asdict(layer)}
+    return _model_dict(layer)
+
+
+def _read_layer(data: object) -> StackLayer:
+    # Internal elements have no termination and cannot stand alone as boundaries.
     fields = _object(data, "layer").copy()
     kind = fields.pop("type", None)
-    if kind == "limp_sheet":
-        return LimpSheet(**fields)
+    if isinstance(kind, str) and kind in _INTERNAL:
+        return _INTERNAL[kind](**fields)
     cls = _MODELS.get(kind) if isinstance(kind, str) else None
     if cls is None or not issubclass(cls, PorousLayer):
-        raise ValueError("stack layers must be miki, jca, jcal or limp_sheet")
+        raise ValueError("stack layers must be miki, jca, jcal, air_layer or limp_sheet")
     return cls(**fields)
 
 

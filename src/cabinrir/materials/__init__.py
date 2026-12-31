@@ -3,6 +3,7 @@
 from .library import MaterialProfile, MaterialSource, MaterialSpec, load_material_profile
 from .models import (
     Air,
+    AirLayer,
     JCALModel,
     JCAModel,
     LimpMembrane,
@@ -19,6 +20,7 @@ from .randomizer import MaterialBounds, sample_material_profile
 
 __all__ = [
     "Air",
+    "AirLayer",
     "JCALModel",
     "JCAModel",
     "LimpMembrane",

@@ -9,6 +9,7 @@ import numpy as np
 
 from cabinrir.materials import (
     Air,
+    AirLayer,
     JCALModel,
     JCAModel,
     LimpMembrane,
@@ -54,7 +55,7 @@ def _wave(layer: PorousLayer, f: float) -> tuple[complex, complex]:
 
 
 def _matched(
-    layers: tuple[PorousLayer, ...],
+    layers: tuple[PorousLayer | AirLayer, ...],
     gap: float,
     f: float,
     mu: float = 1,
@@ -65,6 +66,9 @@ def _matched(
     waves = []
     k0 = 2 * np.pi * f / AIR.c0
     for layer in layers:
+        if isinstance(layer, AirLayer):
+            waves.append((AIR.z0 / mu, k0 * layer.thickness * mu))
+            continue
         z, phase = _wave(layer, f)
         # Snell's law gives a complex refracted angle. Match only normal velocity.
         sine = k0 * layer.thickness / phase * np.sqrt(1 - mu**2)
@@ -239,6 +243,43 @@ def test_passivity() -> None:
         assert np.all(abs(r) <= 1 + 1e-14)
         if mu == 1e-12:
             np.testing.assert_allclose(r, -1, atol=1e-10, rtol=0)
+
+
+@pytest.mark.parametrize("mu", [1.0, 0.5, 1e-6])
+def test_internal_air_between_sheets(mu: float) -> None:
+    gap = AirLayer(0.03)
+    layers = (MIKI, gap, JCA)
+    stack = PorousStack((MIKI, LimpSheet(0.08), gap, LimpSheet(0.12), JCA), air_gap=0.01)
+    f = [500, 1000, 4000]
+    face = np.array([_matched(layers, 0.01, hz, mu, sheets={1: 0.08, 2: 0.12}) for hz in f])
+    actual = stack.plane_wave_reflection(f, incidence_cosine=mu, air=AIR)
+    np.testing.assert_allclose(
+        actual, (mu * face - AIR.z0) / (mu * face + AIR.z0), atol=1e-12, rtol=0
+    )
+    assert np.all(abs(actual) <= 1)
+
+
+def test_internal_air_quarter_and_half_wave() -> None:
+    f = 2000
+    gap = AirLayer(AIR.c0 / (4 * f))
+    stack = PorousStack((MIKI, gap, JCA))
+    bare = PorousStack((MIKI, JCA))
+    rear = PorousStack((MIKI, JCA), air_gap=gap.thickness)
+    # A half wave repeats the load. A quarter wave transforms it at the gap's own plane.
+    quarter, half = stack.surface_impedance([f, 2 * f], air=AIR)
+    assert quarter == pytest.approx(_matched((MIKI, gap, JCA), 0, f), rel=1e-12)
+    assert quarter != pytest.approx(rear.surface_impedance([f], air=AIR)[0])
+    assert half == pytest.approx(bare.surface_impedance([2 * f], air=AIR)[0], rel=1e-12)
+
+
+def test_internal_air_thickness_and_position() -> None:
+    for bad in (0, -0.02, True, np.inf, np.nan):
+        with pytest.raises(ValueError, match="thickness"):
+            AirLayer(bad)
+    gap = AirLayer(0.02)
+    for layers in ((gap,), (gap, MIKI), (MIKI, gap), (MIKI, gap, gap, JCA)):
+        with pytest.raises(ValueError):
+            PorousStack(layers)
 
 
 def test_quarter_and_half_wave_gap() -> None:

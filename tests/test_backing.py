@@ -5,7 +5,7 @@ import pytest
 pytest.importorskip("numpy")
 import numpy as np
 
-from cabinrir.materials import Air, JCALModel, LimpSheet, MikiModel, PorousStack
+from cabinrir.materials import Air, AirLayer, JCALModel, LimpSheet, MikiModel, PorousStack
 from cabinrir.materials._backing import backing_errors, reflection_disk
 
 AIR = Air(c0=350, rho0=1.13, viscosity=1.92e-5, prandtl=0.69, gamma=1.37)
@@ -16,7 +16,7 @@ SHEET = LimpSheet(0.178)
 
 
 def test_reactive_loads_trace_the_boundary_in_each_layer_order() -> None:
-    for layers in ((FACE, SHEET, PAD), (PAD, SHEET, FACE)):
+    for layers in ((FACE, SHEET, PAD), (PAD, SHEET, FACE), (FACE, AirLayer(0.02), PAD)):
         center, radius = reflection_disk(layers, F, air=AIR)
         assert center.shape == radius.shape == F.shape
         assert np.all(radius > 0)
@@ -26,9 +26,12 @@ def test_reactive_loads_trace_the_boundary_in_each_layer_order() -> None:
             r = (z - AIR.z0) / (z + AIR.z0)
             np.testing.assert_allclose(abs(r - center), radius, atol=1e-13, rtol=0)
 
-        # Even a very heavy terminal sheet only shifts the free load reactance by ωm′.
-        shifted = reflection_disk((*layers, LimpSheet(1e6)), F, air=AIR)
-        np.testing.assert_allclose(shifted, (center, radius), atol=1e-13, rtol=0)
+        # A sheet shifts the load reactance. Lossless air rotates its reflection.
+        # Both preserve the set of free passive loads, even with a very heavy sheet.
+        sheet, gap = LimpSheet(1e6), AirLayer(0.03)
+        for tail in ((sheet,), (gap,), (sheet, gap)):
+            shifted = reflection_disk((*layers, *tail), F, air=AIR)
+            np.testing.assert_allclose(shifted, (center, radius), atol=1e-13, rtol=0)
 
 
 def test_phase_and_roundoff_at_the_outermost_point() -> None:

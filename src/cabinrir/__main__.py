@@ -618,7 +618,7 @@ def main() -> None:
         type=int,
         metavar="N",
         help="With --compare-impedance, bound reflection errors for any passive load "
-        "behind the first N porous stack layers, counting internal sheets",
+        "behind the first N stack layers, counting internal air layers and sheets",
     )
     check_grid.add_argument(
         "--compare-impedance",

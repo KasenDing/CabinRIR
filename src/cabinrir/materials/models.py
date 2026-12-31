@@ -244,10 +244,28 @@ class LimpSheet(_PositiveParameters):
 
 
 @dataclass(frozen=True)
+class AirLayer(_PositiveParameters):
+    """Lossless air between elements of a stack, using the surrounding air properties."""
+
+    thickness: float  # m
+
+    def _transfer(
+        self, f: NDArray[np.float64], air: Air, cosine: float
+    ) -> tuple[NDArray[np.float64], NDArray[np.complex128], NDArray[np.complex128]]:
+        # The normal wavenumber is k0 cos(theta) exactly, even near grazing.
+        phase = (2 * np.pi * f / air.c0) * self.thickness * cosine
+        s = np.sin(phase)
+        return np.cos(phase), 1j * (s / cosine), 1j * (s * cosine)
+
+
+StackLayer = PorousLayer | LimpSheet | AirLayer
+
+
+@dataclass(frozen=True)
 class PorousStack(_Boundary):
     """Layers in cabin-to-wall order, then an optional air gap and a rigid or passive load."""
 
-    layers: tuple[PorousLayer | LimpSheet, ...]
+    layers: tuple[StackLayer, ...]
     air_gap: float = 0.0  # m
     termination: "PassiveImpedance | None" = None
 
@@ -262,13 +280,18 @@ class PorousStack(_Boundary):
         if self.termination is not None and type(self.termination) is not PassiveImpedance:
             raise ValueError("stack termination must be a PassiveImpedance")
         for i, layer in enumerate(self.layers):
-            if type(layer) is LimpSheet:
-                if not isinstance(self.layers[i - 1], PorousLayer):
+            if type(layer) is AirLayer:
+                if i == len(self.layers) - 1:
+                    raise ValueError("use air_gap for air behind the last layer")
+                if isinstance(self.layers[i - 1], AirLayer):
+                    raise ValueError("combine adjacent air layers into one thickness")
+            elif type(layer) is LimpSheet:
+                if isinstance(self.layers[i - 1], LimpSheet):
                     raise ValueError("combine adjacent sheets into a single surface mass")
                 if i == len(self.layers) - 1 and not self.air_gap and self.termination is None:
                     raise ValueError("a sheet against the rigid wall cannot move")
             elif not isinstance(layer, PorousLayer):
-                raise ValueError("expected porous layers or internal limp sheets")
+                raise ValueError("expected porous layers, internal air layers or limp sheets")
 
     def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
         return self._normal_impedance(f, air, 1.0)
@@ -323,6 +346,10 @@ class PorousStack(_Boundary):
             if isinstance(layer, LimpSheet):
                 # v_n is continuous. p_front - p_rear = j omega m' v_n.
                 p = p + (2j * np.pi * f * (layer.surface_mass / air.z0)) * u
+                continue
+            if isinstance(layer, AirLayer):
+                c, upper, lower = layer._transfer(f, air, cosine)
+                p, u = c * p + upper * u, lower * p + c * u
                 continue
             zc, k = layer._waves(f, air)
             if tangent is not None:

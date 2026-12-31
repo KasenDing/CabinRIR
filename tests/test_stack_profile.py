@@ -12,6 +12,7 @@ import numpy as np
 
 from cabinrir.materials import (
     Air,
+    AirLayer,
     JCALModel,
     JCAModel,
     LimpMembrane,
@@ -94,6 +95,30 @@ def test_stack_sampling_and_ray_bands(
         resolve_profile_bands(draw, ["headliner"], 48000)
 
 
+def test_internal_air_keeps_its_position_and_limits(
+    tmp_path: Path, covered: dict[str, Any]
+) -> None:
+    layers = covered["surfaces"]["headliner"]["model"]["layers"]
+    layers.insert(1, {"type": "air_layer", "thickness": 0.02})
+    profile = _load(tmp_path, covered)
+    assert profile.to_dict() == covered
+    path = "seat_fabric.model.backing.layers.1.thickness"
+    bounds = MaterialBounds(
+        profiles=[profile], frequencies_hz=[500, 1000, 4000], limits={path: (0.01, 0.02)}
+    )
+    draw = sample_material_profile(seed=37, bounds=bounds)
+    assert _load(tmp_path, draw.to_dict()) == draw
+    stack = PorousStack((LAYERS[0], AirLayer(0.02), *LAYERS[1:]), air_gap=0.012)
+    assert draw.surfaces["headliner"].model == stack
+    seat = draw.surfaces["seat_fabric"]
+    assert seat.model.backing == stack
+    assert draw.sources[seat.backing_source] == profile.sources["cushion"]
+    with pytest.raises(ValueError, match="thickness"):
+        MaterialBounds(profiles=[profile], frequencies_hz=[500], limits={path: (0, 0.015)})
+    with pytest.raises(ValueError, match="8001 Hz"):
+        MaterialBounds(profiles=[profile], frequencies_hz=[8001])
+
+
 def test_buried_sheet_keeps_position_source_and_limit(tmp_path: Path, data: dict[str, Any]) -> None:
     panel = data["surfaces"]["headliner"]
     panel["model"]["layers"].append({"type": "limp_sheet", "surface_mass": 0.075})
@@ -114,16 +139,21 @@ def test_buried_sheet_keeps_position_source_and_limit(tmp_path: Path, data: dict
         MaterialBounds(profiles=[profile], frequencies_hz=[1000], limits={path: (0, 0.07)})
 
 
-def test_sheet_is_not_a_boundary_or_a_nested_assembly(tmp_path: Path, data: dict[str, Any]) -> None:
+@pytest.mark.parametrize(
+    "element",
+    [{"type": "limp_sheet", "surface_mass": 0.075}, {"type": "air_layer", "thickness": 0.02}],
+)
+def test_internal_element_needs_a_stack(
+    tmp_path: Path, data: dict[str, Any], element: dict[str, Any]
+) -> None:
     panel = data["surfaces"]["headliner"]
     stack = panel["model"]
-    sheet = {"type": "limp_sheet", "surface_mass": 0.075}
-    for bad in (sheet, dict(type="limp_membrane", surface_mass=0.1, backing=sheet)):
+    for bad in (element, dict(type="limp_membrane", surface_mass=0.1, backing=element)):
         panel["model"] = bad
         with pytest.raises(ValueError, match="headliner"):
             _load(tmp_path, data)
     panel["model"] = stack
-    stack["layers"].append(dict(sheet, thickness=0.01))
+    stack["layers"].insert(1, dict(element, thickness=0.01, surface_mass=0.075))
     with pytest.raises(ValueError, match="headliner"):
         _load(tmp_path, data)
 
@@ -194,10 +224,12 @@ def test_stack_termination_accepts_only_a_passive_load(
             _load(tmp_path, data)
 
 
-@pytest.mark.parametrize("internal_sheet", [False, True])
-@pytest.mark.parametrize("loaded", [False, True])
+@pytest.mark.parametrize(
+    ("internal", "loaded"),
+    [("none", False), ("none", True), ("sheet", False), ("sheet", True), ("air", True)],
+)
 def test_stack_wave_export(
-    tmp_path: Path, covered: dict[str, Any], internal_sheet: bool, loaded: bool
+    tmp_path: Path, covered: dict[str, Any], internal: str, loaded: bool
 ) -> None:
     pytest.importorskip("scipy")
     h5py = pytest.importorskip("h5py")
@@ -208,8 +240,10 @@ def test_stack_wave_export(
         stack["termination"] = dict(
             type="passive_impedance", branches=[[0.03, 410, 0]], frequency_range_hz=[200, 2000]
         )
-    if internal_sheet:
+    if internal == "sheet":
         stack["layers"].insert(1, {"type": "limp_sheet", "surface_mass": 0.075})
+    if internal == "air":
+        stack["layers"].insert(1, {"type": "air_layer", "thickness": 0.02})
     tags = ("headliner", "seat_fabric", "seat_leather")
     fits = fit_profile(
         _load(tmp_path, covered),

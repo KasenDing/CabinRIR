@@ -203,7 +203,7 @@ At *f* = *n c*₀ / (2*d*) for positive integers *n*, absorption is zero and loc
 
 #### Ordered porous layers and rear air gap
 
-Use `PorousStack` for contiguous, rigid-frame layers. List them **from cabin to wall**. The stack ends at a rigid wall by default. A finite, nonnegative `air_gap` in meters adds lossless air between the last layer and the termination. This is a local boundary parameter. Do not also mesh that same space in the cabin. The default gap is zero.
+Use `PorousStack` for ordered, rigid-frame layers. List them **from cabin to wall**. The stack ends at a rigid wall by default. A finite, nonnegative `air_gap` in meters adds lossless air between the last layer and the termination. This is a local boundary parameter. Do not also mesh that same space in the cabin. The default gap is zero.
 
 ```python
 from cabinrir.materials import JCAModel, MikiModel, PorousStack
@@ -227,6 +227,22 @@ Start at the wall with pressure 1 and velocity 0. Propagate through the gap and 
 The gap uses *z* = 1 and *k* = ω / *c*₀. Scaling the matrix by exp(−*j*θ) keeps its entries bounded for large attenuation. Common factors cancel in the final ratio *p* / *v*. The [reference tests](../../tests/test_porous_stack.py) solve independently for the forward and backward waves at all interfaces.
 
 See the [layer order comparison](../context/MATERIAL_CHECKS.md#layer-order-in-automotive-absorbers) for a single fitted foam, a 70 mm numerical reference and six simulated automotive constructions.
+
+#### Place air between layers
+
+Use `AirLayer` to keep a known separation at its measured position. With the felt and foam above, these two constructions have the same total depth.
+
+```python
+from cabinrir.materials import AirLayer
+
+inside = PorousStack((felt, AirLayer(thickness=0.020), foam))
+behind = PorousStack((felt, foam), air_gap=0.020)
+print(inside.absorption([1000]), behind.absorption([1000]))  # about 0.589 and 0.709
+```
+
+In JSON insert `{"type": "air_layer", "thickness": 0.020}` between the two entries in `layers`. Use finite positive metres. A sampling limit on `headliner.model.layers.1.thickness` then applies to that space. A stack must start with a porous layer. Internal air can touch a [limp sheet](#put-a-barrier-behind-the-exposed-layer). Combine adjacent air spaces and use `air_gap` for any space after the last element. A separate rear gap can coexist with internal air.
+
+Use the specified ambient air throughout. At normal incidence the matrix above has *z* = 1. For [continuous layers](#plane-waves-in-continuous-porous-layers) use *z* = 1/*u* and θ = ω*h u* / *c*₀, where *u* is the incidence cosine. A half wavelength in the normal direction repeats the load. A quarter wavelength inverts the normalized load at that interface. Moving the layer changes which load it transforms. See the [headliner comparison](../context/MATERIAL_CHECKS.md#can-an-internal-air-space-move-to-the-wall) and [model limits](../adr/0023-internal-air-layer.md).
 
 #### Put a barrier behind the exposed layer
 
@@ -381,7 +397,7 @@ A `limp_membrane`, `permeable_facing` or `resistive_facing` surface can also inc
 | `miki` | `flow_resistivity` (Pa·s/m²), `thickness` (m) |
 | `jca` | The Miki input names plus `porosity`, `tortuosity`, `viscous_length` (m) and `thermal_length` (m) |
 | `jcal` | All `jca` fields plus `thermal_permeability` (m²) |
-| `porous_stack` | A nonempty `layers` array of `miki`, `jca` or `jcal` fluids with optional [internal `limp_sheet` elements](#put-a-barrier-behind-the-exposed-layer) in cabin-to-wall order. Optional `air_gap` (m) defaults to zero. For a [finite rear load](#specify-the-load-behind-a-lining), set `termination` to a `passive_impedance` object. Omit it for a rigid wall. |
+| `porous_stack` | A nonempty `layers` array of `miki`, `jca` or `jcal` fluids with optional [`air_layer`](#place-air-between-layers) and [`limp_sheet`](#put-a-barrier-behind-the-exposed-layer) elements in cabin-to-wall order. Optional `air_gap` (m) defaults to zero. For a [finite rear load](#specify-the-load-behind-a-lining), set `termination` to a `passive_impedance` object. Omit it for a rigid wall. |
 | `rigid_air_gap` | Finite positive `depth` (m). Only as the [entire backing of a permeable textile](#textile-over-a-rigid-air-gap). |
 | `permeable_facing` | `surface_mass` (kg/m²), `specific_resistance` (Pa·s/m) and `backing`, a complete `miki`, `jca`, `jcal`, `porous_stack`, `passive_impedance` or `rigid_air_gap` model |
 | `resistive_facing` | `specific_resistance` (Pa·s/m) and the same `backing` choices as `permeable_facing`. The sheet is stationary. |
@@ -686,7 +702,7 @@ Complex R | 1/1 | 0.322937833 | 0.322937833 | 1000
 
 The unreflected fraction is 0.92. A passive backing can match that fraction, yet even the best such load misses the complex reflection by 0.323. Change the row to `1000,0.2,-0.2` and rerun. The fraction stays at 0.92 and the complex error floor falls to zero. The original rigid-backed model still misses the new reflection by 0.074.
 
-- **Count from the cabin.** A single Miki, JCA or JCAL layer takes `1`. For a `porous_stack`, count entries in `layers`, including internal mass sheets. The unknown load replaces everything after entry N, including any rear gap and termination. A mass sheet directly against this free load adds pure reactance, leaving the set of passive loads unchanged. Standalone facing models have a [separate check](#can-changing-the-facing-alone-explain-a-measurement).
+- **Count from the cabin.** A single Miki, JCA or JCAL layer takes `1`. For a `porous_stack`, count entries in `layers`, including air and mass sheets. The unknown load replaces everything after entry N, including any rear gap and termination. Directly against this free load, a sheet adds pure reactance and lossless air rotates the reflection coefficient. Each leaves the set of passive loads unchanged at that frequency. Standalone facing models have a [separate check](#can-changing-the-facing-alone-explain-a-measurement).
 - **Read both rows in pressure units relative to the incident wave.** For each frequency, the [allowed reflections form a disk](../context/MATERIAL_CHECKS.md#can-a-different-backing-recover-the-headliner-peak) with center C and radius r. The complex error floor is max(0, |R − C| − r). Discarding phase gives max(0, ||R| − |C|| − r). The count, RMS and first peak use distances above 10⁻¹², with smaller distances and ties at that threshold set to zero. A dash means all rows are compatible.
 - **Keep the original sweep conventions.** Both comparisons use the same corrected face, air and full model frequency checks. The threshold guards floating-point roundoff. Compare the discrepancies with measurement uncertainty separately. Each frequency can use a different load, so zero error cannot verify a single causal backing. The command performs no fit.
 
