@@ -16,7 +16,7 @@ from ..solvers.crossover import combine_bands, crossover_filters
 from ..solvers.early_frequencies import DESIGN_BAND_HZ, passband_hz
 from ..solvers.pffdtd_adapter import _use_reciprocity, required_clearance_m, simulate_wave_band
 from ..solvers.rir_tensor import RIRTensor
-from .early_band import directional_impulses
+from .early_band import _PathError, directional_impulses
 
 _CROSSOVER_HZ = 1500
 _OVERLAP_HZ = (1200, 1800)
@@ -138,6 +138,10 @@ def hybrid_rir_tensor(
             max_order=_ORDER,
             design_band_hz=design_band_hz,
         )
+    except _PathError as exc:
+        if not reciprocal:
+            raise
+        raise exc.reversed() from None
     except OutsideAirError as exc:
         if not reciprocal:
             raise

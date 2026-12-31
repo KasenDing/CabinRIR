@@ -78,6 +78,46 @@ def test_late_and_aliased_paths_fail_instead_of_wrapping(rate: int) -> None:
     assert not synthesize(transfer * 0, delay, 1.0, rate).any()
 
 
+def test_report_withheld_peak_in_hz_relative_to_spreading(rate: int) -> None:
+    band = (501, 3999)
+    f = frequencies_hz(band)
+    distance = 1.37
+    delay = distance / AIR.c0
+    # No energy on the even Hz synthesis grid. Only the withheld comparison fails.
+    transfer = np.zeros_like(f, dtype=complex)
+    transfer[f == 1723] = 0.25j / (4 * np.pi * distance)
+    with pytest.raises(ValueError, match=r"passband error 0\.25 at 1723 Hz.*stopband.*< 0\.0001"):
+        synthesize(transfer, delay, distance, rate, band)
+
+
+@pytest.mark.parametrize(("center", "stop_hz"), [(230, 197), (3970, 4003)])
+def test_report_stopband_leakage_near_either_transition(
+    rate: int, center: int, stop_hz: int
+) -> None:
+    band = (200, 4000)
+    f = frequencies_hz(band)
+    delay = 0.005
+    distance = AIR.c0 * delay
+    # A narrow reflection notch just inside the transition leaves a long tail.
+    x = center**2 - f**2
+    reflection = x / (x + 4j * f)
+    transfer = reflection * np.exp(-2j * np.pi * f * delay) / (4 * np.pi * distance)
+
+    # A quarter-amplitude path passes. Undo that scale to inspect the rejected
+    # response independently, including the odd Hz between synthesis bins.
+    y = 4 * synthesize(transfer / 4, delay, distance, rate, band)
+    spectrum = np.fft.rfft(y, rate)
+    keep = (400 <= f) & (f <= 3800)
+    target = transfer[keep] * np.exp(-2j * np.pi * 0.015 * f[keep])
+    assert 4 * np.pi * distance * abs(spectrum[400:3801] - target).max() < 1e-4
+    phase = np.exp(-2j * np.pi * stop_hz * np.arange(y.size) / rate)
+    peak = 4 * np.pi * distance * abs(phase @ y)
+    assert peak > 1e-4
+    with pytest.raises(ValueError) as exc:
+        synthesize(transfer, delay, distance, rate, band)
+    assert f"stopband magnitude {peak:.6g} at {stop_hz} Hz" in str(exc.value)
+
+
 @pytest.mark.parametrize(
     "band, usable",
     [

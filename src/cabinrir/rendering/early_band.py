@@ -21,6 +21,25 @@ if TYPE_CHECKING:
     from ..geometry.shell import CabinShell
 
 
+@dataclass(eq=False)
+class _PathError(ValueError):
+    """A failed finite impulse in the current excitation order."""
+
+    source: int
+    mic: int
+    tags: tuple[str, ...]
+    distance_m: float
+    detail: str
+
+    def __str__(self) -> str:
+        route = " -> ".join(self.tags) or "direct"
+        pair = f"S{self.source + 1}/M{self.mic + 1}"
+        return f"{pair} | {route} | {self.distance_m:.6g} m | {self.detail}"
+
+    def reversed(self) -> _PathError:
+        return _PathError(self.mic, self.source, self.tags[::-1], self.distance_m, self.detail)
+
+
 @dataclass(frozen=True, eq=False)
 class EarlyBandResponse:
     """Pressure weights [source, receiver, order, sample] and visible path counts."""
@@ -159,9 +178,14 @@ def directional_impulses(
             )
             for path in response.paths:
                 order = len(path.reflections)
-                weights[i, j, order] += signal.synthesize(
-                    path.transfer, path.delay_s, path.distance_m, sample_rate_hz, design_band_hz
-                )
+                try:
+                    impulse = signal.synthesize(
+                        path.transfer, path.delay_s, path.distance_m, sample_rate_hz, design_band_hz
+                    )
+                except ValueError as exc:
+                    route = tuple(hit.tag for hit in path.reflections)
+                    raise _PathError(i, j, route, path.distance_m, str(exc)) from exc
+                weights[i, j, order] += impulse
                 counts[i, j, order] += 1
                 # Count visible paths, even at a directional null. A path may
                 # meet the same material several times, e.g. on opposite windows.

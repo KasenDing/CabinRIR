@@ -60,8 +60,16 @@ def synthesize(
     lo, hi = passband_hz(design_band_hz)
     keep = (lo <= f) & (f <= hi)
     target = transfer[keep] * np.exp(-2j * np.pi * LATENCY_S * f[keep])
-    error = np.max(abs(measured[lo : hi + 1] - target))
-    stop = max(np.max(abs(measured[: low + 1])), np.max(abs(measured[high:])))
-    if not 4 * np.pi * distance_m * max(error, stop) < 1e-4:
-        raise ValueError("finite path response failed the passband or stopband check")
+    error = abs(measured[lo : hi + 1] - target)
+    lower, upper = abs(measured[: low + 1]), abs(measured[high:])
+    scale = 4 * np.pi * distance_m
+    limit = 1e-4
+    if not scale * max(error.max(), lower.max(), upper.max()) < limit:
+        peak = error.argmax()
+        stop = lower.argmax() if lower.max() >= upper.max() else high + upper.argmax()
+        raise ValueError(
+            f"finite path response failed | passband error {scale * error[peak]:.6g} "
+            f"at {lo + peak} Hz | stopband magnitude {scale * abs(measured[stop]):.6g} "
+            f"at {stop} Hz | both must be < {limit:g} relative to free-space gain"
+        )
     return result

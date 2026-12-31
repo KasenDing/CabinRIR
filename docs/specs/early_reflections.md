@@ -179,6 +179,42 @@ The [synthesis](../../src/cabinrir/rendering/_early_signal.py) uses a 30 ms Kais
 
 Reject paths that cannot accommodate the full filter or fail the spectral check. For length *r*, require absolute complex error below 10⁻⁴ / (4π*r*) in the passband relative to the delayed analytical transfer, and magnitude below that same bound from DC through the lower design edge and from the upper design edge to Nyquist. The 1 Hz check grid includes bins withheld from synthesis. This is a sampled check. Narrow resonances between bins can escape detection. The result omits the reverberant tail and low modes. Use it for early-path comparisons only.
 
+### Locate a failed finite path
+
+A valid material interval can still give a response too long for the 80 ms record. The first failure identifies the one-based physical source and microphone, surface tags in travel order (or `direct`) and total path length. Repeated tags indicate separate hits. The spectral check reports **both** peaks after multiplying by 4π*r*. Each must be below 0.0001. A small passband error can accompany a large stopband leak.
+
+For example, substitute the [woven screen over glass wool](pffdtd_boundary.md#when-the-search-misses-a-resonance) for the fabric seats in the occupied hatchback. This is a laboratory control with illustrative scattering. Use the linked tube example with the geometry and rendering extras. After `tube, r = read_sweep(...)` add the following lines outside the `with` block, using a fresh directory for each run.
+
+```python
+out = Path("outputs/woven")
+out.mkdir(parents=True)
+np.savetxt(out / "woven.csv", np.column_stack((F, r.real, r.imag)), delimiter=",")
+(out / "air.txt").write_text(f"{tube.rho0} {tube.c0}\n")
+```
+
+Fit once and run the [hybrid command](crossover.md#run-from-the-command-line) with the trusted CPU trial. The first command after fitting should fail before starting the wave engine or writing an HDF5 file.
+
+```bash
+out=outputs/woven
+read -r rho c < "$out/air.txt"
+python -m cabinrir fit-impedance configs/materials/illustrative_cabin.json seat_fabric \
+    "$out/woven.csv" --reflection --source-id woven12 --kind measurement \
+    --reference "Gaborit et al. 2019, doi:10.5281/zenodo.3967083 (CC BY 4.0), woven_on_glasswool/12" \
+    --conditions "Woven screen on glass wool in a tube. Assume face reference and dry air, 200–4000 Hz. Synthetic fabric seat substitution with illustrative scattering." \
+    --air "$rho" "$c" --max-reflection-error 0.15 --all-angles --output "$out/profile.json"
+python -m cabinrir simulate-hybrid configs/vehicles/hatchback.json \
+    --materials "$out/profile.json" --occupants --seed 19 --trial "$trial" \
+    --design-band 200 4000 --output "$out/wide.h5"
+```
+
+```text
+S1/M1 | seat_fabric | 2.22701 m | finite path response failed | passband error 0.00681208 at 580 Hz | stopband magnitude 0.00011903 at 200 Hz | both must be < 0.0001 relative to free-space gain
+```
+
+At 16 kHz both drive directions identified this path. A fitted branch has a resonance near 580 Hz. Inspect the [individual complex transfer](#compare-an-empty-seat-with-a-seated-driver) and the measurement support around the peak before interpreting a failure. A surface tag alone cannot identify the cause.
+
+Here the wave branch already covers 580 Hz. Repeating the last command with `--design-band 1000 4000` leaves the full crossover overlap and all 102 paths pass. The early passband now starts at 1200 Hz. The wave design remains 200–2000 Hz. Apply the same choice to the comparison runs. If the omitted early frequencies matter, the shorter band cannot answer that question.
+
 ### Choose a smaller design interval
 
 Use `--design-band 500 4000` with [`simulate-early`](rendering.md#render-a-configured-array) or pass `design_band_hz=(500, 4000)` to `early_impulses`, `directional_impulses` or `early_rir_tensor`. This gives a **700–3800 Hz** passband and filter cutoffs of 600 and 3900 Hz. The [seat cutouts](../context/MATERIAL_CHECKS.md#how-seat-cutouts-change-the-early-response) use this interval. The 80 ms duration and 15 ms latency stay fixed.
