@@ -1,6 +1,6 @@
 # Material evidence for cabin surfaces
 
-The [material example](../../configs/materials/illustrative_cabin.json) uses published inputs for individual layers. These checks cover [passenger-car roof and floor measurements](#passenger-car-floor-and-roof-measurements), [two commercial trims](#two-commercial-automotive-trims), [layer order](#layer-order-in-automotive-absorbers), [woven covers](#woven-fabric-on-recycled-foam), [seat facing mass](#automotive-synthetic-leather), a jute felt spectrum, [scarf airflow](#scarf-airflow-and-the-occupant-layer) and [worn clothing](#worn-clothing-and-the-occupant-layer).
+The [material example](../../configs/materials/illustrative_cabin.json) uses published inputs for individual layers. These checks cover [passenger-car roof and floor measurements](#passenger-car-floor-and-roof-measurements), [assembled roof, doors and dashboard](#assembled-roof-doors-and-dashboard), [two commercial trims](#two-commercial-automotive-trims), [layer order](#layer-order-in-automotive-absorbers), [woven covers](#woven-fabric-on-recycled-foam), [seat facing mass](#automotive-synthetic-leather), a jute felt spectrum, [scarf airflow](#scarf-airflow-and-the-occupant-layer) and [worn clothing](#worn-clothing-and-the-occupant-layer).
 
 The [complex impedance checks](TUBE_IMPEDANCE.md) use separate foam and fiber samples to test mounting and phase. One stack is algebraically linked to other columns. Its close agreement cannot establish independent validation.
 
@@ -179,6 +179,32 @@ Marc Aretz (2012), [*Combined Wave And Ray Based Room Acoustic Simulations Of Sm
 Read real and imaginary parts at the 1 kHz tick of the right-hand panels, red dashed for the car and green dash-dot for the tube. Treat the values as approximate to a few tenths. Applying (*z* − 1) / (*z* + 1) to the two normalized roof readings gives reflection phases near −16° and +19°. The upper absorption panels use third octaves. Clamping affected the roof samples, while diffraction and close reflections interfered in the car. The author ultimately used chamber measurements of the assembled roof for average absorption.
 
 These checks cannot isolate the effect of the 2 mm difference in nominal gap. A usable [complex sweep](../specs/material_impedance_spec.md#fit-a-complex-impedance-sweep) still needs a matched layer stack and termination, air properties, reference plane, reliable frequency range and repeatability. Neither source provides scattering measurements for these assemblies.
+
+## Assembled roof, doors and dashboard
+
+**The example misses the frequency dependence of the hard trim.** At 1 kHz it predicts about one third of the door absorption. At 2 kHz the two values nearly coincide. A constant resistance cannot reproduce both points.
+
+[M. Aretz and M. Vorländer, DAGA 2011, p. 805, Fig. 1](https://pub.dega-akustik.de/DAGA_2011/data/articles/000099.pdf) measured the complete headliner with roof, two doors and a dashboard in a reverberation chamber. The authors sealed the edges of the measurement boxes and compared against a flat wooden cover. Each result averages 36 measurements. The specimens fell below the minimum area in DIN EN ISO 354. Treat [Aretz (2012), §9.2.4, pp. 152–153](https://d-nb.info/1029471134/34#page=165) as context for the same work.
+
+Read the solid mean curves at 500, 1000 and 2000 Hz in order. The blue headliner gives approximately **0.43, 0.36, 0.27**, the green door panel **0.46, 0.34, 0.12** and the red dashboard **0.34, 0.27, 0.16**. Allow about 0.02 for reading the plot. The surrounding curves give the authors' standard errors.
+
+Run `python scripts/check_material_evidence.py` with the `materials` extra. The second table uses the [diffuse model](../specs/material_impedance_spec.md#diffuse-absorption-area) with default air. Sample 129 log-spaced frequencies from *f* × 2^(−1/6) to *f* × 2^(1/6), including the center. The range shows how much the prediction changes within an ideal third octave. It does not recover the chamber's band weighting.
+
+| Example | Center (Hz) | Diffuse α at center | Sampled minimum | Sampled maximum |
+| --- | ---: | ---: | ---: | ---: |
+| headliner | 500 | 0.105 | 0.093 | 0.119 |
+| headliner | 1000 | 0.210 | 0.189 | 0.233 |
+| headliner | 2000 | 0.376 | 0.344 | 0.411 |
+| door_panel | 500 | 0.116 | 0.116 | 0.116 |
+| door_panel | 1000 | 0.116 | 0.116 | 0.116 |
+| door_panel | 2000 | 0.116 | 0.116 | 0.116 |
+| dashboard_trim | 500 | 0.099 | 0.099 | 0.099 |
+| dashboard_trim | 1000 | 0.099 | 0.099 | 0.099 |
+| dashboard_trim | 2000 | 0.099 | 0.099 | 0.099 |
+
+The blue curve falls from 500 Hz to 2 kHz while the illustrative rigid-backed panel rises. Compare the complete backing and roof cavity before fitting this trend. These measurements leave reflection phase, scattering and the contribution of individual parts unresolved.
+
+A separate [whole-vehicle experiment by J. Becker and M. Heppelter, DAGA 2002, p. 194, §2 and Fig. 1](https://pub.dega-akustik.de/DAGA_1999-2008/data/articles/000639.pdf) found an increase in 500 Hz octave T₃₀ from about 93 to 109 ms when the rear bench cushion **and** headliner were removed together (solid and dashed curves, roughly 2 ms reading precision). That change includes both parts and cannot isolate a roof coefficient.
 
 ## What changes in a headliner assembly
 
