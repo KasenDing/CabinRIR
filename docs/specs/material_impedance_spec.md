@@ -386,7 +386,7 @@ Each surface has a `model`, a dimensionless high-frequency `scattering` fraction
 
 Python profiles and [wave boundary fits](pffdtd_boundary.md) accept only the concrete types in the table, including every backing and stack layer. A custom subclass can change impedance while retaining the same fields. Saving it under its parent's name would change the response on reload. Use a registered model or fit an eligible complex sweep before export.
 
-A [porous stack](#ordered-porous-layers-and-rear-air-gap) can stand alone or serve as the backing of one facing. The facing touches the first layer. Any air gap stays behind the last layer. The stack starts with a porous layer and may contain internal limp sheets. Nested stacks and multiple facings are invalid. The source for the stack must describe all layers, order and mounting. Sampling preserves the whole assembly. See the [two seat cutouts](../context/MATERIAL_CHECKS.md#automotive-seat-cutouts) for both configurations.
+A [porous stack](#ordered-porous-layers-and-rear-air-gap) can stand alone or serve as the backing of one facing. The facing touches the first layer. Use `air_gap` behind the last layer and [`air_layer`](#place-air-between-layers) between porous layers. The stack starts with a porous layer and may contain internal limp sheets. Nested stacks and multiple facings are invalid. The source for the stack must describe all layers, order and mounting. Sampling preserves the whole assembly. See the [two seat cutouts](../context/MATERIAL_CHECKS.md#automotive-seat-cutouts) for both configurations.
 
 A `limp_membrane`, `permeable_facing` or `resistive_facing` surface can also include `backing_source`. When present, `model_source` identifies the facing parameters and `backing_source` identifies the backing assembly. Put both IDs on the surface, outside the nested model. When omitted, `model_source` covers the entire boundary and the serialized profile keeps its original two source fields. Leave out unused fields. A backing ID on any other boundary, a null value or an unresolved ID is invalid. Sampling preserves all source records with the construction.
 
@@ -595,6 +595,40 @@ To reproduce a failure, replace `--frequencies` and its list with `--ray-rate 16
 The strict Miki interval explains both ends. For a single layer, admitting 125 Hz requires σ < 12,500 Pa·s/m² while admitting 16,000 Hz requires σ > 16,000 Pa·s/m². No choice of σ satisfies both. Use a model with appropriate supporting data for the required band. Do not clamp the input frequencies.
 
 The command checks the entire library, including both seat trims and scattering, so its scope matches the [sampler](#4-sampling-material-profiles). A particular mesh may expose fewer tags. The wave boundary fit checks its own interval and ignores scattering.
+
+#### Run the trim comparison
+
+Use [trim_comparison.json](../../configs/materials/trim_comparison.json) to replace both seat options, headliner and carpet with [models from three separate studies](../context/MATERIAL_CHECKS.md#can-we-add-the-effects-of-changing-three-surfaces). The other five boundaries and all scattering values retain their illustrative assumptions. This profile is for a controlled comparison. The installed assemblies still need verification.
+
+Check all nine tags with the `materials` extra. Then use the [array quickstart](../../README.md#simulate-the-configured-array) environment to write a pair of files in a fresh directory.
+
+```bash
+python -m cabinrir check-materials configs/materials/trim_comparison.json --frequencies 1500 2000 3000 4000
+out=$(mktemp -d)
+for name in illustrative_cabin trim_comparison; do
+    python -m cabinrir simulate-early configs/vehicles/hatchback.json \
+        --materials "configs/materials/$name.json" --output "$out/$name.h5" \
+        --occupants --seed 19 --design-band 1500 4000 --max-order 2 --show-surfaces
+done
+
+python - "$out" <<'PY'
+from pathlib import Path
+import sys
+import numpy as np
+from cabinrir.solvers.rir_tensor import load_hdf5
+
+def spectrum(name):
+    t = load_hdf5(Path(sys.argv[1]) / f"{name}.h5")
+    f = np.fft.rfftfreq(t.rirs.shape[-1], 1 / t.sample_rate_hz)
+    lo, hi = t.metadata["passband_hz"]
+    return np.fft.rfft(t.rirs.astype(float))[..., (lo <= f) & (f <= hi)]
+
+x, y = spectrum("illustrative_cabin"), spectrum("trim_comparison")
+print(f"Relative difference {np.linalg.norm(y - x) / np.linalg.norm(x):.2%}")
+PY
+```
+
+Both runs retain 4 direct, 29 first-order and 69 second-order paths. The floor first contributes at second order. Across the eight channels the relative complex difference in the 1700–3800 Hz passband is **53.80%**. Include the transitions when checking source coverage. For example, adding 1499 Hz to the first command fails both the PET and C4 source checks even though their Miki equations still evaluate there. The profile cannot cover the CPU ray grid or the low-frequency branch of the hybrid example.
 
 #### Check a scattering fraction against paired losses
 

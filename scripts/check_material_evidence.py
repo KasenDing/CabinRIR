@@ -272,7 +272,8 @@ def seat_cutouts(base: MaterialProfile) -> MaterialProfile:
     )
     cushion = JCAModel(0.95, 8510, 1.54, 105e-6, 105e-6, 0.040)
     foam = JCAModel(0.99, 17280, 2.79, 186e-6, 187e-6, 0.006)
-    fabric = PermeableFacing(0.0006 * 10, 0.0006 * 50000, PorousStack((foam, cushion)))
+    # Multiply the 0.6 mm scrim depth by 10 kg/m³ and 50,000 Pa·s/m².
+    fabric = PermeableFacing(0.006, 30, PorousStack((foam, cushion)))
     leather = LimpMembrane(0.0015 * 50, cushion)
     surfaces = dict(base.surfaces)
     for tag, model in (("seat_fabric", fabric), ("seat_leather", leather)):
@@ -438,7 +439,9 @@ def carpet_bounds(base: MaterialProfile, gap_m: float) -> MaterialBounds:
         source = MaterialSource(
             kind="literature",
             reference=(
-                "D. Lupescu, M. Robert and S. Elkoun (2025). Table 1 and Fig. 9a, "
+                "D. Lupescu, M. Robert and S. Elkoun (2025). Development of Acoustic "
+                "Insulating Carpets from Milkweed Fibers Using Air-Laid Spike Process. "
+                "Table 1 and Fig. 9a, "
                 f"carpet {label}. https://doi.org/10.3390/fib13010004"
             ),
             conditions=(

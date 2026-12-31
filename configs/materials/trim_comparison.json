@@ -1,0 +1,144 @@
+{
+  "sources": {
+    "assumed_trim": {
+      "kind": "illustrative",
+      "reference": "CabinRIR material specification, Sections 3.2 and 3.6, illustrative_cabin.json",
+      "conditions": "Synthetic resistances for glass, dashboard and doors. Illustrative clothing layer on a rigid body. The combined materials come from separate experiments and do not represent a measured car."
+    },
+    "car_simulation": {
+      "kind": "literature",
+      "reference": "Daniel Pinardi, Kseniia Riabova, Marco Binelli, Angelo Farina and Jong-Suh Park (2021). Geometrical Acoustics Simulations for Ambisonics Auralization of a Car Sound System at High Frequency. Section VI.A. https://doi.org/10.1109/I3DA48870.2021.9610977",
+      "conditions": "Uniform scattering of 0.10 assumed in a geometrical simulation, including seats, windows, roof, dashboard and doors. No measured or trim-specific values."
+    },
+    "scattering": {
+      "kind": "illustrative",
+      "reference": "CabinRIR material specification, Section 2 design ranges",
+      "conditions": "Assumed high-frequency scattering fractions for testing. No scattering measurements were used."
+    },
+    "cutouts": {
+      "kind": "literature",
+      "reference": "S. K. Jain et al. (2013). Evaluation of Acoustic Performance of Automotive Seats by Experimental and Simulation Techniques. Fig. 7 and Tables 2–3. https://doi.org/10.4271/2013-26-0105",
+      "conditions": "Cutouts in cabin-to-wall order. Rigid backing, moving scrim and impervious leather assumed. Restricted to our comparison within Figs. 8–9. No installed-seat or phase validation.",
+      "frequency_range_hz": [500, 4000]
+    },
+    "lupescu": {
+      "kind": "literature",
+      "reference": "D. Lupescu, M. Robert and S. Elkoun (2025). Development of Acoustic Insulating Carpets from Milkweed Fibers Using Air-Laid Spike Process. Table 1 and Fig. 9a, carpet C4. https://doi.org/10.3390/fib13010004",
+      "conditions": "Compressed milkweed/PLA carpet C4 with a 0.000 m rear gap. Resistivity read from the plot. One equivalent Miki layer and rigid wall assumed for comparison with the normal-incidence tube data in Fig. 7.",
+      "frequency_range_hz": [1500, 4000]
+    },
+    "pet": {
+      "kind": "literature",
+      "reference": "V. Schulz and H. Andrä (2004). Acoustic trim optimization. CFA/DAGA, Table 1. https://pub.dega-akustik.de/DAGA_1999-2008/data/articles/001467.pdf#page=2",
+      "conditions": "PET headliner prototype. Assume the decoration faces the cabin, both Miki layers are in contact and the backing is rigid with no gap. The frequency range is a choice for this comparison. The study gives no installed reflection phase.",
+      "frequency_range_hz": [1500, 4000]
+    }
+  },
+  "surfaces": {
+    "glass_windshield": {
+      "model": {"type": "resistive", "resistance": 41000},
+      "scattering": 0.1,
+      "model_source": "assumed_trim",
+      "scattering_source": "car_simulation"
+    },
+    "glass_side_rear": {
+      "model": {"type": "resistive", "resistance": 41000},
+      "scattering": 0.1,
+      "model_source": "assumed_trim",
+      "scattering_source": "car_simulation"
+    },
+    "seat_fabric": {
+      "model": {
+        "type": "permeable_facing",
+        "surface_mass": 0.006,
+        "specific_resistance": 30,
+        "backing": {
+          "type": "porous_stack",
+          "layers": [
+            {
+              "type": "jca",
+              "porosity": 0.99,
+              "flow_resistivity": 17280,
+              "tortuosity": 2.79,
+              "viscous_length": 0.000186,
+              "thermal_length": 0.000187,
+              "thickness": 0.006
+            },
+            {
+              "type": "jca",
+              "porosity": 0.95,
+              "flow_resistivity": 8510,
+              "tortuosity": 1.54,
+              "viscous_length": 0.000105,
+              "thermal_length": 0.000105,
+              "thickness": 0.04
+            }
+          ],
+          "air_gap": 0
+        }
+      },
+      "scattering": 0.1,
+      "model_source": "cutouts",
+      "scattering_source": "car_simulation"
+    },
+    "seat_leather": {
+      "model": {
+        "type": "limp_membrane",
+        "surface_mass": 0.075,
+        "backing": {
+          "type": "jca",
+          "porosity": 0.95,
+          "flow_resistivity": 8510,
+          "tortuosity": 1.54,
+          "viscous_length": 0.000105,
+          "thermal_length": 0.000105,
+          "thickness": 0.04
+        }
+      },
+      "scattering": 0.1,
+      "model_source": "cutouts",
+      "scattering_source": "car_simulation"
+    },
+    "headliner": {
+      "model": {
+        "type": "porous_stack",
+        "layers": [
+          {"type": "miki", "flow_resistivity": 48000, "thickness": 0.003},
+          {"type": "miki", "flow_resistivity": 132000, "thickness": 0.0035}
+        ],
+        "air_gap": 0
+      },
+      "scattering": 0.1,
+      "model_source": "pet",
+      "scattering_source": "car_simulation"
+    },
+    "carpet": {
+      "model": {
+        "type": "porous_stack",
+        "layers": [{"type": "miki", "flow_resistivity": 99000, "thickness": 0.00865}],
+        "air_gap": 0
+      },
+      "scattering": 0.3,
+      "model_source": "lupescu",
+      "scattering_source": "scattering"
+    },
+    "dashboard_trim": {
+      "model": {"type": "resistive", "resistance": 30000},
+      "scattering": 0.1,
+      "model_source": "assumed_trim",
+      "scattering_source": "car_simulation"
+    },
+    "door_panel": {
+      "model": {"type": "resistive", "resistance": 25000},
+      "scattering": 0.1,
+      "model_source": "assumed_trim",
+      "scattering_source": "car_simulation"
+    },
+    "occupant": {
+      "model": {"type": "miki", "flow_resistivity": 12000, "thickness": 0.025},
+      "scattering": 0.75,
+      "model_source": "assumed_trim",
+      "scattering_source": "scattering"
+    }
+  }
+}
