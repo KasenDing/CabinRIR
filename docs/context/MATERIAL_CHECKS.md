@@ -85,14 +85,24 @@ for trim in ("fabric", "leather"):
         surface = joint.surfaces[tag]
         key = surface.model_source
         assert key not in base.sources
-        cases.append(replace(base, sources={**base.sources, key: joint.sources[key]},
-                             surfaces={**base.surfaces, tag: surface}))
+        cases.append(
+            replace(
+                base,
+                sources={**base.sources, key: joint.sources[key]},
+                surfaces={**base.surfaces, tag: surface},
+            )
+        )
     spectra = []
     for profile in [*cases, joint]:
         r = directional_impulses(
-            shell, spec=spec, profile=profile, sample_rate_hz=rate,
-            sources=devices.speaker_layout, receivers=devices.mic_array_layout,
-            max_order=3, design_band_hz=(1500, 4000),
+            shell,
+            spec=spec,
+            profile=profile,
+            sample_rate_hz=rate,
+            sources=devices.speaker_layout,
+            receivers=devices.mic_array_layout,
+            max_order=3,
+            design_band_hz=(1500, 4000),
         )
         assert r.path_counts.sum(axis=(0, 1)).tolist() == [4, 29, 69, 126]
         f = np.fft.rfftfreq(r.by_order.shape[-1], 1 / rate)
