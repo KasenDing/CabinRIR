@@ -11,7 +11,7 @@ import numpy as np
 from download_mcvampire import ARCHIVE, CREDIT, verify_archive
 from numpy.typing import NDArray
 
-from cabinrir.calibration.mcvampire import SAMPLE_RATE_HZ, iter_responses
+from cabinrir.calibration.mcvampire import MOUTH_ANGLES_DEG, SAMPLE_RATE_HZ, iter_responses
 
 if TYPE_CHECKING:
     from compare_measured_early import Experiment
@@ -126,22 +126,57 @@ def compare(data: Experiment) -> str:
     return "\n".join([*rows, "", *paired])
 
 
+def free_controls(free: Complex) -> tuple[Complex, Complex]:
+    """Update the free-space phase or magnitude alone, keeping the other at 0°."""
+    forward = free[:, [MOUTH_ANGLES_DEG.index(0)]]
+    return abs(forward) * (free / abs(free)), abs(free) * (forward / abs(forward))
+
+
+def compare_positions(archive: ZipFile) -> str:
+    """Use the hybrid comparison's placement and air for every mouth position."""
+    from _steering_yaw import position_report
+    from compare_measured_early import experiment, seated_mpv
+
+    from cabinrir.materials import Air
+    from cabinrir.solvers.pffdtd_adapter import C0
+
+    data = experiment(
+        iter_responses(archive), drops_m=(0.06,), mpv=seated_mpv(Air(c0=C0)), all_angles=True
+    )
+
+    def by_angle(x: Complex) -> Complex:
+        return x.reshape(-1, len(MOUTH_ANGLES_DEG), *x.shape[1:])
+
+    models = {name: by_angle(model) for name, model in steering_models(data, 0).items()}
+    models["Free phase only"], models["Free level only"] = free_controls(models["Free"])
+    return position_report(models, by_angle(spectrum(data.raw, SAMPLE_RATE_HZ)))
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", nargs="?", type=Path, default=Path("data/mcvampire") / ARCHIVE)
+    parser.add_argument(
+        "--target-position", action="store_true", help="update steering at known target angles"
+    )
     args = parser.parse_args(argv)
     try:
         verify_archive(args.archive)
         from compare_measured_early import experiment
 
         with ZipFile(args.archive) as archive:
-            data = experiment(iter_responses(archive))
-        report = compare(data)
+            if args.target_position:
+                report = compare_positions(archive)
+            else:
+                report = compare(experiment(iter_responses(archive)))
     except (OSError, BadZipFile, ValueError) as exc:
         parser.error(str(exc))
     print(f"Derived from In-Car McVAMPIRE V1.0 by {CREDIT}")
     print("https://creativecommons.org/licenses/by/4.0/")
-    print("Translated points and evaluated simulated weights on measured 0° responses.\n")
+    if args.target_position:
+        print("Translated points and updated omnidirectional steering at known mouth positions.")
+        print("Mic 1 at 1.21 m, 343.2 m/s, 500–4000 Hz.\n")
+    else:
+        print("Translated points and evaluated simulated weights on measured 0° responses.\n")
     print(report)
 
 
