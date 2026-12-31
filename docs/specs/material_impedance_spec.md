@@ -395,7 +395,7 @@ The first file alone determines the branches and band. The command checks every 
 - **Repeat model** compares the frozen prediction with the repeat. If any repeat exceeds `--max-reflection-error`, the command stops without writing a profile.
 - **Between sweeps** compares the primary measurement with that repeat. Inspect this spread separately. Two measurements can both fit the model within budget while differing from each other by up to twice that budget.
 
-The source stores every file digest and each pair of peaks in command order. A different frequency grid or a numerically identical copy of **any** earlier sweep is rejected. Different numbers alone cannot establish independent acquisition. The [tube control](../context/TUBE_IMPEDANCE.md#reject-a-changed-mounting-before-export) deliberately violates the mounting condition to test rejection.
+The source stores every file digest and each pair of peaks in command order. A different frequency grid or a numerically identical copy of **any** earlier sweep is rejected. Different numbers alone cannot establish independent acquisition. Compare [three runs at a fixed mounting](../context/TUBE_IMPEDANCE.md#can-one-acquisition-predict-two-repeats) with the [changed-backing control](../context/TUBE_IMPEDANCE.md#reject-a-changed-mounting-before-export).
 
 #### Declared source frequencies
 

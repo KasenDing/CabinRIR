@@ -1,4 +1,6 @@
-# Complex impedance of porous layers in a tube
+# Complex impedance in a tube
+
+For an example with multiple acquisitions on one mounting, see the [repeat check](#can-one-acquisition-predict-two-repeats). The first experiment below varies the backing and layer order.
 
 The six published sweeps allow a [passive surface fit](../specs/material_impedance_spec.md#fit-a-complex-impedance-sweep) and a check of how a change in backing affects reflection. **Count stack 14 as a consistency check only.** Its impedance is algebraically linked to three other columns to numerical precision. Reversing the stack exposes larger discrepancies and a passivity problem.
 
@@ -203,3 +205,65 @@ Substitute each stack target into the last two equations with *d* = 0.020 m and 
 - **41** gives a mean of 1.236290 kg/m³ and maximum deviation 0.4074 kg/m³. The same identity fails, leaving the discrepancy and its cause open.
 
 These results support a test of the fitting code and mounting assumptions. They supply no installed cabin boundary, scattering fraction or between-vehicle variation.
+
+## Can one acquisition predict two repeats?
+
+**Withholding frequencies alone missed three failures.** For 21 assemblies the r1 fit passed on both the training and withheld frequencies. At the same error limit, all 21 passed on r2 but only 18 passed on r3. Including every acquisition in the [repeat check](../specs/material_impedance_spec.md#check-a-second-measurement-before-export) changes the export decision even with the mounting fixed.
+
+### Reproduce the repeat check
+
+Bifa Chen and Haoyu Ren (2026), [*Normal-incidence acoustic data for perforated plates with stepwise apertures backed by TPMS cores*, Zenodo v2.0](https://doi.org/10.5281/zenodo.23494742), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The [checker](../../scripts/check_tube_repeats.py) verifies the archive digest, reads the individual spectra locally and computes the exclusions, fits and peak differences below. No external code runs. The [offline tests](../../tests/test_tube_repeats.py) use synthetic signals.
+
+```sh
+python -m pip install -e ".[dev,calibration]"
+python -m pytest tests/test_tube_repeats.py
+data=$(mktemp -d)
+archive="$data/TPMS_PPSA_dataset_v2.0.zip"
+curl -fL https://zenodo.org/api/records/23494742/files/TPMS_PPSA_dataset_v2.0.zip/content -o "$archive"
+OPENBLAS_NUM_THREADS=1 python scripts/check_tube_repeats.py "$archive"
+```
+
+- Use the 100 mm B&K 4206 tube, front face, exp(+*jωt*) and recommended 340–1600 Hz range (README §§3, 5). The software defaults in `acquisition_settings.csv` give 1.202 kg/m³ and 343.24 m/s, hence 412.57448 Pa·s/m (listed as 412.6). Actual air conditions were unmeasured.
+- Keep all eight face sheets with Primitive, Gyroid or Diamond cores. Omit the empty-cavity series because of the authors' resonance-order warnings. Each configuration has three acquisitions **without remounting**. Use the release labels r1–r3 as identifiers, without assuming time order.
+- Check each complex pressure ratio against its normalized impedance to 10⁻¹². These columns are algebraically related. Screen individual spectra before averaging. Of 72 acquisitions, seven have a point with |*R*| ≥ 1 in band. Exclude the entire affected triplet in each case (A5-P, A5-G and A5-D). The specimen flags name A5-D but do not flag A5-P or A5-G. No clipping or frequency removal inside the band.
+- Reuse the [eight-branch limit and 0.15 example budget](#fit-each-complete-surface). Train on 316 even indices of r1 and check 315 withheld odd indices. Freeze the model and check all 631 frequencies in each repeat. Each entry below is the peak absolute complex pressure reflection difference. The table shows one passing example and all failures.
+
+| Assembly | r1 training | r1 withheld | r2 | r3 | r3 peak Hz |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A1-G | 0.046061 | 0.044096 | 0.042195 | 0.041816 | 592 |
+| A1-D | 0.063211 | 0.062690 | 0.133534 | 0.156845 | 696 |
+| A8-G | 0.055107 | 0.057834 | 0.059690 | 0.274929 | 832 |
+| A8-D | 0.049505 | 0.052309 | 0.146393 | 0.222672 | 886 |
+
+### Check the export decision
+
+After verifying the archive above, extract only frequency and the two signed pressure components. The temporary `headliner` slot exercises the CSV interface. Keep this test profile outside vehicle simulations.
+
+```sh
+sample=A1-G
+for run in 1 2 3; do
+    unzip -p "$archive" "data/replicates/${sample}_r$run.csv" |
+        awk -F, 'NR > 1 && $1 >= 340 {print $1 "," $3 "," $4}' > "$data/$sample-r$run.csv"
+done
+python -m cabinrir fit-impedance configs/materials/illustrative_cabin.json headliner \
+    "$data/$sample-r1.csv" --reflection --air 1.202 343.24 \
+    --repeat "$data/$sample-r2.csv" --repeat "$data/$sample-r3.csv" \
+    --source-id tube --kind measurement --max-branches 8 --max-reflection-error 0.15 \
+    --reference "Chen and Ren v2, doi:10.5281/zenodo.23494742, $sample r1, r2, r3" \
+    --conditions "B&K 4206, front face, fixed mounting, software-default air. Tube test only." \
+    --output "$data/$sample.json"
+```
+
+A1-G writes a profile. Repeat the block with `sample=A8-G` instead. The command rejects r3 at 832 Hz and writes nothing. A direct comparison of r1 and r3 peaks at 0.254431 at 824 Hz, so the observations themselves differ substantially. Swapping the two repeat arguments leaves each decision unchanged.
+
+### How sensitive is the decision?
+
+For each limit, refit each acquisition in turn and require both other acquisitions to pass. Counts are out of 21 assemblies. The final column requires success for every choice of primary run.
+
+| Peak limit | r1 primary | r2 primary | r3 primary | All three choices |
+| ---: | ---: | ---: | ---: | ---: |
+| 0.10 | 15 | 16 | 14 | 13 |
+| 0.15 | 18 | 20 | 18 | 18 |
+| 0.20 | 19 | 20 | 19 | 19 |
+
+Choose the limit and primary run before inspecting the repeats. These values test the procedure under one fixture and drive setting. They do not measure variation after remounting, identify a cause for the discrepancies or establish a tolerance for installed cabin trim.
