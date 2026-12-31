@@ -158,6 +158,40 @@ For several devices, [apply patterns to early paths](early_reflections.md#apply-
 
 Run `python -m pytest tests/test_sofa.py` for [synthetic file and propagation checks](../../tests/test_sofa.py). For the optional writer round trips install `sofar==1.3.1` on Python 3.12 with the `dev` and `rendering` extras. The tests generate and validate both conventions in temporary files. They establish format compatibility only. No measured speech pattern or microphone recording is included.
 
+### Hold out measured receiver bearings
+
+Can nearby samples predict the missing complex gain? The [offline comparison](../../scripts/check_receiver_bearings.py) uses the MIT KEMAR dummy head as a receiver with two different pinnae. It checks the file conversion first and scores only the independently measured ears. The experiment is separate from the exact-bearing renderer above.
+
+**Data and credit.** Bill Gardner and Keith Martin, MIT Media Lab, [Technical Report 280 (1994)](https://sound.media.mit.edu/resources/KEMAR/hrtfdoc.txt), Table 1 and “The data”, and *HRTF measurements of a KEMAR*, JASA 97, 3907–3908 (1995). The [MIT terms](https://sound.media.mit.edu/resources/KEMAR/README) require credit for research or commercial use. The normal-pinna SOFA conversion is by Piotr Majdak and Michael Mihocic at the Acoustics Research Institute. Its license field requests the 1995 citation.
+
+Optionally save these two files to a fresh directory outside the repository. Use the `rendering` extra. The script checks both SHA-256 hashes before decoding. The [synthetic tests](../../tests/test_receiver_bearings.py) run without either file.
+
+```sh
+d=$(mktemp -d)
+curl -fL https://sound.media.mit.edu/resources/KEMAR/full.zip -o "$d/full.zip"
+curl -fL https://sofacoustics.org/data/database/mit/mit_kemar_normal_pinna.sofa -o "$d/normal.sofa"
+python scripts/check_receiver_bearings.py "$d/full.zip" "$d/normal.sofa"
+```
+
+**Check the ears before scoring.** MIT used a source at 1.4 m and ER-11 microphones in a normal left pinna and a large right pinna. Azimuth starts in front and increases toward the listener's right in MIT filenames. SOFA increases toward the left. For all 710 positions, at SOFA azimuth φ, the two `SimpleFreeFieldHRIR` channels equal MIT **left** at −φ and MIT **left** at +φ respectively, modulo 360°. All 512 samples agree after PCM16 scaling by 1/32768. The second channel is a mirror for a symmetric normal-pinna head. Counting it as the original right ear would discard the measured asymmetry.
+
+MIT discarded the first 200 samples of every response. Keep the remaining 512 at 44.1 kHz with no individual time shift. At zero elevation take each ear's complex Fourier transform relative to its own 0° response. Zero-pad to 44,100 points and evaluate 400–6000 Hz at 1 Hz intervals. These bins sample the same short recording. Reject an on-axis magnitude at or below 0.001 of its in-band peak.
+
+Keep 0°, 10°, …, 350° as the only inputs. Predict 5°, 15°, …, 355° with the arithmetic mean of the two neighboring **complex** gains. Both neighbors are equally near, so also score each alone (−5° and +5° in MIT order). At 355° the upper neighbor wraps to 0°.
+
+| Ear | Estimate | Median rel. L₂ | Max rel. L₂ | Worst MIT angle | Abs dB P50/P95 | Abs ° P50/P95 | Phase omitted |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| L | Mean | 0.125866 | 0.184595 | 35° | 0.5214/3.3504 | 1.1509/8.3771 | 1/201636 |
+| L | −5° | 0.395873 | 0.556402 | 5° | 0.5061/2.9106 | 18.8785/52.5132 | 0/201636 |
+| L | +5° | 0.405687 | 0.501131 | 25° | 0.4956/3.0724 | 18.5476/52.5009 | 0/201636 |
+| R | Mean | 0.105091 | 0.172995 | 325° | 0.5020/3.2412 | 1.1264/8.1751 | 1/201636 |
+| R | −5° | 0.371923 | 0.489626 | 335° | 0.5143/3.2194 | 17.8413/51.9850 | 0/201636 |
+| R | +5° | 0.363042 | 0.532868 | 335° | 0.5122/3.2435 | 17.9803/51.9489 | 0/201636 |
+
+Relative L₂ divides the complex error norm by the measured gain norm across all bins of one direction. The median and maximum cover 36 withheld bearings per ear. The level and phase columns pool all direction-frequency pairs and give median and 95th percentile absolute differences. Floor both magnitudes at 0.001 for dB. Omit a phase comparison if either magnitude is at or below that threshold, and wrap phase differences to ±180°. The threshold is a numerical guard. All bins enter L₂.
+
+The mean reduced the 95th percentile phase error from about 52° to 8° on both ears. It raised the left ear's 95th percentile level error above both nearest choices. This single horizontal ring gives no general guarantee for other elevations, mouths or bare vehicle microphones. These measurements already include head and pinna effects. Applying them to a receiver behind a modeled head could count the obstruction twice.
+
 ## Render a configured array
 
 Run the [command-line example](../../README.md#simulate-the-configured-array) with `.[geometry,rendering]` installed. The command resolves the [speaker and microphone layouts](parametric_cabin_spec.md#resolve-channel-counts) in physical order, including explicit poses. It uses omnidirectional points in the forward direction. Arbitrary devices and SOFA patterns use the [Python API](#render-an-array-through-directional-hdf5).
