@@ -234,6 +234,14 @@ Use `fit.model` on the measured assembly only. Keep the specimen ID, mounting, s
 
 For a worked example with six public spectra, see [complex impedance of porous layers in a tube](../context/TUBE_IMPEDANCE.md). Test for shared or derived data before counting a stack as an independent check of the constituent layers.
 
+##### Check for missed resonances
+
+A fitted resonance can be much narrower than the gap between two training frequencies. At each branch center *ω*₀ = √(*K*/*M*) inside the band, the fitter asks whether any **training** frequency satisfies |*ωM* − *K*/*ω*| ≤ *R*. This is the half-power interval for that branch's admittance. Pure resistance, mass without stiffness and stiffness without mass have no interior resonance.
+
+If the interval is empty of training points, compare total complex reflection at the center with and without that branch. A change larger than `max_reflection_error` triggers a new fit with at most one fewer active branch. If even a single branch fails this check, collect more samples near the reported frequency. The first supported candidate still has to pass the two sampled error checks. A failed holdout rejects it without another search.
+
+The [sparse regression test](../../tests/test_impedance_fit.py) uses 19 evenly spaced samples of the illustrative occupant layer from 200 to 7000 Hz with a 0.01 budget. On a 1 Hz reference grid the earlier six-branch fit missed the known reflection by 0.361 near 1858 Hz despite passing both sampled checks. The five-branch retry gave a peak difference of 0.00939 on that grid. Only the synthetic test has this independent reference. The support check cannot guarantee accuracy between measurements.
+
 ### 3.6 Material profiles
 
 `load_material_profile(path)` reads a UTF-8 JSON object with two required keys. See the [complete example and bibliography](../../configs/materials/illustrative_cabin.json).
@@ -326,7 +334,7 @@ python -m cabinrir check-materials fitted.json --response seat_leather \
     --compare-impedance seat.csv --air 1.204 343
 ```
 
-The first command fits a whole boundary using the [alternating holdout](#fit-a-complex-impedance-sweep). The example budget of 0.002 applies to both the training and withheld peak complex reflection errors. Use `--max-branches` to set the limit (default 8). The second command checks **all** 241 rows against the saved model. Only the odd interior rows were withheld during fitting.
+The first command fits a whole boundary using the [alternating holdout](#fit-a-complex-impedance-sweep) and the [resonance check](#check-for-missed-resonances). The example budget of 0.002 applies to both the training and withheld peak complex reflection errors. Use `--max-branches` to set the limit (default 8). The second command checks **all** 241 rows against the saved model. Only the odd interior rows were withheld during fitting.
 
 Choose a new source ID and output path. Supply the measurement air with `--air`, the correct source kind, a traceable reference and the assembly conditions. The new source records the CSV digest, band, air, settings and both errors. Keep the original CSV separately. The selected model now includes its backing, so its separate `backing_source` is removed. Other surfaces and source records stay intact. Verify the retained scattering estimate independently before using the profile.
 

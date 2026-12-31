@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 import numpy as np
-from numpy.typing import ArrayLike
+from numpy.typing import ArrayLike, NDArray
 
 from ..materials import Air, PassiveImpedance
 from ..materials._fit import fit_branches
@@ -20,6 +20,33 @@ class ImpedanceFit:
     validation_error: float
 
 
+def _unresolved_resonance(
+    omega: NDArray[np.float64], normalized: NDArray[np.float64], budget: float
+) -> float | None:
+    """Return the first influential in-band peak missed by the training grid, in Hz."""
+    m, r, k = normalized.T
+    for i, (mass, resistance, stiffness) in enumerate(normalized):
+        if mass == 0 or stiffness == 0:
+            continue
+        center = np.sqrt(stiffness / mass)
+        if not omega[0] < center < omega[-1]:
+            continue
+        # Branch admittance squared is at least half its peak when |X| <= R.
+        inertial, elastic = mass * omega, stiffness / omega
+        rounding = 4 * np.finfo(float).eps * (inertial + elastic)
+        if np.any(np.abs(inertial - elastic) <= resistance + rounding):
+            continue
+
+        # At resonance this branch adds 1/R to the other normalized admittances.
+        # Difference of (1-Y)/(1+Y) with and without it, avoiding cancellation.
+        y = 1 / (r + 1j * (center * m - k / center))
+        y[i] = 0
+        other = 1 + y.sum()
+        if 2 / (abs(other) * abs(1 + resistance * other)) > budget:
+            return float(center / (2 * np.pi))
+    return None
+
+
 def fit_impedance(
     frequencies_hz: ArrayLike,
     impedance: ArrayLike,
@@ -32,6 +59,7 @@ def fit_impedance(
 
     Supply increasing frequencies and pressure divided by velocity into the material.
     Reserve odd interior indices for validation. Both endpoints enter the fit.
+    Reduce the branch limit for influential resonances missed by the training grid.
     The caller must establish the usable measurement band and mounting conditions.
     """
     if not isinstance(air, Air):
@@ -64,7 +92,20 @@ def fit_impedance(
         # Each complex observation supplies two real constraints for three unknowns per branch.
         limit = min(max_branches, 2 * len(samples) // 3)
         centers = 2 * np.pi * np.geomspace(f[0] / 4, 3 * f[-1], 40)
-        normalized = fit_branches(2j * np.pi * f[train], z0 / samples, centers, limit)
+        omega = 2 * np.pi * f[train]
+        while True:
+            normalized = fit_branches(1j * omega, z0 / samples, centers, limit)
+            missed = _unresolved_resonance(omega, normalized, budget)
+            if missed is None:
+                break
+            # NNLS can leave fewer active branches than the requested limit.
+            limit = len(normalized) - 1
+            if limit == 0:
+                raise ValueError(
+                    f"unresolved resonance at {missed:g} Hz: no training sample in the "
+                    f"half-power band and reflection change exceeds {budget:g}. "
+                    "Supply a denser sweep near this frequency."
+                )
         rows = tuple(tuple(row) for row in (normalized * z0).tolist())
     model = PassiveImpedance(branches=rows, frequency_range_hz=band)
     prediction = model.surface_impedance(f)
