@@ -1,14 +1,15 @@
 # Vehicle evidence and comparison limits
 
-These checks separate published vehicle descriptions from dimensions and air volumes produced by CabinRIR. The Rogue is a candidate for mesh comparison. GM drawings give crew cab seat spacing and van glass dimensions. In-Car McVAMPIRE provides measured minivan impulse responses.
+These checks separate published vehicle descriptions from dimensions and air volumes produced by CabinRIR. The Rogue is a candidate for mesh comparison. GM drawings give crew cab and three-row seat spacing and van glass dimensions. In-Car McVAMPIRE provides measured minivan impulse responses.
 
-Run the [comparison script](../../scripts/check_vehicle_evidence.py) from the repository root. The first comparison needs only the base package. With the geometry extra, check the MPV glass or rebuild every available cabin. All comparisons work offline.
+Run the [comparison script](../../scripts/check_vehicle_evidence.py) from the repository root. The first comparison needs only the base package. With the geometry extra, check the MPV glass or rebuild every available cabin. The optional row comparison uses a [local verified archive](IN_CAR_MCVAMPIRE.md). All comparisons run offline.
 
 ```bash
 python scripts/check_vehicle_evidence.py
 python -m pip install -e ".[geometry]"
 python scripts/check_vehicle_evidence.py --glazing
 python scripts/check_vehicle_evidence.py --volumes
+python scripts/check_vehicle_evidence.py --row-spacing data/mcvampire/In-Car_McVAMPIRE_V1.0.zip
 ```
 
 ## Published dimensions and channel counts
@@ -80,6 +81,37 @@ done
 ```
 
 Both occupied meshes enclose 3.1834 m³. In the [early array experiment](../../README.md#simulate-the-configured-array) at 16 kHz, both have 16 direct paths among 24 pairs. At first order the generic pickup has a path for every pair. With wider spacing, speakers 1 and 2 each have no path to microphones 3 and 4. Second order adds 2, 1, 1 and 2 paths to these four pairs in speaker-major order. A silent first-order channel therefore depends on the modeling choices. This simulation checks sensitivity to position. The drawings provide no acoustic measurement, trim validation or independent volume reference.
+
+### Three-row seat spacing and headrest clearance
+
+Can a seat slide change which microphones have a path while air volume stays fixed? [GM *Full Size C/K Utilities – 2021*, p. 16](https://www.gmupfitter.com/wp-content/uploads/2021/05/2021_R_FULL_LD_Util_043020.pdf#page=19) gives nominal longitudinal H-points from the front axle in drawing ANC32358.9, revised 2020-04-30. Read the metric dimensions. Both views give 1493.0 and 2418.0 mm for rows 1 and 2. Row 3 is at 3252.0 mm for CK10706 (upper) and 3302.0 mm for CK10906 (lower). The inch callouts are rounded separately.
+
+| Spacing (mm) | MPV | GM | Absolute difference | Relative difference |
+| --- | ---: | ---: | ---: | ---: |
+| Rows 1–2, both | 900 | 925 | 25 | −2.70% |
+| Rows 2–3, CK10706 | 850 | 834 | 16 | +1.92% |
+| Rows 2–3, CK10906 | 850 | 884 | 34 | −3.85% |
+| Rows 1–3, CK10706 | 1750 | 1759 | 9 | −0.51% |
+| Rows 1–3, CK10906 | 1750 | 1809 | 59 | −3.26% |
+
+Use the first row as a common datum. The [comparison](../../scripts/_row_spacing.py) adds 25 mm to every second-row seat and 9 or 59 mm to every third-row seat via `seat_fore_aft_offset`. Keeping `row2_x` fixed also keeps the console fixed. The shell, transducers and occupant mask stay the same. The nominal spacings give no tolerance for actual seat settings. These are different vehicles and the MPV anchors only approximate H-points.
+
+Run `--row-spacing ZIP` for forward path counts at 343.2 m/s with seed 19. The first array uses the five preset occupants. The second keeps all seats without occupants and fixes the eight forward mouth positions and fourteen microphones at the [lower wave placement](#check-all-mouth-positions-against-the-wave-grid) with M1 at (0.635, −0.420, 1.21) m. We translated relative positions from Kaspar Müller and Tobias Wolff (Cerence GmbH), [In-Car McVAMPIRE V1.0](https://doi.org/10.5281/zenodo.12806684), 2024, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). No measured audio enters these counts.
+
+| Array | Spacing | Air (m³) | Direct | First | Second |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Occupied | Preset | 5.193610 | 48 | 333 | 781 |
+| Occupied | CK10706 | 5.193610 | 48 | 320 | 799 |
+| Occupied | CK10906 | 5.193610 | 48 | 322 | 808 |
+| Mouths | Preset | 5.404096 | 90 | 493 | 927 |
+| Mouths | CK10706 | 5.404096 | 96 | 487 | 942 |
+| Mouths | CK10906 | 5.404096 | 96 | 497 | 963 |
+| Mouths | Row 2 +24 mm | 5.404096 | 94 | n/a | n/a |
+| Mouths | Row 2 +25 mm | 5.404096 | 96 | n/a | n/a |
+
+For the 12 × 8 occupied array, S1→M7 and S2→M8 have no path through order two at the preset spacing. Both GM trials connect these channels within two reflections. For the 8 × 14 mouth array, S3 and S5 gain direct paths to M9–M12 and S7 loses direct paths to M2 and M3. The second row alone reproduces these direct changes.
+
+S5→M10 and S5→M12 just clear the second-row headrests at +25 mm. Check the threshold directly from the [seat frame](../../src/cabinrir/geometry/_seat_frame.py). The original front edge is at `x = 1.81 − 0.02 + 0.34 × 1.42 × tan(24°)` m and the top is at `z = 0.56 × 1.42 + 0.22` m. Interpolate each segment at that height and subtract the front-edge X. Both crossings occur at a slide of 24.604 mm. At +25 mm the vertical clearance at the edge is only 0.142 mm. Real trim, pose and registration uncertainty could reverse this result. These ray counts test sensitivity within one synthetic shell. They cannot establish measured pressure, real seat settings or a reference air volume.
 
 ### GM U/X van glass projections
 
