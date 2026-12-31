@@ -705,9 +705,10 @@ def main() -> None:
         grid.add_argument(
             "--frequencies",
             nargs="+",
+            action="extend",
             type=float,
             metavar="HZ",
-            help="Check these frequencies in Hz",
+            help="Check these frequencies in Hz. Repeat to append more points in order.",
         )
         grid.add_argument(
             "--ray-rate",

@@ -41,6 +41,7 @@ def _draw(monkeypatch: pytest.MonkeyPatch, inputs: tuple[Path, ...], out: Path, 
     "args, grid",
     [
         (("--frequencies", "500", "1000"), [500, 1000]),
+        (("--frequencies", "500", "--frequencies", "1000"), [500, 1000]),
         (("--ray-rate", "16000"), octave_centers(16000)),
         (("--design-band", "500", "4000"), range(500, 4001)),
     ],
@@ -49,6 +50,7 @@ def test_exact_replay_matches_api(
     candidates: tuple[Path, Path],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
     args: tuple[str, ...],
     grid: list[int] | range,
 ) -> None:
@@ -59,6 +61,7 @@ def test_exact_replay_matches_api(
     first, repeat = tmp_path / "sample.json", tmp_path / "repeat.json"
     for path in (first, repeat):
         _draw(monkeypatch, candidates, path, "--seed", "19", *args)
+        assert f"| {len(grid)} frequencies |" in capsys.readouterr().out
     assert first.read_bytes() == repeat.read_bytes()
     assert load_material_profile(first) == expected
     assert expected.surfaces["seat_leather"].backing_source == "p0.foam"
@@ -125,6 +128,7 @@ def test_unselected_backing_must_cover_transition(
         ("--seed", "19"),
         ("--seed", "-1", "--frequencies", "500"),
         ("--seed", "19", "--frequencies", "nan"),
+        ("--seed", "19", "--frequencies", "100", "--frequencies", "500"),
         ("--seed", "19", "--ray-rate", "16000", "--frequencies", "500"),
         ("--seed", "19", "--ray-rate", "48000"),  # Miki cannot cover 16 kHz.
         ("--seed", "19", "--design-band", "500", "900"),

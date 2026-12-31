@@ -583,7 +583,9 @@ python -m cabinrir check-materials configs/materials/illustrative_cabin.json
 python -m cabinrir check-materials configs/materials/illustrative_cabin.json --frequencies 250 500 1000 2000 4000 8000
 ```
 
-All nine surfaces pass at these six frequencies in default air. All six sources show `unknown` because none declares a continuous frequency range. Read each source’s `conditions` before using the construction. A successful calculation alone cannot establish that an installed panel matches a specimen.
+For `check-materials` (including `--response`) and `sample-materials`, repeating `--frequencies` appends points in order. For example, `--frequencies 1000 --frequencies 2000` checks the same points as `--frequencies 1000 2000`. Both forms reject the [comparison profile](#run-the-trim-comparison) at 1000 Hz. **Recheck older runs** that repeated this option. Before [#398](https://github.com/KasenDing/CabinRIR/issues/398) only the final group was checked, even when writing a draw.
+
+All nine illustrative surfaces pass at the six frequencies above in default air. All six sources show `unknown` because none declares a continuous frequency range. Read each source’s `conditions` before using the construction. A successful calculation alone cannot establish that an installed panel matches a specimen.
 
 To reproduce a failure, replace `--frequencies` and its list with `--ray-rate 16000` or `--ray-rate 48000`. The command uses the [native octave centers](cpu_ray_tracing.md#using-a-material-profile) and exits with status 2 on incompatibility. It reports each model failure separately from any declared source limits. A source may exclude a frequency where the equations still give a finite answer.
 
@@ -923,7 +925,7 @@ With the `materials` extra, run `python -m cabinrir sample-materials` with one o
 
 | Grid option | Frequencies checked on every candidate |
 | --- | --- |
-| `--frequencies 500 1000 4000` | Only the requested points |
+| `--frequencies 500 1000 4000` | All requested points across [every supplied list](#check-a-profile-before-simulation) |
 | `--ray-rate 16000` or `48000` | All [native octave centers](cpu_ray_tracing.md#using-a-material-profile) for that rate |
 | `--design-band 1500 4000` | Every integer Hz including both transitions, on the [same grid](../../src/cabinrir/solvers/early_frequencies.py) as the early renderer |
 
