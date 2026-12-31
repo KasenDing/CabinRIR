@@ -137,6 +137,7 @@ The [CPU example](specs/cpu_ray_tracing.md) connects cabin geometry, multichanne
 - [x] Check [one shared lag on direct and reflected pressure](specs/crossover.md#cross-a-direct-path-and-one-reflection) against a known clock. The fitted lag improved both receivers together in only one of twelve floor cases ([#112](https://github.com/KasenDing/CabinRIR/issues/112)).
 - [x] [Separate grid and reflection-order effects](specs/crossover.md#resolve-the-s4m1-dip-by-reflection-order) on the occupied hatchback S4/M1 path. Check complex pressure, reciprocity and energy decay at 10 and 12 PPW ([#164](https://github.com/KasenDing/CabinRIR/issues/164)).
 - [x] Export an [experimental wave and early tensor](specs/crossover.md#render-an-experimental-hybrid-array) at 16 and 48 kHz. Preserve the full clock, check reciprocal order and report missing paths and cancellation per channel ([#157](https://github.com/KasenDing/CabinRIR/issues/157)).
+- [x] [Render a hybrid array from the command line](specs/crossover.md#run-from-the-command-line) and report direction, missing specular paths and crossover cancellation in physical channel order ([#174](https://github.com/KasenDing/CabinRIR/issues/174)).
 - [ ] Apply the crossover to calibrated wave and phase-preserving ray responses. Check path-dependent offsets and preserve the emission time in HDF5.
 - [ ] Verification gate: reciprocity error < −40 dB, smooth crossover energy/phase continuity, and modal comparison against a cleaned CCSA vehicle anchor
 
