@@ -1,5 +1,7 @@
 """Fit on alternating samples and reserve phase-sensitive checks for the other rows."""
 
+from unittest.mock import Mock
+
 import pytest
 
 pytest.importorskip("numpy")
@@ -67,6 +69,63 @@ def test_layer_held_out_residuals_match_independent_calculation() -> None:
     difference = np.abs(2 * AIR.z0 * (prediction - z) / ((z + AIR.z0) * (prediction + AIR.z0)))
     assert fit.validation_error == pytest.approx(max(difference[1:-1:2]), abs=1e-14)
     assert fit.fit_error == pytest.approx(max(max(difference[::2]), difference[-1]), abs=1e-14)
+
+
+def test_grazing_error_on_a_withheld_resistor() -> None:
+    # Normalized admittances 0.01 and 0.04 give their largest difference
+    # at the geometric mean u = 0.02, where R is +1/3 versus -1/3.
+    f = [200, 700, 2000]
+    z = AIR.z0 * np.array([100, 25, 100], dtype=complex)
+    normal = fit_impedance(f, z, air=AIR, max_reflection_error=0.1)
+    assert not normal.all_angles and normal.validation_error < 0.06
+    with pytest.raises(ValueError, match=r"validation reflection error .*700 Hz.*cos.*0\.02"):
+        fit_impedance(f, z, air=AIR, max_reflection_error=0.1, all_angles=True)
+    checked = fit_impedance(f, z, air=AIR, max_reflection_error=0.7, all_angles=True)
+    assert checked.all_angles and checked.model == normal.model
+    assert checked.fit_error == 0 and checked.validation_error == pytest.approx(2 / 3)
+
+
+def test_angular_retry_uses_training_rows_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cabinrir.calibration import impedance
+
+    # A heavily loaded backing magnifies the normal fit's error near grazing.
+    air = Air()
+    z = LimpMembrane(0.765, MikiModel(16000, 0.08)).surface_impedance(F, air=air)
+    normal = fit_impedance(F, z, air=air, max_reflection_error=0.004)
+    assert normal.validation_error < 0.001
+    settings = dict(air=air, all_angles=True)
+    loose = fit_impedance(F, z, **settings, max_reflection_error=0.01)
+    assert loose.model == normal.model and loose.fit_error > 0.004
+
+    solve = Mock(wraps=impedance.fit_branches)
+    monkeypatch.setattr(impedance, "fit_branches", solve)
+    checked = fit_impedance(F, z, **settings, max_reflection_error=0.004)
+    assert checked.model != normal.model
+    assert max(checked.fit_error, checked.validation_error) <= 0.004
+    assert solve.call_count == 2
+    assert [call.kwargs["angular"] for call in solve.call_args_list] == [False, True]
+    for call in solve.call_args_list:
+        np.testing.assert_array_equal(call.args[0].imag, 2 * np.pi * F[::2])
+        np.testing.assert_array_equal(call.args[1], air.z0 / z[::2])
+    # Corrupt a withheld frequency of a passing training fit. No second attempt.
+    solve.reset_mock()
+    z[17] = z[17].conjugate()
+    with pytest.raises(ValueError, match="validation reflection error"):
+        fit_impedance(F, z, **settings, max_reflection_error=0.01)
+    solve.assert_called_once()
+
+
+def test_unresolved_branch_can_matter_only_near_grazing() -> None:
+    grid = np.array([5.0, 20.0])
+    # At 10 rad/s removal changes normalized admittance from 0.04 to 0.01.
+    rows = np.array([[100.0, 100 / 3, 10000.0], [0.0, 100.0, 0.0]])
+    assert _unresolved_resonance(grid, rows, 0.1) is None
+    center = 10 / (2 * np.pi)
+    assert _unresolved_resonance(grid, rows, 0.1, all_angles=True) == pytest.approx(center)
+    assert _unresolved_resonance(grid, rows, 0.7, all_angles=True) is None
+    # Removing the only branch leaves a rigid wall, with limiting error 2.
+    assert _unresolved_resonance(grid, rows[:1], 1.9, all_angles=True) == pytest.approx(center)
+    assert _unresolved_resonance(grid, rows[:1], 2, all_angles=True) is None
 
 
 def test_resonance_support_and_total_reflection_change() -> None:
@@ -148,7 +207,10 @@ def test_retry_uses_only_training_grid(
     narrow = 0.01 * np.array([[1.0, 2 * np.pi * width, (2 * np.pi * center) ** 2]])
     calls = []
 
-    def solve(s: np.ndarray, y: np.ndarray, centers: np.ndarray, limit: int) -> np.ndarray:
+    def solve(
+        s: np.ndarray, y: np.ndarray, centers: np.ndarray, limit: int, *, angular: bool
+    ) -> np.ndarray:
+        assert not angular
         calls.append(limit)
         np.testing.assert_array_equal(s.imag, 2 * np.pi * f[::2])
         return {3: np.vstack((pair, narrow)), 2: pair, 1: narrow}[limit]
@@ -163,6 +225,16 @@ def test_retry_uses_only_training_grid(
     assert calls == [3, 2]  # No further search on a validation failure.
     with pytest.raises(ValueError, match=f"unresolved resonance at {reported} Hz"):
         fit_impedance(f, z, air=AIR, max_reflection_error=0.01, max_branches=1)
+
+
+def test_angular_check_preserves_supported_lower_order_fit() -> None:
+    f = np.linspace(200, 7000, 19)
+    z = MikiModel(16_000, 0.035).surface_impedance(f)
+    normal = fit_impedance(f, z, air=Air(), max_reflection_error=0.02)
+    # Switching objectives before resolving the normal fit's spurious peak
+    # discarded a passing five-branch model and missed the upper endpoint.
+    checked = fit_impedance(f, z, air=Air(), max_reflection_error=0.02, all_angles=True)
+    assert checked.model == normal.model
 
 
 def test_sparse_occupant_sweep_avoids_spurious_peak() -> None:
@@ -236,6 +308,7 @@ def test_bad_sweeps(f: object, z: object) -> None:
         {"max_branches": True},
         {"max_branches": 0},
         {"max_branches": 13},
+        {"all_angles": 1},
     ],
 )
 def test_invalid_settings(invalid: dict) -> None:

@@ -308,6 +308,32 @@ For each limit, refit each acquisition in turn and require both other acquisitio
 
 Choose the limit and primary run before inspecting the repeats. These values test the procedure under one fixture and drive setting. They do not measure variation after remounting, identify a cause for the discrepancies or establish a tolerance for installed cabin trim.
 
+### Does the normal fit hold at other angles?
+
+**At a peak limit of 0.15, 18 of 21 assemblies passed all three sweeps at normal incidence. Only one of those fits stayed within the limit at every angle under local reaction.** The tube supplied normal-incidence measurements only. The following comparison tests sensitivity to fitting error when using that impedance in a local plane-wave model.
+
+Reuse the [same archive, exclusions and frequency grid](#reproduce-the-repeat-check). Keep r1 as the primary run. From the repository root, run
+
+```sh
+OPENBLAS_NUM_THREADS=1 python scripts/check_tube_repeats.py "$archive" --all-angles
+```
+
+The first two columns freeze each original normal fit. At each frequency compare its reflection with that predicted from each measured impedance under the same [local reaction assumption](../specs/material_impedance_spec.md#check-a-fit-at-oblique-incidence). For angles from normal to 60°, constrain the maximizing cosine to [0.5, 1]. For all angles use 0 < *u* ≤ 1. Each column reports the largest absolute complex difference over all three sweeps.
+
+The last three columns use the optional angular fit with the same branch limit and budget. Only r1 training rows can change the fit. Eight assemblies passed both r1 subsets. Four of those passed both repeats as well, A2-P, A2-G, A2-D and A4-P.
+
+| Assembly | Frozen through 60° | Frozen all angles | Checked r1 | Checked r2 | Checked r3 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A2-P | 0.080570 | 0.133047 | 0.126509 | 0.125393 | 0.133047 |
+| A2-G | 0.088010 | 0.193165 | 0.108011 | 0.113387 | 0.110881 |
+| A4-D | 0.131996 | 0.187507 | 0.139022 | 0.134027 | 0.157786 |
+| A6-D | 0.161602 | 0.269181 | 0.146059 | 0.254442 | 0.150985 |
+
+- **Angle matters even below grazing.** Sixteen original fits passed through 60°. A6-D passed at normal incidence but missed at 60° on r2 at 878 Hz. A2-P passed the wider check unchanged.
+- **Training and repeats answer different questions.** On A2-G the angular retry brought all three peaks below 0.15. On A4-D the frozen result after the retry missed r3 at 580 Hz. To reproduce both decisions, repeat the [CSV export](#check-the-export-decision) with `--all-angles` and a fresh output path for each assembly.
+
+This test supplies no measured oblique response or vehicle installation data. A [discrete wave check](../specs/pffdtd_boundary.md#check-oblique-incidence) compares a different pair of responses, the fitted continuous model and its discrete approximation.
+
 ## Can a bare backing predict a covered surface?
 
 The stationary sheet gave a smaller complex reflection error than the moving sheet for every woven cut on both supports. For the nonwoven fabric, even a small change in the assumed reference plane could change the choice. Measure the completed assembly before selecting a sheet model for an installation.

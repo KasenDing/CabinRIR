@@ -31,6 +31,7 @@ def _fit(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     *,
+    tag: str = TAG,
     source: str = "myid",
     reference: str = "Synthetic sweep",
     conditions: str = "Rigid support",
@@ -42,11 +43,12 @@ def _fit(
     explicit_air: bool = True,
     front_air_m: float | None = None,
     budget: float = 0.002,
+    all_angles: bool = False,
 ) -> None:
     sweep = tmp_path / "seat.csv"
     scale = 1.17 * 346 if normalized else 1
     _sweep(sweep, F, primary / scale, "\r\n")
-    command = ["cabinrir", "fit-impedance", str(BASE), TAG, str(sweep)]
+    command = ["cabinrir", "fit-impedance", str(BASE), tag, str(sweep)]
     command += ["--source-id", source, "--kind", "illustrative", "--reference", reference]
     command += ["--conditions", conditions, "--max-branches", "3"]
     command += ["--max-reflection-error", str(budget), "--output", str(tmp_path / "new.json")]
@@ -56,6 +58,8 @@ def _fit(
         command.append("--normalized")
     if reflection:
         command.append("--reflection")
+    if all_angles:
+        command.append("--all-angles")
     if front_air_m is not None:
         command += ["--front-air-m", str(front_air_m)]
     if repeat is not None:
@@ -133,6 +137,63 @@ def test_repeat_checks_the_one_sweep_fit(
         match = re.search(rf"{label} peak \|ΔR\| (\S+) at {F[i]} Hz", report)
         assert match and match[0] in fitted.sources["myid"].conditions
         assert float(match[1]) == pytest.approx(delta[i], rel=1e-5)
+
+
+def test_all_angles_reports_distinct_model_and_between_sweep_peaks(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Only a withheld point differs from the fitted resistor in the first sweep.
+    primary = np.where(F == 700, 12400, 12000)
+    repeat = np.where(F == 700, 11700, np.where(F == 2200, 11600, 12000))
+    _fit(
+        monkeypatch,
+        tmp_path,
+        tag="door_panel",
+        primary=primary,
+        repeat=(F, repeat),
+        normalized=True,
+        all_angles=True,
+        budget=0.02,
+    )
+    source = load_material_profile(tmp_path / "new.json").sources["myid"]
+    for text in (capsys.readouterr().out, source.conditions):
+        assert "Normal-incidence input" in text and "assuming local reaction" in text
+        # Real loads give a peak at u = Z0 / sqrt(Z1 Z2). Only model error gates export.
+        for label, hz, a, b in (
+            ("Repeat model", 2200, 12000, 11600),
+            ("Between sweeps", 700, 12400, 11700),
+        ):
+            match = re.search(
+                rf"{label} peak \|ΔR\| (\S+) at {hz} Hz, cos\(theta\)=([\d.]+)\b", text
+            )
+            assert match
+            assert float(match[1]) == pytest.approx(
+                2 * (np.sqrt(a) - np.sqrt(b)) / (np.sqrt(a) + np.sqrt(b))
+            )
+            assert float(match[2]) == pytest.approx(1.17 * 346 / np.sqrt(a * b))
+
+
+def test_all_angles_rejects_one_repeat_that_passes_at_normal_incidence(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    primary = np.full(F.shape, 12000)
+    bad = np.where(F == 700, 16000, primary)
+    good = np.where(F == 200, 12100, primary)
+    options = dict(
+        tag="door_panel", primary=primary, repeat=(F, bad), extra_repeat=good, budget=0.02
+    )
+    normal = tmp_path / "normal"
+    normal.mkdir()
+    _fit(monkeypatch, normal, **options)
+    assert "cos(theta)" not in capsys.readouterr().out
+    with pytest.raises(SystemExit) as error:
+        _fit(monkeypatch, tmp_path, all_angles=True, **options)
+    result = capsys.readouterr()
+    assert error.value.code == 2 and not result.out and not (tmp_path / "new.json").exists()
+    assert "assuming local reaction" in result.err
+    assert "repeat.csv: repeat reflection error 0.143593" in result.err
+    assert result.err.count("at 700 Hz, cos(theta)=") == 2
+    assert "additional.csv: passed" in result.err
 
 
 @pytest.mark.parametrize("normalized, reflection", [(False, False), (True, False), (False, True)])
@@ -262,6 +323,10 @@ def test_repeat_rejects_phase_only_error(
     "options, message",
     [
         (dict(primary=np.where(F == 300, Z.conj(), Z)), "validation reflection error"),
+        (
+            dict(primary=np.where(F == 700, 16000, 12000), budget=0.02, all_angles=True),
+            "at 700 Hz, cos(theta)=",
+        ),
         (dict(repeat=(F, Z)), "identical"),  # Different line endings, same numbers.
         (dict(repeat=(F, Z + 0.1j), extra_repeat=Z + 0.1j), "identical"),
         (dict(repeat=(F, Z.conj()), extra_repeat=Z + 0.1j), "repeat.csv: repeat reflection"),
