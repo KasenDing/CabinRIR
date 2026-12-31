@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from ..materials import Air, MaterialProfile, ResistiveMaterial
+from ..materials import Air, MaterialProfile, PassiveImpedance, ResistiveMaterial
 from ..materials._fit import fit_branches
 from ..materials.library import Boundary, _model_dict, _model_kind
 from ..materials.models import _positive
@@ -104,6 +104,13 @@ class BoundaryFit:
         low, high = self.frequency_range_hz
         d, _, k = rows[rows[:, 0] > 0].T
         resonances = np.arctan(self.time_step_s * np.sqrt(k / d) / 2) / (np.pi * self.time_step_s)
+        if isinstance(self.model, PassiveImpedance):
+            # Only the DEF recurrence warps frequency. The target can have
+            # narrow physical resonances absent from every fitted branch.
+            mass, _, stiffness = np.asarray(self.model.branches).T
+            active = (mass > 0) & (stiffness > 0)
+            centers = np.sqrt(stiffness[active] / mass[active]) / (2 * np.pi)
+            resonances = np.r_[resonances, centers]
         f = np.r_[
             np.geomspace(low, high, 1921), resonances[(resonances > low) & (resonances < high)]
         ]
