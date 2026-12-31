@@ -146,7 +146,9 @@ def backing_rows(f: np.ndarray, measured: dict[str, np.ndarray]) -> list[str]:
             order = layers["4", gap], layers["1", gap]
             stacks.append(stack_row(f[:stop], order, gap, measured["41"][:stop]))
             for front in ("4", "1"):
-                magnitude, error = backing_errors((layers[front, gap],), test, target_41, air=AIR)
+                magnitude, error, _ = backing_errors(
+                    (layers[front, gap],), test, target_41, air=AIR
+                )
                 i = np.argmax(error)
                 peak_hz = f"{test[i]:.3f}" if error[i] else "—"
                 bounds.append(

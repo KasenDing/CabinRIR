@@ -49,6 +49,27 @@ def test_cabin_trim_octaves_use_normal_incidence_and_full_bands() -> None:
         SCRIPT["cabin_trim_bands"](replace(profile, sources=sources))
 
 
+def test_gap_bounds_match_a_direct_sweep_of_rigid_wall_depths() -> None:
+    profile = load_material_profile(SCRIPT["EXAMPLE"])
+    table = SCRIPT["installed_gap_comparison"](profile)
+    assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
+    # Propagate pressure and normalized velocity from a rigid wall through
+    # half a wavelength of gap depths and then the fixed front layer.
+    air = Air()
+    phase = np.linspace(0, np.pi, 16385)
+    p, u = np.cos(phase), 1j * np.sin(phase)
+    for tag, z in (("headliner", 3.4 - 4.4j), ("carpet", 1.7 - 3.3j)):
+        layer = profile.surfaces[tag].model
+        zc, k = layer._waves(np.array([1000.0]), air)
+        c, s = np.cos(k * layer.thickness), 1j * np.sin(k * layer.thickness)
+        front_p = c * p + s * (zc / air.z0) * u
+        front_u = c * u + s * (air.z0 / zc) * p
+        errors = abs((front_p - front_u) / (front_p + front_u) - (z - 1) / (z + 1))
+        row = next(line for line in table.splitlines() if line.startswith(f"| {tag} | Car |"))
+        assert float(row.split("|")[3]) == pytest.approx(errors[0], abs=5e-5)
+        assert float(row.split("|")[6]) == pytest.approx(errors.min(), abs=5e-5)
+
+
 def test_carpet_changes_sum_band_powers_before_subtracting_totals() -> None:
     change = SCRIPT["_carpet_level_change"]
     # Only band three rises. Power changes from 10 + 10 + 10 to 10 + 10 + 100.

@@ -21,10 +21,12 @@ def test_reactive_loads_trace_the_boundary_in_each_layer_order() -> None:
         assert center.shape == radius.shape == F.shape
         assert np.all(radius > 0)
         # A rigid wall behind lossless air gives a purely reactive load, including infinity.
-        for gap in (0.0, 0.011, 0.038, 0.092):
+        for gap in (0.0, 0.011, 0.038, AIR.c0 / (4 * 1000)):
             z = PorousStack(layers, air_gap=gap).surface_impedance(F, air=AIR)
             r = (z - AIR.z0) / (z + AIR.z0)
             np.testing.assert_allclose(abs(r - center), radius, atol=1e-13, rtol=0)
+            _, _, error = backing_errors(layers, F, r, air=AIR)
+            np.testing.assert_array_equal(error, np.zeros_like(F))
 
         # A sheet shifts the load reactance. Lossless air rotates its reflection.
         # Both preserve the set of free passive loads, even with a very heavy sheet.
@@ -34,6 +36,20 @@ def test_reactive_loads_trace_the_boundary_in_each_layer_order() -> None:
             np.testing.assert_allclose(shifted, (center, radius), atol=1e-13, rtol=0)
 
 
+def test_interior_target_needs_more_than_a_lossless_cavity() -> None:
+    # Move halfway from a rigid-backed prediction toward the center.
+    layers = (FACE, SHEET, PAD)
+    rigid = PorousStack(layers, air_gap=0.0).surface_impedance(F, air=AIR)
+    first = (rigid - AIR.z0) / (rigid + AIR.z0)
+    center, radius = reflection_disk(layers, F, air=AIR)
+    target = (first + center) / 2
+    magnitude, pressure, gap = backing_errors(layers, F, target, air=AIR)
+    np.testing.assert_array_equal(magnitude, np.zeros_like(F))
+    np.testing.assert_array_equal(pressure, np.zeros_like(F))
+    np.testing.assert_allclose(gap, abs(target - first), atol=1e-13, rtol=0)
+    np.testing.assert_allclose(gap, radius / 2, atol=1e-13, rtol=0)
+
+
 def test_phase_and_roundoff_at_the_outermost_point() -> None:
     layers = (FACE, SHEET, PAD)
     center, radius = reflection_disk(layers, F, air=AIR)
@@ -41,14 +57,18 @@ def test_phase_and_roundoff_at_the_outermost_point() -> None:
     outer = center + direction * radius
     # Reversing the outermost reflection preserves its magnitude. The nearest
     # compatible point lies across the diameter, two center lengths away.
-    magnitude, pressure = backing_errors(layers, F, -outer, air=AIR)
+    magnitude, pressure, gap = backing_errors(layers, F, -outer, air=AIR)
     np.testing.assert_array_equal(magnitude, np.zeros_like(F))
     np.testing.assert_allclose(pressure, 2 * abs(center), atol=1e-13, rtol=0)
+    np.testing.assert_array_equal(gap, pressure)
 
     target = outer + direction * np.array([-0.001, 5e-13, 2e-12])
-    for error in backing_errors(layers, F, target, air=AIR):
-        np.testing.assert_array_equal(error[:2], [0, 0])
+    magnitude, pressure, gap = backing_errors(layers, F, target, air=AIR)
+    for error in (magnitude, pressure, gap):
+        assert error[1] == 0
         assert error[2] == pytest.approx(2e-12, abs=1e-15)
+    assert magnitude[0] == pressure[0] == 0
+    assert gap[0] == pytest.approx(0.001)
 
 
 def test_strong_attenuation_leaves_only_the_first_interface() -> None:

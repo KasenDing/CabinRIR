@@ -683,7 +683,8 @@ def main() -> None:
         type=int,
         metavar="N",
         help="With either comparison, bound reflection errors for any passive load "
-        "behind the first N stack layers, counting internal air layers and sheets",
+        "behind the first N stack layers, counting internal air layers and sheets. "
+        "Complex sweeps also test a lossless air gap against a rigid wall.",
     )
     check_grid.add_argument(
         "--compare-impedance",
