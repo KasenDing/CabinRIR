@@ -103,6 +103,35 @@ def test_angular_pair_can_still_set_the_limit(
     assert _bound(report) == pytest.approx(1 / 3)
 
 
+def test_pressure_velocity_common_gain_and_relative_delay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    f = np.array([500, 1000, 2000, 4000])
+    paths = [tmp_path / "a.csv", tmp_path / "b.csv"]
+
+    def write(path: Path, p: np.ndarray, delay: float = 0.0) -> None:
+        u = p / 408 * np.exp(-2j * np.pi * f * delay)
+        np.savetxt(path, np.column_stack((f, p.real, p.imag, u.real, u.imag)), delimiter=",")
+
+    # Exactly the same load despite changing the drive in both channels.
+    write(paths[0], np.array([1.0, 1j, 1e-180, 1e180]))
+    drive = np.exp(1j * f / 1000)
+    write(paths[1], drive)
+    with pytest.raises(SystemExit):
+        _run(monkeypatch, paths, "--pressure-velocity")
+    assert "identical impedance" in capsys.readouterr().err
+
+    # A one-sample lag in velocity alone gives R = j tan(π f / 48000).
+    write(paths[1], drive, 1 / 48000)
+    with pytest.raises(SystemExit) as exc:
+        _run(monkeypatch, paths, "--pressure-velocity", "--max-reflection-error", "0.1")
+    result = capsys.readouterr()
+    assert exc.value.code == 2 and not result.out and "4000 Hz" in result.err
+    assert _bound(result.err) == pytest.approx(np.tan(np.pi / 12) / 2)
+    for path in paths:
+        assert hashlib.sha256(path.read_bytes()).hexdigest() in result.err
+
+
 def test_plane_errors_cover_both_signs_and_interior_maxima() -> None:
     # The first two arcs straddle the phase wrap. The third reaches
     # opposition inside the interval, where testing just the ends fails.

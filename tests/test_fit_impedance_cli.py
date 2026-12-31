@@ -22,11 +22,6 @@ OMEGA = 2 * np.pi * F
 Z = 320 + 1j * (0.04 * OMEGA - 2e6 / OMEGA)
 
 
-def _sweep(path: Path, f: np.ndarray, z: np.ndarray, newline: str = "\n") -> None:
-    with path.open("wb") as stream:
-        np.savetxt(stream, np.column_stack((f, z.real, z.imag)), delimiter=",", newline=newline)
-
-
 def _fit(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -40,14 +35,28 @@ def _fit(
     extra_repeat: np.ndarray | None = None,
     normalized: bool = False,
     reflection: bool = False,
+    pressure_velocity: bool = False,
     explicit_air: bool = True,
     front_air_m: float | None = None,
     budget: float = 0.002,
     all_angles: bool = False,
 ) -> None:
+    def write_sweep(path: Path, f: np.ndarray, z: np.ndarray, newline: str = "\n") -> None:
+        if pressure_velocity:
+            z0 = 1.17 * 346
+            incident = np.exp(-2j * np.pi * f * 0.0003)
+            reflected = incident * (z - z0) / (z + z0)
+            p = incident + reflected
+            v = (incident - reflected) / z0
+            columns = (f, p.real, p.imag, v.real, v.imag)
+        else:
+            value = z / (1.17 * 346) if normalized else z
+            columns = (f, value.real, value.imag)
+        with path.open("wb") as stream:
+            np.savetxt(stream, np.column_stack(columns), delimiter=",", newline=newline)
+
     sweep = tmp_path / "seat.csv"
-    scale = 1.17 * 346 if normalized else 1
-    _sweep(sweep, F, primary / scale, "\r\n")
+    write_sweep(sweep, F, primary, "\r\n")
     command = ["cabinrir", "fit-impedance", str(BASE), tag, str(sweep)]
     command += ["--source-id", source, "--kind", "illustrative", "--reference", reference]
     command += ["--conditions", conditions, "--max-branches", "3"]
@@ -58,17 +67,19 @@ def _fit(
         command.append("--normalized")
     if reflection:
         command.append("--reflection")
+    if pressure_velocity:
+        command.append("--pressure-velocity")
     if all_angles:
         command.append("--all-angles")
     if front_air_m is not None:
         command += ["--front-air-m", str(front_air_m)]
     if repeat is not None:
         path = tmp_path / "repeat.csv"
-        _sweep(path, repeat[0], repeat[1] / scale)
+        write_sweep(path, *repeat)
         command += ["--repeat", str(path)]
     if extra_repeat is not None:
         path = tmp_path / "additional.csv"
-        _sweep(path, F, extra_repeat / scale, "\r\n")
+        write_sweep(path, F, extra_repeat, "\r\n")
         command += ["--repeat", str(path)]
     monkeypatch.setattr(sys, "argv", command)
     main()
@@ -196,16 +207,18 @@ def test_all_angles_rejects_one_repeat_that_passes_at_normal_incidence(
     assert "additional.csv: passed" in result.err
 
 
-@pytest.mark.parametrize("normalized, reflection", [(False, False), (True, False), (False, True)])
+@pytest.mark.parametrize(
+    "sweep_format", ["impedance", "normalized", "reflection", "pressure-velocity"]
+)
 def test_recover_face_before_fitting_and_checking_repeat(
-    normalized: bool,
-    reflection: bool,
+    sweep_format: str,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     z0 = 1.17 * 346
     d = 0.005
+    reflection = sweep_format == "reflection"
 
     def upstream(z: np.ndarray) -> np.ndarray:
         r = (z - z0) / (z + z0) * np.exp(-2j * OMEGA * d / 346)
@@ -217,8 +230,9 @@ def test_recover_face_before_fitting_and_checking_repeat(
         tmp_path,
         primary=first,
         repeat=(F, second),
-        normalized=normalized,
+        normalized=sweep_format == "normalized",
         reflection=reflection,
+        pressure_velocity=sweep_format == "pressure-velocity",
         front_air_m=d,
     )
     profile = load_material_profile(tmp_path / "new.json")
@@ -227,6 +241,8 @@ def test_recover_face_before_fitting_and_checking_repeat(
     for text in (report, profile.sources["myid"].conditions):
         assert "0.005 m of lossless air" in text
         assert ("complex pressure reflection R" in text) == reflection
+        if sweep_format == "pressure-velocity":
+            assert "pressure" in text and "velocity" in text
         assert "Repeat model peak" in text
         for name in ("seat.csv", "repeat.csv"):
             assert hashlib.sha256((tmp_path / name).read_bytes()).hexdigest() in text
@@ -335,11 +351,20 @@ def test_repeat_rejects_phase_only_error(
         (dict(normalized=True, explicit_air=False), "--air"),
         (dict(reflection=True, explicit_air=False), "--air"),
         (dict(reflection=True, normalized=True), "--reflection"),
+        (dict(pressure_velocity=True, normalized=True), "--pressure-velocity"),
+        (dict(pressure_velocity=True, reflection=True), "--pressure-velocity"),
+        (dict(pressure_velocity=True, repeat=(F, np.where(F == 400, -Z, Z))), "repeat.csv line 3"),
         (dict(reflection=True, primary=Z * 0, repeat=(F, Z)), "repeat.csv line 1"),
         # A matched load stays a pure resistor at every upstream plane. The
         # leather tag must reject it even after a round trip through the air.
         (dict(reflection=True, primary=Z * 0, front_air_m=0.005), "seat_leather"),
         (dict(normalized=True, primary=Z * 0 + 1.17 * 346, front_air_m=0.005), "seat_leather"),
+        # Dividing complex channels can leave roundoff even for a pure resistor.
+        (dict(pressure_velocity=True, primary=Z * 0 + 650), "seat_leather"),
+        (
+            dict(pressure_velocity=True, primary=Z * 0 + 1.17 * 346, front_air_m=0.005),
+            "seat_leather",
+        ),
         (dict(front_air_m=-0.01), "--front-air-m"),
         (dict(front_air_m=1e308), "front air correction failed"),
         (dict(source="trim"), "trim"),

@@ -88,10 +88,11 @@ def _fit_training(
 ) -> PassiveImpedance:
     """Select a supported candidate without access to withheld rows or repeats."""
     band = (float(f[0]), float(f[-1]))
-    if samples[0].imag == 0 and np.all(samples == samples[0]):
-        return PassiveImpedance(
-            branches=((0.0, float(samples[0].real), 0.0),), frequency_range_hz=band
-        )
+    # Dividing two complex channels can leave roundoff on a pure resistor.
+    # Keep the original observations for both error checks after model selection.
+    resistance = float(samples[0].real)
+    if np.all(np.abs(samples - resistance) <= 8 * np.finfo(float).eps * resistance):
+        return PassiveImpedance(branches=((0.0, resistance, 0.0),), frequency_range_hz=band)
 
     # Two real constraints per observation, three unknowns per branch.
     capacity = min(max_branches, 2 * len(samples) // 3)

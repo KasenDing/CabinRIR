@@ -358,6 +358,35 @@ def test_impedance_sweep_matches_resistor_and_weights_each_row_equally(
     assert "cos(theta)" not in normal
 
 
+def test_pressure_velocity_from_incident_and_reflected_waves(
+    materials: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import numpy as np
+
+    # A known, real face reflection. At a plane upstream the incident and
+    # reflected pressures acquire opposite phases. Velocity reverses on reflection.
+    data = json.loads(materials.read_bytes())
+    data["surfaces"]["door_panel"]["model"] = dict(type="resistive", resistance=1125)
+    materials.write_text(json.dumps(data), encoding="utf-8")
+    f = np.array([500, 1000, 1500])
+    phase = 2j * np.pi * f * 0.075 / 300
+    drive = np.array([1j, 0.5 - 0.5j, -1 + 0.25j])
+    incident = drive * np.exp(phase)
+    reflected = 0.5 * drive * np.exp(-phase)
+    p = incident + reflected
+    u = (incident - reflected) / 375
+    sweep = materials.with_suffix(".csv")
+    np.savetxt(sweep, np.column_stack((f, p.real, p.imag, u.real, u.imag)), delimiter=",")
+    args = ("--response", "door_panel", "--compare-impedance", str(sweep), "--air", "1.25", "300")
+    _check_materials(monkeypatch, materials, *args, "--pressure-velocity")
+    assert _sweep_metrics(capsys.readouterr().out)["abs(ΔR)"][1:] == [1, 1000]
+    _check_materials(monkeypatch, materials, *args, "--pressure-velocity", "--front-air-m", "0.075")
+    report = capsys.readouterr().out
+    assert "Z = p/u" in report and "into the material" in report
+    assert hashlib.sha256(sweep.read_bytes()).hexdigest() in report
+    assert _sweep_metrics(report)["abs(ΔR)"][1] < 1e-14
+
+
 @pytest.mark.parametrize("option", ["--compare-impedance", "--compare-absorption"])
 @pytest.mark.parametrize(
     "runs",
@@ -814,6 +843,24 @@ def test_impedance_sweep_rejects_bad_input_before_output(
         assert "line 2: expected Hz, Re R, Im R" in err and "|R| < 1" in err
     sweep.write_bytes(b"500,0.35\n")
     assert "Hz, Re R, Im R" in reject(*query, *air, "--reflection")
+    paired = "--pressure-velocity"
+    assert paired in reject(*query, paired)
+    for other in ("--normalized", "--reflection"):
+        assert paired in reject(*query, *air, other, paired)
+    for bad, message in (
+        ("1,0", "expected Hz"),
+        ("1,0,0,0", "nonzero"),
+        ("nan,1,1,1", "finite pressure"),
+        ("1,1,inf,1", "finite pressure"),
+        ("1,0,-1,0", "positive resistance"),
+        ("0,1,1,0", "positive resistance"),
+        # p = 512j * u exactly, but complex division alone rounds Re Z above zero.
+        ("0.40625,0.71875,0.00140380859375,-0.00079345703125", "positive resistance"),
+        ("1e308,0,1e-10,0", "finite values"),
+    ):
+        sweep.write_text(f"500,1,0,0.002,0\n600,{bad}\n", encoding="utf-8")
+        err = reject(*query, *air, paired)
+        assert "line 2: expected Hz, Re p, Im p, Re u, Im u" in err and message in err
 
 
 def test_material_grid_coverage(
