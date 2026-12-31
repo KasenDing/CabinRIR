@@ -155,18 +155,25 @@ def test_sample_replay_and_independent_limits(
     assert load_material_profile(path) == sample
 
 
-@pytest.fixture(params=["limp_membrane", "permeable_facing", "resistive_facing"])
+@pytest.fixture(
+    params=[
+        ("seat_leather", "limp_membrane"),
+        ("seat_leather", "permeable_facing"),
+        ("seat_fabric", "permeable_facing"),
+        ("seat_fabric", "resistive_facing"),
+    ]
+)
 def faced_panel(request: pytest.FixtureRequest, tmp_path: Path) -> tuple[MaterialProfile, str]:
     data = json.loads(EXAMPLE.read_text(encoding="utf-8"))
     for name, band in (("panel", [250, 3000]), ("sheet", [150, 1800])):
         data["sources"][name] = dict(
             kind="illustrative", reference=name, conditions="synthetic", frequency_range_hz=band
         )
-    tag = "seat_leather" if request.param == "limp_membrane" else "seat_fabric"
-    model = {"type": request.param, "backing": MODEL}
-    if request.param != "resistive_facing":
+    tag, kind = request.param
+    model = {"type": kind, "backing": MODEL}
+    if kind != "resistive_facing":
         model["surface_mass"] = 0.04
-    if request.param != "limp_membrane":
+    if kind != "limp_membrane":
         model["specific_resistance"] = 150
     data["surfaces"][tag].update(model=model, model_source="sheet", backing_source="panel")
     path = tmp_path / "faced.json"

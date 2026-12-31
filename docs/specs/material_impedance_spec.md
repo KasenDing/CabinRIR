@@ -364,7 +364,13 @@ Compare the prediction with a [separate covered sweep](../context/TUBE_IMPEDANCE
 
 #### Fit a complete leather seat
 
-For `seat_leather`, choose a `limp_membrane` over a specified cushion or a [passive fit](#fit-a-complex-impedance-sweep) of the **complete mounted assembly**. The latter already includes the cushion. Set `model_source` to the assembly record and remove `backing_source`. Keep scattering separate. A bare foam, scalar resistance or set of purely resistive branches cannot represent the facing here. At least one fitted branch must contain mass or stiffness. This input check alone cannot verify a seat construction.
+Choose the `seat_leather` model from the cover and mounting. The [installed seat comparison](../context/MATERIAL_CHECKS.md#can-one-boundary-describe-an-installed-leather-seat) shows why the trim label alone is insufficient.
+
+- For a sealed, freely moving cover use `limp_membrane` with its surface mass and a specified backing.
+- For a thin, freely moving cover with a resistive flow path use [`permeable_facing`](#permeable-woven-facing) with both surface mass and specific resistance on the same specimen. The approximation neglects air inertia in the holes, bending and tension. Check the pressure drop and motion over the intended band. A perforation pattern or an airflow reading without its pressure drop cannot specify this model.
+- For a [passive fit](#fit-a-complex-impedance-sweep) of the **complete mounted assembly**, set `model_source` to the assembly record and remove `backing_source`. The fit already includes the cushion. At least one fitted branch must contain mass or stiffness.
+
+Keep scattering separate. A bare foam, a fixed resistive screen or a scalar resistance omits the moving cover in this seat model. The input checks cannot verify a physical construction.
 
 To check the workflow without measurements, fit the example seat's complex response and substitute the fit in a copy of the profile. Install the `calibration` extra.
 

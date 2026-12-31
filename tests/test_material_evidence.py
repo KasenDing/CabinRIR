@@ -359,6 +359,17 @@ def test_hatchback_absorption_areas() -> None:
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
 
 
+def test_installed_seat_uses_complex_pressure_and_separate_backings() -> None:
+    table = SCRIPT["installed_seat_comparison"]()
+    assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
+    # At 2 kHz the backrests set the largest separation. Use the impedance difference
+    # identity directly, independently of the script's reflection calculation.
+    front, rear = 0.83 + 0.54j, 1.60 + 0.89j
+    lower = abs(front - rear) / (abs(front + 1) * abs(rear + 1))
+    assert f"| 2000 | {lower:.3f} | 0.113 | -0.38+1.01j | -0.55-0.14j |" in table
+    assert "| 500 | 0.118 | 0.099 | 0.69-1.98j | 1.44-1.06j |" in table
+
+
 def test_seat_cutout_order_provenance_and_limits() -> None:
     table = SCRIPT["seat_comparison"]()
     assert "seat_fabric | 0.5434 | 0.9848 | 0.9118" in table

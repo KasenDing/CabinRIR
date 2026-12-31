@@ -48,6 +48,27 @@ On p. 5 the black experimental markers in Fig. 8 (fabric) read approximately 0.6
 
 The fabric calculation comes close at 1 and 2 kHz but misses by about 0.11 at 4 kHz. Leather falls about 0.24 short at 1 kHz and exceeds the 3 kHz reading by about 0.23. Equation 9 specifies a sheet impedance without fixing the motion and leakage law used here. These are CabinRIR predictions. The separate four-seat chamber results in Fig. 4 cannot substitute for normal incidence or validate reflection phase. An installed baseline still needs evidence for the facing, mounting and exposed parts.
 
+### Can one boundary describe an installed leather seat?
+
+**Changing only the cover cannot reconcile either of the two backing examples with all the front backrest readings.** A second limitation applies even if the backing is free to change. One uniform `seat_leather` reflection cannot match all four reported regional means at once.
+
+Marc Aretz (2012), [*Combined Wave And Ray Based Room Acoustic Simulations Of Small Rooms*, §9.2.1, pp. 143–146, Fig. 9.6](https://d-nb.info/1029471134/34#page=158) measured seats with perforated leather in a passenger car. Each Microflown curve averages five positions on a cushion or backrest on the passenger side. The tube specimens came from a separate seat of the same car model. The author could not verify that the interiors were identical.
+
+Run `python scripts/check_material_evidence.py` with the `materials` extra. To check the [inputs](../../scripts/check_material_evidence.py), read the real and imaginary parts of `z = Z/Z₀` where the two dashed red curves cross each frequency grid line. The lighter red is the front passenger seat, the darker red the rear seat. The left column is the cushion, the right the backrest. The study uses [exp(+jωt)](https://d-nb.info/1029471134/34#page=25). Exclude the green tube curves, black model and third-octave absorption panels.
+
+| Hz | Uniform lower bound | With reading allowance | Example Δz | Cutout Δz |
+| ---: | ---: | ---: | ---: | ---: |
+| 500 | 0.118 | 0.099 | 0.69-1.98j | 1.44-1.06j |
+| 1000 | 0.104 | 0.061 | -0.34-0.29j | 0.60-0.25j |
+| 2000 | 0.161 | 0.113 | -0.38+1.01j | -0.55-0.14j |
+| 4000 | 0.168 | 0.131 | 0.89+1.49j | 1.04+1.46j |
+
+**One common reflection.** Convert each plotted mean to `R = (z−1)/(z+1)`. At each frequency the largest error of any one prediction must be at least half the largest pairwise distance in the complex R plane, by the triangle inequality. For example, at 2 kHz the front and rear backrests give about `0.83+0.54j` and `1.60+0.89j` in normalized impedance. Their reflections differ by 0.323. Converting a mean impedance need not give the mean of the individual reflections.
+
+**Reading sensitivity.** Allow ±0.05 in resistance and ±0.10 in reactance, doubled for the two cushion readings at 4 kHz where the curves change rapidly. With *e* the hypotenuse of those two allowances and *d* = |1 + *z*|, the reflection can move by at most 2*e* / [*d*(*d* − *e*)]. Subtract both radii from each separation before taking the largest and halving it. This tests graph reading only. The positions are spatial averages, with no estimate here of repeatability or experimental error.
+
+**One prescribed backing.** The last two columns give the [required sheet impedance](../specs/material_impedance_spec.md#can-changing-the-facing-alone-explain-a-measurement) in normalized units for the **front backrest**. Subtract the bare 80 mm illustrative Miki layer or the separate 40 mm JCA cutout cushion from the observed assembly, using default air for each model. At 2 kHz both differences have negative resistance even with the reading allowance. At 500 Hz both require negative reactance. Neither the sealed sheet nor a [moving permeable sheet](../specs/material_impedance_spec.md#fit-a-complete-leather-seat) can supply these differences. Neither cushion is identified with the tested car. Keep the mounting, backing and exposed region with any new measurement.
+
 ### How seat cutouts change the early response
 
 Use the [array quickstart](../../README.md#simulate-the-configured-array) environment and run this from the repository root. Within each trim, compare the illustrative profile *X* with the corresponding cutout *Y* on the same occupied hatchback. Use direct and first-order paths only. The [design interval](../specs/early_reflections.md#choose-a-smaller-design-interval) stays inside the seat comparison range for **both** profiles.
