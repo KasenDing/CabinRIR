@@ -2,9 +2,10 @@
 
 import argparse
 import os
+from dataclasses import replace
 from pathlib import Path
 
-from .geometry import CabinSpec, load_cabin_spec, resolve_transducers
+from .geometry import CabinSpec, DeviceSpec, load_cabin_spec, resolve_transducers
 from .surfaces import SURFACE_TAGS
 
 
@@ -49,8 +50,38 @@ def _build_shell(spec: CabinSpec, args: argparse.Namespace) -> None:
         print(f"  {tag:<18} {area:.6f} m²")
 
 
+def _device_mics(
+    devices: tuple[DeviceSpec, ...], entries: list[list[str]], first: int
+) -> tuple[tuple[DeviceSpec, ...], list[dict[str, object]]]:
+    """Resolve local offsets in CLI order and retain their physical receiver indices."""
+    from .rendering import device_positions
+
+    mics = []
+    mapping = []
+    for receiver, (raw_index, *xyz) in enumerate(entries, start=first):
+        try:
+            index = int(raw_index)
+            offset = [float(value) for value in xyz]
+        except ValueError as exc:
+            raise ValueError(
+                "--device-mic expects an integer index and three offsets in m"
+            ) from exc
+        if not 0 <= index < len(devices):
+            raise ValueError(
+                f"--device-mic index {index} is outside arbitrary_devices (size {len(devices)})"
+            )
+        device = devices[index]
+        try:
+            point = device_positions(device, [offset])[0]
+        except ValueError as exc:
+            raise ValueError(f"--device-mic at receiver index {receiver}: {exc}") from exc
+        mics.append(replace(device, position_m=tuple(point.tolist())))
+        mapping.append({"receiver_index": receiver, "device_index": index, "offset_m": offset})
+    return tuple(mics), mapping
+
+
 def _simulate_array(spec: CabinSpec, args: argparse.Namespace) -> None:
-    """Render the built-in array in its configured physical order."""
+    """Render configured microphones followed by any requested device capsules."""
     if args.output.exists() or args.output.is_symlink():
         raise FileExistsError(f"choose a new output file: {args.output}")
     if not args.output.parent.is_dir():
@@ -67,10 +98,13 @@ def _simulate_array(spec: CabinSpec, args: argparse.Namespace) -> None:
             profile = load_material_profile(args.materials)
         except ValueError as exc:
             raise ValueError(f"{args.materials}: {exc}") from exc
+        extra, mapping = _device_mics(
+            devices.arbitrary_devices, args.device_mic or [], len(receivers)
+        )
         settings = dict(
             profile=profile,
             sources=sources,
-            receivers=receivers,
+            receivers=receivers + extra,
             sample_rate_hz=args.sample_rate,
             seed=args.seed,
             seats=True,
@@ -110,6 +144,8 @@ def _simulate_array(spec: CabinSpec, args: argparse.Namespace) -> None:
         ) from exc
     except (ArithmeticError, RuntimeError) as exc:
         raise ValueError(f"response calculation failed with {args.materials}: {exc}") from exc
+    if mapping:
+        tensor = replace(tensor, metadata={**tensor.metadata, "device_mics": mapping})
     save_hdf5(args.output, tensor)
 
     meta = tensor.metadata
@@ -351,6 +387,14 @@ def main() -> None:
             "path", type=Path, help="Vehicle configuration with an interior and array"
         )
         command.add_argument("--materials", type=Path, required=True, help="JSON material profile")
+        command.add_argument(
+            "--device-mic",
+            action="append",
+            nargs=4,
+            metavar=("INDEX", "DX", "DY", "DZ"),
+            help="Append a microphone at a local XYZ offset in meters from a zero-based "
+            "arbitrary_devices index (repeat in channel order)",
+        )
         command.add_argument("--output", type=Path, required=True, help="New HDF5 file")
         command.add_argument("--seed", type=int, required=True, help="Reproducibility seed")
         command.add_argument(

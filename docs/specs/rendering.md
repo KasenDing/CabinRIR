@@ -47,6 +47,31 @@ The device axes coincide with the cabin axes at zero rotation. Apply [roll, pitc
 
 Pass these points as `receiver_positions` **before** running a [ray](cpu_ray_tracing.md) or [wave](pffdtd_scene.md#run-omnidirectional-point-batches) simulation. Concatenate rows from multiple devices in the desired channel order. The transform needs no mesh. The solver checks each point against cabin air and its own clearance requirements. A valid device origin can still place a microphone inside an occupant. Changing pose requires new paths. Rotating the array only moves the acoustic points and supplies no directional gain.
 
+### Add device microphones to the installed array
+
+To record the overhead pair and a phone at the same time, run this example from the repository root with `.[geometry,rendering]` installed. Each `--device-mic INDEX DX DY DZ` selects a zero-based entry from `transducers.arbitrary_devices` and offsets one microphone in the device's local frame in meters. Repeat the option in channel order. A device contributes no microphones until selected.
+
+```sh
+python -m cabinrir simulate-early configs/vehicles/hatchback.json \
+    --materials configs/materials/illustrative_cabin.json --occupants --seed 19 \
+    --device-mic 0 -0.06 0 0 --device-mic 0 0.06 0 0 --output combined.h5
+```
+
+The file now has four speaker channels and four receiver channels. M1 and M2 keep their overhead positions. M3 and M4 lie at (0.46, −0.22, 0.85) and (0.58, −0.22, 0.85) m. The [HDF5 mapping](rir_tensor.md#device-microphone-channels) uses receiver indices 2 and 3 for the two phone channels. Each inherits the device orientation and remains omnidirectional. The solver checks the transformed points against the cabin and occupants.
+
+At 16 kHz the file contains `(4, 4, 1280)` samples with a 240-sample filter delay. Eight of the 16 pairs have a direct path. S3 has no direct or first-order path to either phone microphone.
+
+To include the wave branch, use the [isolated CPU trial](crossover.md#run-from-the-command-line) and keep the same offsets. The extra microphones change the default excitation order. With two receivers the solver excites the microphones. With four receivers it breaks the tie by exciting the four speakers.
+
+```sh
+python -m cabinrir simulate-hybrid configs/vehicles/hatchback.json \
+    --materials configs/materials/illustrative_cabin.json --occupants --seed 19 \
+    --device-mic 0 -0.06 0 0 --device-mic 0 0.06 0 0 \
+    --trial "$trial" --output combined-hybrid.h5
+```
+
+Repeat with `--direction reciprocal` and a new filename to check the same 16 physical paths. Both hybrid files have shape `(4, 4, 1536)` with a 368-sample delay. [Replay the four speaker tracks](#render-a-microphone-wav) in the same order for either file. The last two WAV channels carry the phone signals.
+
 ### Compare three front-seat phone positions
 
 Use the [front-seat poses](parametric_cabin_spec.md#front-seat-phone-poses) for separate simulations with the same installed speakers. This example places two omnidirectional microphones on one virtual phone in the [pickup](../../configs/vehicles/pickup.json). Install `.[geometry,rendering]` and run from the repository root.
@@ -194,7 +219,7 @@ The mean reduced the 95th percentile phase error from about 52° to 8° on both 
 
 ## Render a configured array
 
-Run the [command-line example](../../README.md#simulate-the-configured-array) with `.[geometry,rendering]` installed. The command resolves the [speaker and microphone layouts](parametric_cabin_spec.md#resolve-channel-counts) in physical order, including explicit poses. It uses omnidirectional points in the forward direction. Arbitrary devices and SOFA patterns use the [Python API](#render-an-array-through-directional-hdf5).
+Run the [command-line example](../../README.md#simulate-the-configured-array) with `.[geometry,rendering]` installed. The command resolves the [speaker and microphone layouts](parametric_cabin_spec.md#resolve-channel-counts) in physical order, including explicit poses. It uses omnidirectional points in the forward direction. Add [device microphones](#add-device-microphones-to-the-installed-array) with `--device-mic`. For SOFA patterns use the [Python API](#render-an-array-through-directional-hdf5).
 
 - Supply a complete interior, `--materials` profile, integer `--seed` and new `--output` file. The dashboard, console and seats are always present. Add `--occupants` to apply the configured mask.
 - Set `--max-order` to 0 for direct paths, 1 (default) for up to one reflection or 2 for up to two. By default each reflecting material must support 200–7000 Hz for a usable band of 400–6000 Hz.

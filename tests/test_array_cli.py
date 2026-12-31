@@ -73,8 +73,12 @@ def test_hybrid_array_report_and_handoff(
     occupied = direction != "auto"
     rate = 48000 if occupied else 16000
     actual = "reciprocal" if direction == "auto" else direction
-    counts = np.zeros((4, 2, 3), dtype=int)
-    overlap = np.full((4, 2), None, dtype=object)
+    receivers = devices.mic_array_layout
+    if direction == "reciprocal":
+        receivers += (replace(devices.arbitrary_devices[0], position_m=(0.46, -0.22, 0.85)),)
+    shape = (4, len(receivers))
+    counts = np.zeros((*shape, 3), dtype=int)
+    overlap = np.full(shape, None, dtype=object)
     if occupied:
         counts[1, 1, 0] = counts[3, 0, 2] = 1
         overlap[1, 1] = {"minimum_ratio": 0.8, "frequency_hz": 1450}
@@ -84,7 +88,7 @@ def test_hybrid_array_report_and_handoff(
         material_spec=profile.to_dict(),
         seed=19,
         source_positions=[list(d.position_m) for d in devices.speaker_layout],
-        receiver_positions=[list(d.position_m) for d in devices.mic_array_layout],
+        receiver_positions=[list(d.position_m) for d in receivers],
         solver_version="synthetic",
         c0=343.2,
         direction=actual,
@@ -94,8 +98,8 @@ def test_hybrid_array_report_and_handoff(
         path_counts=counts.tolist(),
         overlap=overlap.tolist(),
     )
-    samples = np.zeros((4, 2, 96 * rate // 1000), dtype=np.float32)
-    samples[..., meta["latency_samples"]] = np.arange(1, 9).reshape(4, 2)
+    samples = np.zeros((*shape, 96 * rate // 1000), dtype=np.float32)
+    samples[..., meta["latency_samples"]] = np.arange(1, overlap.size + 1).reshape(shape)
     solve = Mock(return_value=RIRTensor(samples, rate, meta))
     monkeypatch.setattr("cabinrir.rendering.hybrid_rir_tensor", solve)
     monkeypatch.setenv("CABINRIR_PFFDTD_TRIAL", str(tmp_path / "unused"))
@@ -104,13 +108,19 @@ def test_hybrid_array_report_and_handoff(
         if occupied
         else []
     )
+    expected = meta.copy()
+    if direction == "reciprocal":
+        flags.extend(["--device-mic", "0", "-0.06", "0", "0"])
+        expected["device_mics"] = [
+            {"receiver_index": 2, "device_index": 0, "offset_m": [-0.06, 0, 0]}
+        ]
     path = tmp_path / "hybrid.h5"
     _simulate(monkeypatch, path, *flags, trial=trial)
     solve.assert_called_once_with(
         spec,
         profile=profile,
         sources=devices.speaker_layout,
-        receivers=devices.mic_array_layout,
+        receivers=receivers,
         sample_rate_hz=rate,
         seed=19,
         seats=True,
@@ -121,13 +131,14 @@ def test_hybrid_array_report_and_handoff(
         ppw=ppw,
     )
     stored = load_hdf5(path)
-    assert stored.metadata == meta
+    assert stored.metadata == expected
     np.testing.assert_array_equal(stored.rirs, samples)
     out = capsys.readouterr().out
     assert f"Experimental hybrid | {samples.shape} at {rate} Hz | {actual}" in out
     assert f"Cartesian {ppw} PPW | filter delay {meta['latency_samples']} samples" in out
     if occupied:
-        assert "Direct paths 1/8 | No specular path 6/8" in out
+        n = overlap.size
+        assert f"Direct paths 1/{n} | No specular path {n - 2}/{n}" in out
         assert "Minimum overlap ratio 0.000000 at 1524 Hz on S4/M1" in out
     else:
         assert "No specular path 8/8" in out and "Minimum overlap ratio unavailable" in out
@@ -200,6 +211,7 @@ def test_direct_occupied_array(
     tensor = load_hdf5(path)
     assert tensor.sample_rate_hz == 16000 and tensor.rirs.shape == (4, 2, 1280)
     info = tensor.metadata
+    assert "device_mics" not in info
     assert info["cabin_spec"] == load_cabin_spec(CABIN).to_dict()
     assert info["material_spec"] == load_material_profile(PROFILE).to_dict()
     assert info["seed"] == 19 and info["direction"] == "forward" and info["max_order"] == 0
@@ -208,6 +220,70 @@ def test_direct_occupied_array(
     direct = np.array([[0, 0], [1, 1], [0, 1], [1, 0]])
     np.testing.assert_array_equal(info["path_counts"], direct[..., None])
     np.testing.assert_array_equal(tensor.rirs.any(axis=-1), direct)
+
+
+def test_append_device_mics_in_argument_order(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    data = load_cabin_spec(CABIN).to_dict()
+    data["transducers"]["arbitrary_devices"].append(
+        {"position_m": [0.52, 0.22, 0.85], "orientation_deg": [0, 0, 90]}
+    )
+    cabin = tmp_path / "devices.json"
+    cabin.write_text(json.dumps(data), encoding="utf-8")
+    path = tmp_path / "phones.h5"
+    args = "--device-mic 1 -0.06 0.01 0.02 --device-mic 0 0 0 0 --device-mic 1 0.06 0 0"
+    _simulate(monkeypatch, path, "--occupants", "--max-order", "0", *args.split(), cabin=cabin)
+    tensor = load_hdf5(path)
+    assert tensor.rirs.shape == (4, 5, 1280)
+    meta = tensor.metadata
+    assert meta["cabin_spec"] == data
+    assert meta["device_mics"] == [
+        {"receiver_index": 2, "device_index": 1, "offset_m": [-0.06, 0.01, 0.02]},
+        {"receiver_index": 3, "device_index": 0, "offset_m": [0, 0, 0]},
+        {"receiver_index": 4, "device_index": 1, "offset_m": [0.06, 0, 0]},
+    ]
+    assert meta["receiver_orientations_deg"][2:] == [[0, 0, 90], [0, 0, 0], [0, 0, 90]]
+    np.testing.assert_allclose(
+        meta["receiver_positions"][2:],
+        [[0.51, 0.16, 0.87], [0.52, -0.22, 0.85], [0.52, 0.28, 0.85]],
+    )
+
+
+@pytest.mark.parametrize(
+    "mic, reason, hybrid",
+    [
+        ("-1 0 0 0", "outside arbitrary_devices", False),
+        ("1 0 0 0", "outside arbitrary_devices", False),
+        ("0.5 0 0 0", "integer index", False),
+        ("0 0 nan 0", "finite", False),
+        # Inside the driver's head. Auto excites the three microphones in the hybrid run.
+        ("0 .265 -.135 .05", "receiver 2 must lie strictly inside", False),
+        ("0 .265 -.135 .05", "receiver 2 must lie strictly inside", True),
+    ],
+)
+def test_invalid_device_mic(
+    mic: str,
+    reason: str,
+    hybrid: bool,
+    trial: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    path = tmp_path / "invalid.h5"
+    with pytest.raises(SystemExit) as error:
+        _simulate(
+            monkeypatch,
+            path,
+            "--occupants",
+            "--device-mic",
+            *mic.split(),
+            trial=trial if hybrid else None,
+        )
+    message = capsys.readouterr().err
+    assert error.value.code == 2 and not path.exists() and "Traceback" not in message
+    assert reason in message
 
 
 def test_repeatable_default_reflections_at_48khz(
