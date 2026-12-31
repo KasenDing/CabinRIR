@@ -13,6 +13,7 @@ from ..geometry import CabinSpec, DeviceSpec
 from ..materials import Air, MaterialProfile
 from ..solvers import _pffdtd_cpu as cpu
 from ..solvers.crossover import combine_bands, crossover_filters
+from ..solvers.early_frequencies import DESIGN_BAND_HZ, passband_hz
 from ..solvers.pffdtd_adapter import _use_reciprocity, required_clearance_m, simulate_wave_band
 from ..solvers.rir_tensor import RIRTensor
 from .early_band import directional_impulses
@@ -20,6 +21,16 @@ from .early_band import directional_impulses
 _CROSSOVER_HZ = 1500
 _OVERLAP_HZ = (1200, 1800)
 _ORDER = 2
+
+
+def _require_overlap(band: tuple[int, int], name: str) -> None:
+    start, stop = band
+    first, last = _OVERLAP_HZ
+    if not start <= first < last <= stop:
+        raise ValueError(
+            f"{name} gives a {start}–{stop} Hz passband after transitions, "
+            f"which must cover the {first}–{last} Hz crossover region"
+        )
 
 
 def _source_digest(root: Path) -> str:
@@ -79,6 +90,7 @@ def hybrid_rir_tensor(
     direction: Literal["auto", "forward", "reciprocal"] = "auto",
     ppw: int = 10,
     fcc: bool = False,
+    design_band_hz: tuple[int, int] = DESIGN_BAND_HZ,
 ) -> RIRTensor:
     """Combine a CPU wave solve and order-two specular sound at 1500 Hz.
 
@@ -86,6 +98,8 @@ def hybrid_rir_tensor(
     interpreter and PFFDTD checkout from the CPU reference guide. Auto excites
     the smaller group (sources on ties). Both directions return physical
     [source, receiver, sample] order. The 96 ms record includes 23 ms latency.
+    design_band_hz applies only to early sound. Its passband must cover
+    1200–1800 Hz. Wave boundaries still require 200–2000 Hz.
     Inspect path_counts and overlap before using a channel for rendering.
     """
     from ..geometry.interior import build_cabin
@@ -109,6 +123,7 @@ def hybrid_rir_tensor(
     mic = [list(r.position_m) for r in receivers]
     reciprocal = _use_reciprocity(direction, len(src), len(mic))
     required_clearance_m(ppw, fcc=fcc)  # Validate grid settings before building the cabin.
+    _require_overlap(passband_hz(design_band_hz), "design_band_hz")
     shell = build_cabin(spec, seed=seed, c0=air.c0, seats=seats, occupants=occupants)
     # Reject uncovered specular material frequencies before the external solve.
     try:
@@ -121,6 +136,7 @@ def hybrid_rir_tensor(
             receivers=sources if reciprocal else receivers,
             air=air,
             max_order=_ORDER,
+            design_band_hz=design_band_hz,
         )
     except OutsideAirError as exc:
         if not reciprocal:
@@ -128,6 +144,7 @@ def hybrid_rir_tensor(
         # Report the physical endpoint even when a microphone is the excitation.
         role = "receiver" if exc.role == "source" else "source"
         raise OutsideAirError(role, exc.index) from None
+    _require_overlap(early.passband_hz, "early response")
     wave = simulate_wave_band(
         shell,
         spec=spec,
@@ -155,9 +172,7 @@ def hybrid_rir_tensor(
         or counts.shape != (*low.shape[:2], _ORDER + 1)
     ):
         raise ValueError("expected matching physical channels and 80 ms records with 15 ms latency")
-    for start, stop in (wave.passband_hz, early.passband_hz):
-        if not start <= _OVERLAP_HZ[0] < _OVERLAP_HZ[1] <= stop:
-            raise ValueError("both branches must cover the 1200–1800 Hz crossover region")
+    _require_overlap(wave.passband_hz, "wave response")
 
     samples, extra = combine_bands(
         low,

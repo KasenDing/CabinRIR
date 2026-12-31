@@ -94,7 +94,8 @@ def test_hybrid_array_report_and_handoff(
         direction=actual,
         crossover_hz=1500,
         latency_samples=23 * rate // 1000,
-        wave={"ppw": ppw},
+        wave={"ppw": ppw, "passband_hz": [400, 1800]},
+        early={"passband_hz": [400, 3800] if occupied else [400, 6000]},
         path_counts=counts.tolist(),
         overlap=overlap.tolist(),
     )
@@ -109,6 +110,8 @@ def test_hybrid_array_report_and_handoff(
         else []
     )
     expected = meta.copy()
+    if occupied:
+        flags.extend(["--design-band", "200", "4000"])
     if direction == "reciprocal":
         flags.extend(["--device-mic", "0", "-0.06", "0", "0"])
         expected["device_mics"] = [
@@ -125,6 +128,7 @@ def test_hybrid_array_report_and_handoff(
         seed=19,
         seats=True,
         occupants=occupied,
+        design_band_hz=(200, 4000) if occupied else (200, 7000),
         python_executable=trial / "env/bin/python",
         pffdtd_root=trial / "pffdtd",
         direction=direction,
@@ -137,6 +141,7 @@ def test_hybrid_array_report_and_handoff(
     assert f"Experimental hybrid | {samples.shape} at {rate} Hz | {actual}" in out
     assert f"Cartesian {ppw} PPW | filter delay {meta['latency_samples']} samples" in out
     if occupied:
+        assert "Wave 400–1800 Hz | Early 400–3800 Hz" in out
         n = overlap.size
         assert f"Direct paths 1/{n} | No specular path {n - 2}/{n}" in out
         assert "Minimum overlap ratio 0.000000 at 1524 Hz on S4/M1" in out
@@ -374,23 +379,51 @@ def test_reflection_overflow_leaves_no_output(
     )
 
 
-def test_explicit_design_band_and_missing_transition(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+@pytest.fixture
+def limited_profile(tmp_path: Path) -> Path:
     data = json.loads(PROFILE.read_text(encoding="utf-8"))
     for source in data["sources"].values():
         source["frequency_range_hz"] = [500, 4000]
     profile = tmp_path / "limited.json"
     profile.write_text(json.dumps(data), encoding="utf-8")
+    return profile
+
+
+def test_hybrid_still_requires_wave_coverage(
+    trial: Path,
+    limited_profile: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    path = tmp_path / "limited.h5"
+    worker = Mock()
+    monkeypatch.setattr("subprocess.run", worker)
+    with pytest.raises(SystemExit) as error:
+        _simulate(
+            monkeypatch, path, "--design-band", "500", "4000", profile=limited_profile, trial=trial
+        )
+    message = capsys.readouterr().err
+    assert error.value.code == 2 and "200 Hz outside" in message and not path.exists()
+    worker.assert_not_called()
+
+
+def test_explicit_design_band_and_missing_transition(
+    limited_profile: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    data = json.loads(limited_profile.read_text(encoding="utf-8"))
     path = tmp_path / "limited.h5"
     for band in (("500", "850"), ("499", "4000")):
         with pytest.raises(SystemExit) as error:
-            _simulate(monkeypatch, path, "--design-band", *band, profile=profile)
+            _simulate(monkeypatch, path, "--design-band", *band, profile=limited_profile)
         message = capsys.readouterr().err
         assert error.value.code == 2 and "Traceback" not in message and not path.exists()
         assert ("no passband" if band[0] == "500" else "499 Hz outside") in message
 
-    _simulate(monkeypatch, path, "--design-band", "500", "4000", profile=profile)
+    _simulate(monkeypatch, path, "--design-band", "500", "4000", profile=limited_profile)
     assert "700–3800 Hz" in capsys.readouterr().out
     stored = load_hdf5(path)
     assert stored.metadata["design_band_hz"] == [500, 4000]

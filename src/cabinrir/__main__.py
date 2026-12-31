@@ -92,6 +92,7 @@ def _simulate_array(spec: CabinSpec, args: argparse.Namespace) -> None:
     assert isinstance(sources, tuple) and isinstance(receivers, tuple)
     try:
         from .materials import load_material_profile
+        from .solvers.early_frequencies import DESIGN_BAND_HZ
         from .solvers.rir_tensor import save_hdf5
 
         try:
@@ -105,6 +106,7 @@ def _simulate_array(spec: CabinSpec, args: argparse.Namespace) -> None:
             profile=profile,
             sources=sources,
             receivers=receivers + extra,
+            design_band_hz=tuple(args.design_band) if args.design_band else DESIGN_BAND_HZ,
             sample_rate_hz=args.sample_rate,
             seed=args.seed,
             seats=True,
@@ -130,14 +132,12 @@ def _simulate_array(spec: CabinSpec, args: argparse.Namespace) -> None:
             )
         else:
             from .rendering import early_rir_tensor
-            from .solvers.early_frequencies import DESIGN_BAND_HZ
 
             tensor = early_rir_tensor(
                 spec,
                 **settings,
                 max_order=args.max_order,
                 extended_reaction_tags=args.extended_reaction or (),
-                design_band_hz=tuple(args.design_band) if args.design_band else DESIGN_BAND_HZ,
             )
     except ImportError as exc:
         raise ValueError(
@@ -171,6 +171,10 @@ def _simulate_array(spec: CabinSpec, args: argparse.Namespace) -> None:
         f"Experimental hybrid | {shape} | {meta['direction']} | "
         f"Cartesian {meta['wave']['ppw']} PPW | {delay}"
     )
+    if args.design_band:
+        wave_low, wave_high = meta["wave"]["passband_hz"]
+        early_low, early_high = meta["early"]["passband_hz"]
+        print(f"Wave {wave_low}–{wave_high} Hz | Early {early_low}–{early_high} Hz")
     print(f"{paths} | No specular path {missing}/{len(pairs)} | {args.output}")
     ratios = [
         (entry["minimum_ratio"], i, j, entry["frequency_hz"])
@@ -553,6 +557,7 @@ def main() -> None:
         "simulate-hybrid",
         help="Write experimental hybrid responses with an external CPU trial",
         description="Combine omnidirectional wave and order-two specular pressure at 1500 Hz. "
+        "The early passband must cover 1200–1800 Hz. Wave materials must cover 200–2000 Hz. "
         "Seats are installed. Requires geometry and rendering extras and a trusted CPU trial.",
     )
     for command in (early, hybrid):
@@ -560,6 +565,13 @@ def main() -> None:
             "path", type=Path, help="Vehicle configuration with an interior and array"
         )
         command.add_argument("--materials", type=Path, required=True, help="JSON material profile")
+        command.add_argument(
+            "--design-band",
+            type=int,
+            nargs=2,
+            metavar=("LOW", "HIGH"),
+            help="Early frequency limits in Hz including filter transitions (default 200 7000)",
+        )
         command.add_argument(
             "--device-mic",
             action="append",
@@ -616,13 +628,6 @@ def main() -> None:
         action="append",
         metavar="TAG",
         help="Allow lateral propagation in porous layers, including under a facing (repeat per tag)",
-    )
-    early.add_argument(
-        "--design-band",
-        type=int,
-        nargs=2,
-        metavar=("LOW", "HIGH"),
-        help="Frequency limits in Hz including filter transitions (default 200 7000)",
     )
     render = commands.add_parser(
         "render-mics",
