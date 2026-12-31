@@ -397,6 +397,38 @@ For every node within 40 mm plus one grid step of the hit, compare the six outgo
 
 Increasing resolution reduced glass RMS offset but increased its absolute mean. At the seat the RMS barely changed. For scale, moving a continuous plane 1 mm toward the air shortens a stationary reflected path by about 2 cos θ mm. At 1524 Hz this corresponds to a phase advance of 0.051 rad for the glass and 0.047 rad for the seat, holding the reflection gain fixed. The actual links do not move as a single plane. These samples locate the geometry only. They cannot determine a pressure error, explain the cancellation or justify changing the crossover delay.
 
+### Isolate the hatchback endpoint weights
+
+**At 1524 Hz the endpoint weights alone attenuate each of the three paths by 0.28–0.42 dB. Each phase change is below 0.0005 rad in magnitude.** Use the same exported scene and external environment [above](#locate-grid-links-at-two-cabin-reflections).
+
+```sh
+PYTHONPATH="$trial/pffdtd/python:$PWD/src" "$trial/env/bin/python" -B \
+    scripts/check_reflection_links.py "$base/scene" --coupling
+```
+
+For M1 at (0.84, −0.05, 1.085) m and S4 at (1.46, 0.66, 0.36) m, obtain the actual eight injection and eight readout corners from the engine. Rebuild the stencils in reverse and require the complex ratios to agree within 10⁻¹². Keep the positions, planes and speed of sound fixed.
+
+For the direct path use the [spherical pressure sum](#move-both-endpoints-within-a-cell) with separate source and receiver weights. For each reflected path assume an infinite plane through the traced hit with unit pressure reflection. Mirror the receiver and **its original corners** about that plane, preserving the weights. Sampling new corners at the image would introduce a different interpolation. For each of the 64 pairs check that the ray to the mirrored corner intersects the plane inside the 40 mm disk.
+
+Let *r* denote the point path length and *dᵢⱼ* the corresponding corner length, both direct or both mirrored. Use the following ratio of interpolated pressure to point pressure.
+
+```text
+C(f) = Σᵢ Σⱼ wᵢ wⱼ (r/dᵢⱼ) exp(−2πj f (dᵢⱼ − r) / 343.2)
+```
+
+Report 20 log₁₀|*C*| and arg *C* at the [original dip frequency](crossover.md#resolve-the-s4m1-dip-by-reflection-order). Take the maximum of |*C* − 1| and |arg *C*| separately over 1200–1800 Hz at 1 Hz spacing. Radius is the largest in-plane displacement of a corner hit from the point hit.
+
+| PPW | Path | 1524 Hz (dB) | Phase (rad) | Max error | Max phase (rad) | Radius (mm) |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 10 | Direct | -0.39153 | -0.000261 | 0.060999 | 0.000397 | — |
+| 10 | glass_side_rear | -0.28477 | -0.000427 | 0.044729 | 0.000428 | 15.85 |
+| 10 | seat_fabric | -0.42452 | +0.000455 | 0.066026 | 0.000659 | 17.17 |
+| 12 | Direct | -0.30466 | +0.000460 | 0.047787 | 0.000754 | — |
+| 12 | glass_side_rear | -0.30405 | -0.000072 | 0.047715 | 0.000121 | 13.19 |
+| 12 | seat_fabric | -0.30768 | +0.000361 | 0.048266 | 0.000582 | 16.30 |
+
+Refining the grid reduces the peak complex error on the direct and seat paths but increases it at the glass. These are per-path controls. Even small level changes can affect a sum near cancellation. The calculation omits finite-panel visibility, material response, grid evolution, other boundaries and multiple reflections. It supplies no common delay correction. Compare the isolated discrete return with the same free-air stencils before attributing a phase change to either sloping surface.
+
 ## Check a resistive floor
 
 A point source near a resistive plane produces a return that continues after the specular image pulse. The same [two-probe experiment](#isolate-one-rigid-reflection) now uses a constant local normal resistance *Z* = 2ρ₀*c*₀ on the air side of the floor. Its normalized admittance β = ρ₀*c*₀ / *Z* is 0.5. This is a synthetic reference. It has no scattering term or fitted vehicle parameters.

@@ -10,9 +10,11 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from check_grid_updates import coordinates
 
 from cabinrir.solvers import _pffdtd_cpu as cpu
 
+OVERLAP_HZ = np.arange(1200, 1801)
 RADIUS_M = 0.040
 PANELS = ["glass_side_rear", "seat_fabric"]
 DIRECTIONS = np.array([v for e in np.eye(3, dtype=int) for v in (e, -e)])
@@ -134,13 +136,100 @@ def inspect_patch(
     )
 
 
+def endpoint_ratio(
+    s: np.ndarray,
+    r: np.ndarray,
+    xyz_s: np.ndarray,
+    xyz_r: np.ndarray,
+    w_s: np.ndarray,
+    w_r: np.ndarray,
+    plane: tuple[np.ndarray, np.ndarray] | None = None,
+) -> np.ndarray:
+    """Weighted corner pressure divided by point pressure for one spherical path."""
+    for point, corners, weights in ((s, xyz_s, w_s), (r, xyz_r, w_r)):
+        if (
+            point.shape != (3,)
+            or corners.shape != (8, 3)
+            or weights.shape != (8,)
+            or not np.all(weights >= 0)
+            or not np.isclose(weights.sum(), 1, atol=1e-12, rtol=0)
+            or not np.allclose(weights @ corners, point, atol=1e-12, rtol=0)
+        ):
+            raise ValueError("invalid endpoint interpolation")
+    if plane is not None:
+        p, n = plane
+        if p.shape != (3,) or n.shape != (3,) or not np.isclose(n @ n, 1, atol=1e-12, rtol=0):
+            raise ValueError("expected a point and unit plane normal")
+        if not np.all((np.vstack((xyz_s, xyz_r)) - p) @ n > 0):
+            raise ValueError("all interpolation corners must be in front of the plane")
+        # Mirror the existing receiver stencil, including its weights. Rebuilding
+        # a stencil around the physical image would sample different points.
+        r = r - 2 * ((r - p) @ n) * n
+        xyz_r = xyz_r - 2 * ((xyz_r - p) @ n)[:, None] * n
+    distance = np.linalg.norm(r - s)
+    d = np.linalg.norm(xyz_r[None] - xyz_s[:, None], axis=-1)[..., None]
+    if not np.isfinite(distance) or distance <= 0 or not np.all(np.isfinite(d) & (d > 0)):
+        raise ValueError("expected positive finite path distances")
+    k = 2 * np.pi * OVERLAP_HZ / cpu.C0
+    return np.einsum("i,j,ijf->f", w_s, w_r, distance / d * np.exp(-1j * k * (d - distance)))
+
+
+def hit_radius(a: np.ndarray, b: np.ndarray, p: np.ndarray, n: np.ndarray) -> float:
+    """Farthest specular hit from the traced point p across all corner pairs."""
+    image = b - 2 * ((b - p) @ n)[:, None] * n
+    rays = image[None] - a[:, None]
+    fraction = ((p - a) @ n)[:, None] / (rays @ n)
+    offsets = a[:, None] - p + fraction[..., None] * rays
+    radius = np.linalg.norm(offsets, axis=-1).max()
+    if not radius <= RADIUS_M:
+        raise ValueError("corner reflection outside the checked disk")
+    return float(radius)
+
+
+def coupling_rows(
+    room: Any, grid: Any, scene: Any, patches: list[dict[str, Any]], ppw: int
+) -> list[str]:
+    """Use the engine stencils in both directions without a time-stepping run."""
+
+    def endpoints(s: np.ndarray, r: np.ndarray) -> tuple[np.ndarray, ...]:
+        com = cpu.prepare_points(grid, scene, s, r[None], fcc=False)
+        a = coordinates(grid, com.in_ixyz)
+        b = coordinates(grid, com.out_ixyz[0])
+        return s, r, a, b, com.in_alpha, com.out_alpha[0]
+
+    s, r = room.Sxyz[0], room.Rxyz[0]
+    forward, reverse = endpoints(s, r), endpoints(r, s)
+    planes = {p["tag"]: (np.array(p["point"]), np.array(p["normal"])) for p in patches}
+    rows = []
+    for path in ("Direct", *PANELS):
+        plane = planes.get(path)
+        ratio = endpoint_ratio(*forward, plane=plane)
+        back = endpoint_ratio(*reverse, plane=plane)
+        if not np.allclose(ratio, back, atol=1e-12, rtol=0):
+            raise ValueError("nonreciprocal endpoint pressure")
+        radius = "—"
+        if plane is not None:
+            radius = f"{1000 * hit_radius(forward[2], forward[3], *plane):.2f}"
+        at_dip = ratio[OVERLAP_HZ == 1524].item()
+        rows.append(
+            f"| {ppw} | {path} | {20 * np.log10(abs(at_dip)):+.5f} | {np.angle(at_dip):+.6f} "
+            f"| {np.max(abs(ratio - 1)):.6f} | {np.max(abs(np.angle(ratio))):.6f} | {radius} |"
+        )
+    return rows
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
     parser.add_argument(
         "--export", action="store_true", help="Create the CAD scene in a new folder"
     )
+    parser.add_argument(
+        "--coupling", action="store_true", help="also isolate endpoint interpolation"
+    )
     args = parser.parse_args()
+    if args.export and args.coupling:
+        parser.error("run --coupling on an exported scene")
     if args.export:
         export(args.folder)
         return
@@ -153,9 +242,12 @@ def main() -> None:
         raise ValueError("expected both traced reflection patches")
     room = cpu.read_scene(path)
     rows = []
+    coupling = []
     for ppw in (10, 12):
         with cpu.scratch_directory():
             grid, scene, _, _ = cpu.voxelize(room, ppw, False, None)
+            if args.coupling:
+                coupling.extend(coupling_rows(room, grid, scene, data["patches"], ppw))
         for patch in data["patches"]:
             tag = patch["tag"]
             result = inspect_patch(
@@ -177,6 +269,12 @@ def main() -> None:
     print("| PPW | Panel | cos θ | X/Y/Z links | Area mm² | Mean mm | RMS mm | Min mm | Max mm |")
     print("| ---: | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |")
     print(*rows, sep="\n")
+    if coupling:
+        print(
+            "\n| PPW | Path | 1524 Hz (dB) | Phase (rad) | Max error | Max phase (rad) | Radius (mm) |"
+        )
+        print("| ---: | --- | ---: | ---: | ---: | ---: | ---: |")
+        print(*coupling, sep="\n")
 
 
 if __name__ == "__main__":
