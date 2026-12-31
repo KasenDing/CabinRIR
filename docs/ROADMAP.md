@@ -250,6 +250,7 @@ The [experimental hybrid](specs/crossover.md#render-an-experimental-hybrid-array
 - [x] Export an [experimental wave and early tensor](specs/crossover.md#render-an-experimental-hybrid-array) at 16 and 48 kHz. Preserve the full clock, check reciprocal order and report missing paths and cancellation per channel ([#157](https://github.com/KasenDing/CabinRIR/issues/157)).
 - [x] [Render a hybrid array from the command line](specs/crossover.md#run-from-the-command-line) and report direction, missing specular paths and crossover cancellation in physical channel order ([#174](https://github.com/KasenDing/CabinRIR/issues/174)).
 - [x] [Use a limited material band in a hybrid array](specs/crossover.md#use-a-limited-material-band). Keep both transitions clear of the crossover and check the wave boundaries independently ([#324](https://github.com/KasenDing/CabinRIR/issues/324)).
+- [x] [Select the reflection order in a hybrid array](specs/crossover.md#choose-the-early-reflection-order). Check an occluded MPV path and separate third-order pressure from wave grid changes on the hatchback ([#346](https://github.com/KasenDing/CabinRIR/issues/346)).
 
 </details>
 

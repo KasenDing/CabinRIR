@@ -131,7 +131,15 @@ Minimum overlap ratio 0.054876 at 1524 Hz on S4/M1
 
 The default output rate is 16000 Hz. Seats are always installed. Add `--occupants` to use the configured occupancy mask. Use `--direction auto` (default), `forward` or `reciprocal`. The summary uses **one-based** physical speaker and microphone numbers in either direction. A pair without a specular path can still have wave pressure. If no pair has two active branches, the [overlap diagnostic](#inspect-cancellation-before-replay) is unavailable.
 
-The Cartesian grid accepts `--ppw 8`, `10` (default) or `12`. The hatchback door sources have 50 mm wall clearance, which rules out 8 PPW. Check [positions](pffdtd_scene.md#check-point-clearance-offline) before a long run. The command keeps the 1500 Hz split and reflections through order two. Only `simulate-early` accepts `--max-order`.
+The Cartesian grid accepts `--ppw 8`, `10` (default) or `12`. The hatchback door sources have 50 mm wall clearance, which rules out 8 PPW. Check [positions](pffdtd_scene.md#check-point-clearance-offline) before a long run.
+
+### Choose the early reflection order
+
+Repeat the command above with `--max-order 3` and a new output path, or pass `max_order=3` to [the Python renderer](#use-the-python-renderer). Both accept 0 (direct only), 1, 2 (default) or 3. The limit applies to the early branch. Even at zero, the wave branch includes reflections. Keep the grid, direction, material profile and sample rate fixed when comparing orders.
+
+Read [`path_counts`](rir_tensor.md#experimental-hybrid-responses) from order zero through `max_order` for each pair. In the occupied hatchback, S4/M1 goes from `[1, 2, 7]` to `[1, 2, 7, 12]`. Check the [signed pressure](#resolve-the-s4m1-dip-by-reflection-order) before interpreting a higher count as a louder signal.
+
+For a path blocked through order two, use `configs/vehicles/mpv_3row.json` with the same seed, occupants and profile. In the Python example, select `sources=devices.speaker_layout[:2]`, `receivers=devices.mic_array_layout[6:8]` and 16000 Hz. Compare the tensors before the playback step. Both S1/M7 and S2/M8 (the diagonal of this subset) gain six paths at order three. The shortest runs 2.522 m via seat fabric, rear side glass and headliner. The [offline test](../../tests/test_hybrid_tensor.py) holds wave pressure fixed and checks the full high-pass convolution of each added order after HDF5 replay.
 
 ### Use a limited material band
 
@@ -185,9 +193,9 @@ print(meta["path_counts"])
 print(meta["overlap"])
 
 # Send a unit impulse through source one only.
-dry = np.zeros((4, 1))
+dry = np.zeros((loaded.rirs.shape[0], 1))
 dry[0, 0] = 1
-mics = render_microphones(loaded, dry, sample_rate_hz=48000)
+mics = render_microphones(loaded, dry, sample_rate_hz=loaded.sample_rate_hz)
 np.testing.assert_allclose(mics, loaded.rirs[0], atol=1e-12)
 ```
 
@@ -212,9 +220,9 @@ Run `python -m pytest tests/test_hybrid_tensor.py` with the dev, geometry and re
 
 ### Resolve the S4/M1 dip by reflection order
 
-**Adding the second-order paths deepens the dip on both grids. The depth is sensitive to the wave calculation.** Run `python scripts/check_crossover_dip.py` with the environments above. This runs four CPU excitations, M1 and S4 separately on Cartesian grids of 10 and 12 points per wavelength (PPW). The [offline tests](../../tests/test_crossover_dip.py) use signed and delayed impulses.
+**Check the whole overlap when adding reflections.** At 10 PPW, adding order three weakens cancellation at 1524 Hz but produces a deeper minimum at 1516 Hz. Run `python scripts/check_crossover_dip.py` with the environments above. This runs four CPU excitations, M1 and S4 separately on Cartesian grids of 10 and 12 points per wavelength (PPW). The [offline tests](../../tests/test_crossover_dip.py) use signed and delayed impulses.
 
-Use the same occupied hatchback, profile, seed 19 and 48 kHz drive clock as the array. For the sum, excite M1 and record at S4 as before. Keep all 4608 samples and 23 ms latency. Filter the wave and each specular order separately. Their time-domain sum must reproduce the original crossover. The 10 PPW sum also reproduced the stored float32 S4/M1 trace sample for sample on this run.
+Use the same occupied hatchback, profile, seed 19 and 48 kHz drive clock as the array. For the sum, excite M1 and record at S4 as before. Keep all 4608 samples and 23 ms latency. Filter the wave and each specular order separately. Their time-domain sum must reproduce the full crossover. At 10 PPW, subtracting the order-two file from the order-three file recovered the high-pass contribution of order three. The largest relative ℓ₂ error over the eight float32 channels was 3.91 × 10⁻⁷ against an independent forward render of that order.
 
 At **1524 Hz**, the complex filtered wave pressures relative to the drive were −0.005806 + 0.027377j (10 PPW) and −0.010195 + 0.009680j (12 PPW), in 1/m. The filtered specular contributions stayed fixed.
 
@@ -223,6 +231,7 @@ At **1524 Hz**, the complex filtered wave pressures relative to the drive were �
 | Direct | 1 | −0.021823 | −0.038216 |
 | First | 2 | −0.014063 | +0.007332 |
 | Second | 7 | +0.043936 | +0.005494 |
+| Third | 12 | +0.009299 | −0.013874 |
 
 Add the orders cumulatively in complex pressure. Wave, early and sum are magnitudes in 1/m at 1524 Hz. Phase is early relative to wave. Ratio divides the sum magnitude by the sum of the two magnitudes. Only the last two columns search the full 1200–1800 Hz overlap. The 1 Hz spacing comes from zero padding the finite records.
 
@@ -231,13 +240,15 @@ Add the orders cumulatively in complex pressure. Wave, early and sum are magnitu
 | 10 | 0 | 0.027986 | 0.044008 | +138.30 | 0.029679 | 0.412245 | 0.404982 | 1527 |
 | 10 | 1 | 0.027986 | 0.047346 | +118.74 | 0.041839 | 0.555400 | 0.526213 | 1532 |
 | 10 | 2 | 0.027986 | 0.026636 | −174.38 | 0.002997 | 0.054876 | 0.054876 | 1524 |
+| 10 | 3 | 0.027986 | 0.042926 | −168.13 | 0.016569 | 0.233661 | 0.026424 | 1516 |
 | 12 | 0 | 0.014058 | 0.044008 | +103.79 | 0.042889 | 0.738618 | 0.733640 | 1520 |
 | 12 | 1 | 0.014058 | 0.047346 | +84.23 | 0.050726 | 0.826089 | 0.826089 | 1524 |
 | 12 | 2 | 0.014058 | 0.026636 | +151.11 | 0.015856 | 0.389634 | 0.333829 | 1519 |
+| 12 | 3 | 0.014058 | 0.042926 | +157.36 | 0.030437 | 0.534122 | 0.288482 | 1511 |
 
 Changing the grid moves the complex sum by 0.018233 1/m at 1524 Hz at every order. Across the overlap the filtered wave changes by 43.82% in ℓ₂ relative to 10 PPW. Within each grid the 48 kHz wave traces in opposite directions agree within 4.34 × 10⁻¹⁴ relative to forward. All four runs passed the energy balance and decay checks with final fractions below 0.000112.
 
-This comparison varies grid dispersion, voxelized boundaries, interpolation and time-step-dependent material fits together. Reciprocity alone cannot verify convergence. Removing order two tests the contribution of those seven paths. It gives no estimate of the omitted higher orders, diffraction or diffuse energy. No delay or gain was fitted.
+This comparison varies grid dispersion, voxelized boundaries, interpolation and time-step-dependent material fits together. Reciprocity alone cannot verify convergence. Adding one order isolates the contribution of those paths. It gives no estimate of the remaining higher orders, diffraction or diffuse energy. No delay or gain was fitted.
 
 The [local grid check](wave_grid.md#locate-grid-links-at-two-cabin-reflections) measures where blocked links cross the glass and seat at these two first-order reflections. Their midpoint offsets have both signs on each panel. With [the same interpolation weights and analytic propagation](wave_grid.md#isolate-the-hatchback-endpoint-weights), the direct and two individual image paths each change phase by less than 0.0005 rad at 1524 Hz. With the [Cartesian wave update on isolated rigid planes](wave_grid.md#isolate-the-two-inclined-rigid-returns), the glass phase lag relative to that weighted image falls from 0.2420 to 0.0995 rad at 1524 Hz as the grid goes from 10 to 12 PPW. The seat lag grows from 0.0438 to 0.0999 rad. A common timing change would shift both phases in the same direction.
 

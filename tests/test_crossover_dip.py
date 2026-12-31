@@ -24,24 +24,29 @@ def dip(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
 def test_signed_delayed_orders(dip: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:
     wave = np.zeros((1, 1, 3840))
     wave[0, 0, 720] = 1
-    paths = np.zeros((1, 1, 3, 3840))
-    paths[0, 0, range(3), [720, 815, 3839]] = [-1, 0.4, -0.2]
-    early = EarlyBandResponse(paths, np.ones((1, 1, 3), dtype=int), 48000)
+    paths = np.zeros((1, 1, 4, 3840))
+    paths[0, 0, range(4), [720, 815, 1234, 3839]] = [-1, 0.4, -0.2, -0.15]
+    early = EarlyBandResponse(paths, np.ones((1, 1, 4), dtype=int), 48000)
     terms = dip.components(wave, early)
-    assert terms.shape == (4, 601)
+    assert terms.shape == (5, 601)
     low, high = crossover_filters(sample_rate_hz=48000, crossover_hz=1500)
     for f in (1200, 1500, 1524, 1800):
         # Direct evaluation, including the last impulse's tail beyond sample 3839.
         w = -2j * np.pi * f / 48000
         a, b = np.stack((low, high)) @ np.exp(w * np.arange(low.size))
-        expected = np.array([a, -b, 0.4 * b, -0.2 * b]) * np.exp(
-            w * np.array([720, 720, 815, 3839])
+        expected = np.array([a, -b, 0.4 * b, -0.2 * b, -0.15 * b]) * np.exp(
+            w * np.array([720, 720, 815, 1234, 3839])
         )
         np.testing.assert_allclose(terms[:, f - 1200], expected, atol=1e-13)
     dip.report(10, terms)
-    first = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("0 |"))
-    assert first.endswith(" | 1500")
-    assert float(first.split("|")[-2]) < 1e-4
+    lines = capsys.readouterr().out.splitlines()
+    rows = [line.split(" | ") for line in lines if line.partition(" | ")[0].isdigit()]
+    assert [row[0] for row in rows] == ["0", "1", "2", "3"]
+    assert rows[0][-1] == "1500"
+    assert float(rows[0][-2]) < 1e-4
+    for order, row in enumerate(rows):
+        pressure = terms[: order + 2, 1524 - 1200].sum()
+        assert float(row[4]) == pytest.approx(abs(pressure), abs=5e-7)
     with pytest.raises(ValueError, match="both filtered"):
         dip.report(10, np.zeros_like(terms))
     with pytest.raises(ValueError, match="48 kHz"):
@@ -55,7 +60,7 @@ def test_signed_delayed_orders(dip: ModuleType, capsys: pytest.CaptureFixture[st
 
 def test_check_reciprocity_before_comparing_grids(dip: ModuleType) -> None:
     wave = np.ones((1, 1, 3840))
-    early = EarlyBandResponse(np.zeros((1, 1, 3, 3840)), np.zeros((1, 1, 3), dtype=int), 48000)
+    early = EarlyBandResponse(np.zeros((1, 1, 4, 3840)), np.zeros((1, 1, 4), dtype=int), 48000)
     common = dict(native_time_step_s=1e-5, latency_s=0.015, energy_fraction=np.array([0.001]))
     a = SimpleNamespace(direction="reciprocal", at_rate=lambda rate: wave, **common)
     b = SimpleNamespace(direction="forward", at_rate=lambda rate: wave * 1.02, **common)

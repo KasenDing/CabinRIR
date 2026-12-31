@@ -37,10 +37,11 @@ def simulate(trial: Path, ppw: int) -> tuple[WaveBandResponse, WaveBandResponse,
         sources=[mic],
         receivers=[source],
         sample_rate_hz=RATE,
-        max_order=2,
+        max_order=3,
     )
-    if early.path_counts.tolist() != [[[1, 2, 7]]]:
-        raise ValueError("expected one direct, two first-order and seven second-order paths")
+    counts = early.path_counts.tolist()
+    if counts != [[[1, 2, 7, 12]]]:
+        raise ValueError(f"expected S4/M1 path counts [1, 2, 7, 12] for orders 0–3, got {counts}")
     settings = dict(
         spec=spec,
         profile=profile,
@@ -57,14 +58,14 @@ def simulate(trial: Path, ppw: int) -> tuple[WaveBandResponse, WaveBandResponse,
 
 
 def components(wave: np.ndarray, early: EarlyBandResponse) -> np.ndarray:
-    """Return complex wave and order 0/1/2 pressures on the 1200–1800 Hz grid."""
+    """Return complex wave and order 0/1/2/3 pressures on the 1200–1800 Hz grid."""
     if (
         wave.shape != (1, 1, 3840)
-        or early.by_order.shape != (1, 1, 3, 3840)
+        or early.by_order.shape != (1, 1, 4, 3840)
         or early.sample_rate_hz != RATE
         or early.latency_s != 0.015
     ):
-        raise ValueError("expected one 80 ms path at 48 kHz with three orders and 15 ms delay")
+        raise ValueError("expected one 80 ms path at 48 kHz with orders 0–3 and 15 ms delay")
     combined, latency = combine_bands(
         wave, early.samples, sample_rate_hz=RATE, crossover_hz=1500, wave_delay_samples=0
     )
@@ -83,7 +84,8 @@ def report(ppw: int, terms: np.ndarray) -> None:
     index = 1524 - 1200
     wave = terms[0]
     print(f"{ppw} PPW, 1524 Hz, complex pressure (1/m) relative to the digital drive")
-    for name, value in zip(("Wave", "Direct", "First", "Second"), terms[:, index], strict=True):
+    names = ("Wave", "Direct", "First", "Second", "Third")
+    for name, value in zip(names, terms[:, index], strict=True):
         print(f"{name} {value:.8f}")
     print("Max order | Wave | Early | Early − wave (deg) | Sum | Ratio | Min ratio | Hz")
     for order, early in enumerate(np.cumsum(terms[1:], axis=0)):

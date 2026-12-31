@@ -78,7 +78,7 @@ The driver blocks every direct and single-reflection path to this pair. Two path
 
 At order three the same pair has **13 paths**. The additional 11 include a 1.571771 m route via the driver, side glass and windshield. The [directional test](../../tests/test_early_response.py) checks the three angles, the two endpoint bearings and the resulting complex pressure. The incident and reflected unit vectors at each bounce differ by twice the normal component.
 
-For the [configured hatchback array](../../README.md#simulate-the-configured-array), add `--max-order 3` and use a new output path. At both 16 and 48 kHz the four door speakers and two microphones give 4 direct paths, 29 single, 69 double and 126 triple reflections with the driver present and seed 19. The [saved counts](rir_tensor.md#filtered-early-responses) include each order separately. The hybrid example still uses order two.
+For the [configured hatchback array](../../README.md#simulate-the-configured-array), add `--max-order 3` and use a new output path. At both 16 and 48 kHz the four door speakers and two microphones give 4 direct paths, 29 single, 69 double and 126 triple reflections with the driver present and seed 19. The [saved counts](rir_tensor.md#filtered-early-responses) include each order separately. The [hybrid command](crossover.md#choose-the-early-reflection-order) accepts the same option and defaults to order two.
 
 ### Which paths use a material?
 
