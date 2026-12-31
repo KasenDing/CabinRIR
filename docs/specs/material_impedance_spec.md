@@ -613,7 +613,7 @@ For `check-materials` (including `--response`) and `sample-materials`, repeating
 
 All nine illustrative surfaces pass at the six frequencies above in default air. All six sources show `unknown` because none declares a continuous frequency range. Read each source’s `conditions` before using the construction. A successful calculation alone cannot establish that an installed panel matches a specimen.
 
-To reproduce a failure, replace `--frequencies` and its list with `--ray-rate 16000` or `--ray-rate 48000`. The command uses the [native octave centers](cpu_ray_tracing.md#using-a-material-profile) and exits with status 2 on incompatibility. It reports each model failure separately from any declared source limits. A source may exclude a frequency where the equations still give a finite answer.
+To reproduce a failure, replace `--frequencies` and its list with `--ray-rate 16000` or `--ray-rate 48000`. Run each rate separately. The command uses the [native octave centers](cpu_ray_tracing.md#using-a-material-profile) and exits with status 2 on incompatibility. It reports each model failure separately from any declared source limits. A source may exclude a frequency where the equations still give a finite answer.
 
 | CPU sample rate | At 125 Hz | At 16,000 Hz |
 | --- | --- | --- |
@@ -1120,6 +1120,8 @@ With the `materials` extra, run `python -m cabinrir sample-materials` with one o
 | `--frequencies 500 1000 4000` | All requested points across [every supplied list](#check-a-profile-before-simulation) |
 | `--ray-rate 16000` or `48000` | All [native octave centers](cpu_ray_tracing.md#using-a-material-profile) for that rate |
 | `--design-band 1500 4000` | Every integer Hz including both transitions, on the [same grid](../../src/cabinrir/solvers/early_frequencies.py) as the early renderer |
+
+Supply `--ray-rate` or `--design-band` only once per command. This applies to `check-materials` for the rate and to `simulate-early` and `simulate-hybrid` for the band as well. Before [#428](https://github.com/KasenDing/CabinRIR/issues/428), repeating either option silently selected its last value. Recheck those runs. For example, appending `--design-band 1500 4000` to a 500–4000 Hz draw could hide the [headliner source limit](#run-the-trim-comparison) at 500 Hz.
 
 **Example.** Prepare the [three carpet profiles](../context/MATERIAL_CHECKS.md#compressed-carpets-with-and-without-a-rear-cavity) at one fixed gap. Use the same [seat cutouts](../context/MATERIAL_CHECKS.md#automotive-seat-cutouts) in all three. Run in a shell from the repository root. The following commands keep the generated files in a new temporary directory.
 

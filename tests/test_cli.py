@@ -165,6 +165,44 @@ def test_simulate_without_extras(
     assert "Traceback" not in result.stderr and not output.exists()
 
 
+@pytest.mark.parametrize(
+    "command, option",
+    [
+        ("check-materials", "--ray-rate"),
+        ("sample-materials", "--ray-rate"),
+        ("sample-materials", "--design-band"),
+        ("simulate-early", "--design-band"),
+        ("simulate-hybrid", "--design-band"),
+    ],
+)
+@pytest.mark.parametrize("first, second", [(0, 1), (1, 0), (0, 0)])
+def test_repeated_grid_rejected_before_loading_extras(
+    command: str, option: str, first: int, second: int, tmp_path: Path
+) -> None:
+    profile = SEDAN.parents[1] / "materials/illustrative_cabin.json"
+    output = tmp_path / ("array.h5" if command.startswith("simulate-") else "draw.json")
+    args = [sys.executable, "-S", "-m", "cabinrir", command]
+    if command.startswith("simulate-"):
+        args.extend([str(SEDAN), "--materials"])
+    args.append(str(profile))
+    if command != "check-materials":
+        args.extend(["--seed", "7", "--output", str(output)])
+    if command == "simulate-hybrid":
+        args.extend(["--trial", str(tmp_path)])
+    values = (
+        [("48000",), ("16000",)] if option == "--ray-rate" else [("200", "7000"), ("500", "4000")]
+    )
+    result = subprocess.run(
+        [*args, option, *values[first], option, *values[second]],
+        cwd=SEDAN.parents[2] / "src",
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 2 and not result.stdout and not output.exists()
+    error = result.stderr.splitlines()[-1]
+    assert option in error and "only once" in error
+
+
 @pytest.fixture
 def materials(tmp_path: Path) -> Path:
     pytest.importorskip("numpy")
