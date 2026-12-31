@@ -13,7 +13,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ._backing import ROUND_OFF, backing_errors
-from ._reflection import covering_radius, reflection_errors
+from ._reflection import covering_radius, plane_errors, reflection_errors
 from .library import Boundary, Facing, MaterialProfile, _hz, _model_kind
 from .models import Air, PassiveImpedance, PorousLayer, PorousStack, _positive
 
@@ -115,12 +115,18 @@ def _peak(
     all_angles: bool,
 ) -> tuple[float, str]:
     errors, cosines = reflection_errors(reference, candidate, z0, all_angles=all_angles)
+    return _describe_peak(grid, errors, cosines if all_angles else None)
+
+
+def _describe_peak(
+    grid: list[float], errors: NDArray[np.float64], cosines: NDArray[np.float64] | None = None
+) -> tuple[float, str]:
     if not np.isfinite(errors).all():
         raise ValueError("nonfinite reflection comparison")
     i = int(np.argmax(errors))
     value = float(errors[i])
     text = f"{value} at {_hz(grid[i])} Hz"
-    if all_angles:
+    if cosines is not None:
         text += f", cos(theta)={cosines[i]:.9g}"
     return value, text
 
@@ -319,11 +325,16 @@ def response_report(
     *,
     fixed_layers: int | None = None,
     all_angles: bool = False,
+    plane_tolerance_m: float | None = None,
     budget: float | None = None,
 ) -> str:
     """Validate the full selected grid before returning any output."""
     if budget is not None:
         budget = _positive("--max-reflection-error", budget)
+    if plane_tolerance_m is not None:
+        plane_tolerance_m = _positive("--plane-tolerance-m", plane_tolerance_m, allow_zero=True)
+        if all_angles:
+            raise ValueError("--plane-tolerance-m cannot be used with --all-angles")
     air = plane.air
     z0 = air.z0
     surface = profile.surfaces[tag]
@@ -383,15 +394,23 @@ def response_report(
         if isinstance(surface.model, Facing):
             rows.extend(_required_facing(surface.model, grid, measured, air))
         rows.extend(_errors(grid, predicted, measured, z0))
-        if not all_angles and budget is None:
+        if not all_angles and budget is None and not plane_tolerance_m:
             return "\n".join(rows)
         with np.errstate(over="raise", divide="raise", invalid="raise"):
             error, peak = _peak(grid, measured, predicted, z0, all_angles)
+            scope = "All angles (local reaction)" if all_angles else "Normal incidence"
+            rows.append(f"Saved model | {scope} | Peak |ΔR| {peak}")
+            if plane_tolerance_m:
+                # A reference-plane shift changes round-trip phase at normal incidence.
+                phase = 4 * np.pi * np.asarray(grid) * plane_tolerance_m / air.c0
+                errors = plane_errors(
+                    (measured - z0) / (measured + z0), (predicted - z0) / (predicted + z0), phase
+                )
+                error, peak = _describe_peak(grid, errors)
+                rows.append(f"Plane tolerance ±{plane_tolerance_m} m | Worst peak |ΔR| {peak}")
     except ArithmeticError as exc:
         raise ValueError(f"{tag} impedance comparison failed ({exc})") from exc
 
-    scope = "All angles (local reaction)" if all_angles else "Normal incidence"
-    rows.append(f"Saved model | {scope} | Peak |ΔR| {peak}")
     if budget is not None:
         if error > budget:
             raise ValueError("\n".join([*rows, f"Peak exceeds the limit {budget}."]))

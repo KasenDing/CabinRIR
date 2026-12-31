@@ -385,6 +385,7 @@ def _check_materials(args: argparse.Namespace) -> None:
         for flag, used in (
             ("--fixed-layers", args.fixed_layers is not None),
             ("--all-angles", args.all_angles),
+            ("--plane-tolerance-m", args.plane_tolerance_m is not None),
             ("--max-reflection-error", args.max_reflection_error is not None),
         ):
             if used:
@@ -396,6 +397,8 @@ def _check_materials(args: argparse.Namespace) -> None:
             )
         if args.front_air_m:
             raise ValueError("--front-air-m requires --compare-impedance CSV and --air RHO0 C0")
+        if args.plane_tolerance_m is not None:
+            raise ValueError("--plane-tolerance-m requires --air RHO0 C0")
     if args.response is not None:
         if args.frequencies is None and args.compare_impedance is None:
             raise ValueError("--response requires --frequencies or --compare-impedance")
@@ -409,6 +412,7 @@ def _check_materials(args: argparse.Namespace) -> None:
                 args.compare_impedance,
                 fixed_layers=args.fixed_layers,
                 all_angles=args.all_angles,
+                plane_tolerance_m=args.plane_tolerance_m,
                 budget=args.max_reflection_error,
             )
         )
@@ -612,6 +616,13 @@ def main() -> None:
         action="store_true",
         help="With --compare-impedance, check the peak over all angles assuming local reaction. "
         "The input sweep remains at normal incidence.",
+    )
+    materials.add_argument(
+        "--plane-tolerance-m",
+        type=float,
+        metavar="E",
+        help="Check the saved model over ±E metres of residual reference-plane error after "
+        "any front-air correction. Requires --compare-impedance and --air. Normal incidence only.",
     )
     materials.add_argument(
         "--fixed-layers",
