@@ -7,7 +7,8 @@ pytest.importorskip("trimesh")
 import numpy as np
 import trimesh
 
-from cabinrir.solvers._specular import trace, trace_pairs, trace_triples
+from cabinrir.solvers._specular import _clear, _planes, trace, trace_pairs, trace_triples
+from cabinrir.solvers.visibility import _stable
 
 
 def _cube() -> trimesh.Trimesh:
@@ -91,6 +92,54 @@ def test_reflex_edge_is_neither_a_mirror_nor_a_clear_line_of_sight() -> None:
     for x in (1.5, 1.8):  # Tangent at the edge, then blocked by the missing quadrant.
         clear, paths = trace(mesh, tags, np.array([x, 0.5, 0.6]), r)
         assert not clear and paths
+
+
+@pytest.mark.parametrize(
+    ("x", "visible", "stable"),
+    [(1.2, True, True), (1.5, False, False), (1.8, False, True)],
+)
+def test_visibility_stability_at_reflex_edge(x: float, visible: bool, stable: bool) -> None:
+    planes, offsets = _planes(_elbow())
+    a = planes @ [x, 0.5, 0.6] - offsets
+    b = planes @ [0.5, 1.5, 0.6] - offsets
+    assert _clear(a, b) == visible
+    # At x=1.5 the segment touches the edge exactly. Arbitrarily small
+    # shifts can open that path, but a fixed tangent is always blocked.
+    assert _stable(a, b, 0.0, 0.0, visible)
+    assert _stable(a, b, 0.01, 0.02, visible) == stable
+    assert _stable(b, a, 0.02, 0.01, visible) == stable
+
+
+def test_visibility_leaves_a_roundoff_guard_near_the_contact_threshold() -> None:
+    planes, offsets = _planes(_cube())
+    a = planes @ [0.99, 0.0, 0.0] - offsets
+    b = planes @ [0.0, 0.0, 0.0] - offsets
+    assert _clear(a, b)
+    # Leave another 1 nm beyond the nominal contact tolerance before
+    # declaring the entire ball clear of the wall at X = 1 m.
+    assert not _stable(a, b, 0.01 - 1.5e-9, 0.0, True)
+    assert _stable(a, b, 0.01 - 3e-9, 0.0, True)
+
+
+@pytest.mark.parametrize(("x", "dz", "visible"), [(-0.4, -0.08, False), (-0.6, 0.08, True)])
+def test_visibility_depends_on_which_endpoint_moves(x: float, dz: float, visible: bool) -> None:
+    mesh = trimesh.Trimesh([[0, 0, 0], [4, 0, 0], [0, 4, 0]], [[0, 1, 2]], process=False)
+    planes, offsets = _planes(mesh)
+    source = np.array([x, 1, 0.25])
+    receiver = np.array([x + 2, 1, -0.75])
+    a, b = planes @ source - offsets, planes @ receiver - offsets
+    assert _clear(a, b) == visible
+    # At t=1/4 the ray crosses Z=0 at X=±0.1 m. Even with 80 mm motion
+    # at the source the shift at that fixed t is only 60 mm. A vertical
+    # shift changes t itself, taking the crossing past the X=0 edge.
+    moved = planes @ (source + [0, 0, dz]) - offsets
+    assert _clear(moved, b) != visible
+    assert not _stable(a, b, 0.08, 0.0, visible)
+    assert not _stable(b, a, 0.0, 0.08, visible)
+    # With only the far endpoint free, t stays between 0.25/1.08 and
+    # 0.25/0.92. The crossing stays on the original side of the edge.
+    assert _stable(a, b, 0.0, 0.08, visible)
+    assert _stable(b, a, 0.08, 0.0, visible)
 
 
 @pytest.mark.parametrize(("order", "count"), [(2, 18), (3, 38)])

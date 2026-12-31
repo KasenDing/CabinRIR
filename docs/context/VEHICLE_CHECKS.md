@@ -471,6 +471,68 @@ print(before.sum(), after.sum(), np.argwhere(before != after) + 1)
 
 The 1.91° turn leaves all 22 points in air. Direct visibility increases from **90 to 94 of 112 pairs**. S1 gains M5 and M6. S2 gains M7 and M8. The simulation uses the same fabric seats and no occupants in both runs. The test cannot determine the actual tilt, visibility or mounting error in the measured vehicle.
 
+#### Which direct paths need another position check?
+
+Keep the MPV fixed. Apply the hypothetical 0.5 mm shift limit directly to the four landmarks. For every other endpoint use its displacement bound. The [visibility check](../specs/early_reflections.md#can-placement-uncertainty-change-a-direct-path) tests all motions within these radii, including independent endpoint movements.
+
+```python
+from cabinrir.solvers.visibility import direct_visibility
+
+groups = ([5, 6, 7, 8], [1, 4, 10, 12], [1, 7, 10, 11])
+
+
+def survey(layout, group, limit=0.0005):
+    ids = np.array(group) - 1
+    radii = registration_displacement_bounds(layout[ids], layout, max_anchor_shift_m=limit)
+    radii[ids] = limit
+    return direct_visibility(
+        shell,
+        spec=spec,
+        source_positions=layout[14:],
+        receiver_positions=layout[:14],
+        source_radii_m=radii[14:],
+        receiver_radii_m=radii[:14],
+    )
+
+
+for group in groups:
+    check = survey(points, group)
+    np.testing.assert_array_equal(check.visible, before)
+    print(group, (check.stable & before).sum(), (check.stable & ~before).sum())
+    print("Review these source and microphone pairs", np.argwhere(~check.stable) + 1)
+    if group == [5, 6, 7, 8]:
+        assert not check.stable[before != after].any()
+```
+
+| Landmarks | Stay clear | Stay blocked | Review |
+| --- | ---: | ---: | ---: |
+| M5–M8 | 71 | 0 | 41 |
+| M1, M4, M10, M12 | 90 | 22 | 0 |
+| M1, M7, M10, M11 | 90 | 22 | 0 |
+
+All four paths that open in the pitch example appear among the 41 flagged pairs. The remaining 37 may or may not change. Both wider layouts rule out that pitch because it moves M1 by **36.17 mm**. These counts cover the eight forward mouth points only.
+
+**Check the other orientations before accepting the layout.** Turning the mouth moves the acoustic point relative to its stand. Include all 11 angles, ordered by angle then seat, and repeat a single translation with the same seats and microphones.
+
+```python
+from cabinrir.calibration.mcvampire import MOUTH_ANGLES_DEG
+
+with ZipFile(path) as archive:
+    poses = [r for r in iter_responses(archive) if r.mouth_angle_deg is not None]
+angles = sorted(MOUTH_ANGLES_DEG)
+sources = [r.source_m for angle in angles for r in poses if r.mouth_angle_deg == angle]
+layout = np.vstack([mics, sources]) + [0.635, -0.420, 1.21]
+shifted = survey(layout + [0, 0.00045, 0], groups[0], limit=0).visible
+for group in groups:
+    check = survey(layout, group)
+    changed = check.visible != shifted
+    assert not check.stable[changed].any()
+    print(group, (~check.stable).sum())
+    print([(angles[i // 8], i % 8 + 1, j + 1) for i, j in np.argwhere(changed).tolist()])
+```
+
+Of 1,232 paths, M5–M8 leave **414** unresolved. Both wider layouts leave the same **five**. At −30°, check S1–M14 and S2–M13. At −15°, check S2–M7 and S7–M1. At +15°, check S7–M4. Translating the whole array **0.45 mm toward vehicle right** blocks S2–M13 at −30°, reducing the visible count from 972 to 971. This tests sensitivity in the synthetic cabin. The real installation error remains unknown.
+
 Positions derived from Kaspar Müller and Tobias Wolff (Cerence GmbH), [In-Car McVAMPIRE V1.0](https://doi.org/10.5281/zenodo.12806684), Zenodo 2024, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We used the published coordinates and transformed the points without scoring any recordings.
 
 ### Locate the built-in speakers and microphones
