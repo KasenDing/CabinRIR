@@ -192,6 +192,31 @@ The [reader](../../scripts/_camry.py) splits each quadrilateral along corners 1�
 
 **These are structural spans.** The planes in `combine.key` and the mass entries in `set-camry-detailed-v5a.key` serve other purposes. The ground wall for node set 1000003 sets road height to zero. Under `Added Masses (for missing components)`, the roof and front floor receive about 15 and 11 kg respectively. Those entries add no surfaces. The table excludes seat and console solids, panel thicknesses and [local carpet supports](MATERIAL_CHECKS.md#is-the-carpet-a-fixed-distance-above-the-floor). It cannot set the cabin floor origin, headliner air gap or enclosed air volume.
 
+#### Does the Camry mesh enclose passenger air?
+
+**No. Two paths from below the roof reach the exterior through the front floor.** Both clear a square 0.030 m across along their full length in the undeformed reference geometry. A missing intersection with a single sheet would leave open the possibility that another part covered it.
+
+Use the [same local CCSA and FHWA v5a ZIP](#reproduce-the-comparison). The optional second pass keeps all vehicle nodes in memory and streams the elements. The base installation suffices.
+
+```bash
+python scripts/check_vehicle_evidence.py --camry /path/to/2012-toyota-camry-detailed-v5a.zip --openings
+```
+
+Use metres, X rearward and Y to the right from the [lower glass crossing](#does-the-front-floor-reach-the-windshield-base). Keep Z above the road. The common start (1.000, 0, 1.130) lies between the front floor at Z = 0.3410 and outer roof at 1.4096. Move forward to X, sideways to Y, down to Z = 0.050, then out to Y = −1.100 on the left or +1.100 on the right. Both ends lie beyond all main-file nodes in Y.
+
+| Side | X | Y | Forward | Sideways | Down | Out |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Left | 0.737 | −0.596 | 0.1380298 | 0.0242288 | 0.0154536 | 0.1081499 |
+| Right | 0.736 | +0.591 | 0.1370298 | 0.0259849 | 0.0153062 | 0.1066079 |
+
+The last four columns give lower bounds on clearance in metres. The [check](../../scripts/_camry_openings.py) encloses each of the main file's 2,032,594 shells, 218,785 solids and 5,886 beam axes in its axis-aligned box. Use the first two nodes for beams. For each straight leg and box, take the largest of their three interval gaps, counting overlap as zero. Keep the minimum across boxes and report the limiting part ID. This bound holds for either diagonal of a quadrilateral. Expanding each leg by 0.015 m in all directions, including its ends, leaves the boxes disjoint. Contact or overlap would leave that route unresolved.
+
+Both minima occur on the front floor (2000125). The vertical lines miss this sheet at the chosen positions and hit it 0.030 m forward and rearward. The positions were selected by looking for openings in XY. These checks give no maximum opening size.
+
+Separate checks on this release place all nine auxiliary instrument solids in `set-camry-detailed-v5a.key` at X ≤ −0.262 m or X ≥ 1.761 m. The translated impact wall in `combine.key` is at X ≈ −1.159 m and the ground at Z = 0. Mass points and discrete connectors supply no enclosing faces.
+
+This test omits shell thicknesses, beam sections, offsets, seals and any missing coverings. It cannot establish leakage in a real car. Before comparing [air volumes](#synthetic-air-volumes), document how the reconstructed boundary blocks both routes, separates the trunk and accounts for retained solids. Verify closure over the entire surface. These diagnostic paths add no features to the acoustic mesh.
+
 ### Rogue geometry candidate
 
 George Mason University's Center for Collision Safety and Analysis (CCSA) lists the [2020 Nissan Rogue FE Model v3](https://www.ccsa.gmu.edu/models/2020-nissan-rogue/) (August 2024). [Pages 2–3 of the presentation](https://www.ccsa.gmu.edu/wp-content/uploads/2024/08/2020-nissan-rogue-documentation-v3.pdf#page=2) identify the S FWD vehicle. The [DataCite record](https://api.datacite.org/dois/10.13021/xb7g-8z06) covers the presentation and lists no license. Terms for using, adapting and redistributing the v3 model remain unverified. No model files were used here.
@@ -636,4 +661,4 @@ Derived from Kaspar Müller and Tobias Wolff (Cerence GmbH), [In-Car McVAMPIRE V
 
 Each column includes the previous column's solids. Fixed trim comprises the dashboard and console. The seat column includes the mounts, cushions, backrests and headrests. Occupied volumes include the configured torsos and heads. The hatchback, MPV and SUV include a coupled cargo bay. See the [mesh specification](../specs/parametric_cabin_spec.md) for closure assumptions.
 
-No equivalent reference air volume or uncertainty is available from the cited descriptions for any column. Differences against a measured air volume therefore remain unavailable. In particular, the pickup's 4.3332 m³ empty volume and 3.1834 m³ occupied volume describe different boundaries. The indicative design ranges provide no independent validation.
+No equivalent reference air volume or uncertainty is available from the cited descriptions for any column. The [Camry reference mesh](#does-the-camry-mesh-enclose-passenger-air) leaves paths to the exterior. The pickup's 4.3332 m³ empty volume and 3.1834 m³ occupied volume describe different boundaries. The indicative design ranges provide no independent validation.

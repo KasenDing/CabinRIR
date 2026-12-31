@@ -196,15 +196,34 @@ def test_bad_glass_perimeter_or_layer_mismatch(camry: ModuleType) -> None:
         camry._camry_dimensions(line for line in records if not line.endswith(b" 2000648" + quad))
 
 
-def test_reject_unverified_archive_before_parsing(tmp_path: Path) -> None:
+@pytest.mark.parametrize("flags", [[], ["--openings"]])
+def test_reject_unverified_archive_before_parsing(tmp_path: Path, flags: list[str]) -> None:
     archive = tmp_path / "wrong.zip"
     archive.write_bytes(b"invalid")
     result = subprocess.run(
-        [sys.executable, str(SCRIPTS / "check_vehicle_evidence.py"), "--camry", str(archive)],
+        [
+            sys.executable,
+            str(SCRIPTS / "check_vehicle_evidence.py"),
+            "--camry",
+            str(archive),
+            *flags,
+        ],
         text=True,
         capture_output=True,
         check=False,
     )
     assert result.returncode == 2
     assert "SHA-384" in result.stderr
+    assert not result.stdout
+
+
+def test_openings_requires_local_archive() -> None:
+    result = subprocess.run(
+        [sys.executable, str(SCRIPTS / "check_vehicle_evidence.py"), "--openings"],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 2
+    assert "--openings requires --camry ZIP" in result.stderr
     assert not result.stdout

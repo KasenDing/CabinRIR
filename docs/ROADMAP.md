@@ -116,7 +116,7 @@ The [engineering guide](../AGENTS.md) and [contribution guide](../CONTRIBUTING.m
 
 All six vehicle classes have watertight, tagged cabin presets. [#15](https://github.com/KasenDing/CabinRIR/issues/15) tracks registration and comparison with real vehicles.
 
-- [ ] Define a floor reference beneath the Camry windshield. Locate the exposed trim relative to the [structural sections](context/VEHICLE_CHECKS.md#how-much-space-separates-the-roof-and-front-floor), then document openings, retained solids and acoustic closure before comparing equivalent air volumes ([#15](https://github.com/KasenDing/CabinRIR/issues/15)).
+- [ ] Define a floor reference beneath the Camry windshield and locate the exposed trim. Document how the air boundary closes the [footwell openings](context/VEHICLE_CHECKS.md#does-the-camry-mesh-enclose-passenger-air), separates the trunk and accounts for retained solids before comparing equivalent air volumes ([#15](https://github.com/KasenDing/CabinRIR/issues/15)).
 
 <details>
 <summary>Cabin generation, interior geometry and seeded variations</summary>
@@ -145,6 +145,7 @@ All six vehicle classes have watertight, tagged cabin presets. [#15](https://git
 - [x] Compare [net foam volume and box displacement](context/VEHICLE_CHECKS.md#does-matching-width-also-match-volume). Matching the Camry widths increases the sedan's excess volume per headrest from 6.94% to about 50% ([#396](https://github.com/KasenDing/CabinRIR/issues/396)).
 - [x] Compare the [windshield chord and floor coverage](context/VEHICLE_CHECKS.md#does-the-front-floor-reach-the-windshield-base). The front floor starts at least 158 mm behind the lower glass edge ([#362](https://github.com/KasenDing/CabinRIR/issues/362)).
 - [x] Measure [roof and floor sections](context/VEHICLE_CHECKS.md#how-much-space-separates-the-roof-and-front-floor) at matched stations. Check the tunnel rise, roof members and missing intersections. Distinguish [local carpet supports](context/MATERIAL_CHECKS.md#is-the-carpet-a-fixed-distance-above-the-floor) from a constant trim offset ([#368](https://github.com/KasenDing/CabinRIR/issues/368)).
+- [x] Trace [two paths from the cabin to the exterior](context/VEHICLE_CHECKS.md#does-the-camry-mesh-enclose-passenger-air) through the Camry reference geometry. Each clears a 30 mm square through the front floor ([#430](https://github.com/KasenDing/CabinRIR/issues/430)).
 - [x] Vary [headrest widths and seat spacing independently](context/VEHICLE_CHECKS.md#which-direct-paths-cross-a-wider-headrest). Wider front headrests block the same three direct paths at both spacings in the synthetic sedan ([#358](https://github.com/KasenDing/CabinRIR/issues/358)).
 - [x] Compare [published dimensions, channel counts and synthetic volumes](context/VEHICLE_CHECKS.md) with a reproducible offline command. The measurement and simulation channel counts differ. The pickup [row spacing](context/VEHICLE_CHECKS.md#crew-cab-row-spacing) is 34 mm shorter than the GM crew cab reference.
 - [x] Test [three-row seat spacing](context/VEHICLE_CHECKS.md#three-row-seat-spacing-and-headrest-clearance) at fixed volume and device positions. Two mouth paths change visibility between 24 and 25 mm of second-row slide ([#262](https://github.com/KasenDing/CabinRIR/issues/262)).
