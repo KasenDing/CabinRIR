@@ -1,6 +1,7 @@
 """Normal-incidence CLI reports for a selected surface, before ray scattering."""
 
 import csv
+from dataclasses import dataclass
 from hashlib import sha256
 from io import StringIO
 from pathlib import Path
@@ -12,18 +13,46 @@ from .library import MaterialProfile, _hz, _model_kind
 from .models import Air, PassiveImpedance, _positive
 
 
-def sweep_units(air: Air, normalized: bool) -> str:
-    """Record the interpretation of all input columns, including any repeat."""
-    if normalized:
-        return f"CSV input Z/Z0, scaled by Z0 = {air.z0} Pa·s/m."
-    return "CSV input Z in Pa·s/m."
+@dataclass(frozen=True)
+class SweepReference:
+    """One measurement convention shared by the primary sweep and any repeat."""
+
+    air: Air
+    normalized: bool
+    front_air_m: float = 0.0
+
+    def __post_init__(self) -> None:
+        _positive("--front-air-m", self.front_air_m, allow_zero=True)
+        _positive("air.z0", self.air.z0)
+
+    def describe(self) -> str:
+        units = "CSV input Z in Pa·s/m."
+        if self.normalized:
+            units = f"CSV input Z/Z0, scaled by Z0 = {self.air.z0} Pa·s/m."
+        if self.front_air_m:
+            units += f" Removed {self.front_air_m} m of lossless air in front of the specimen."
+        return units
+
+    def read(self, path: Path) -> tuple[list[float], NDArray[np.complex128], str]:
+        """Return dimensional face impedance while fingerprinting the original bytes."""
+        z0 = self.air.z0
+        frequencies, z, digest = _read_csv(path, z0 if self.normalized else 1.0)
+        if self.front_air_m:
+            # Propagate pressure and axial velocity toward the sample, exp(+jωt).
+            # Using sine and cosine keeps quarter wavelengths regular.
+            try:
+                with np.errstate(over="raise", divide="raise", invalid="raise"):
+                    kd = 2 * np.pi * np.asarray(frequencies) * self.front_air_m / self.air.c0
+                    c, js = np.cos(kd), 1j * np.sin(kd)
+                    z = (z * c - z0 * js) / (c - z / z0 * js)
+            except ArithmeticError as exc:
+                raise ValueError(f"{path}: front air correction failed ({exc})") from exc
+            if not np.all(np.isfinite(z) & (z.real > 0)):
+                raise ValueError(f"{path}: expected finite face impedance and positive resistance")
+        return frequencies, z, digest
 
 
-def read_sweep(
-    path: Path, *, normalized_by: Air | None = None
-) -> tuple[list[float], NDArray[np.complex128], str]:
-    """Fingerprint the original bytes and return dimensional complex impedance."""
-    scale = 1.0 if normalized_by is None else _positive("air.z0", normalized_by.z0)
+def _read_csv(path: Path, scale: float) -> tuple[list[float], NDArray[np.complex128], str]:
     raw = path.read_bytes()
     frequencies: list[float] = []
     values: list[complex] = []
@@ -51,20 +80,18 @@ def repeat_report(
     grid: list[float],
     first: NDArray[np.complex128],
     model: PassiveImpedance,
-    air: Air,
+    plane: SweepReference,
     budget: float,
-    *,
-    normalized: bool = False,
 ) -> str:
     """Check the frozen fit against every row of a second run at the same mounting."""
-    frequencies, repeat, digest = read_sweep(path, normalized_by=air if normalized else None)
+    frequencies, repeat, digest = plane.read(path)
     if frequencies != grid:
         raise ValueError(f"{path}: the repeat must use the same frequencies as the first sweep")
     if np.array_equal(first, repeat):
         raise ValueError(f"{path}: identical impedance values cannot establish a repeat")
 
     def reflection(z: NDArray[np.complex128]) -> NDArray[np.complex128]:
-        return (z - air.z0) / (z + air.z0)
+        return (z - plane.air.z0) / (z + plane.air.z0)
 
     try:
         with np.errstate(over="raise", divide="raise", invalid="raise"):
@@ -109,14 +136,13 @@ def _errors(
 def response_report(
     profile: MaterialProfile,
     tag: str,
-    air: Air,
+    plane: SweepReference,
     frequencies: list[float] | None,
     sweep: Path | None,
-    *,
-    normalized: bool = False,
 ) -> str:
     """Validate the full selected grid before returning any output."""
-    z0 = _positive("air.z0", air.z0)
+    air = plane.air
+    z0 = air.z0
     surface = profile.surfaces[tag]
     rows = [
         f"{tag} | {_model_kind(surface.model)} | Normal incidence before scattering | exp(+jωt)",
@@ -139,11 +165,11 @@ def response_report(
         )
 
     if sweep is not None:
-        grid, measured, digest = read_sweep(sweep, normalized_by=air if normalized else None)
+        grid, measured, digest = plane.read(sweep)
         rows.extend(
             [
                 f"Sweep | {len(grid)} points | [{_hz(grid[0])}, {_hz(grid[-1])}] Hz | No fit",
-                sweep_units(air, normalized),
+                plane.describe(),
                 f"SHA-256 | {digest}",
             ]
         )

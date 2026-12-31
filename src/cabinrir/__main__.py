@@ -236,7 +236,7 @@ def _fit_impedance(args: argparse.Namespace) -> None:
     try:
         from .calibration.impedance import fit_impedance
         from .materials import Air, MaterialSource, load_material_profile
-        from .materials._report import read_sweep, repeat_report, sweep_units
+        from .materials._report import SweepReference, repeat_report
     except ImportError as exc:
         raise ValueError(f'{exc}. Install with python -m pip install -e ".[calibration]"') from exc
 
@@ -247,8 +247,9 @@ def _fit_impedance(args: argparse.Namespace) -> None:
         raise ValueError(f"source ID {args.source_id!r} already exists")
     source = MaterialSource(kind=args.kind, reference=args.reference, conditions=args.conditions)
     air = Air(rho0=args.air[0], c0=args.air[1])
-    f, z, digest = read_sweep(args.csv, normalized_by=air if args.normalized else None)
-    units = sweep_units(air, args.normalized)
+    plane = SweepReference(air, args.normalized, args.front_air_m)
+    f, z, digest = plane.read(args.csv)
+    units = plane.describe()
     try:
         fit = fit_impedance(
             f,
@@ -262,9 +263,7 @@ def _fit_impedance(args: argparse.Namespace) -> None:
 
     repeat = ""
     if args.repeat is not None:
-        repeat = repeat_report(
-            args.repeat, f, z, fit.model, air, args.max_reflection_error, normalized=args.normalized
-        )
+        repeat = repeat_report(args.repeat, f, z, fit.model, plane, args.max_reflection_error)
     source = replace(
         source,
         frequency_range_hz=fit.model.frequency_range_hz,
@@ -301,7 +300,7 @@ def _check_materials(args: argparse.Namespace) -> None:
     """Check the complete library or inspect the response of a single surface."""
     try:
         from .materials import Air, load_material_profile
-        from .materials._report import response_report
+        from .materials._report import SweepReference, response_report
         from .materials.library import _frequency_grid, _hz
         from .solvers.energy_bands import octave_centers
     except ImportError as exc:
@@ -310,8 +309,11 @@ def _check_materials(args: argparse.Namespace) -> None:
         ) from exc
 
     profile = load_material_profile(args.path)
-    if args.normalized and (args.compare_impedance is None or args.air is None):
-        raise ValueError("--normalized requires --compare-impedance CSV and --air RHO0 C0")
+    if args.compare_impedance is None or args.air is None:
+        if args.normalized:
+            raise ValueError("--normalized requires --compare-impedance CSV and --air RHO0 C0")
+        if args.front_air_m:
+            raise ValueError("--front-air-m requires --compare-impedance CSV and --air RHO0 C0")
     if args.response is not None:
         if args.frequencies is None and args.compare_impedance is None:
             raise ValueError("--response requires --frequencies or --compare-impedance")
@@ -320,10 +322,9 @@ def _check_materials(args: argparse.Namespace) -> None:
             response_report(
                 profile,
                 args.response,
-                air,
+                SweepReference(air, args.normalized, args.front_air_m),
                 args.frequencies,
                 args.compare_impedance,
-                normalized=args.normalized,
             )
         )
         return
@@ -405,6 +406,14 @@ def main() -> None:
             "--normalized",
             action="store_true",
             help="Read all impedance CSVs as Z/(ρ₀c₀) using explicit --air. Default is Z in Pa·s/m.",
+        )
+        parser_with_sweep.add_argument(
+            "--front-air-m",
+            type=float,
+            default=0.0,
+            metavar="D",
+            help="Remove D metres of lossless air between the CSV reference plane and specimen "
+            "face for all sweeps. Requires --air. Default is the specimen face.",
         )
     fit.add_argument("path", type=Path, metavar="PROFILE", help="Base JSON material profile")
     fit.add_argument("tag", choices=sorted(SURFACE_TAGS), metavar="TAG", help="Surface to replace")

@@ -471,6 +471,26 @@ For a complete sweep, add the same flag to [`fit-impedance`](#save-a-fitted-prof
 
 A small fitting error cannot verify the units. Sample the [synthetic fabric seat](#31-reproduce-the-fabric-seat-example) every 100 Hz from 200 through 3500 Hz in default air. With an error budget of 0.05, fitting its correctly scaled sweep gives α ≈ 0.938 at 1 kHz. Treating the normalized columns as Pa·s/m also passes the sampled checks but gives α ≈ 0.014. No magnitude threshold can reliably choose the scale.
 
+##### Move a known upstream reference plane to the face
+
+Check the instrument export first. **If it already reports impedance at the specimen face, omit this option.** If the CSV instead gives pressure divided by axial velocity at a plane a known distance *d* upstream of the face, supply `--front-air-m D` and the measurement `--air`. Measure *d* in metres toward the source, leaving velocity positive into the specimen. The distance describes the **output reference plane**. It can differ from the physical microphone position.
+
+```sh
+python -m cabinrir check-materials configs/materials/illustrative_cabin.json \
+    --response headliner --compare-impedance upstream.csv \
+    --front-air-m 0.005 --air 1.204 343
+```
+
+Use only for a plane wave at normal incidence in uniform lossless air. With exp(+jωt), the pressure reflection at the face is *R*ₚ exp(+2j*kd*), where *R*ₚ is the reflection at the upstream plane and *k* = 2π*f* / *c*₀. The code transfers pressure and velocity together. With *z* = *Z*ₚ / *Z*₀, the normalized face impedance is
+
+```text
+(z cos(kd) − j sin(kd)) / (cos(kd) − j z sin(kd)).
+```
+
+The same option works with `fit-impedance`, including `--normalized` and a repeat taken at the same plane. Both input files retain their original digests. The report and saved source record any nonzero correction. The backing and any cavity **behind** the specimen stay in the assembly. Do not infer *d* from the fit, apply a second correction, or use this transfer for a diffuse field, lossy guide or unknown installation.
+
+**Phase check.** Take the 305 rigid-backed specimen 4 rows from the [tube comparison](../context/TUBE_IMPEDANCE.md#specimens-and-conventions) as a reference with its assumed air. Introduce a **synthetic** 5 mm upstream path by multiplying each pressure reflection by exp(−2j*kd*), then convert back to impedance. This leaves absorption unchanged to 10⁻¹² but changes complex reflection by up to 0.206326. With up to eight branches and a 0.15 budget, fitting the displaced data directly gives a withheld peak of 0.040897 at that plane. Compared with the original held-out face values the peak rises to 0.224299 at 1943.372 Hz. Removing the 5 mm before fitting restores the original face error of 0.058174. The original measurement plane remains unconfirmed.
+
 #### What the example establishes
 
 The [passenger-car measurements](../context/MATERIAL_CHECKS.md#passenger-car-floor-and-roof-measurements) show why the floor and roof still need installation data. Near 1 kHz the illustrative floor absorbs more and the roof less than the reported in-car octave readings. In a separate car the headliner reactance changes sign between the probe and the tube. Keep the measured mounting and phase with each surface.
