@@ -87,6 +87,45 @@ def _propagate(drive: np.ndarray, h: float, q: np.ndarray, axial: np.ndarray) ->
     return traces @ basis
 
 
+def _section(
+    source: np.ndarray,
+    receiver: np.ndarray,
+    origin: np.ndarray,
+    h: float,
+    drive: np.ndarray,
+    axis: int,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Reduce one invariant axis, returning transverse positions and the wave polynomial."""
+    if (
+        any(v.shape != (3,) or not np.isfinite(v).all() for v in (source, receiver, origin))
+        or not np.isfinite(h)
+        or h <= 0
+        or drive.ndim != 1
+        or not drive.size
+        or not np.isfinite(drive).all()
+    ):
+        raise ValueError("invalid Cartesian wave experiment")
+    cross = np.arange(3) != axis
+    s, r = (source - origin) / h, (receiver - origin) / h
+    span = np.abs(np.floor(r) - np.floor(s)).astype(int) + 1
+    steps = len(drive)
+    if span.max() >= steps:
+        raise ValueError("record too short for the corner separation")
+    # Each temporal step contributes at most one extra axial Fourier order.
+    count = (steps + span[axis]) // 2 + 1
+    q = np.pi * (np.arange(count) + 0.5) / count
+    mapping = _propagate(drive, h, q, _axial_weights(s[axis], r[axis], q))
+    return s[cross], r[cross], mapping
+
+
+def free_record(
+    source: np.ndarray, receiver: np.ndarray, origin: np.ndarray, h: float, drive: np.ndarray
+) -> np.ndarray:
+    """Sample an unbounded path. The axial direction is arbitrary in free air."""
+    a, b, mapping = _section(source, receiver, origin, h, drive, 0)
+    return mapping @ _moments(a, b, None, len(drive))
+
+
 def records(
     source: np.ndarray,
     receiver: np.ndarray,
@@ -98,32 +137,18 @@ def records(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return unbounded air and rigid records on the same Cartesian lattice."""
     if (
-        any(
-            v.shape != (3,) or not np.isfinite(v).all()
-            for v in (source, receiver, origin, point, normal)
-        )
+        point.shape != (3,)
+        or not np.isfinite(point).all()
+        or normal.shape != (3,)
         or not np.isclose(normal @ normal, 1, rtol=0, atol=1e-12)
-        or not np.isfinite(h)
-        or h <= 0
-        or drive.ndim != 1
-        or not drive.size
-        or not np.isfinite(drive).all()
     ):
-        raise ValueError("invalid Cartesian plane experiment")
+        raise ValueError("expected a plane point and a unit normal")
     axis = int(np.argmin(abs(normal)))
     if abs(normal[axis]) > 1e-14:
         raise ValueError("plane must be parallel to a coordinate axis")
     cross = np.arange(3) != axis
-    s, r = (source - origin) / h, (receiver - origin) / h
-    span = np.abs(np.floor(r) - np.floor(s)).astype(int) + 1
-    steps = len(drive)
-    if span.max() >= steps:
-        raise ValueError("record too short for the corner separation")
-    # Each temporal step contributes at most one extra axial Fourier order.
-    count = (steps + span[axis]) // 2 + 1
-    q = np.pi * (np.arange(count) + 0.5) / count
-    mapping = _propagate(drive, h, q, _axial_weights(s[axis], r[axis], q))
+    a, b, mapping = _section(source, receiver, origin, h, drive, axis)
     plane = np.r_[normal[cross], (origin - point)[cross] @ normal[cross] / h]
-    air = _moments(s[cross], r[cross], None, steps)
-    rigid = _moments(s[cross], r[cross], plane, steps)
+    air = _moments(a, b, None, len(drive))
+    rigid = _moments(a, b, plane, len(drive))
     return mapping @ air, mapping @ rigid
