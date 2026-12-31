@@ -1,4 +1,4 @@
-"""Regenerate the tables in docs/context/VEHICLE_CHECKS.md without external data."""
+"""Regenerate the tables in docs/context/VEHICLE_CHECKS.md and optionally compare seat positions."""
 
 import argparse
 from dataclasses import replace
@@ -151,12 +151,25 @@ if __name__ == "__main__":
         action="store_true",
         help="also build synthetic cavities with the geometry extra",
     )
+    parser.add_argument(
+        "--row-spacing",
+        type=Path,
+        metavar="ZIP",
+        help="compare MPV seat positions with the geometry extra and a local McVAMPIRE ZIP",
+    )
     args = parser.parse_args()
-    print(published_dimensions())
+    if not args.row_spacing or args.glazing or args.volumes:
+        print(published_dimensions())
     try:
+        if args.row_spacing:
+            from _row_spacing import row_spacing_report
+
+            print(row_spacing_report(args.row_spacing))
         if args.glazing:
             print("\n" + check_glazing())
         if args.volumes:
             print("\n" + synthetic_volumes())
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
     except ImportError as exc:
         parser.error(f'{exc}. Install with python -m pip install -e ".[geometry]"')
