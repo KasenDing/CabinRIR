@@ -244,7 +244,21 @@ def test_hybrid_uses_full_band_and_reverses_early_paths(
         "steering_models",
         lambda *args, **kwargs: dict.fromkeys(("Nearest", "Free", "Box", "MPV"), controls),
     )
-    report = cli.compare(None, tmp_path, [10], hybrid=True)
+    import _steering_yaw as yaw
+
+    # A turned source swaps its two microphone gains. The beam stays fixed.
+    turns = np.repeat(data.raw[:, None], len(yaw.MOUTH_ANGLES_DEG), axis=1)
+    turns[:, 0] = data.raw[:, ::-1]
+    monkeypatch.setattr(cli, "iter_responses", lambda archive: iter(()))
+    monkeypatch.setattr(yaw, "ordered_sweeps", lambda records: turns)
+    scores = tmp_path / "scores.csv"
+    report = cli.compare(None, tmp_path, [10], hybrid=True, yaw_csv=scores)
+    rows = scores.read_text().splitlines()
+    assert len(rows) == 1 + 2 * 11 * 11
+    assert rows[0].endswith("hybrid_10_at_16_khz_db,hybrid_10_at_48_khz_db")
+    # At +90° for both, the original 5:4 ratio reverses.
+    assert rows[1].startswith("1,2,90,90,")
+    assert [float(x) for x in rows[1].split(",")[-2:]] == pytest.approx([20 * np.log10(4 / 5)] * 2)
     assert calls == [(16000, True), (48000, False), (48000, True)]
     # Each simulated vector yields a 5:4 pressure ratio at both clocks.
     assert "500–4000 Hz" in report and "Hybrid M1 error" in report

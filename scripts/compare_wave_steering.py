@@ -1,4 +1,4 @@
-"""Compare wave and image-source steering on all forward-facing McVAMPIRE seats."""
+"""Compare wave and image-source steering on measured McVAMPIRE sweeps."""
 
 from __future__ import annotations
 
@@ -141,22 +141,33 @@ def cross(
     return samples, error, overlap(wave, early[0], samples, rate)
 
 
-def compare(archive: ZipFile, trial: Path, grids: list[int], *, hybrid: bool = False) -> str:
+def compare(
+    archive: ZipFile,
+    trial: Path,
+    grids: list[int],
+    *,
+    hybrid: bool = False,
+    yaw_csv: Path | None = None,
+) -> str:
     from compare_measured_early import experiment, seated_mpv
 
     from cabinrir.materials import Air
     from cabinrir.solvers.pffdtd_adapter import C0
 
     mpv = seated_mpv(Air(c0=C0))
-    data = experiment(iter_responses(archive), drops_m=(0.06,), mpv=mpv)
+    records = list(iter_responses(archive)) if yaw_csv is not None else None
+    data = experiment(
+        records if records is not None else iter_responses(archive), drops_m=(0.06,), mpv=mpv
+    )
     method = "Hybrid" if hybrid else "Wave"
     transform = spectrum if hybrid else band
     measured = transform(data.raw, SAMPLE_RATE_HZ)
     pairs = early_pairs(mpv, data) if hybrid else {}
-    controls = steering_models(data, placement=0)
-    scores = {
-        name: evaluate(a if hybrid else a[..., COMMON], measured) for name, a in controls.items()
+    models = {
+        name: a if hybrid else a[..., COMMON]
+        for name, a in steering_models(data, placement=0).items()
     }
+    scores = {name: evaluate(a, measured) for name, a in models.items()}
     references = {name: scores[name][1] for name in ("Nearest", "Free", "Box", "MPV")}
     lines = [
         f"Mic 1 height {data.runs[0][0][2]:.2f} m, {C0} m/s, 500–{4000 if hybrid else 1800} Hz.",
@@ -195,8 +206,10 @@ def compare(archive: ZipFile, trial: Path, grids: list[int], *, hybrid: bool = F
                 diagnostics.append(
                     f"| {ppw} | {rate} | {error:.3e} | {levels} | {check.worst_channel} |"
                 )
-            target, changes[rate] = evaluate(transform(samples, rate), measured)
-            scores[f"{method} {ppw} at {rate // 1000} kHz"] = (target, changes[rate])
+            name = f"{method} {ppw} at {rate // 1000} kHz"
+            models[name] = transform(samples, rate)
+            target, changes[rate] = evaluate(models[name], measured)
+            scores[name] = (target, changes[rate])
         delta = changes[16_000]
         clock = np.max(abs(delta - changes[48_000]))
         residuals = ", ".join(f"{e:.2e}" for e in errors)
@@ -224,7 +237,13 @@ def compare(archive: ZipFile, trial: Path, grids: list[int], *, hybrid: bool = F
             f"| {name} | {np.median(target):+.2f} | {np.median(delta):+.2f} "
             f"| {improvements(delta)}/{delta.size} |"
         )
-    return "\n".join([*lines, "", *paired])
+    lines.extend(["", *paired])
+    if yaw_csv is not None and records is not None:
+        from _steering_yaw import ordered_sweeps, yaw_report
+
+        sweeps = transform(ordered_sweeps(records), SAMPLE_RATE_HZ)
+        lines.extend(["", yaw_report(models, sweeps, yaw_csv)])
+    return "\n".join(lines)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -243,19 +262,37 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="cross wave and early pressure at 1500 Hz and score 500–4000 Hz",
     )
+    parser.add_argument(
+        "--yaw-csv",
+        type=Path,
+        metavar="FILE",
+        help="also score all measured target and interferer angles and save to a new CSV",
+    )
     args = parser.parse_args(argv)
+    if args.yaw_csv is not None:
+        if args.yaw_csv.exists() or args.yaw_csv.is_symlink():
+            parser.error("choose a new file for --yaw-csv")
+        if not args.yaw_csv.parent.is_dir():
+            parser.error("choose an existing directory for --yaw-csv")
     trial = os.environ.get("CABINRIR_PFFDTD_TRIAL")
     if not trial:
         parser.error("set CABINRIR_PFFDTD_TRIAL to the trusted CPU experiment directory")
     try:
         verify_archive(args.archive)
         with ZipFile(args.archive) as archive:
-            report = compare(archive, Path(trial), sorted(set(args.ppw)), hybrid=args.hybrid)
+            report = compare(
+                archive,
+                Path(trial),
+                sorted(set(args.ppw)),
+                hybrid=args.hybrid,
+                yaw_csv=args.yaw_csv,
+            )
     except (OSError, ValueError, BadZipFile, RuntimeError) as exc:
         parser.error(str(exc))
     print(f"Derived from In-Car McVAMPIRE V1.0 by {CREDIT}")
     print("https://creativecommons.org/licenses/by/4.0/")
-    print("Translated points and evaluated simulated steering on measured 0° responses.\n")
+    sweeps = "responses at all mouth angles" if args.yaw_csv is not None else "0° responses"
+    print(f"Translated points and evaluated simulated steering on measured {sweeps}.\n")
     print(report)
 
 
