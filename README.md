@@ -54,6 +54,8 @@ print(spec.minimum_feature_size_m(c0=340))  # sound speed in m/s
 
 See the [input fields and units](docs/specs/parametric_cabin_spec.md) or [run the contributor checks](CONTRIBUTING.md#local-checks).
 
+For `python -m cabinrir`, supply each setting once. A repeated value such as `--seed 0 --seed 1` stops the command. Options that collect a list, such as `--frequencies` and `--device-mic`, explain how to repeat them in the command's `--help`.
+
 ### Try a complete layout
 
 The [complete sedan](configs/vehicles/sedan.json) keeps the same envelope and adds five seats, two occupants, six speakers and four microphones. The [three-row MPV](configs/vehicles/mpv_3row.json) has eight seats. The [SUV](configs/vehicles/suv.json) adds per-seat adjustments and a device pose. These are synthetic examples for testing the input format.
