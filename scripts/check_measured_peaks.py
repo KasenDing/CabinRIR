@@ -7,6 +7,8 @@ from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
 import numpy as np
+from _field_prediction import spherical_field
+from _mode_prediction import CROSS_HZ, SITES, WEIGHTS, _check, spectra
 from download_mcvampire import ARCHIVE, CREDIT, verify_archive
 from numpy.typing import NDArray
 from scipy.optimize import linear_sum_assignment
@@ -17,7 +19,6 @@ from cabinrir.calibration.mcvampire import SAMPLE_RATE_HZ, MeasuredResponse, ite
 Array = NDArray[np.float64]
 LOW, HIGH = 40, 400
 ANGLES = (-90, -60, -45, -30, -15, 0, 15, 30, 45, 60, 90)
-SITES = ((0, 1), (2, 3), (4, 5), (6, 7), (8, 9), (10, 11), (12,), (13,))
 
 
 def powers(rirs: Array, duration_ms: int = 85, fade_ms: int = 0) -> Array:
@@ -79,30 +80,93 @@ def site_powers(paths: Array) -> Array:
     return np.stack([paths[list(site)].mean(axis=0) for site in SITES])
 
 
-def groups(
-    records: Iterable[MeasuredResponse], duration_ms: int, fade_ms: int
-) -> tuple[Array, Array]:
-    """Return source position × angle × receiver site × Hz within each family."""
+def _ordered(records: Iterable[MeasuredResponse]) -> list[MeasuredResponse]:
+    """Put built-ins first, then every signed yaw at each seat."""
     speakers = []
-    mouths: dict[tuple[float, ...], dict[int, Array]] = {}
+    mouths: dict[tuple[float, ...], dict[int, MeasuredResponse]] = {}
     for response in records:
-        site = site_powers(powers(response.rirs, duration_ms, fade_ms))
         angle = response.mouth_angle_deg
         if angle is None:
-            speakers.append(site)
+            speakers.append(response)
         else:
             chair = mouths.setdefault(tuple(response.center_m), {})
             if angle in chair:
                 raise ValueError("duplicate mouth angle at one position")
-            chair[angle] = site
+            chair[angle] = response
     if (
         len(speakers) != 6
         or len(mouths) != 8
         or any(row.keys() != set(ANGLES) for row in mouths.values())
     ):
         raise ValueError("expected six built-in sources and eleven angles at each of eight seats")
-    ordered = [[row[a] for a in ANGLES] for row in mouths.values()]
-    return np.stack(speakers)[:, None], np.asarray(ordered)
+    return speakers + [row[a] for row in mouths.values() for a in ANGLES]
+
+
+def groups(
+    records: Iterable[MeasuredResponse], duration_ms: int, fade_ms: int
+) -> tuple[Array, Array]:
+    """Return source position × angle × receiver site × Hz within each family."""
+    values = np.stack(
+        [site_powers(powers(r.rirs, duration_ms, fade_ms)) for r in _ordered(records)]
+    )
+    return values[:6, None], values[6:].reshape(8, len(ANGLES), *values.shape[1:])
+
+
+def pattern_scores(field: np.ndarray, omit: tuple[int, ...] = ()) -> tuple[float, float, float]:
+    """Single-pattern shares and cross-family overlap, averaged over frequencies."""
+    _check(field, (None, 14, None), "cfiu")
+    if len(field) not in (6 + 8, 6 + 8 * len(ANGLES)) or (omit and omit not in SITES):
+        raise ValueError("expected six built-ins, forward or all mouths and a whole site to omit")
+    # Each source has its own unknown complex gain at each frequency. Retain
+    # microphone phase differences and recompute norms after dropping a site.
+    weights = WEIGHTS.copy()
+    weights[list(omit)] = 0
+    x = field.transpose(2, 0, 1) * weights
+    norm = np.hypot.reduce(np.abs(x), axis=2, keepdims=True)
+    if not np.all(np.isfinite(norm) & (norm > 0)):
+        raise ValueError("each retained source needs positive finite energy at every frequency")
+    x /= norm
+    speakers, mouths = x[:, :6], x[:, 6:]
+
+    def share(family: np.ndarray) -> float:
+        largest = np.linalg.svd(family, compute_uv=False)[:, 0]
+        return float(np.mean(largest**2) / family.shape[1])
+
+    overlap = np.abs(speakers.conj() @ mouths.transpose(0, 2, 1)) ** 2
+    return share(speakers), share(mouths), float(overlap.mean())
+
+
+def pattern_report(records: Iterable[MeasuredResponse]) -> str:
+    """Compare measured complex fields and spherical spreading on the same array."""
+    data = _ordered(records)
+    sources = np.stack([r.source_m for r in data])
+    direct = spherical_field(sources, data[0].microphones_m, CROSS_HZ)
+    rirs = np.stack([r.rirs for r in data])
+    fields = {ms: spectra(rirs, ms, CROSS_HZ) for ms in (85, 60)}
+    forward = np.array([r.mouth_angle_deg in (None, 0) for r in data])
+    rows = [
+        "Best single-pattern share per family and mean squared overlap across families.",
+        "Omit one site at a time. Δ is measured minus Direct overlap on the retained sites.",
+        "",
+        "| Hz | Mouth yaw | Field (ms) | Built-in | Mouth | Overlap | Omit site Δ |",
+        "| --- | --- | --- | ---: | ---: | ---: | --- |",
+    ]
+    for band in np.split(np.arange(len(CROSS_HZ)), 2):
+        hz = f"{CROSS_HZ[band[0]]}–{CROSS_HZ[band[-1]]}"
+        for yaw, keep in (("0°", forward), ("All", slice(None))):
+            reference = direct[keep][..., band]
+            a, b, c = pattern_scores(reference)
+            rows.append(f"| {hz} | {yaw} | Direct | {a:.5f} | {b:.5f} | {c:.5f} | — |")
+            baseline = np.array([pattern_scores(reference, site)[2] for site in SITES])
+            for ms, field in fields.items():
+                observed = field[keep][..., band]
+                a, b, c = pattern_scores(observed)
+                delta = np.array([pattern_scores(observed, site)[2] for site in SITES]) - baseline
+                rows.append(
+                    f"| {hz} | {yaw} | {ms} | {a:.5f} | {b:.5f} | {c:.5f} | "
+                    f"{delta.min():+.5f} to {delta.max():+.5f} |"
+                )
+    return "\n".join(rows)
 
 
 def match(reference: Iterable[int], observed: Iterable[int], tolerance: int) -> dict[int, int]:
@@ -173,15 +237,22 @@ def summarize(records: Iterable[MeasuredResponse]) -> str:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", nargs="?", type=Path, default=Path("data/mcvampire") / ARCHIVE)
+    parser.add_argument(
+        "--patterns",
+        action="store_true",
+        help="compare microphone pressure patterns at the two peak bands",
+    )
     args = parser.parse_args(argv)
     try:
         verify_archive(args.archive)
         with ZipFile(args.archive) as archive:
-            result = summarize(iter_responses(archive))
+            report = pattern_report if args.patterns else summarize
+            result = report(iter_responses(archive))
     except (OSError, ValueError, BadZipFile) as exc:
         parser.error(str(exc))
     print(f"Derived from {CREDIT}\n\n{result}")
-    print("\nSupport counts use ±6 Hz, then ±12 Hz on full records at 0.5 dB prominence.")
+    if not args.patterns:
+        print("\nSupport counts use ±6 Hz, then ±12 Hz on full records at 0.5 dB prominence.")
     print("Recurring spectral peaks do not establish adjacent cavity modes.")
 
 

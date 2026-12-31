@@ -1,8 +1,7 @@
 """Predict held-out sites with a separate complex field for each mouth and frequency."""
 
 import numpy as np
-from _mode_prediction import FREQUENCIES_HZ, SAMPLES, WEIGHTS, _check, _weighted, spectra
-from check_measured_peaks import SITES
+from _mode_prediction import FREQUENCIES_HZ, SAMPLES, SITES, WEIGHTS, _check, _weighted, spectra
 
 from cabinrir.solvers._pffdtd_cpu import C0
 
@@ -65,8 +64,18 @@ def polarity_errors(model: np.ndarray, observed: np.ndarray) -> np.ndarray:
 def direct_field(points: np.ndarray, frequencies_hz: np.ndarray) -> np.ndarray:
     """Spherical spreading from the eight mouths to the fourteen microphones."""
     _check(points, (22, 3))
-    points = points.astype(float, copy=False)
-    distance = np.linalg.norm(points[:8, None] - points[None, 8:], axis=-1)[..., None]
+    return spherical_field(points[:8], points[8:], frequencies_hz)
+
+
+def spherical_field(
+    sources: np.ndarray, microphones: np.ndarray, frequencies_hz: np.ndarray
+) -> np.ndarray:
+    """Free-field point sources on the measured array, with distances in meters."""
+    _check(sources, (None, 3))
+    _check(microphones, (14, 3))
+    _check(frequencies_hz, (None,))
+    offset = sources.astype(float)[:, None] - microphones[None]
+    distance = np.linalg.norm(offset, axis=-1)[..., None]
     if not np.all(np.isfinite(distance) & (distance > 0)):
         raise ValueError("expected positive source–microphone distances")
     return np.exp(-2j * np.pi * frequencies_hz * distance / C0) / distance
