@@ -26,6 +26,11 @@ from cabinrir.materials import (
 )
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "configs/materials/illustrative_cabin.json"
+# Schulz & Andrä, CFA/DAGA 2004, Table 1. Assume the decoration faces the cabin.
+PET_HEADLINER = (
+    MikiModel(flow_resistivity=48_000, thickness=0.003),
+    MikiModel(flow_resistivity=132_000, thickness=0.0035),
+)
 # Lupescu, Robert & Elkoun (2025), doi:10.3390/fib13010004, CC BY 4.0.
 # Fig. 9a resistivity (Pa·s/m²), Table 1 thickness SD (m), approximate Fig. 7d–f
 # absorption readings (direct, cavity). See docs/context/MATERIAL_CHECKS.md.
@@ -135,6 +140,34 @@ def panel_comparison() -> str:
     ):
         alpha = model.absorption([1000, 2000, 4000])
         rows.append(f"| {label} | " + " | ".join(f"{x:.4f}" for x in alpha) + " |")
+    return "\n".join(rows)
+
+
+def pet_headliner_comparison(profile: MaterialProfile) -> str:
+    """Schulz & Andrä (2004), Table 1. Compare rigid-backed normal reflections."""
+    layers = PET_HEADLINER
+    depth = sum(layer.thickness for layer in layers)
+    resistance = sum(layer.flow_resistivity * layer.thickness for layer in layers)
+    air = Air()
+    hz = [2000, 4000, 6000]
+    reflections = {}
+    for label, model in (
+        ("Decoration first", PorousStack(layers)),
+        ("Base first", PorousStack(layers[::-1])),
+        ("Single layer", MikiModel(resistance / depth, depth)),
+        ("Example", profile.surfaces["headliner"].model),
+    ):
+        z = model.surface_impedance(hz, air=air)
+        reflections[label] = (z - air.z0) / (z + air.z0)
+
+    rows = [
+        "| Rigid backing | Hz | Normal α | Pressure reflection R | Distance from decoration first |",
+        "| --- | ---: | ---: | ---: | ---: |",
+    ]
+    for label, reflection in reflections.items():
+        difference = np.abs(reflection - reflections["Decoration first"])
+        for f, r, delta in zip(hz, reflection, difference, strict=True):
+            rows.append(f"| {label} | {f} | {1 - abs(r) ** 2:.4f} | {r:.4f} | {delta:.4f} |")
     return "\n".join(rows)
 
 
@@ -665,6 +698,7 @@ if __name__ == "__main__":
     print("\n" + cabin_angle_comparison(example))
     print("\n" + panel_comparison())
     print("\n" + polyester_comparison())
+    print("\n" + pet_headliner_comparison(example))
     print("\n" + headliner_comparison())
     print("\n" + roof_comparison())
     print("\n" + seat_comparison())

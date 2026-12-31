@@ -393,6 +393,40 @@ K. Jagatheesan (2026), [*Development of Hemp/PLA based sustainable headliner for
 
 The ASTM E1050 / ISO 10534-2 tube results for HL1, HL2 and HL3 at 1 kHz were 0.30, 0.23 and 0.40 respectively. At 2 kHz they were 0.40, 0.70 and 0.80. These measurements describe different specimens from the single panel above. The study does not establish the installed roof gap, complex impedance or scattering. Its fabric air permeability measured under pressure cannot directly supply the static flow resistivity of the assembly. The example therefore remains illustrative.
 
+### Can one layer represent a two-layer PET headliner?
+
+**Matching total thickness and static flow resistance changes the predicted reflection.** At 4 kHz the two-layer calculation gives normal absorption 0.468. A single layer with both totals preserved gives 0.547. Reversing the original layers gives 0.587.
+
+V. Schulz and H. Andrä, [*Acoustic trim optimization*, CFA/DAGA 2004, Table 1](https://pub.dega-akustik.de/DAGA_1999-2008/data/articles/001467.pdf#page=2), give the following inputs for a prototype from a passenger-car study with Audi. Compute each specific airflow resistance as σ times thickness for uniform flow through the layers in series.
+
+| Part | Thickness (mm) | Flow resistivity σ (Pa·s/m²) | Specific resistance (Pa·s/m) |
+| --- | ---: | ---: | ---: |
+| Decoration | 3.0 | 48,000 | 144 |
+| Base | 3.5 | 132,000 | 462 |
+| Combined | 6.5 | — | 606 |
+| [Example panel](#one-polyester-panel-two-orientations) | 14.27 | 14,989 | 213.89 |
+
+The [proposed headliner range](../specs/material_impedance_spec.md#2-seven-zone-reference-material-table) gives 136.5 to 420 Pa·s/m even when thickness and resistivity vary independently. The prototype is thinner than the 13 mm lower limit and exceeds the maximum resistance. Keep the layers together when testing this construction. A single prototype cannot set sampling bounds across vehicles.
+
+Run `python scripts/check_material_evidence.py` with the materials extra. The [calculation](../../scripts/check_material_evidence.py) assumes Miki layers in contact, decoration toward the cabin, a rigid wall, no air gap and default air. The single layer uses 606 / 0.0065 ≈ 93,231 Pa·s/m². The four models share the open interval 1320 < *f* < 14,989 Hz. The base layer excludes 1 kHz. The last column is the magnitude of the **complex difference** in normal pressure reflection from the decoration-first prediction.
+
+| Rigid backing | Hz | Normal α | Pressure reflection R | Distance from decoration first |
+| --- | ---: | ---: | ---: | ---: |
+| Decoration first | 2000 | 0.1813 | 0.7488-0.5079j | 0.0000 |
+| Decoration first | 4000 | 0.4675 | 0.3170-0.6573j | 0.0000 |
+| Decoration first | 6000 | 0.7106 | -0.0137-0.5378j | 0.0000 |
+| Base first | 2000 | 0.2455 | 0.7298-0.4710j | 0.0414 |
+| Base first | 4000 | 0.5871 | 0.3349-0.5484j | 0.1104 |
+| Base first | 6000 | 0.8220 | 0.0899-0.4122j | 0.1628 |
+| Single layer | 2000 | 0.2190 | 0.7337-0.4926j | 0.0215 |
+| Single layer | 4000 | 0.5474 | 0.3146-0.5946j | 0.0627 |
+| Single layer | 6000 | 0.7914 | 0.0351-0.4554j | 0.0957 |
+| Example | 2000 | 0.3826 | 0.2913-0.7297j | 0.5084 |
+| Example | 4000 | 0.7524 | -0.3466-0.3571j | 0.7283 |
+| Example | 6000 | 0.9013 | -0.2693+0.1618j | 0.7448 |
+
+These are forward predictions. In [Fig. 3](https://pub.dega-akustik.de/DAGA_1999-2008/data/articles/001467.pdf#page=1) the authors compare left rear seat sound levels at 140 km/h. They calibrated the simulation input power against a road run without a headliner. Fig. 4 compares the prototype with a simulated 21.6 mm design at the same mass. Neither supplies the installed gap, adhesive, complex surface impedance or repeated measurements at a marked site.
+
 ### Can a different backing recover the headliner peak?
 
 **At 800 Hz, changing the backing alone cannot reproduce the reported absorption.** With the blanket and screen fixed as rigid-frame JCA layers, the largest normal-incidence absorption is 0.473. The measured point in [Figure 6](https://pub.dega-akustik.de/NAG_DAGA_2009/data/articles/000089.pdf#page=4) is about 0.97.
