@@ -341,6 +341,20 @@ def _fit_impedance(args: argparse.Namespace) -> None:
         print(repeat)
 
 
+def _compare_sweeps(args: argparse.Namespace) -> None:
+    try:
+        from .materials import Air
+        from .materials._report import SweepReference, sweep_report
+    except ImportError as exc:
+        raise ValueError(
+            f'could not load materials ({exc}). Install with python -m pip install -e ".[materials]"'
+        ) from exc
+
+    air = Air(rho0=args.air[0], c0=args.air[1])
+    plane = SweepReference(air, args.sweep_format, args.front_air_m)
+    print(sweep_report(args.csv, plane, args.max_reflection_error, all_angles=args.all_angles))
+
+
 def _check_scattering(args: argparse.Namespace) -> None:
     try:
         from .materials import load_material_profile
@@ -478,7 +492,31 @@ def main() -> None:
         description="Fit a passive boundary to normal specific impedance, exp(+jωt). "
         "Keep the existing scattering estimate. Check that it applies to this assembly.",
     )
-    for parser_with_sweep in (materials, fit):
+    sweeps = commands.add_parser(
+        "compare-sweeps",
+        help="Compare repeat measurements before fitting a boundary (materials extra)",
+        description="Bound the common peak reflection error from two or more normal-incidence "
+        "sweeps at one mounting and reference plane. No profile or fitting required.",
+    )
+    sweeps.add_argument(
+        "csv", nargs="+", type=Path, metavar="CSV", help="Headerless Hz, Re Z, Im Z (Pa·s/m)"
+    )
+    sweeps.add_argument(
+        "--max-reflection-error", type=float, help="Rule out an incompatible common error limit"
+    )
+    sweeps.add_argument(
+        "--all-angles", action="store_true", help="Check all angles assuming local reaction"
+    )
+    for command in (fit, sweeps):
+        command.add_argument(
+            "--air",
+            nargs=2,
+            type=float,
+            required=True,
+            metavar=("RHO0", "C0"),
+            help="Measurement air density (kg/m³) and sound speed (m/s)",
+        )
+    for parser_with_sweep in (materials, fit, sweeps):
         formats = parser_with_sweep.add_mutually_exclusive_group()
         formats.add_argument(
             "--normalized",
@@ -520,14 +558,6 @@ def main() -> None:
     fit.add_argument("--kind", required=True, choices=("measurement", "literature", "illustrative"))
     fit.add_argument("--reference", required=True, help="Record ID or publication and locator")
     fit.add_argument("--conditions", required=True, help="Specimen, method, mounting and backing")
-    fit.add_argument(
-        "--air",
-        nargs=2,
-        type=float,
-        required=True,
-        metavar=("RHO0", "C0"),
-        help="Measurement air density (kg/m³) and sound speed (m/s)",
-    )
     fit.add_argument(
         "--max-reflection-error", type=float, required=True, help="Absolute complex error budget"
     )
@@ -709,6 +739,9 @@ def main() -> None:
             return
         if args.command == "fit-impedance":
             _fit_impedance(args)
+            return
+        if args.command == "compare-sweeps":
+            _compare_sweeps(args)
             return
         if args.command == "sample-materials":
             _sample_materials(args)

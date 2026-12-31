@@ -4,6 +4,7 @@ import csv
 from dataclasses import dataclass
 from hashlib import sha256
 from io import StringIO
+from itertools import combinations
 from math import hypot, isfinite
 from pathlib import Path
 from typing import Literal
@@ -93,6 +94,77 @@ def _read_csv(path: Path, plane: SweepReference) -> tuple[list[float], NDArray[n
     return frequencies, np.asarray(values), sha256(raw).hexdigest()
 
 
+def _read_repeat(
+    path: Path, grid: list[float], seen: list[NDArray[np.complex128]], plane: SweepReference
+) -> tuple[NDArray[np.complex128], str]:
+    frequencies, repeat, digest = plane.read(path)
+    if frequencies != grid:
+        raise ValueError(f"{path}: the repeat must use the same frequencies as the first sweep")
+    if any(np.array_equal(previous, repeat) for previous in seen):
+        raise ValueError(f"{path}: identical impedance values cannot establish a repeat")
+    seen.append(repeat)
+    return repeat, digest
+
+
+def _peak(
+    grid: list[float],
+    reference: NDArray[np.complex128],
+    candidate: NDArray[np.complex128],
+    z0: float,
+    all_angles: bool,
+) -> tuple[float, str]:
+    errors, cosines = reflection_errors(reference, candidate, z0, all_angles=all_angles)
+    if not np.isfinite(errors).all():
+        raise ValueError("nonfinite repeat comparison")
+    i = int(np.argmax(errors))
+    value = float(errors[i])
+    text = f"{value} at {_hz(grid[i])} Hz"
+    if all_angles:
+        text += f", cos(theta)={cosines[i]:.9g}"
+    return value, text
+
+
+def sweep_report(
+    paths: list[Path], plane: SweepReference, budget: float | None, *, all_angles: bool
+) -> str:
+    """Bound the common peak error without choosing a primary run or fitting a model."""
+    if len(paths) < 2:
+        raise ValueError("expected at least two sweeps")
+    if budget is not None:
+        budget = _positive("--max-reflection-error", budget)
+    grid, first, digest = plane.read(paths[0])
+    runs = [first]
+    scope = "All angles assuming local reaction" if all_angles else "Normal incidence"
+    rows = [
+        f"{scope} | {len(grid)} points | exp(+jωt) | Air {plane.air.rho0} kg/m³, {plane.air.c0} m/s",
+        plane.describe(),
+        f"Sweep 1 | {paths[0]} | SHA-256 {digest}",
+    ]
+    for i, path in enumerate(paths[1:], 2):
+        _, digest = _read_repeat(path, grid, runs, plane)
+        rows.append(f"Sweep {i} | {path} | SHA-256 {digest}")
+
+    # Avoid ruling out equality due to roundoff in unit-scale pressure ratios.
+    limit = float("inf") if budget is None else budget + 16 * np.finfo(float).eps
+    bound = 0.0
+    for (i, a), (j, b) in combinations(enumerate(runs, 1), 2):
+        try:
+            with np.errstate(over="raise", divide="raise", invalid="raise"):
+                error, peak = _peak(grid, a, b, plane.air.z0, all_angles)
+        except ArithmeticError as exc:
+            raise ValueError(f"pair {i}-{j}: reflection comparison failed ({exc})") from exc
+        # A common prediction within B of both readings implies |Ra - Rb| <= 2B.
+        bound = max(bound, error / 2)
+        conflict = " | incompatible" if error / 2 > limit else ""
+        rows.append(f"Pair {i}-{j} | Peak |ΔR| {peak}{conflict}")
+    rows.append(f"Common peak |ΔR| lower bound {bound}.")
+    if budget is not None:
+        if bound > limit:
+            raise ValueError("\n".join([*rows, f"No common response can meet the limit {budget}."]))
+        rows.append(f"Limit {budget} not ruled out. A common fit still needs verification.")
+    return "\n".join(rows)
+
+
 def repeat_report(
     paths: list[Path],
     grid: list[float],
@@ -112,32 +184,12 @@ def repeat_report(
     except ArithmeticError as exc:
         raise ValueError(f"primary reflection calculation failed ({exc})") from exc
 
-    def peak(
-        reference: NDArray[np.complex128], candidate: NDArray[np.complex128]
-    ) -> tuple[float, str]:
-        errors, cosines = reflection_errors(
-            reference, candidate, plane.air.z0, all_angles=all_angles
-        )
-        if not np.isfinite(errors).all():
-            raise ValueError("nonfinite repeat comparison")
-        i = int(np.argmax(errors))
-        value = float(errors[i])
-        text = f"{value} at {_hz(grid[i])} Hz"
-        if all_angles:
-            text += f", cos(theta)={cosines[i]:.9g}"
-        return value, text
-
     def compare(path: Path) -> tuple[bool, str]:
-        frequencies, repeat, digest = plane.read(path)
-        if frequencies != grid:
-            raise ValueError(f"{path}: the repeat must use the same frequencies as the first sweep")
-        if any(np.array_equal(previous, repeat) for previous in seen):
-            raise ValueError(f"{path}: identical impedance values cannot establish a repeat")
-        seen.append(repeat)
+        repeat, digest = _read_repeat(path, grid, seen, plane)
         try:
             with np.errstate(over="raise", divide="raise", invalid="raise"):
-                error, model_peak = peak(repeat, predicted)
-                _, spread = peak(repeat, first)
+                error, model_peak = _peak(grid, repeat, predicted, plane.air.z0, all_angles)
+                _, spread = _peak(grid, repeat, first, plane.air.z0, all_angles)
         except ArithmeticError as exc:
             raise ValueError(f"{path}: repeat comparison failed ({exc})") from exc
         between = f"Between sweeps peak |ΔR| {spread}."

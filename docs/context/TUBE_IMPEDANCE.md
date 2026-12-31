@@ -296,6 +296,26 @@ A1-G writes a profile. Repeat the block with `sample=A8-G` instead. The command 
 
 For a failure followed by a pass, use `sample=A6-D` with `--max-reflection-error 0.10` in the same block. The frozen fit misses r2 (0.100450 at 878 Hz) and passes r3 (0.056050 at 904 Hz). Both results appear on standard error. The failed repeat still blocks export.
 
+### Can any response meet the limit?
+
+Use the three CSVs from [the export example](#check-the-export-decision). Set `sample=A1-G` for the first comparison. This [pairwise check](../specs/material_impedance_spec.md#compare-sweeps-before-fitting) requires no profile.
+
+```sh
+python -m cabinrir compare-sweeps "$data/$sample-r1.csv" "$data/$sample-r2.csv" \
+    "$data/$sample-r3.csv" --reflection --air 1.202 343.24
+```
+
+Halve each reported peak difference to get the lower bound for that pair. At normal incidence A1-G gives 0.012171 (r1/r2), 0.018425 (r1/r3) and 0.020447 (r2/r3). Adding `--max-reflection-error 0.020` rules out a common response **only because of the last pair**, at 604 Hz. Comparing each run with r1 alone would miss this conflict.
+
+Repeat the extraction and comparison for the [21 eligible assemblies](#reproduce-the-repeat-check). Run again with `--all-angles` to check the same budget across angles assuming local reaction. Count assemblies for which at least one pair rules out the stated peak error.
+
+| Limit | Normal incidence | All angles under local reaction |
+| ---: | ---: | ---: |
+| 0.10 | 2 (A8-G, A8-D) | 6 (A1-G, A1-D, A6-D, A7-G, A8-G, A8-D) |
+| 0.15 | 0 | 3 (A7-G, A8-G, A8-D) |
+
+The three normal-incidence failures at 0.15 with the frozen r1 fits remain unexplained by this bound alone. In contrast, for A8-G at 0.10 the r1/r3 difference at 824 Hz forces at least 0.127215 error in one of the two runs. Changing the optimizer or increasing the branch count cannot overcome this discrepancy. Check the measurements and setup before changing the model.
+
 ### How sensitive is the decision?
 
 For each limit, refit each acquisition in turn and require both other acquisitions to pass. Counts are out of 21 assemblies. The final column requires success for every choice of primary run.

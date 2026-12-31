@@ -1,0 +1,120 @@
+"""Compare normal-incidence measurements without fitting a material profile."""
+
+import hashlib
+import re
+import sys
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("numpy")
+import numpy as np
+
+from cabinrir.__main__ import main
+
+
+def _run(monkeypatch: pytest.MonkeyPatch, paths: list[Path], *options: str) -> None:
+    args = ["cabinrir", "compare-sweeps", *map(str, paths), "--air", "1.2", "340", *options]
+    monkeypatch.setattr(sys, "argv", args)
+    main()
+
+
+def _csv(path: Path, values: list[complex]) -> Path:
+    path.write_text("".join(f"{500 * i},{v.real},{v.imag}\n" for i, v in enumerate(values, 1)))
+    return path
+
+
+def _bound(report: str) -> float:
+    return float(report.split("lower bound ")[1].split(".\n")[0])
+
+
+def test_only_later_pair_rules_out_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Opposite phases have identical absorption. Only the last bin differs.
+    paths = [_csv(tmp_path / f"{i}.csv", [0, r]) for i, r in enumerate([0, 0.5j, -0.5j])]
+    for order, pair in [(paths, "2-3"), (paths[::-1], "1-2")]:
+        with pytest.raises(SystemExit) as exc:
+            _run(monkeypatch, order, "--reflection", "--max-reflection-error", "0.3")
+        result = capsys.readouterr()
+        assert exc.value.code == 2 and not result.out
+        assert "No common response" in result.err
+        assert result.err.count("Pair ") == 3
+        conflicts = [line for line in result.err.splitlines() if "incompatible" in line]
+        assert len(conflicts) == 1 and f"Pair {pair}" in conflicts[0]
+        assert "at 1000 Hz" in conflicts[0]
+        assert _bound(result.err) == pytest.approx(0.5)
+        for path in paths:
+            assert hashlib.sha256(path.read_bytes()).hexdigest() in result.err
+    _run(monkeypatch, paths, "--reflection", "--max-reflection-error", "0.5")
+    assert "not ruled out" in capsys.readouterr().out
+    assert set(tmp_path.iterdir()) == set(paths)
+
+
+def test_pairwise_bound_is_only_necessary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Equilateral triangle of radius 0.6. Half a side is below 0.55, yet a disk
+    # of radius 0.55 cannot contain all three complex reflection coefficients.
+    points = 0.6 * np.exp(2j * np.pi * np.arange(3) / 3)
+    paths = [_csv(tmp_path / f"{i}.csv", [r]) for i, r in enumerate(points)]
+    _run(monkeypatch, paths, "--reflection", "--max-reflection-error", "0.55")
+    result = capsys.readouterr().out
+    assert _bound(result) == pytest.approx(0.3 * np.sqrt(3))
+    assert "still needs verification" in result
+
+
+@pytest.mark.parametrize("normalized", [False, True])
+def test_peak_at_oblique_incidence_after_front_air_correction(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    normalized: bool,
+) -> None:
+    # A quarter wave of air at 500 Hz inverts each normalized resistance.
+    scale = 1 if normalized else 408
+    paths = [_csv(tmp_path / f"{r}.csv", [scale / r]) for r in (100, 25)]
+    options = ["--front-air-m", "0.17"]
+    if normalized:
+        options.append("--normalized")
+    _run(monkeypatch, paths, *options)
+    normal = capsys.readouterr().out
+    assert _bound(normal) == pytest.approx((99 / 101 - 24 / 26) / 2)
+    assert "cos(theta)" not in normal
+    with pytest.raises(SystemExit):
+        _run(monkeypatch, paths, *options, "--all-angles", "--max-reflection-error", "0.15")
+    angular = capsys.readouterr().err
+    # For two real admittances, the maximum is at their geometric mean.
+    assert "local reaction" in angular and "500 Hz" in angular
+    assert re.search(r"cos\(theta\)=0\.02 ", angular)
+    assert _bound(angular) == pytest.approx(1 / 3)
+
+
+@pytest.mark.parametrize(
+    "other, flags, message",
+    [
+        (None, [], "at least two"),
+        ("501,1,0", [], "same frequencies"),
+        ("500,2,0", [], "identical"),
+        ("500,1,0", ["--reflection"], "|R| < 1"),
+        ("500,nan,1", [], "finite"),
+        ("500,1,0", ["--max-reflection-error", "nan"], "finite positive"),
+        ("500,1,0", ["--max-reflection-error", "0"], "finite positive"),
+    ],
+)
+def test_reject_invalid_comparisons(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    other: str | None,
+    flags: list[str],
+    message: str,
+) -> None:
+    paths = [_csv(tmp_path / "a.csv", [0.1])]
+    if other is not None:
+        paths += [_csv(tmp_path / "b.csv", [0.2 if flags else 2]), tmp_path / "c.csv"]
+        paths[-1].write_text(other)
+    with pytest.raises(SystemExit) as exc:
+        _run(monkeypatch, paths, *flags)
+    result = capsys.readouterr()
+    assert exc.value.code == 2 and message in result.err and not result.out
