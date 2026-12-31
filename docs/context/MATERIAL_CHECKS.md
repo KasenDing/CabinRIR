@@ -4,6 +4,50 @@ The [material example](../../configs/materials/illustrative_cabin.json) uses pub
 
 The [complex impedance checks](TUBE_IMPEDANCE.md) use separate foam and fiber samples to test mounting and phase. One stack is algebraically linked to other columns. Its close agreement cannot establish independent validation.
 
+## Can one scattering fraction cover the band?
+
+**One reading can fit while the next rules out a shared value.** Test the illustrative door panel's *s* = 0.10 as a numerical control using Heimes et al. (2025), [*Database of Acoustic Bidirectional and Random-Incidence Scattering Coefficients*, v0.1.0](https://doi.org/10.5281/zenodo.17660108), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The sinusoidal sample has a diameter of 0.78 m, structural depth of 0.0204 m and period of 0.0708 m. The example tests how to read the diffuse-field results. It supplies no installed door measurement.
+
+Use `S1_sine/S1_sine.diffuse.scattering_random.sofa` from `S1_sine.zip`. Keep the two rows separate. Their independence is unknown. Use the recorded frequencies in Hz and the first seven one-third-octave centers through 8 kHz. Keep the original center values without rescaling or snapping to the [CPU octave grid](../specs/cpu_ray_tracing.md#octave-dependent-scattering).
+
+| Row | Implied *s* at 1995.26 Hz | At 3981.07 Hz | At 7943.28 Hz | Peak absolute error with *s* = 0.10 |
+| --- | ---: | ---: | ---: | ---: |
+| 0 | 0.05020 | 0.40759 | 0.60259 | 0.47514 |
+| 1 | 0.05032 | 0.40761 | 0.60227 | 0.47484 |
+
+For row 0 and an illustrative error limit of 0.05 of incident energy, the lowest center allows *s* up to 0.10441. The highest needs at least 0.54970. The gaps between those requirements persist in row 1. The measured value near 2 kHz lies below the 0.10 modeling floor for unresolved cabin details. Raising it to that floor would hide a difference of about 0.046 of incident energy.
+
+To reproduce, install `.[materials,rir]`, download the archive from the linked record and set `sofa` to the extracted file. The conversion rounds the two losses to eight decimal places for this comparison. The file's scattering column agrees with the energy identity on the same observations. This tests the convention only.
+
+```bash
+out=$(mktemp -d)
+python - "$sofa" "$out" <<'PY'
+import hashlib
+from pathlib import Path
+import sys
+import h5py
+import numpy as np
+
+path, out = map(Path, sys.argv[1:])
+assert hashlib.sha256(path.read_bytes()).hexdigest() == (
+    "4f8b59c8cdf21172fa7bc15b5d9f574dbca425bd192d2e3b507c8738ca753e43"
+)
+with h5py.File(path) as h:
+    hz = h["N"][:].ravel()
+    a = h["AbsorptionRandom"][:]
+    loss = h["AbsorptionSpecular"][:]
+    s = h["Data.Real"][:, 0, :]
+np.testing.assert_allclose(1 - loss, (1 - a) * (1 - s), atol=1e-12, rtol=0)
+for i in (0, 1):
+    table = np.column_stack((hz, a[i], loss[i]))
+    np.savetxt(out / f"row{i}.csv", table[:7], delimiter=",", fmt="%.8f")
+PY
+python -m cabinrir check-scattering configs/materials/illustrative_cabin.json \
+    door_panel "$out/row0.csv" --max-specular-error 0.05
+```
+
+The [scattering check](../specs/material_impedance_spec.md#check-a-scattering-fraction-against-paired-losses) should reject both files. Repeat the last command with `row1.csv`. Check mounting, support, usable bands and repeatability on the intended assembly before interpreting a fitted interval as a material range.
+
 ## How seat trim changes the hatchback estimate
 
 Run `python scripts/check_material_evidence.py --cabin` with the `geometry` extra. Rebuild the [hatchback](../../configs/vehicles/hatchback.json) with seats, seed 37 and the indicated driver state. At 1 kHz, start with the [illustrative profile](../../configs/materials/illustrative_cabin.json) and default air. **Surface** is the total area facing the air. **A** is the [equivalent absorption area](../specs/material_impedance_spec.md#diffuse-absorption-area) for the indicated surfaces. Total A includes all exposed tags. Divide it by Surface to obtain Mean α.

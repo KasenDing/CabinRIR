@@ -501,6 +501,7 @@ Use `profile.check_source_bands(tag, frequencies_hz)` to check a grid before eva
 | Consumer | Which declared limits apply |
 | --- | --- |
 | `MaterialBounds` | Model, backing and scattering for every candidate surface before any draw |
+| `check-scattering` | Only the selected surface's scattering source, at the supplied frequencies |
 | CPU ray simulation | All three for exposed tags at each native octave center |
 | Early sound | All three on each reflected surface at the evaluation frequencies, including the transitions for finite synthesis |
 | PFFDTD profile fit | Model and backing over the entire fit interval for exposed tags. The wave boundary does not use ray scattering. |
@@ -528,6 +529,36 @@ To reproduce a failure, replace `--frequencies` and its list with `--ray-rate 16
 The strict Miki interval explains both ends. For a single layer, admitting 125 Hz requires σ < 12,500 Pa·s/m² while admitting 16,000 Hz requires σ > 16,000 Pa·s/m². No choice of σ satisfies both. Use a model with appropriate supporting data for the required band. Do not clamp the input frequencies.
 
 The command checks the entire library, including both seat trims and scattering, so its scope matches the [sampler](#4-sampling-material-profiles). A particular mesh may expose fewer tags. The wave boundary fit checks its own interval and ignores scattering.
+
+#### Check a scattering fraction against paired losses
+
+Use the `materials` extra. Supply one UTF-8 CSV with three columns per row and no header. Keep one specimen, mounting and random-incidence protocol. Use strictly increasing positive frequencies in Hz, total absorption α and apparent specular absorption α_spec. The last column measures the fraction of incident energy missing from the specular reflection, including both absorption and scattering.
+
+Try this synthetic example with the illustrative door panel.
+
+```bash
+out=$(mktemp -d)
+printf '500,0.5,0.55\n1000,0.9,0.92\n' > "$out/loss.csv"
+python -m cabinrir check-scattering configs/materials/illustrative_cabin.json \
+    door_panel "$out/loss.csv" --max-specular-error 0.01
+```
+
+The profile's *s* = 0.10 passes. At 1 kHz the reading implies *s* = 0.20, but only 10% of incident energy is reflected. The difference costs 0.01 of **incident** energy. The allowed interval across both rows is [0.10, 0.12]. The command includes the scattering source, its declared frequency limits and a SHA-256 of the input bytes. The comparison uses measured total absorption throughout. Impedance and backing bands play no role here.
+
+For reflected energy *B* = 1 − α, scattered energy *D* = α_spec − α and a supplied error limit ε in [0, 1],
+
+```text
+measured specular energy = B − D
+predicted specular energy = B (1 − s)
+signed error = D − B s
+allowed s for B > 0 = [(D − ε) / B, (D + ε) / B]
+```
+
+Intersect these intervals with the profile range [0.1, 1]. A positive error means the profile leaves too much energy in the specular direction. Enter the losses as decimal fractions with 0 ≤ α ≤ α_spec ≤ 1. The check preserves readings below the profile minimum and compares the decimal inputs before rounding ratios for display. A fully absorbing row contributes no constraint. If all rows absorb completely there is no evidence for *s*.
+
+A profile miss exits with status 2. Read the interval on stderr to distinguish a different feasible scalar from incompatible rows. An empty interval identifies the conflicting limits. Invalid partitions or rows outside the scattering source band also stop the check. Unknown source bands stay unchecked. No rows are dropped, clipped or used to alter the profile.
+
+Use α as the absorption input when checking the [energy split](#specular-pressure-gain-at-oblique-incidence). Supplying α_spec and then applying scattering again would remove the scattered share twice. This comparison gives no reflection phase or directional distribution. See the [separate rough-surface control](../context/MATERIAL_CHECKS.md#can-one-scattering-fraction-cover-the-band) before using chamber data.
 
 #### Inspect one surface at normal incidence
 
