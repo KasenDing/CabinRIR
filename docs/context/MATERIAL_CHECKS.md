@@ -366,6 +366,8 @@ Read real and imaginary parts at the 1 kHz tick of the right-hand panels, red da
 
 These checks cannot isolate the effect of the 2 mm difference in nominal gap. A usable [complex sweep](../specs/material_impedance_spec.md#fit-a-complex-impedance-sweep) still needs a matched layer stack and termination, air properties, reference plane, reliable frequency range and repeatability. Neither source provides scattering measurements for these assemblies.
 
+**Check for reused data.** Katrin Nusser (2019) describes [3 mm felt on a simplified car floor](https://d-nb.info/1200637534/34#page=68). The actual carpet was unavailable for impedance measurements. The simulation used Aretz's measurement of a similar carpet without foam backing ([§5.5.2 and Fig. 5.22](https://d-nb.info/1200637534/34#page=89), [reference 2](https://d-nb.info/1200637534/34#page=147)). Count this as a reuse of the earlier source. The plotted absorption cannot supply an independent repeat on that felt.
+
 ### What varies between measurements in a car?
 
 E. H. G. Tijs, [*Study and development of an in situ acoustic absorption measurement method*](https://ris.utwente.nl/ws/portalfiles/portal/6033048/thesis_E_Tijs.pdf#page=163), University of Twente, 2013, §8.2.1, pp. 162–164, compares a reference car with 25 other cars of the same make. Before each car, the researchers measured the reference car again.
@@ -736,6 +738,8 @@ Deborah Lupescu, Mathieu Robert and Said Elkoun (2025), [*Development of Acousti
 | C5 | 0.030 | 0.8511 | 0.8688 | 0.8096 | 0.6677 | 0.00237 |
 
 For C5 at 2 kHz the cavity increases measured absorption by about 0.35 and predicted absorption by 0.45. At 4 kHz with the cavity all three predictions are low by about 0.14–0.15. The difference is large compared with the effect of rounding resistivity. These results do not establish the termination impedance, installed floor assembly, reflection phase or scattering. Keep the two mounting conditions separate in [sampling](../specs/material_impedance_spec.md#4-sampling-material-profiles).
+
+**Check the saved model.** Using [C4 with no rear gap](../specs/material_impedance_spec.md#check-normal-absorption-intervals), the four readings with ±0.02 allowances require a peak complex reflection error of at least 0.06586 at 4 kHz. Run the same command with `illustrative_cabin.json` for a different construction. That foam alone requires at least 0.33082 at 2 kHz. Either lower bound can rule out a proposed limit. Their ordering alone cannot rank the actual complex errors.
 
 ### How much does a rear cavity change absorption?
 

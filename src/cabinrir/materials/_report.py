@@ -12,7 +12,8 @@ from typing import Literal
 import numpy as np
 from numpy.typing import NDArray
 
-from ._backing import ROUND_OFF, backing_errors
+from ._absorption import absorption_bounds
+from ._backing import ROUND_OFF, Layers, backing_errors
 from ._reflection import covering_radius, plane_errors, reflection_errors
 from .library import Boundary, Facing, MaterialProfile, _hz, _model_kind
 from .models import Air, PassiveImpedance, PorousLayer, PorousStack, _positive
@@ -284,10 +285,8 @@ def _required_facing(
     return rows
 
 
-def _backing_report(
-    model: Boundary, count: int, grid: list[float], measured: NDArray[np.complex128], air: Air
-) -> list[str]:
-    """Fix a prefix in incident order, keeping the full-model report separate."""
+def _fixed_layers(model: Boundary, count: int) -> Layers:
+    """Keep the first count layers in incident order."""
     if isinstance(model, PorousStack):
         layers = model.layers
     elif isinstance(model, PorousLayer):
@@ -298,11 +297,17 @@ def _backing_report(
         raise ValueError(
             f"--fixed-layers must be positive and at most {len(layers)} for this model"
         )
+    return layers[:count]
+
+
+def _backing_report(
+    layers: Layers, grid: list[float], measured: NDArray[np.complex128], air: Air
+) -> list[str]:
     with np.errstate(over="raise", divide="raise", invalid="raise"):
         target = (measured - air.z0) / (measured + air.z0)
-        magnitude, pressure = backing_errors(layers[:count], grid, target, air=air)
+        magnitude, pressure = backing_errors(layers, grid, target, air=air)
     rows = [
-        f"Passive load after layer {count} | Independent at each frequency | "
+        f"Passive load after layer {len(layers)} | Independent at each frequency | "
         f"Errors ≤ {ROUND_OFF:g} counted as zero",
         "Reflection error floor | Outside | RMS | Peak | Peak Hz",
     ]
@@ -323,6 +328,7 @@ def response_report(
     frequencies: list[float] | None,
     sweep: Path | None,
     *,
+    absorption: Path | None = None,
     fixed_layers: int | None = None,
     all_angles: bool = False,
     plane_tolerance_m: float | None = None,
@@ -340,7 +346,7 @@ def response_report(
     surface = profile.surfaces[tag]
     rows = [
         f"{tag} | {_model_kind(surface.model)} | Normal incidence before scattering | exp(+jωt)",
-        f"Air | {air.rho0:g} kg/m³ | {air.c0:g} m/s | Z0 = {z0:g} Pa·s/m",
+        f"Air | {air.rho0} kg/m³ | {air.c0} m/s | Z0 = {str(z0).removesuffix('.0')} Pa·s/m",
     ]
     for role, key in (("Model", surface.model_source), ("Backing", surface.backing_source)):
         if key is None:
@@ -357,6 +363,20 @@ def response_report(
                 f"Conditions | {source.conditions}",
             ]
         )
+
+    layers = None if fixed_layers is None else _fixed_layers(surface.model, fixed_layers)
+    if absorption is not None:
+        try:
+            with np.errstate(over="raise", divide="raise", invalid="raise"):
+                report, bound = absorption_bounds(profile, tag, absorption, air, layers)
+        except ArithmeticError as exc:
+            raise ValueError(f"{tag} absorption comparison failed ({exc})") from exc
+        rows.extend(report)
+        if budget is not None:
+            if bound > budget + 16 * np.finfo(float).eps:
+                raise ValueError("\n".join([*rows, f"Saved model exceeds the limit {budget}."]))
+            rows.append(f"Limit {budget} not ruled out. Check complex reflection separately.")
+        return "\n".join(rows)
 
     if sweep is not None:
         grid, measured, digest = plane.read(sweep)
@@ -389,8 +409,8 @@ def response_report(
         return "\n".join(rows)
 
     try:
-        if fixed_layers is not None:
-            rows.extend(_backing_report(surface.model, fixed_layers, grid, measured, air))
+        if layers is not None:
+            rows.extend(_backing_report(layers, grid, measured, air))
         if isinstance(surface.model, Facing):
             rows.extend(_required_facing(surface.model, grid, measured, air))
         rows.extend(_errors(grid, predicted, measured, z0))

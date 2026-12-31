@@ -391,6 +391,31 @@ The normal peak is 0.059300 at 612 Hz. Append `--all-angles` to the same command
 
 The 0.113387 value for r2 in the [table above](#does-the-normal-fit-hold-at-other-angles) comes from running `fit-impedance --all-angles`. That command can change the model using r1. Use `check-materials` to evaluate the profile already used for a simulation.
 
+### What can absorption alone rule out?
+
+**For A1-D r3 the absorption intervals leave a limit of 0.15 possible. The complex sweep rejects the saved model at the same frequency.** Keep the [21 eligible specimens](#reproduce-the-repeat-check) from Chen and Ren v2. Fit only r1 with the [export example](#check-the-export-decision) at 0.15, omitting both `--repeat` arguments. Test each of the 42 repeats separately. For A1-D set `sample=A1-D` before fitting, then run
+
+```sh
+unzip -p "$archive" "data/replicates/${sample}_r3.csv" |
+    awk -F, 'BEGIN {print "Hz,alpha_min,alpha_max"}
+        NR > 1 && $1 >= 340 {printf "%d,%.7f,%.7f\n", $1, $2-0.000005, $2+0.000005}' \
+    > "$data/intervals.csv"
+python -m cabinrir check-materials "$data/$sample.json" --response headliner \
+    --air 1.202 343.24 --compare-absorption "$data/intervals.csv" --max-reflection-error 0.15
+python -m cabinrir check-materials "$data/$sample.json" --response headliner \
+    --air 1.202 343.24 --compare-impedance "$data/$sample-r3.csv" --reflection --max-reflection-error 0.15
+```
+
+Use the released α column. Allow ±0.000005 for rounding, limiting each interval to [0, 1]. All 26,502 unreflected fractions computed from the released complex ratios fall inside their respective intervals. These are two representations of the same acquisition. This checks the effect of withholding phase and allowing for rounding.
+
+| Repeat over the limit with phase | [Lower bound from α](../specs/material_impedance_spec.md#check-normal-absorption-intervals) | Hz | Peak complex error | Hz |
+| --- | ---: | ---: | ---: | ---: |
+| A1-D r3 | 0.149251 | 696 | 0.156845 | 696 |
+| A8-G r3 | 0.233899 | 816 | 0.274929 | 832 |
+| A8-D r3 | 0.174667 | 904 | 0.222672 | 886 |
+
+The other 39 repeats stayed within the complex limit. Retain the full sweep even when the bound is small. The peak can move when phase is available.
+
 ### Can reference-plane error change the decision?
 
 **A7-G passes r3 at a limit of 0.10 at the reported face. It cannot guarantee that limit across ±1 mm.** Use the [export example](#check-the-export-decision) with `sample=A7-G` and its original 0.15 fit budget. Keep the saved model fixed. The stricter 0.10 limit below tests the repeat. Both limits and the [residual plane tolerance](../specs/material_impedance_spec.md#how-much-does-the-reference-plane-matter) are illustrative.

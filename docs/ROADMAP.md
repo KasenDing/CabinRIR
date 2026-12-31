@@ -67,6 +67,7 @@ For a small contribution, [trace one material input or test one dimension](../CO
 <details>
 <summary>Completed checks for material profiles, measurement and fitting</summary>
 
+- [x] [Check a carpet against normal absorption intervals](specs/material_impedance_spec.md#check-normal-absorption-intervals). Compare the lower bound with [42 complex repeat sweeps](context/TUBE_IMPEDANCE.md#what-can-absorption-alone-rule-out) and identify a failure missed without phase ([#386](https://github.com/KasenDing/CabinRIR/issues/386)).
 - [x] Validate every [surface tag](specs/parametric_cabin_spec.md#4-semantic-surface-tags-mandatory-export-contract), including both seat trim options. Reject missing tags, invalid model inputs, unresolved references and scattering outside [0.1, 1].
 - [x] Check [CPU solver frequency coverage](specs/cpu_ray_tracing.md#using-a-material-profile) per exposed material and retain profile sources in HDF5 ([#27](https://github.com/KasenDing/CabinRIR/issues/27)).
 - [x] [Check a constant scattering fraction](specs/material_impedance_spec.md#check-a-scattering-fraction-against-paired-losses) against paired losses. Identify conflicting bands on a [corrugated surface](context/MATERIAL_CHECKS.md#can-one-scattering-fraction-cover-the-band) without changing vehicle defaults ([#336](https://github.com/KasenDing/CabinRIR/issues/336)).

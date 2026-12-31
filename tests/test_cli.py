@@ -345,6 +345,26 @@ def test_impedance_sweep_matches_resistor_and_weights_each_row_equally(
     assert "cos(theta)" not in normal
 
 
+def test_saved_model_air_values_reproduce_the_decision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pytest.importorskip("numpy")
+    profile = SEDAN.parents[1] / "materials/illustrative_cabin.json"
+    sweep = tmp_path / "carpet.csv"
+    # Synthetic point just above the limit. Rounding the air to six digits reverses it.
+    sweep.write_bytes(b"8000,333.4336,108.3001\n")
+    args = ("--response", "carpet", "--compare-impedance", str(sweep))
+    args += ("--max-reflection-error", "0.05")
+    _check_materials(monkeypatch, profile, *args, "--air", "1.15", "350")
+    assert "meets the limit 0.05" in capsys.readouterr().out
+
+    with pytest.raises(SystemExit) as error:
+        _check_materials(monkeypatch, profile, *args, "--air", "1.149999", "350.0004")
+    report = capsys.readouterr().err
+    assert error.value.code == 2 and "exceeds the limit 0.05" in report
+    assert "Air | 1.149999 kg/m³ | 350.0004 m/s | Z0 = 402.5001099996 Pa·s/m" in report
+
+
 def test_saved_model_exceeds_the_limit_only_at_oblique_incidence(
     materials: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -658,8 +678,11 @@ def test_impedance_sweep_rejects_bad_input_before_output(
     assert "--compare-impedance" in reject(
         "--response", "carpet", "--frequencies", "500", "--all-angles"
     )
+    assert "--air" in reject(*query, "--max-reflection-error", "2").splitlines()[-1]
     for bad_limit in ("0", "-0.1", "inf", "nan"):
-        assert "finite positive" in reject(*query, "--max-reflection-error", bad_limit)
+        assert "finite positive" in reject(
+            *query, "--air", "1.204", "343", "--max-reflection-error", bad_limit
+        )
     reject("--air", "1", "340", "--frequencies", "500")
     reject(*query, "--air", "0", "340")
     reject(*query, "--air", "1", "inf")
