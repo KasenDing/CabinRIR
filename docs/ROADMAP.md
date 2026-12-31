@@ -104,7 +104,7 @@ The [engineering guide](../AGENTS.md) and [contribution guide](../CONTRIBUTING.m
 
 All six vehicle classes have watertight, tagged cabin presets. [#15](https://github.com/KasenDing/CabinRIR/issues/15) tracks registration and comparison with real vehicles.
 
-- [ ] Verify the FE model terms, global frame and acoustic closure before comparing equivalent air volumes ([#15](https://github.com/KasenDing/CabinRIR/issues/15)).
+- [ ] Locate the floor origin in the Camry model and document openings, retained solids and acoustic closure before comparing equivalent air volumes ([#15](https://github.com/KasenDing/CabinRIR/issues/15)).
 
 <details>
 <summary>Cabin generation, interior geometry and seeded variations</summary>
@@ -129,6 +129,7 @@ All six vehicle classes have watertight, tagged cabin presets. [#15](https://git
 <details>
 <summary>Vehicle dimensions, registration and device clearance</summary>
 
+- [x] Check [Camry v5a usage notes, axes, scale and front headrest spans](context/VEHICLE_CHECKS.md#front-headrests-in-the-camry). The synthetic sedan leaves a 33 mm wider projected gap ([#356](https://github.com/KasenDing/CabinRIR/issues/356)).
 - [x] Compare [published dimensions, channel counts and synthetic volumes](context/VEHICLE_CHECKS.md) with a reproducible offline command. The measurement and simulation channel counts differ. The pickup [row spacing](context/VEHICLE_CHECKS.md#crew-cab-row-spacing) is 34 mm shorter than the GM crew cab reference.
 - [x] Test [three-row seat spacing](context/VEHICLE_CHECKS.md#three-row-seat-spacing-and-headrest-clearance) at fixed volume and device positions. Two mouth paths change visibility between 24 and 25 mm of second-row slide ([#262](https://github.com/KasenDing/CabinRIR/issues/262)).
 - [x] [Check front and rear glass projections](context/VEHICLE_CHECKS.md#gm-ux-van-glass-projections) on the occupied MPV against the GM U/X van. The rear pillar cut can match the drawn width. The panes still share a height ([#214](https://github.com/KasenDing/CabinRIR/issues/214)).

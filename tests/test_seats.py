@@ -17,6 +17,7 @@ import trimesh
 
 from cabinrir.geometry.interior import build_cabin
 from cabinrir.geometry.shell import CabinShell
+from cabinrir.geometry.spec import HEADREST_WIDTH_M
 from cabinrir.geometry.verify import verify_shell
 from cabinrir.materials import load_material_profile
 from cabinrir.surfaces import SHELL_TAGS
@@ -77,7 +78,8 @@ def test_separate_floor_attached_seats(preset: str) -> None:
         assert cabin.report.area_by_tag_m2[tag] == pytest.approx(area - contact, abs=1e-9)
     profile = load_material_profile(CONFIGS / "materials/illustrative_cabin.json")
     assert set(cabin.tags) <= profile.surfaces.keys()
-    for seat in _seat_patches(cabin, layout):
+    centers = (y for row in layout.seat_rows_y for y in row)
+    for seat, center in zip(_seat_patches(cabin, layout), centers, strict=True):
         # Each seat has a single open rim, joined to the passenger floor.
         assert seat.euler_number == 1
         rim = seat.edges_unique[np.bincount(seat.edges_unique_inverse) == 1]
@@ -88,6 +90,8 @@ def test_separate_floor_attached_seats(preset: str) -> None:
         # The top of the wider backrest is visible on both sides of the headrest.
         y, z = seat.vertices[:, 1:].T
         head = y[np.isclose(z, z.max())]
+        assert head.max() - head.min() == pytest.approx(HEADREST_WIDTH_M)
+        assert (head.min() + head.max()) / 2 == pytest.approx(center)
         shoulders = (y < head.min() - 1e-9) | (y > head.max() + 1e-9)
         assert z.max() - z[shoulders].max() == pytest.approx(layout.headrest_height)
         top = np.isclose(seat.triangles_center[:, 2], z.max())

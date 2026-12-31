@@ -22,6 +22,16 @@ def test_reference_difference() -> None:
         compare("width", 1.5, 0)
 
 
+def test_headrest_spacing_uses_both_widths_and_ignores_translation() -> None:
+    table = SCRIPT["headrest_table"]
+    result = table((-0.625, -0.375), (0.25, 0.625))
+    assert table((0.375, 0.625), (1.25, 1.625)) == result
+    assert "Left width (m) | 0.18 | 0.25 | 0.07 | -28.00%" in result
+    assert "Right width (m) | 0.18 | 0.375 | 0.195 | -52.00%" in result
+    assert "Midpoint spacing (m) | 0.76 | 0.9375 | 0.1775 | -18.93%" in result
+    assert "Inner gap (m) | 0.58 | 0.625 | 0.045 | -7.20%" in result
+
+
 def test_published_table() -> None:
     table = SCRIPT["published_dimensions"]()
     assert "1.43764" in table and "1.41986" in table

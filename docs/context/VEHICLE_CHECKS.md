@@ -1,6 +1,6 @@
 # Vehicle evidence and comparison limits
 
-These checks separate published vehicle descriptions from dimensions and air volumes produced by CabinRIR. The Rogue is a candidate for mesh comparison. GM drawings give crew cab and three-row seat spacing and van glass dimensions. In-Car McVAMPIRE provides measured minivan impulse responses.
+These checks separate published vehicle descriptions from dimensions and air volumes produced by CabinRIR. The [Camry model](#front-headrests-in-the-camry) gives front headrest spans. GM drawings give crew cab and three-row seat spacing and van glass dimensions. In-Car McVAMPIRE provides measured minivan impulse responses.
 
 Run the [comparison script](../../scripts/check_vehicle_evidence.py) from the repository root. The first comparison needs only the base package. With the geometry extra, check the MPV glass or rebuild every available cabin. The optional row comparison uses a [local verified archive](IN_CAR_MCVAMPIRE.md). All comparisons run offline.
 
@@ -31,6 +31,46 @@ The relative difference is (preset − published) / published. The first two row
 | MPV seats | 8 | 8 | 0 | +0.00% |
 | MPV built-in speaker channels | 12 | 6 | 6 | +100.00% |
 | MPV microphone channels | 8 | 14 | 6 | -42.86% |
+
+### Front headrests in the Camry
+
+How much space separates the headrests in front of a rear passenger? The [sedan](../../configs/vehicles/sedan.json) puts the two headrest centers closer together than the Camry model does. Its narrower headrests still leave **33 mm more space** between the inner edges in lateral projection.
+
+#### Reproduce the comparison
+
+Download **2012 Toyota Camry Detailed Finite Element Model, v5a, June 2016** from [CCSA](https://www.ccsa.gmu.edu/models/2012-toyota-camry/). Keep the original ZIP outside Git. The base installation suffices.
+
+```bash
+python scripts/check_vehicle_evidence.py --camry /path/to/2012-toyota-camry-detailed-v5a.zip
+```
+
+Credit the **Center for Collision Safety and Analysis (CCSA) at George Mason University** and the **Federal Highway Administration (FHWA)**. The archive README and vehicle file header require users to verify their own results, disclaim responsibility and request acknowledgment in resulting publications. [Ling et al. (2024), §1.3 and Fig. 2](https://www.mdpi.com/2075-1702/12/9/596#sec1dot3-machines-12-00596) list the Camry among public-domain crash models. The archive has no explicit redistribution license. This check reads the local release and publishes aggregate dimensions only.
+
+The [reader](../../scripts/_camry.py) checks the catalog SHA-384 before reading any records. Its fixed fields and part IDs apply only to v5a. In `camry-detailed-v5a.key` collect the distinct `*NODE` references of the `*ELEMENT_SOLID` records for left foam 2005052 (`1130_headrest`) and right foam 2001053 (`1132_headrestR`). Each uses 3,532 nodes. Exclude the support bars, seat backs and added masses.
+
+For each undeformed part, take the minimum and maximum lateral coordinates in meters. Width is their difference. Use the midpoint of each interval for spacing and the two inner endpoints for the gap. The [synthetic seats](../specs/parametric_cabin_spec.md#individual-seats) center the headrests on the seat references. The [mesh test](../../tests/test_seats.py) checks those centers and widths at the top faces.
+
+| Front headrests | Sedan | Camry v5a | Absolute difference | Relative difference |
+| --- | ---: | ---: | ---: | ---: |
+| Left width (m) | 0.18 | 0.252911 | 0.0729111 | -28.83% |
+| Right width (m) | 0.18 | 0.252923 | 0.0729228 | -28.83% |
+| Midpoint spacing (m) | 0.76 | 0.799818 | 0.0398184 | -4.98% |
+| Inner gap (m) | 0.58 | 0.546901 | 0.0330986 | +6.05% |
+
+Differences use the unrounded FE projections as reference. The printed digits help reproduce the calculation. Vehicle tolerances and the effect of covers, loading and adjustment are unknown. A projected gap alone cannot establish an unobstructed acoustic path. Changing seat spacing alone to match the FE midpoints would increase the synthetic gap to about 0.620 m.
+
+#### Check the Camry axes and scale
+
+The archive gives lengths in mm. Before translation, map coordinates to the [cabin axes](../adr/0002-cabin-coordinate-frame.md) with (−*X*, −*Y*, *Z*) / 1000. This is a 180° rotation around the vertical axis with determinant +1 before scaling. Translation cancels in all four quantities above.
+
+To check the signs independently, match `*DATABASE_HISTORY_NODE_ID` labels to `*NODE` in `set-camry-detailed-v5a.key`.
+
+- Engine top 9000024 lies forward of rear floor nodes 9000008 and 9000016 and above engine bottom 9000032.
+- The right point has greater transformed Y in three left/right pairs. Check the rear floor (9000008/9000016), brake calipers (9000036/9000041) and rockers (9000066/9000058).
+
+In the main vehicle file take the absolute X difference between wheel rotation axes. Use the first nodes of revolute joints 7 and 9 on the left (3582811/3582936) and 8 and 10 on the right (3582815/3582931). Both sides give 2.789996 m to six places. The [technical summary](https://doi.org/10.13021/G8N889), Table 2, gives 2790 mm for the FE model and 2769 mm for the separate 2014 test vehicle. Use the FE column for this scale check.
+
+Node 9000074 is labeled centerline. It does not locate the floor beneath the windshield base. Before an air volume comparison, establish that origin, identify the cabin-facing trim and glazing, account for the floor tunnel and rear shelf, and document which openings are closed and which solids are retained. The headrests alone establish neither empty nor trimmed volume.
 
 ### Rogue geometry candidate
 

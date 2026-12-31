@@ -1,10 +1,11 @@
-"""Regenerate the tables in docs/context/VEHICLE_CHECKS.md and optionally compare seat positions."""
+"""Regenerate vehicle comparisons in docs/context/VEHICLE_CHECKS.md using local inputs."""
 
 import argparse
 from dataclasses import replace
 from pathlib import Path
 
 from cabinrir.geometry import CabinSpec, load_cabin_spec
+from cabinrir.geometry.spec import HEADREST_WIDTH_M
 
 VEHICLES = Path(__file__).resolve().parents[1] / "configs/vehicles"
 # GM U/X drawing ANB01673b, front and rear views, projected Y and Z spans in meters.
@@ -24,6 +25,27 @@ def compare(label: str, model: float, reference: float | None) -> str:
         raise ValueError("a relative comparison requires a positive reference")
     delta = model - reference
     return f"| {label} | {model:g} | {reference:g} | {abs(delta):g} | {delta / reference:+.2%} |"
+
+
+def headrest_table(left: tuple[float, float], right: tuple[float, float]) -> str:
+    """Compare the two lateral projections independently of the FE origin."""
+    interior = load_cabin_spec(VEHICLES / "sedan.json").interior
+    if interior is None or interior.row_sizes[0] != 2:
+        raise ValueError("the sedan comparison requires two front seats")
+    y_left, y_right = interior.seat_rows_y[0]
+    spacing = y_right - y_left
+    gap = right[0] - left[1]
+    centers = (sum(right) - sum(left)) / 2
+    return "\n".join(
+        [
+            "| Front headrests | Sedan | Camry v5a | Absolute difference | Relative difference |",
+            "| --- | ---: | ---: | ---: | ---: |",
+            compare("Left width (m)", HEADREST_WIDTH_M, left[1] - left[0]),
+            compare("Right width (m)", HEADREST_WIDTH_M, right[1] - right[0]),
+            compare("Midpoint spacing (m)", spacing, centers),
+            compare("Inner gap (m)", spacing - HEADREST_WIDTH_M, gap),
+        ]
+    )
 
 
 def _mpv_glass(spec: CabinSpec) -> tuple[float, float]:
@@ -144,6 +166,12 @@ def synthetic_volumes() -> str:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
+        "--camry",
+        type=Path,
+        metavar="ZIP",
+        help="compare front headrests with a local CCSA v5a ZIP",
+    )
+    parser.add_argument(
         "--glazing", action="store_true", help="check MPV glass projections with the geometry extra"
     )
     parser.add_argument(
@@ -158,9 +186,15 @@ if __name__ == "__main__":
         help="compare MPV seat positions with the geometry extra and a local McVAMPIRE ZIP",
     )
     args = parser.parse_args()
-    if not args.row_spacing or args.glazing or args.volumes:
+    if not (args.row_spacing or args.camry) or args.glazing or args.volumes:
         print(published_dimensions())
     try:
+        if args.camry:
+            from _camry import camry_headrests
+
+            spans = camry_headrests(args.camry)
+            print("2012 Camry detailed v5a · CCSA at George Mason University and FHWA\n")
+            print(headrest_table(*spans))
         if args.row_spacing:
             from _row_spacing import row_spacing_report
 
