@@ -364,7 +364,11 @@ Halve each reported peak difference to get the lower bound for that pair. At nor
 
 **A6-G needs all three runs.** Repeat the extraction with `sample=A6-G` and add `--max-reflection-error 0.0587` to the command. The largest half-distance is 0.058589 at 596 Hz. The smallest disk covering all three normal reflections there has radius 0.058744. The command names the three runs and exits with status 2. This limit was chosen after inspection to separate the decisions.
 
-Across the [21 eligible assemblies](#reproduce-the-repeat-check) the disk radius exceeds the largest half-distance at 2,750 of 13,251 specimen-frequency combinations. Only A6-G changes the peak over the full band. The counts below are unchanged at both original limits. Run again with `--all-angles` to include pairwise oblique predictions assuming local reaction.
+Across the [21 eligible assemblies](#reproduce-the-repeat-check) the normal-incidence disk radius exceeds the largest normal half-distance at 2,750 of 13,251 specimen-frequency combinations. Only A6-G changes the normal peak over the full band. Run again with `--all-angles` to include [joint oblique predictions](../specs/material_impedance_spec.md#why-three-runs-can-disagree-at-an-oblique-angle) assuming local reaction.
+
+**At 1518 Hz all three A1-G runs matter.** Select just the 1518 Hz row from each A1-G CSV and use `--all-angles --max-reflection-error 0.10`. Each pair is compatible with the limit. Together the runs require at least 0.101721 at cos θ ≈ 0.025490. On the full grid the A1-G bound rises from 0.131907 to 0.133301 at 1482 Hz, cos θ ≈ 0.020057. These near-grazing values are predictions from normal measurements.
+
+Compared with checking all pairs over angle and triples only at normal incidence, the joint angular check raises the bound by more than 16 float64 epsilons at 2,744 specimen-frequency combinations. Only A1-G changes its full-band peak. The counts of excluded assemblies at both original limits stay the same.
 
 | Limit | Normal incidence | All angles under local reaction |
 | ---: | ---: | ---: |

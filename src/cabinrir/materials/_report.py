@@ -14,7 +14,7 @@ from numpy.typing import NDArray
 
 from ._absorption import absorption_bounds
 from ._backing import ROUND_OFF, Layers, backing_errors, shared_gap_report
-from ._reflection import covering_radius, plane_errors, reflection_errors
+from ._reflection import covering_radius, oblique_radius, plane_errors, reflection_errors
 from .library import Boundary, Facing, MaterialProfile, _hz, _model_kind
 from .models import Air, PassiveImpedance, PorousLayer, PorousStack, _positive
 
@@ -262,19 +262,26 @@ def sweep_report(
         rows.append(f"Pair {i}-{j} | Peak |ΔR| {peak}{conflict}")
 
     # A minimum enclosing disk is supported by a diameter or three points.
-    # Test triples at normal incidence even when a pair can peak off axis.
     if len(runs) >= 3:
         z0 = plane.air.z0
         reflections = [(run.impedance - z0) / (run.impedance + z0) for run in runs]
+        admittances = [z0 / run.impedance for run in runs] if all_angles else []
         triple = ""
         for i, j, k in combinations(range(len(runs)), 3):
             radii = covering_radius(reflections[i], reflections[j], reflections[k])
             index = int(np.argmax(radii))
+            scope, angle = "Normal incidence", ""
+            if all_angles:
+                oblique, cosines = oblique_radius(admittances[i], admittances[j], admittances[k])
+                peak = int(np.argmax(oblique))
+                if oblique[peak] > radii[index]:
+                    radii, index = oblique, peak
+                    scope, angle = "Local reaction", f", cos(theta)={cosines[index]:.9g}"
             if radii[index] > bound:
                 bound = float(radii[index])
                 triple = (
-                    f"Normal incidence | Sweeps {i + 1}-{j + 1}-{k + 1} | "
-                    f"Covering radius {bound} at {_hz(grid[index])} Hz"
+                    f"{scope} | Sweeps {i + 1}-{j + 1}-{k + 1} | "
+                    f"Covering radius {bound} at {_hz(grid[index])} Hz{angle}"
                 )
         if triple:
             rows.append(triple)
