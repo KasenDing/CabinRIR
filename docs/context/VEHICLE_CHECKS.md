@@ -1,6 +1,6 @@
 # Vehicle evidence and comparison limits
 
-These checks separate published vehicle descriptions from dimensions and air volumes produced by CabinRIR. The [Camry model](#front-headrests-in-the-camry) gives front headrest spans. GM drawings give crew cab and three-row seat spacing and van glass dimensions. In-Car McVAMPIRE provides measured minivan impulse responses.
+These checks separate published vehicle descriptions from dimensions and air volumes produced by CabinRIR. The Camry model gives [front headrest spans](#front-headrests-in-the-camry) and a [windshield section](#does-the-front-floor-reach-the-windshield-base). GM drawings give crew cab and three-row seat spacing and van glass dimensions. In-Car McVAMPIRE provides measured minivan impulse responses.
 
 Run the [comparison script](../../scripts/check_vehicle_evidence.py) from the repository root. The first comparison needs only the base package. With the geometry extra, check the MPV glass or rebuild every available cabin. The optional row comparison uses a [local verified archive](IN_CAR_MCVAMPIRE.md). All comparisons run offline.
 
@@ -70,7 +70,7 @@ To check the signs independently, match `*DATABASE_HISTORY_NODE_ID` labels to `*
 
 In the main vehicle file take the absolute X difference between wheel rotation axes. Use the first nodes of revolute joints 7 and 9 on the left (3582811/3582936) and 8 and 10 on the right (3582815/3582931). Both sides give 2.789996 m to six places. The [technical summary](https://doi.org/10.13021/G8N889), Table 2, gives 2790 mm for the FE model and 2769 mm for the separate 2014 test vehicle. Use the FE column for this scale check.
 
-Node 9000074 is labeled centerline. It does not locate the floor beneath the windshield base. Before an air volume comparison, establish that origin, identify the cabin-facing trim and glazing, account for the floor tunnel and rear shelf, and document which openings are closed and which solids are retained. The headrests alone establish neither empty nor trimmed volume.
+Node 9000074 is labeled centerline. Its position alone cannot establish the [floor origin](#does-the-front-floor-reach-the-windshield-base).
 
 #### Which direct paths cross a wider headrest?
 
@@ -116,6 +116,24 @@ for widths in (None, (0.2529111, 0.2529228, 0.18, 0.18, 0.18)):
 ```
 
 The [regression test](../../tests/test_headrest_paths.py) uses two synthetic 0.253 m widths at the original spacing. It checks the lost paths independently by intersecting each segment with the front headrest boxes and tracing the omnidirectional paths in reverse.
+
+### Does the front floor reach the windshield base?
+
+**The front floor starts behind the entire lower glass edge.** Projecting that edge vertically misses the part labeled `116_floorfront`. The [cabin frame](../adr/0002-cabin-coordinate-frame.md) needs a floor reference below the windshield base. A reference plane extended from the footwells would require an explicit choice of floor patches and a check against the central tunnel.
+
+Run the [same offline command](#reproduce-the-comparison) with the CCSA and FHWA Camry v5a ZIP. The [reader](../../scripts/_camry.py) uses the undeformed `*ELEMENT_SHELL` connectivity. The windshield midlayer, top and bottom (2000290, 2000647 and 2000648) each have 12,595 elements with identical connectivity on the same 12,794 nodes. Count the perimeter once. The reference shell omits the offsets to the glass faces. The exposed area behind trim is unknown.
+
+1. Count unordered edges per part, ignoring the repeated fourth corner of a triangle. Edges used once form the boundary. The glass has one loop of 441 edges. Split it at the Y extremes. The two arcs increase in Y from vehicle left to right.
+2. Cut at the midpoint of the glass Y span. Interpolate X and Z linearly along each crossing edge. The arc with lower Z there has 158 edges. The other has 283. Use the rearward run and rise between crossings to compute the chord angle from horizontal. The [generic sedan](../specs/parametric_cabin_spec.md#21-cabin-envelope-9-parameters) uses a planar windshield from sill to roof eave. A curved glass chord gives no local reflection normal.
+3. For part 2000125, subtract the largest X on the lower glass arc from the smallest X of all referenced floor nodes. The projected intervals are **0.158116 m apart**. In the mid-width section alone, subtract the lower glass crossing X from the first floor boundary crossing X. The separation is **0.344048 m**. These distances measure longitudinal coverage only.
+
+| Windshield chord | Sedan | Camry v5a | Absolute difference | Relative difference |
+| --- | ---: | ---: | ---: | ---: |
+| Rearward run (m) | 0.737595 | 0.820547 | 0.0829519 | -10.11% |
+| Rise (m) | 0.479 | 0.393155 | 0.0858447 | +21.83% |
+| Rake from horizontal (°) | 33 | 25.6008 | 7.39915 | +28.90% |
+
+These comparisons cancel any common translation. Before comparing air volumes, locate the floor reference, identify cabin-facing surfaces, account for the tunnel and rear shelf, and state which openings are closed and which solids remain. The width midpoint here defines a repeatable cut through the glass. It does not establish the vehicle centerline.
 
 ### Rogue geometry candidate
 

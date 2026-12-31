@@ -32,6 +32,13 @@ def test_headrest_spacing_uses_both_widths_and_ignores_translation() -> None:
     assert "Inner gap (m) | 0.58 | 0.625 | 0.045 | -7.20%" in result
 
 
+def test_windshield_chord_uses_rake_from_horizontal() -> None:
+    table = SCRIPT["windshield_table"](0.8, 0.4)
+    assert "Rearward run (m) | 0.737595 | 0.8 |" in table
+    assert "Rise (m) | 0.479 | 0.4 |" in table
+    assert "Rake from horizontal (°) | 33 | 26.5651 |" in table
+
+
 def test_published_table() -> None:
     table = SCRIPT["published_dimensions"]()
     assert "1.43764" in table and "1.41986" in table

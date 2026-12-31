@@ -105,7 +105,7 @@ The [engineering guide](../AGENTS.md) and [contribution guide](../CONTRIBUTING.m
 
 All six vehicle classes have watertight, tagged cabin presets. [#15](https://github.com/KasenDing/CabinRIR/issues/15) tracks registration and comparison with real vehicles.
 
-- [ ] Locate the floor origin in the Camry model and document openings, retained solids and acoustic closure before comparing equivalent air volumes ([#15](https://github.com/KasenDing/CabinRIR/issues/15)).
+- [ ] Define a floor reference beneath the Camry windshield. Check the footwells and tunnel, document openings, retained solids and acoustic closure before comparing equivalent air volumes ([#15](https://github.com/KasenDing/CabinRIR/issues/15)).
 
 <details>
 <summary>Cabin generation, interior geometry and seeded variations</summary>
@@ -131,6 +131,7 @@ All six vehicle classes have watertight, tagged cabin presets. [#15](https://git
 <summary>Vehicle dimensions, registration and device clearance</summary>
 
 - [x] Check [Camry v5a usage notes, axes, scale and front headrest spans](context/VEHICLE_CHECKS.md#front-headrests-in-the-camry). The synthetic sedan leaves a 33 mm wider projected gap ([#356](https://github.com/KasenDing/CabinRIR/issues/356)).
+- [x] Compare the [windshield chord and floor coverage](context/VEHICLE_CHECKS.md#does-the-front-floor-reach-the-windshield-base). The front floor starts at least 158 mm behind the lower glass edge ([#362](https://github.com/KasenDing/CabinRIR/issues/362)).
 - [x] Vary [headrest widths and seat spacing independently](context/VEHICLE_CHECKS.md#which-direct-paths-cross-a-wider-headrest). Wider front headrests block the same three direct paths at both spacings in the synthetic sedan ([#358](https://github.com/KasenDing/CabinRIR/issues/358)).
 - [x] Compare [published dimensions, channel counts and synthetic volumes](context/VEHICLE_CHECKS.md) with a reproducible offline command. The measurement and simulation channel counts differ. The pickup [row spacing](context/VEHICLE_CHECKS.md#crew-cab-row-spacing) is 34 mm shorter than the GM crew cab reference.
 - [x] Test [three-row seat spacing](context/VEHICLE_CHECKS.md#three-row-seat-spacing-and-headrest-clearance) at fixed volume and device positions. Two mouth paths change visibility between 24 and 25 mm of second-row slide ([#262](https://github.com/KasenDing/CabinRIR/issues/262)).

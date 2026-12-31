@@ -2,6 +2,7 @@
 
 import argparse
 from dataclasses import replace
+from math import atan2, degrees, radians, tan
 from pathlib import Path
 
 from cabinrir.geometry import CabinSpec, load_cabin_spec
@@ -44,6 +45,22 @@ def headrest_table(left: tuple[float, float], right: tuple[float, float]) -> str
             compare("Right width (m)", right_width, right[1] - right[0]),
             compare("Midpoint spacing (m)", spacing, centers),
             compare("Inner gap (m)", spacing - (left_width + right_width) / 2, gap),
+        ]
+    )
+
+
+def windshield_table(run_m: float, rise_m: float) -> str:
+    """Compare the chord at half the glass width, with rake from horizontal."""
+    env = load_cabin_spec(VEHICLES / "sedan.json").envelope
+    rise = env.cabin_height - env.roof_arch_height - env.sill_height
+    rake = env.windshield_rake_deg
+    return "\n".join(
+        [
+            "| Windshield chord | Sedan | Camry v5a | Absolute difference | Relative difference |",
+            "| --- | ---: | ---: | ---: | ---: |",
+            compare("Rearward run (m)", rise / tan(radians(rake)), run_m),
+            compare("Rise (m)", rise, rise_m),
+            compare("Rake from horizontal (°)", rake, degrees(atan2(rise_m, run_m))),
         ]
     )
 
@@ -169,7 +186,7 @@ if __name__ == "__main__":
         "--camry",
         type=Path,
         metavar="ZIP",
-        help="compare front headrests with a local CCSA v5a ZIP",
+        help="check headrests, windshield and front floor with a local CCSA v5a ZIP",
     )
     parser.add_argument(
         "--glazing", action="store_true", help="check MPV glass projections with the geometry extra"
@@ -190,11 +207,16 @@ if __name__ == "__main__":
         print(published_dimensions())
     try:
         if args.camry:
-            from _camry import camry_headrests
+            from _camry import camry_dimensions
 
-            spans = camry_headrests(args.camry)
+            model = camry_dimensions(args.camry)
             print("2012 Camry detailed v5a · CCSA at George Mason University and FHWA\n")
-            print(headrest_table(*spans))
+            print(headrest_table(*model.headrests))
+            print("\n" + windshield_table(model.run_m, model.rise_m))
+            print(
+                f"\nLower glass edge to front floor along X (m) | "
+                f"Extent gap {model.floor_gap_m:g} | Mid-width section {model.section_gap_m:g}"
+            )
         if args.row_spacing:
             from _row_spacing import row_spacing_report
 
