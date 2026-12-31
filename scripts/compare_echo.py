@@ -20,9 +20,11 @@ from scipy.signal import fftconvolve, resample_poly
 from cabinrir.calibration.mcvampire import MeasuredResponse, iter_responses
 from cabinrir.geometry import DeviceSpec
 from cabinrir.materials import Air
-from cabinrir.rendering import early_impulses, hybrid_rir_tensor
+from cabinrir.rendering import EarlyBandResponse, early_impulses, hybrid_rir_tensor
 from cabinrir.rendering._early_signal import LATENCY_S, _bandpass
 from cabinrir.solvers._cavity import _inside
+from cabinrir.solvers.crossover import combine_bands
+from cabinrir.solvers.pffdtd_adapter import C0, simulate_wave_band
 
 SPEECH = {
     "LJ037-0171": "d4c1fdbe920c2efeb525dcc067ed01c7feaa07ded719a98bd7e62a8f277cd0cd",
@@ -106,17 +108,75 @@ def _hybrid_prior(
     return tensor.rirs.astype(np.float64), extra
 
 
+def _hybrid_orders(
+    mpv: SeatedMPV,
+    sources: Real,
+    receivers: Real,
+    cabin: EarlyBandResponse,
+    trial: Path,
+    ppw: int,
+) -> tuple[Real, dict[str, Real], int]:
+    """Keep the second-order early control and cross both orders with one wave field."""
+    if (
+        mpv.air.c0 != C0
+        or cabin.sample_rate_hz != RATE
+        or cabin.latency_s != LATENCY_S
+        or cabin.by_order.shape != (2, 14, 4, 1280)
+        or cabin.passband_hz[0] > 1200
+        or cabin.passband_hz[1] < 1800
+    ):
+        raise ValueError("expected orders 0–3 on the 16 kHz early clock with crossover coverage")
+    wave = simulate_wave_band(
+        mpv.shell,
+        spec=mpv.spec,
+        profile=mpv.profile,
+        source_positions=sources,
+        receiver_positions=receivers,
+        direction="forward",
+        ppw=ppw,
+        python_executable=trial / "env/bin/python",
+        pffdtd_root=trial / "pffdtd",
+    )
+    if (
+        wave.direction != "forward"
+        or wave.latency_s != cabin.latency_s
+        or wave.passband_hz[0] > 1200
+        or wave.passband_hz[1] < 1800
+    ):
+        raise ValueError(
+            "expected forward wave pressure on the early clock with crossover coverage"
+        )
+    low = wave.at_rate(RATE)
+    second = cabin.by_order[:, :, :3].sum(axis=2)
+    extra = round(0.008 * RATE)
+    hybrids = {}
+    for name, early in (("Hybrid", second), ("Hybrid 3", cabin.samples)):
+        samples, delay = combine_bands(
+            low, early, sample_rate_hz=RATE, crossover_hz=1500, wave_delay_samples=0
+        )
+        if delay != extra or samples.shape != (2, 14, 1536):
+            raise ValueError("expected the full 96 ms response with 8 ms crossover latency")
+        # Match hybrid_rir_tensor storage precision after each coherent sum.
+        hybrids[name] = samples.astype(np.float32).astype(np.float64)
+    return second, hybrids, extra
+
+
 def prepare(
-    responses: Iterable[MeasuredResponse], *, hybrid: tuple[Path, int] | None = None
+    responses: Iterable[MeasuredResponse],
+    *,
+    hybrid: tuple[Path, int] | None = None,
+    compare_orders: bool = False,
 ) -> tuple[Real, dict[str, Real]]:
     """Build the measured plant and simulation-only priors in LS5 then LS6 order."""
+    if compare_orders and hybrid is None:
+        raise ValueError("comparing reflection orders requires a hybrid run")
     speakers, mouths = [], []
     for response in responses:
         if response.mouth_angle_deg is None:
             speakers.append(response)
         elif response.mouth_angle_deg == 0:
             mouths.append(response)
-    mpv = seated_mpv() if hybrid is None else seated_mpv(Air(c0=343.2))
+    mpv = seated_mpv() if hybrid is None else seated_mpv(Air(c0=C0))
     shift = _translation(mpv.spec, mouths)
     if hybrid is not None:
         # Match the steering placement. Move the entire array together.
@@ -141,20 +201,26 @@ def prepare(
         receiver_positions=receivers,
         sample_rate_hz=RATE,
         air=mpv.air,
-        max_order=2,
+        max_order=3 if compare_orders else 2,
     )
     raw = np.vstack([r.rirs for r in speakers[4:]])
     converted = resample_taps(raw, RATE)
     plant = fftconvolve(converted, _bandpass(RATE)[None], axes=-1)
-    models = {"Free": free, "Box": box, "MPV": cabin.samples}
+    models = {"Free": free, "Box": box}
+    if not compare_orders:
+        models["MPV"] = cabin.samples
     if hybrid is not None:
-        simulated, extra = _hybrid_prior(mpv, sources, receivers, cabin.path_counts, *hybrid)
+        if compare_orders:
+            models["MPV"], hybrids, extra = _hybrid_orders(mpv, sources, receivers, cabin, *hybrid)
+        else:
+            simulated, extra = _hybrid_prior(mpv, sources, receivers, cabin.path_counts, *hybrid)
+            hybrids = {"Hybrid": simulated}
         # Delay the plant and each 15 ms control equally. Never advance the hybrid or fit arrivals.
         plant = np.pad(plant, ((0, 0), (extra, 0)))
         models = {
             name: np.pad(model, ((0, 0), (0, 0), (extra, 0))) for name, model in models.items()
         }
-        models["Hybrid"] = simulated
+        models.update(hybrids)
     priors = {"Uniform": np.ones_like(plant)}
     for name, model in models.items():
         priors[name] = tap_weights(model.reshape(len(PATHS), -1), plant.shape[1])
@@ -232,6 +298,7 @@ def compare(
         raise ValueError("expected the complete LJ Speech or LibriTTS example set")
 
     comparisons = []
+    order_changes = {}
     candidate = "Hybrid" if "Hybrid" in priors else "MPV"
     deltas = {}
     for a, test_ids in splits.items():
@@ -251,6 +318,8 @@ def compare(
             if "Hybrid" in scores:
                 delta = scores["Hybrid"] - scores["MPV"]
                 comparisons.append(f"| {a} | {b} | {_paired(delta)} |")
+            if "Hybrid 3" in scores:
+                order_changes[a, b] = scores["Hybrid 3"] - scores["Hybrid"]
             deltas[a, b] = scores[candidate] - scores["Box"]
     if comparisons:
         rows.extend(
@@ -259,6 +328,20 @@ def compare(
                 "| Pilot | Test | Hybrid minus MPV (dB) | Wins | Min Δ | Max Δ |",
                 "| --- | --- | ---: | ---: | --- | --- |",
                 *comparisons,
+            ]
+        )
+    if order_changes:
+        changes = np.stack(list(order_changes.values()))
+        losses = np.flatnonzero(np.all(changes < -TIE_DB, axis=0))
+        names = ", ".join(PATHS[i] for i in losses) or "none"
+        rows.extend(
+            [
+                "",
+                "| Pilot | Test | Hybrid 3 minus Hybrid (dB) | Wins | Min Δ | Max Δ |",
+                "| --- | --- | ---: | ---: | ---: | ---: |",
+                *(f"| {a} | {b} | {_paired(d)} |" for (a, b), d in order_changes.items()),
+                "",
+                f"Hybrid 3 below Hybrid on every split | {names}",
             ]
         )
     if fixed:
@@ -303,8 +386,8 @@ def main(argv: list[str] | None = None) -> None:
         "--pilot-ms",
         type=int,
         choices=PILOT_CHOICES_MS,
-        default=DEFAULT_PILOT_MS,
-        help="adapt from sample zero for 250 ms (default) or 1000 ms with --libritts-dir",
+        action="append",
+        help="adapt for 250 ms (default) or 1000 ms with --libritts-dir, repeat to reuse priors",
     )
     parser.add_argument(
         "--hybrid-ppw",
@@ -312,9 +395,17 @@ def main(argv: list[str] | None = None) -> None:
         choices=(10, 12),
         help="add a hybrid prior at the shifted placement, two CPU excitations",
     )
+    parser.add_argument(
+        "--compare-orders",
+        action="store_true",
+        help="compare two and three reflections on the same wave field (requires --hybrid-ppw)",
+    )
     args = parser.parse_args(argv)
-    if args.pilot_ms != DEFAULT_PILOT_MS and args.libritts_dir is None:
+    durations = args.pilot_ms or [DEFAULT_PILOT_MS]
+    if 1000 in durations and args.libritts_dir is None:
         parser.error("--pilot-ms 1000 requires --libritts-dir")
+    if args.compare_orders and args.hybrid_ppw is None:
+        parser.error("--compare-orders requires --hybrid-ppw")
     hybrid = None
     if args.hybrid_ppw is not None:
         trial = os.environ.get("CABINRIR_PFFDTD_TRIAL")
@@ -328,8 +419,12 @@ def main(argv: list[str] | None = None) -> None:
             speech = {name: read_speech(args.speech_dir, name) for name in SPEECH}
         verify_archive(args.archive)
         with ZipFile(args.archive) as archive:
-            plant, priors = prepare(iter_responses(archive), hybrid=hybrid)
-        report = compare(plant, priors, speech, pilot_ms=args.pilot_ms)
+            plant, priors = prepare(
+                iter_responses(archive), hybrid=hybrid, compare_orders=args.compare_orders
+            )
+        reports = {
+            ms: compare(plant, priors, speech, pilot_ms=ms) for ms in dict.fromkeys(durations)
+        }
     except (OSError, BadZipFile, ValueError, FloatingPointError, RuntimeError) as exc:
         parser.error(str(exc))
     print(f"Derived from In-Car McVAMPIRE V1.0 by {CREDIT}")
@@ -344,14 +439,19 @@ def main(argv: list[str] | None = None) -> None:
             "The LJ Speech Dataset, Keith Ito and Linda Johnson (2017), https://keithito.com/LJ-Speech-Dataset/"
         )
     print("Resampled speech replayed through filtered measured RIRs. Single talk at 16 kHz.")
-    if args.pilot_ms != DEFAULT_PILOT_MS:
-        print(f"Adaptation uses the first {args.pilot_ms} ms of each pilot.")
+    if list(reports) == [1000]:
+        print("Adaptation uses the first 1000 ms of each pilot.")
     if hybrid:
         print(
             f"Cartesian {hybrid[1]} PPW, 343.2 m/s, M1 at 1.21 m, 23 ms latency, {plant.shape[1]} taps."
         )
+    if args.compare_orders:
+        print("Hybrid includes up to two reflections. Hybrid 3 includes the third order.")
     print("Median ERLE and paired changes over 28 paths. Higher is better.")
-    print(report)
+    for ms, report in reports.items():
+        if len(reports) > 1:
+            print(f"\n## Adaptation for {ms} ms\n")
+        print(report)
 
 
 if __name__ == "__main__":

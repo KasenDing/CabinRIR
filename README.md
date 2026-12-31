@@ -329,7 +329,7 @@ The [beamforming comparison](docs/context/BEAMFORMING.md) uses all 14 measured m
 
 [Train a spoken-digit classifier](docs/context/SPOKEN_DIGITS.md) on simulated responses and test it on eight measured seat paths. With each speaker held out in turn, the third-order MPV got four more decisions right than the shoebox across 2400 replays of 300 clips. Three speakers improved and three regressed.
 
-The [echo cancellation experiment](docs/context/ECHO_REPLAY.md) uses 250 ms of speech to adapt a filter and a second utterance to test it on 28 measured loudspeaker paths. The shoebox model gave the highest median echo reduction in both splits.
+The [echo cancellation experiment](docs/context/ECHO_REPLAY.md) uses 250 ms of speech to adapt a filter and a second utterance to test it on 28 measured loudspeaker paths. The shoebox model gave the highest median echo reduction in both initial splits. With the CPU wave engine, [compare two and three reflections](docs/context/ECHO_REPLAY.md#compare-hybrid-reflection-orders) and check which paths lose on every speech split.
 
 To evaluate synchronized impulse responses from a single source, install `python -m pip install -e ".[calibration]"` and try the [100 ms synthetic decay](docs/specs/rir_metrics.md#reproduce-a-short-decay). The report includes octave-band decay times, clarity, direct-to-reverberant ratio and inter-microphone coherence.
 
