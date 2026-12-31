@@ -139,6 +139,8 @@ Repeat the command above with `--max-order 3` and a new output path, or pass `ma
 
 Read [`path_counts`](rir_tensor.md#experimental-hybrid-responses) from order zero through `max_order` for each pair. In the occupied hatchback, S4/M1 goes from `[1, 2, 7]` to `[1, 2, 7, 12]`. Check the [signed pressure](#resolve-the-s4m1-dip-by-reflection-order) before interpreting a higher count as a louder signal.
 
+For a [paired echo replay](../context/ECHO_REPLAY.md#compare-hybrid-reflection-orders), keep the wave field fixed. Sum the signed early responses through each requested order, cross each sum with the same wave response, then round each complete result to float32. Adding another return to an already rounded hybrid can change the tap weights.
+
 For a path blocked through order two, use `configs/vehicles/mpv_3row.json` with the same seed, occupants and profile. In the Python example, select `sources=devices.speaker_layout[:2]`, `receivers=devices.mic_array_layout[6:8]` and 16000 Hz. Compare the tensors before the playback step. Both S1/M7 and S2/M8 (the diagonal of this subset) gain six paths at order three. The shortest runs 2.522 m via seat fabric, rear side glass and headliner. The [offline test](../../tests/test_hybrid_tensor.py) holds wave pressure fixed and checks the full high-pass convolution of each added order after HDF5 replay.
 
 ### Use a limited material band

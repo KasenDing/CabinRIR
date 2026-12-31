@@ -18,6 +18,8 @@ from scipy.io import wavfile
 from cabinrir.calibration.mcvampire import MeasuredResponse
 from cabinrir.geometry import DeviceSpec
 from cabinrir.materials import Air
+from cabinrir.rendering import EarlyBandResponse
+from cabinrir.solvers.crossover import crossover_filters
 
 
 @pytest.fixture
@@ -192,6 +194,96 @@ def test_hybrid_keeps_physical_order_and_one_common_latency(
             cli._hybrid_prior(mpv, sources, mics, counts, tmp_path, 10)
 
 
+def test_compare_orders_shares_one_wave_and_keeps_second_order_controls(
+    cli: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    speakers, mouths = _responses()
+    mpv = cli.seated_mpv(Air(c0=343.2))
+    monkeypatch.setattr(cli, "seated_mpv", lambda air: mpv)
+    low = np.zeros((2, 14, 1280))
+    paths = np.arange(28)
+    low.reshape(28, -1)[paths, 300 + paths] = 0.3
+    box = np.roll(low, 10, axis=-1)
+    monkeypatch.setattr(cli, "impulses", Mock(return_value=(low, box)))
+
+    # Third order cancels the second return, adds a late tail on LS5/M1
+    # and opens LS6/M1, which had only wave pressure through order two.
+    orders = np.zeros((2, 14, 4, 1280))
+    orders[:, :, 0] = low
+    orders[:, :, 2, 420] = -0.7
+    orders[:, :, 3, 420] = 0.7
+    orders[0, 0, 3, -1] = -0.31
+    orders[1, 0, :3] = 0
+    early = EarlyBandResponse(orders, np.count_nonzero(orders, axis=-1), 16000)
+    trace = Mock(return_value=early)
+    wave = SimpleNamespace(
+        direction="forward",
+        latency_s=0.015,
+        passband_hz=(400, 1800),
+        at_rate=Mock(return_value=low),
+    )
+    solve = Mock(return_value=wave)
+    monkeypatch.setattr(cli, "early_impulses", trace)
+    monkeypatch.setattr(cli, "simulate_wave_band", solve)
+
+    def prepare() -> tuple[np.ndarray, dict[str, np.ndarray]]:
+        return cli.prepare(speakers + mouths, hybrid=(tmp_path, 12), compare_orders=True)
+
+    plant, priors = prepare()
+    trace.assert_called_once()
+    solve.assert_called_once()
+    wave.at_rate.assert_called_once_with(16000)
+    assert trace.call_args.kwargs["max_order"] == 3
+    kw = solve.call_args.kwargs
+    assert kw["direction"] == "forward" and kw["ppw"] == 12
+    assert kw["python_executable"] == tmp_path / "env/bin/python"
+    assert kw["pffdtd_root"] == tmp_path / "pffdtd"
+    sources = [[2.4, 0.7, 0.41], [2.4, -0.7, 0.41]]
+    mics = mouths[0].microphones_m + [0.70, -0.36, 1.21]
+    for call in (trace.call_args, solve.call_args):
+        assert call.args[0] is mpv.shell
+        np.testing.assert_allclose(call.kwargs["source_positions"], sources)
+        np.testing.assert_allclose(call.kwargs["receiver_positions"], mics, atol=1e-12)
+    assert plant.shape == (28, 1968) and not plant[:, :128].any()
+    np.testing.assert_array_equal(plant.argmax(axis=1), 368 + 2 * np.arange(56, 84))
+    assert set(priors) == {"Uniform", "Free", "Box", "MPV", "Hybrid", "Hybrid 3"}
+    np.testing.assert_array_equal(priors["Uniform"], np.ones_like(plant))
+    second = orders[:, :, :3].sum(axis=2)
+    for name, model in (("Free", low), ("Box", box), ("MPV", second)):
+        padded = np.pad(model.reshape(28, -1), ((0, 0), (128, 0)))
+        np.testing.assert_array_equal(priors[name], cli.tap_weights(padded, 1968))
+
+    # Quantize only after adding the two signed, full-length convolutions.
+    lo, hi = crossover_filters(sample_rate_hz=16000, crossover_hz=1500)
+    for name, high in (("Hybrid", second), ("Hybrid 3", early.samples)):
+        mixed = np.stack(
+            [np.convolve(low[i, j], lo) + np.convolve(high[i, j], hi) for i, j in np.ndindex(2, 14)]
+        )
+        expected = cli.tap_weights(mixed.astype(np.float32).astype(np.float64), 1968)
+        np.testing.assert_array_equal(priors[name], expected)
+
+    for invalid in (
+        replace(early, sample_rate_hz=48000),
+        replace(early, by_order=orders[:, :, :3]),
+    ):
+        trace.return_value = invalid
+        with pytest.raises(ValueError, match="early clock"):
+            prepare()
+    solve.assert_called_once()
+    trace.return_value = early
+    for change in (
+        {"direction": "reciprocal"},
+        {"latency_s": 0.016},
+        {"passband_hz": (400, 1799)},
+        {"at_rate": Mock(return_value=low.swapaxes(0, 1))},
+    ):
+        solve.return_value = SimpleNamespace(**(vars(wave) | change))
+        with pytest.raises(ValueError):
+            prepare()
+    with pytest.raises(ValueError, match="requires a hybrid"):
+        cli.prepare(speakers + mouths, compare_orders=True)
+
+
 def test_hybrid_requires_supported_grid_and_trial(
     cli: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -357,3 +449,85 @@ def test_report_groups_existing_scores_by_mpv_prior(
         assert added.count("| Hybrid | -2.000 | 0/25 | +1.000 | 2/3 |") == 6
     else:
         assert "Hybrid" not in added
+
+
+def test_order_comparison_pairs_before_median_and_checks_every_split(
+    cli: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    speech = {name: np.array([i]) for i, name in enumerate(cli.LIBRITTS, 1)}
+    second = np.repeat([0.0, 1.0, 10.0], [10, 9, 9])
+    third = np.repeat([-1.0, 4.0, 2.0], [10, 9, 9])
+    pilots = []
+
+    def replay(plant, priors, train, tests, *, pilot_ms):
+        pilots.append(train[0])
+        assert pilot_ms == 1000 and tuple(tests) == cli.LIBRITTS_TESTS
+        scores = {}
+        for name, track in tests.items():
+            candidate = third.copy()
+            if (train[0], track[0]) == (3, 5):
+                # Only LS6/M14 loses on all six splits. Both boundary values are ties.
+                candidate[:-1] = second[:-1]
+                candidate[:2] = [-cli.TIE_DB, cli.TIE_DB]
+            scores[name] = {
+                "Box": np.zeros(28),
+                "MPV": np.ones(28),
+                "Hybrid": second,
+                "Hybrid 3": candidate,
+            }
+        return scores
+
+    monkeypatch.setattr(cli, "replay", replay)
+    plant = np.ones((28, 2))
+    priors = {"MPV": plant, "Hybrid": plant, "Hybrid 3": plant}
+    report = cli.compare(plant, priors, speech, pilot_ms=1000)
+    assert pilots == [1, 2, 3]
+    section = report.split("Hybrid 3 minus Hybrid (dB)")[1]
+    # Subtracting overall medians instead of pairing first would give +1.
+    assert section.count("| -1.000 | 9/28 | -8.000 LS6/M6 | +3.000 LS5/M11 |") == 5
+    assert "| gt3_orig | gt5_orig | +0.000 | 0/28 | -8.000 LS6/M14 |" in section
+    assert "Hybrid 3 below Hybrid on every split | LS6/M14\n" in section
+
+
+def test_cli_reuses_priors_for_both_pilots(
+    cli: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit):
+        cli.main(["--compare-orders"])
+    assert "--compare-orders requires --hybrid-ppw" in capsys.readouterr().err
+
+    archive = tmp_path / "fixture.zip"
+    with cli.ZipFile(archive, "w"):
+        pass
+    monkeypatch.setenv("CABINRIR_PFFDTD_TRIAL", str(tmp_path))
+    monkeypatch.setattr(cli, "verify_archive", Mock())
+    monkeypatch.setattr(cli, "iter_responses", Mock(return_value=[]))
+    monkeypatch.setattr(cli, "read_speech", Mock(return_value=np.ones(1)))
+    plant, priors = np.zeros((28, 1968)), {}
+    prepare = Mock(return_value=(plant, priors))
+    compare = Mock(side_effect=["short replay", "long replay"])
+    monkeypatch.setattr(cli, "prepare", prepare)
+    monkeypatch.setattr(cli, "compare", compare)
+    cli.main(
+        [
+            str(archive),
+            "--libritts-dir",
+            "clips",
+            "--hybrid-ppw",
+            "12",
+            "--compare-orders",
+            "--pilot-ms",
+            "250",
+            "--pilot-ms",
+            "1000",
+        ]
+    )
+    prepare.assert_called_once_with([], hybrid=(tmp_path, 12), compare_orders=True)
+    assert [call.kwargs["pilot_ms"] for call in compare.call_args_list] == [250, 1000]
+    assert all(call.args[1] is priors for call in compare.call_args_list)
+    report = capsys.readouterr().out
+    assert "Adaptation for 250 ms\n\nshort replay" in report
+    assert "Adaptation for 1000 ms\n\nlong replay" in report

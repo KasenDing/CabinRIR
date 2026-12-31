@@ -194,6 +194,39 @@ There were fewer reversals against Box. With test 4 or 5 held fixed, the counts 
 
 The longer prefix adds different speech content as well as more updates. The six splits reuse the same vehicle and paths. This experiment does not measure live double talk or transfer to unseen vehicles.
 
+## Compare hybrid reflection orders
+
+Does adding the third-order paths help the canceller on the same microphone? Use the [five verified speech examples](#hold-the-test-utterances-fixed) and the [trusted CPU trial](../specs/pffdtd_scene.md#run-the-cpu-reference). From the repository root, run one comparison per grid.
+
+```sh
+export CABINRIR_PFFDTD_TRIAL="$trial"
+for ppw in 10 12; do
+    python scripts/compare_echo.py --libritts-dir data/libritts \
+        --hybrid-ppw "$ppw" --compare-orders --pilot-ms 250 --pilot-ms 1000
+done
+```
+
+Each run excites LS5 and LS6 once each. **Hybrid** includes up to two reflections and **Hybrid 3** includes up to three. Both use the same [wave pressure and 1500 Hz crossover](../specs/crossover.md#choose-the-early-reflection-order). MPV stays at two reflections. Repeating `--pilot-ms` reuses all simulated tap weights. The adaptive filter starts from zero for each pilot and duration. Omit `--compare-orders` for the original controls alone.
+
+The [10 PPW replay](https://github.com/KasenDing/CabinRIR/issues/13#issuecomment-8255637292) identified LS5/M3, LS5/M4, LS6/M1 and LS6/M2 as losses on all six one-second splits. We [fixed those IDs](https://github.com/KasenDing/CabinRIR/issues/348) before computing the 12 PPW result. Each has one second-order path and six third-order paths at the shifted placement. All four have nonuniform MPV weights here. Their [uniform fallback](#measured-paths-and-controls) applies at the nominal height.
+
+For each pilot and test, subtract Hybrid ERLE from Hybrid 3 ERLE on each path. Each cell gives the median difference in dB and the number of wins out of 28 in parentheses.
+
+| Pilot → test | 250 ms, 10 PPW | 250 ms, 12 PPW | 1 s, 10 PPW | 1 s, 12 PPW |
+| --- | ---: | ---: | ---: | ---: |
+| 1 → 4 | +0.083 (27) | +0.079 (27) | +0.112 (23) | +0.114 (23) |
+| 1 → 5 | +0.080 (22) | +0.081 (22) | +0.165 (21) | +0.171 (21) |
+| 2 → 4 | +0.095 (24) | +0.095 (24) | +0.182 (19) | +0.173 (19) |
+| 2 → 5 | +0.125 (22) | +0.123 (22) | +0.141 (21) | +0.145 (18) |
+| 3 → 4 | +0.014 (16) | +0.014 (16) | +0.143 (22) | +0.142 (21) |
+| 3 → 5 | +0.003 (15) | +0.001 (14) | +0.156 (22) | +0.162 (21) |
+
+**The four flagged paths lost again on all six one-second splits at 12 PPW.** The largest drop on both grids was on LS6/M1 for 1 → 5 (−1.360 and −1.342 dB respectively). LS5/M13 also lost on every one-second split at 12 PPW. This fifth path was sensitive to the grid. With pilot 3 its two gains at 10 PPW (+0.049 and +0.069 dB) became losses (−0.032 and −0.083 dB).
+
+At 250 ms no path lost on every split on either grid. The smallest positive median, +0.001 dB for 3 → 5 at 12 PPW, came with wins on exactly half the paths.
+
+Against Box, the paired median for Hybrid was negative on every split on both grids. Hybrid 3 was ahead on four of six splits at 250 ms (behind on 1 → 5 and 3 → 5) and all six at one second on both grids. These results cover single-talk replay on the same vehicle. Keep the second-order default for comparison until testing on independent recordings and vehicles.
+
 ## Sources
 
 - Kaspar Müller and Tobias Wolff (Cerence GmbH), [*In-Car McVAMPIRE V1.0*](https://doi.org/10.5281/zenodo.12806684), Zenodo (2024), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We translated the coordinates, resampled and filtered impulse responses, and used them for speech replay.
