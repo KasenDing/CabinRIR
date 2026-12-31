@@ -83,6 +83,19 @@ def test_direct_pressure_and_wave_controls(field: ModuleType) -> None:
     with pytest.raises(ValueError, match="distances"):
         field.report(points * 0, measured, waves)
 
+    reversed_m13 = measured.copy()
+    reversed_m13[:, 12] *= -1
+    original = field.report(points, reversed_m13, waves, box=box)
+    control = field.report(points, reversed_m13, waves, box=box, polarity=True)
+    assert control.startswith(original + "\n")
+    extra = control[len(original) :].splitlines()
+    for ms in (85, 60):
+        for name in ("Direct", "Half rate", "Box"):
+            row = next(r for r in extra if r.startswith(f"| {ms} | {name} |"))
+            raw, reversed_error, without, other_min = map(float, row.split("|")[3:7])
+            assert min(raw, other_min) > 0.1
+            assert reversed_error == without == 0.0
+
 
 def test_reject_incomplete_predictions(field: ModuleType) -> None:
     x = np.ones((8, 14, 21))
@@ -146,3 +159,18 @@ def test_bipolar_run_keeps_energy_clock_and_rejects_exterior(
     inside[15] = False
     with pytest.raises(ValueError, match="stencil outside"):
         trial._run(*args)
+
+
+def test_polarity_controls_refit_both_sides_of_every_fold(field: ModuleType) -> None:
+    rng = np.random.default_rng(13)
+    model = rng.normal(size=(8, 14, 21)) + 1j * rng.normal(size=(8, 14, 21))
+    y = model * rng.normal(size=(8, 1, 21))
+    # A different sign error at each source, including both kinds of site.
+    inverted = [12, 13, 0, 1, 3, 6, 9, 11]
+    y[np.arange(8), inverted] *= -1
+    y.setflags(write=False)
+    scores = field.polarity_errors(model, y)
+    assert scores.shape == (14, 8)
+    np.testing.assert_array_equal(scores.argmin(axis=0), inverted)
+    assert scores.min(axis=0).max() < 1e-14
+    assert np.partition(scores, 1, axis=0)[1].min() > 0.1

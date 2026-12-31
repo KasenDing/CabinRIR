@@ -2,6 +2,8 @@
 
 [In-Car McVAMPIRE V1.0](https://doi.org/10.5281/zenodo.12806684) contains impulse responses measured in an eight-seat minivan with 14 overhead microphones. The authors measured a mouth simulator in 11 orientations at each of eight seats and six built-in loudspeakers. The record also includes driving noise at several speeds.
 
+For phase-sensitive work, review the [M13 polarity check](#does-m13-have-the-same-relative-polarity) before interpreting array results.
+
 ## Download and inspect
 
 Run the [standalone script](../../scripts/download_mcvampire.py) from the repository root with Python 3.10 or newer. It uses the standard library. The first command displays the destination, size, checksum and attribution offline. The second requests the archive from Zenodo if needed.
@@ -134,7 +136,7 @@ A [spatial sampling check](../specs/wave_grid.md#can-the-microphone-layout-disti
 
 ## Can low-frequency wave responses predict an omitted site?
 
-**The reference MPV beat spherical spreading at all eight source positions. Its smaller advantage over the shoebox depended on the seat.** At 85 ms, both grids beat the shoebox at six of eight mouths, yet neither beat a zero prediction for any second-row mouth. The receiver layout, seat geometry and walls still need independent checks.
+**The reference MPV beat spherical spreading at all eight source positions. Its smaller advantage over the shoebox depended on the seat.** At 85 ms, both grids beat the shoebox at six of eight mouths, yet neither beat a zero prediction for any second-row mouth. A [single-channel polarity check](#does-m13-have-the-same-relative-polarity) changes that result. The receiver layout, seat geometry and walls still need independent checks.
 
 Use the [verified local archive](#download-and-inspect), [MPV export](../specs/wave_grid.md#check-the-rigid-mpv-spectrum) and [pinned Python CPU environment](../specs/pffdtd_scene.md#run-the-cpu-reference). Run the shoebox in the CabinRIR environment with the `solvers-cpu` and `calibration` extras. It needs only the archive. The wave comparison also needs the export and isolated engine. Keep Python assertions enabled. The [offline tests](../../tests/test_field_prediction.py) use synthetic fields without the archive or external solver.
 
@@ -190,6 +192,52 @@ Both commands print per-source errors. The table gives mean relative error. Coun
 The gain can absorb a common source response at each frequency. It cannot undo truncation, the broadband drive's spectral leakage, directionality, relative microphone phase errors or incorrect registration. These are held-out sites from one minivan, with the measured source available at other sites. The comparison cannot validate absolute pressure, identify an installed material or infer adjacent modes.
 
 Derived from Kaspar Müller and Tobias Wolff (Cerence GmbH), [In-Car McVAMPIRE V1.0](https://doi.org/10.5281/zenodo.12806684), 2024, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+## Does M13 have the same relative polarity?
+
+**In the released minivan recordings, microphone 13 often starts with the opposite sign to the other microphones.** This can change conclusions about the [second row](#can-low-frequency-wave-responses-predict-an-omitted-site). Keep the WAV data intact. The reader, baseline comparisons and simulated fields all retain their original signs. All microphone labels here start at 1.
+
+### Check the recordings without a solver
+
+Run the [diagnostic](../../scripts/check_microphone_polarity.py) with the `calibration` extra. It checks the local archive and reads one speed at a time. For the optional comparison, download `Anechoic_McVAMPIRE_V1.0.zip` from the [companion record](https://doi.org/10.5281/zenodo.12818781) outside Git. The second command verifies its [published size and checksum](https://zenodo.org/api/records/12818781/files) and adds the HATS results.
+
+```bash
+archive=data/mcvampire/In-Car_McVAMPIRE_V1.0.zip
+python scripts/check_microphone_polarity.py "$archive"
+python scripts/check_microphone_polarity.py "$archive" --anechoic data/mcvampire/Anechoic_McVAMPIRE_V1.0.zip
+```
+
+For each channel, find the first sample reaching 10% of its own absolute peak. Take 12 signed samples starting there (0.5 ms at 24 kHz). Normalize each snippet to unit length. Compute its cosine with the sum of the **other 13** unit snippets from that sweep. A negative cosine indicates opposing waveforms. Only this local diagnostic aligns onsets. The prediction and noise checks retain the synchronized clocks.
+
+| Recordings | M13 negative | Most negatives on any other channel | M13 median cosine | Lowest other median |
+| --- | ---: | ---: | ---: | ---: |
+| In-car turned mouths | 79/80 | 4/80 | −0.57384 | +0.59755 |
+| In-car built-in speakers | 6/6 | 4/6 | −0.59609 | −0.11951 |
+| In-car forward mouths | 8/8 | 1/8 | −0.59002 | +0.42989 |
+| Anechoic HATS | 6/88 | 7/88 | +0.70541 | +0.63638 |
+
+- **Threshold and duration.** With 6, 12 or 24 samples and either a 10% or 20% crossing, M13 is negative in 78–80 of the 80 turned-mouth sweeps. No other microphone exceeds 5/80. Built-in speakers give less separation. At 20% and 12 samples, M13 is negative in 5/6 and another channel reaches 3/6.
+- **Separate room.** At 20% and 12 samples, all 88 anechoic sweeps give positive M13 cosines. The head and torso simulator (HATS), geometry and recording duration differ. For example, M5–M7 span 1.40 m there and 1.13 m in the vehicle. Use the 14 WAV channels and the companion's Table 1 and §2 (600 samples), despite the mention of 24 microphones in §1.1. Channel numbers alone cannot establish identical hardware.
+- **Driving noise.** Use 20–39 Hz, above the 16 Hz noise high-pass cutoff and below the 40 Hz sweep band. Multiply each of the thirty one-second blocks by the same symmetric Hann window. Flatten the 20 complex Fourier bins across all blocks per microphone, normalize to unit length and take the median real inner product with the other 13 microphones. M13 is negative at all 14 speeds (−0.79652 to −0.40306). It has the lowest median at 13 speeds. At 140 km/h another microphone reaches −0.45199. Pressure can vary across the cabin, and some files contain repeated segments.
+
+### What changes if one channel is reversed?
+
+Append `--polarity` to the [Box or wave command](#can-low-frequency-wave-responses-predict-an-omitted-site). Reverse one measured microphone at a time for all eight forward mouths. Refit the complex gain on each seven-site training set before scoring the omitted site. The **other** range covers the mean errors from reversing each of the other 13 channels separately. As a separate check, exclude M13 from both fitting and scoring, leaving six training sites and one test site in each fold. Compare models within this smaller set.
+
+| Model | Released, 85 ms | Reverse M13, 85 ms | Reverse M13, 60 ms | Reverse other, 85 ms | Exclude M13, 85 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Direct | 0.97392 | 0.61362 | 0.61300 | 1.00076–1.10681 | 0.59809 |
+| Box | 0.83414 | 0.70181 | 0.70113 | 0.88018–0.95227 | 0.67557 |
+| 16 PPW, 1× | 0.81778 | 0.51082 | 0.50972 | 0.88942–0.95433 | 0.45796 |
+| 20 PPW, 1× | 0.82389 | 0.51369 | 0.51335 | 0.89423–0.96053 | 0.45983 |
+| 16 PPW, 10× | 0.97529 | 0.78387 | 0.78214 | 0.96899–1.10286 | 0.82596 |
+| 20 PPW, 10× | 0.98983 | 0.76452 | 0.76016 | 0.98740–1.11590 | 0.80927 |
+
+Under the M13 reversal, both 1× grids beat Direct and Box for all eight mouths in both windows. At 20 PPW and 85 ms the three second-row errors change from 1.00195, 1.22481 and 1.02583 to **0.47968, 0.44244 and 0.47021**. S2 worsens slightly (0.74102 to 0.74370). Direct also improves enough to overtake Box on average.
+
+We examined the forward sweeps before choosing M13. The turned mouths and driving noise offer separate checks within the same recording setup. The comparisons are exploratory. A sign change cannot distinguish wiring, electronics, post-processing or propagation effects. Confirm the full recording chain against a known common pressure reference before applying a correction or fitting wall losses. The [headrest positions](VEHICLE_CHECKS.md#can-the-mouth-centers-align-with-the-headrests) remain a separate uncertainty.
+
+Derived from Kaspar Müller and Tobias Wolff (Cerence GmbH), [In-Car McVAMPIRE V1.0](https://doi.org/10.5281/zenodo.12806684) and [Anechoic McVAMPIRE V1.0](https://doi.org/10.5281/zenodo.12818781), Zenodo 2024, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Only aggregate comparisons are reproduced here.
 
 ## Compare the early response with the MPV
 
