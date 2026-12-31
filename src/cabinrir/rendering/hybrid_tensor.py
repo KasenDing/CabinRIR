@@ -16,11 +16,11 @@ from ..solvers.crossover import combine_bands, crossover_filters
 from ..solvers.early_frequencies import DESIGN_BAND_HZ, passband_hz
 from ..solvers.pffdtd_adapter import _use_reciprocity, required_clearance_m, simulate_wave_band
 from ..solvers.rir_tensor import RIRTensor
+from .early import _check_settings
 from .early_band import _PathError, directional_impulses
 
 _CROSSOVER_HZ = 1500
 _OVERLAP_HZ = (1200, 1800)
-_ORDER = 2
 
 
 def _require_overlap(band: tuple[int, int], name: str) -> None:
@@ -90,16 +90,18 @@ def hybrid_rir_tensor(
     direction: Literal["auto", "forward", "reciprocal"] = "auto",
     ppw: int = 10,
     fcc: bool = False,
+    max_order: int = 2,
     design_band_hz: tuple[int, int] = DESIGN_BAND_HZ,
 ) -> RIRTensor:
-    """Combine a CPU wave solve and order-two specular sound at 1500 Hz.
+    """Combine a CPU wave solve and specular sound at 1500 Hz.
 
     Experimental, omnidirectional and uncalibrated. Supply the isolated Python
     interpreter and PFFDTD checkout from the CPU reference guide. Auto excites
     the smaller group (sources on ties). Both directions return physical
     [source, receiver, sample] order. The 96 ms record includes 23 ms latency.
-    design_band_hz applies only to early sound. Its passband must cover
-    1200–1800 Hz. Wave boundaries still require 200–2000 Hz.
+    max_order (0 for direct only through 3) and design_band_hz apply only
+    to early sound. Its passband must cover 1200–1800 Hz. Wave boundaries
+    still require 200–2000 Hz.
     Inspect path_counts and overlap before using a channel for rendering.
     """
     from ..geometry.interior import build_cabin
@@ -118,6 +120,7 @@ def hybrid_rir_tensor(
             raise ValueError("sources and receivers must be nonempty sequences of DeviceSpec poses")
 
     air = Air(c0=cpu.C0)
+    _check_settings(profile, air, max_order, ())
     sources, receivers = tuple(sources), tuple(receivers)
     src = [list(s.position_m) for s in sources]
     mic = [list(r.position_m) for r in receivers]
@@ -135,7 +138,7 @@ def hybrid_rir_tensor(
             sources=receivers if reciprocal else sources,
             receivers=sources if reciprocal else receivers,
             air=air,
-            max_order=_ORDER,
+            max_order=max_order,
             design_band_hz=design_band_hz,
         )
     except _PathError as exc:
@@ -173,7 +176,7 @@ def hybrid_rir_tensor(
         or wave.latency_s != early.latency_s
         or early.latency_s != 0.015
         or low.shape != (len(src), len(mic), round(0.080 * sample_rate_hz))
-        or counts.shape != (*low.shape[:2], _ORDER + 1)
+        or counts.shape != (*low.shape[:2], max_order + 1)
     ):
         raise ValueError("expected matching physical channels and 80 ms records with 15 ms latency")
     _require_overlap(wave.passband_hz, "wave response")
@@ -201,7 +204,7 @@ def hybrid_rir_tensor(
         "source_orientations_deg": [list(s.orientation_deg) for s in sources],
         "receiver_orientations_deg": [list(r.orientation_deg) for r in receivers],
         "directivity": "omnidirectional",
-        "max_order": _ORDER,
+        "max_order": max_order,
         "path_counts": counts.tolist(),
         "time_origin": "digital_drive_start",
         "latency_samples": shared + extra,

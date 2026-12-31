@@ -77,10 +77,11 @@ def test_hybrid_array_report_and_handoff(
     if direction == "reciprocal":
         receivers += (replace(devices.arbitrary_devices[0], position_m=(0.46, -0.22, 0.85)),)
     shape = (4, len(receivers))
-    counts = np.zeros((*shape, 3), dtype=int)
+    order = 3 if occupied else 2
+    counts = np.zeros((*shape, order + 1), dtype=int)
     overlap = np.full(shape, None, dtype=object)
     if occupied:
-        counts[1, 1, 0] = counts[3, 0, 2] = 1
+        counts[1, 1, 0] = counts[3, 0, order] = 1
         overlap[1, 1] = {"minimum_ratio": 0.8, "frequency_hz": 1450}
         overlap[3, 0] = {"minimum_ratio": 0.0, "frequency_hz": 1524}
     meta = dict(
@@ -96,6 +97,7 @@ def test_hybrid_array_report_and_handoff(
         latency_samples=23 * rate // 1000,
         wave={"ppw": ppw, "passband_hz": [400, 1800]},
         early={"passband_hz": [400, 3800] if occupied else [400, 6000]},
+        max_order=order,
         path_counts=counts.tolist(),
         overlap=overlap.tolist(),
     )
@@ -111,7 +113,7 @@ def test_hybrid_array_report_and_handoff(
     )
     expected = meta.copy()
     if occupied:
-        flags.extend(["--design-band", "200", "4000"])
+        flags.extend(["--design-band", "200", "4000", "--max-order", str(order)])
     if direction == "reciprocal":
         flags.extend(["--device-mic", "0", "-0.06", "0", "0"])
         expected["device_mics"] = [
@@ -128,6 +130,7 @@ def test_hybrid_array_report_and_handoff(
         seed=19,
         seats=True,
         occupants=occupied,
+        max_order=order,
         design_band_hz=(200, 4000) if occupied else (200, 7000),
         python_executable=trial / "env/bin/python",
         pffdtd_root=trial / "pffdtd",

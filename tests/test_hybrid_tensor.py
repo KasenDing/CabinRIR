@@ -92,7 +92,7 @@ def test_invalid_early_interval_before_build(
 
 
 @pytest.mark.parametrize("direction", ["forward", "auto"])
-@pytest.mark.parametrize("tags", [(), ("carpet", "headliner")])
+@pytest.mark.parametrize("tags", [(), ("carpet", "headliner"), ("glass", "carpet", "headliner")])
 def test_failed_path_in_physical_order_before_wave_launch(
     settings: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
@@ -117,6 +117,7 @@ def test_failed_path_in_physical_order_before_wave_launch(
         *args: object,
         **kwargs: object,
     ) -> SimpleNamespace:
+        assert order == len(tags)
         if (pair.source, pair.receiver) == (source, mic):
             hits = tags
         elif (pair.source, pair.receiver) == (mic, source):
@@ -136,7 +137,7 @@ def test_failed_path_in_physical_order_before_wave_launch(
     monkeypatch.setattr(early_band, "_evaluate_pair", paths)
     route = " -> ".join(tags) or "direct"
     with pytest.raises(ValueError, match=rf"S3/M1.*{route}.*1\.5 m.*passband.*1235 Hz"):
-        hybrid_rir_tensor(**settings, direction=direction)
+        hybrid_rir_tensor(**settings, direction=direction, max_order=len(tags))
     solve.assert_not_called()
 
 
@@ -212,7 +213,8 @@ def test_clock_order_and_replay(
     assert meta["early"]["passband_hz"] == ([1200, 1800] if band else [400, 6000])
     assert meta["overlap_hz"] == [1200, 1800]
     assert meta["crossover_latency_samples"] == 8 * rate // 1000
-    assert meta["crossover_hz"] == 1500 and meta["path_counts"] == counts.tolist()
+    assert meta["max_order"] == 2 and meta["path_counts"] == counts.tolist()
+    assert meta["crossover_hz"] == 1500
     assert meta["build"] == {"seats": True, "occupants": True}
     assert meta["material_spec"] == PROFILE.to_dict() and meta["cabin_spec"] == SPEC.to_dict()
     assert meta["directivity"] == "omnidirectional"
@@ -225,6 +227,62 @@ def test_clock_order_and_replay(
     for m in range(2):
         truth = sum(np.convolve(dry[s], expected[s, m]) for s in range(3))
         np.testing.assert_allclose(actual[m], truth, atol=1e-12)
+
+
+def test_third_order_opens_an_occluded_channel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("cadquery")
+    from cabinrir.geometry.interior import build_cabin
+    from cabinrir.rendering import directional_impulses
+
+    spec = load_cabin_spec(CONFIGS / "vehicles/mpv_3row.json")
+    devices = resolve_transducers(spec)
+    # S1/M7 has no path through order two. S1/M8 also has lower orders.
+    sources, receivers = devices.speaker_layout[:1], devices.mic_array_layout[6:8]
+    shell = build_cabin(spec, seed=19, occupants=True, c0=343.2)
+    monkeypatch.setattr("cabinrir.geometry.interior.build_cabin", lambda *a, **kw: shell)
+    points = dict(sources=sources, receivers=receivers, profile=PROFILE, sample_rate_hz=16000)
+    early = directional_impulses(shell, spec=spec, **points, air=Air(c0=343.2), max_order=3)
+    assert early.path_counts.tolist() == [[[0, 0, 0, 6], [1, 1, 0, 8]]]
+    low = np.zeros((1, 2, 1280))
+    low[0, :, 360] = [0.02, -0.01]
+    wave = SimpleNamespace(
+        direction="reciprocal",
+        latency_s=0.015,
+        passband_hz=(400, 1800),
+        native_time_step_s=2.88e-5,
+        energy_fraction=np.zeros(2),
+        boundary_fits={},
+        at_rate=lambda rate: low,
+    )
+    monkeypatch.setattr(hybrid, "simulate_wave_band", Mock(return_value=wave))
+    (tmp_path / "python").mkdir()
+    (tmp_path / "python" / "engine.py").write_text("# test engine\n")
+    lo, hi = crossover_filters(sample_rate_hz=16000, crossover_hz=1500)
+    expected = np.stack([np.convolve(row, lo) for row in low[0]])
+    for order in range(4):
+        tensor = hybrid_rir_tensor(
+            spec,
+            **points,
+            occupants=True,
+            seed=19,
+            direction="reciprocal",
+            max_order=order,
+            python_executable="unused",
+            pffdtd_root=tmp_path,
+        )
+        path = tmp_path / f"order-{order}.h5"
+        save_hdf5(path, tensor)
+        saved = load_hdf5(path)
+        meta = saved.metadata
+        assert meta["max_order"] == order and meta["latency_samples"] == 368
+        assert meta["path_counts"] == early.path_counts[..., : order + 1].tolist()
+        assert (meta["overlap"][0][0] is None) == (order < 3)
+        assert meta["overlap"][0][1] is not None
+        for mic in range(2):
+            expected[mic] += np.convolve(early.by_order[0, mic, order], hi)
+        np.testing.assert_allclose(saved.rirs[0], expected, rtol=1e-7, atol=1e-14)
 
 
 def test_saved_boundaries_match_worker_files(
@@ -317,6 +375,17 @@ def test_saved_boundaries_match_worker_files(
         z = model.surface_impedance(f, air=air)
         error = np.abs(fit.reflection(f) - (z - air.z0) / (z + air.z0))
         assert error.max() <= fit.max_reflection_error
+
+
+@pytest.mark.parametrize("order", [True, 1.0, -1, 4])
+def test_invalid_order_before_build(
+    settings: dict[str, Any], monkeypatch: pytest.MonkeyPatch, order: object
+) -> None:
+    build = Mock()
+    monkeypatch.setattr("cabinrir.geometry.interior.build_cabin", build)
+    with pytest.raises(ValueError, match="max_order"):
+        hybrid_rir_tensor(**settings, max_order=order)
+    build.assert_not_called()
 
 
 def test_invalid_setup(settings: dict[str, Any]) -> None:

@@ -128,7 +128,7 @@ def test_optional_materials_install_hint(command: str, extra: list[str], tmp_pat
         ("hybrid", ["--seed", "19", "--trial", "."], ".[geometry,rendering]"),
         ("hybrid", ["--seed", "19", "--trial", ".", "--ppw", "9"], "invalid choice"),
         ("hybrid", ["--seed", "19", "--trial", ".", "--direction", "back"], "invalid choice"),
-        ("hybrid", ["--seed", "19", "--trial", ".", "--max-order", "1"], "unrecognized"),
+        ("hybrid", ["--seed", "19", "--trial", ".", "--max-order", "4"], "invalid choice"),
         (
             "hybrid",
             ["--seed", "19", "--trial", ".", "--design-band", "200", "4000"],

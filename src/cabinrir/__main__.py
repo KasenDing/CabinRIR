@@ -106,6 +106,7 @@ def _simulate_array(spec: CabinSpec, args: argparse.Namespace) -> None:
             profile=profile,
             sources=sources,
             receivers=receivers + extra,
+            max_order=args.max_order,
             design_band_hz=tuple(args.design_band) if args.design_band else DESIGN_BAND_HZ,
             sample_rate_hz=args.sample_rate,
             seed=args.seed,
@@ -140,7 +141,6 @@ def _simulate_array(spec: CabinSpec, args: argparse.Namespace) -> None:
             tensor = early_rir_tensor(
                 spec,
                 **settings,
-                max_order=args.max_order,
                 extended_reaction_tags=args.extended_reaction or (),
             )
     except ImportError as exc:
@@ -643,7 +643,7 @@ def main() -> None:
     hybrid = commands.add_parser(
         "simulate-hybrid",
         help="Write experimental hybrid responses with an external CPU trial",
-        description="Combine omnidirectional wave and order-two specular pressure at 1500 Hz. "
+        description="Combine omnidirectional wave and specular pressure at 1500 Hz. "
         "The early passband must cover 1200–1800 Hz. Wave materials must cover 200–2000 Hz. "
         "Seats are installed. Requires geometry and rendering extras and a trusted CPU trial.",
     )
@@ -652,6 +652,13 @@ def main() -> None:
             "path", type=Path, help="Vehicle configuration with an interior and array"
         )
         command.add_argument("--materials", type=Path, required=True, help="JSON material profile")
+        command.add_argument(
+            "--max-order",
+            type=int,
+            choices=(0, 1, 2, 3),
+            default=1 if command is early else 2,
+            help="Maximum early reflection order (0 for direct only, default %(default)s)",
+        )
         command.add_argument(
             "--design-band",
             type=int,
@@ -706,13 +713,6 @@ def main() -> None:
             help=f"First-order pressure weight for all {group} "
             "(0 dipole, 0.5 cardioid, 1 omnidirectional)",
         )
-    early.add_argument(
-        "--max-order",
-        type=int,
-        choices=(0, 1, 2, 3),
-        default=1,
-        help="Reflection order (default 1)",
-    )
     early.add_argument(
         "--show-surfaces",
         action="store_true",
