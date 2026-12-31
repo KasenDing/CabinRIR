@@ -190,13 +190,16 @@ def _flips(changes: list[Real]) -> int:
     return int(np.count_nonzero((delta.min(axis=0) < -TIE_DB) & (delta.max(axis=0) > TIE_DB)))
 
 
+def _median_wins(delta: Real) -> str:
+    if not delta.size:
+        return "— | 0/0"
+    return f"{np.median(delta):+.3f} | {np.count_nonzero(delta > TIE_DB)}/{len(delta)}"
+
+
 def _paired(delta: Real) -> str:
     """Summarize changes computed within each physical path."""
     lo, hi = delta.argmin(), delta.argmax()
-    return (
-        f"{np.median(delta):+.3f} | {np.count_nonzero(delta > TIE_DB)}/{len(delta)} "
-        f"| {delta[lo]:+.3f} {PATHS[lo]} | {delta[hi]:+.3f} {PATHS[hi]}"
-    )
+    return f"{_median_wins(delta)} | {delta[lo]:+.3f} {PATHS[lo]} | {delta[hi]:+.3f} {PATHS[hi]}"
 
 
 def compare(
@@ -205,10 +208,14 @@ def compare(
     speech: dict[str, Real],
     *,
     pilot_ms: int = DEFAULT_PILOT_MS,
+    show_fallbacks: bool = False,
 ) -> str:
-    fallback = np.flatnonzero(np.all(priors["MPV"] == 1, axis=1))
+    # Fix both cohorts from the simulated MPV alone, before any measured replay.
+    fallback = np.all(priors["MPV"] == 1, axis=1)
+    names = ", ".join(PATHS[i] for i in np.flatnonzero(fallback))
+    groups = []
     rows = [
-        "MPV uniform fallback on " + (", ".join(PATHS[i] for i in fallback) or "no paths"),
+        "MPV uniform fallback on " + (names or "no paths"),
         "",
         "| Pilot | Test | Prior | ERLE (dB) | Negative | Paired vs Box (dB) | Wins | Min Δ | Max Δ |",
         "| --- | --- | --- | ---: | ---: | ---: | ---: | --- | --- |",
@@ -231,7 +238,13 @@ def compare(
         tests = {b: speech[b] for b in test_ids}
         for b, scores in replay(plant, priors, speech[a], tests, pilot_ms=pilot_ms).items():
             for name, score in scores.items():
-                comparison = "— | — | — | —" if name == "Box" else _paired(score - scores["Box"])
+                delta = score - scores["Box"]
+                comparison = "— | — | — | —" if name == "Box" else _paired(delta)
+                if show_fallbacks and name in ("MPV", "Hybrid"):
+                    groups.append(
+                        f"| {a} | {b} | {name} | {_median_wins(delta[~fallback])} "
+                        f"| {_median_wins(delta[fallback])} |"
+                    )
                 rows.append(
                     f"| {a} | {b} | {name} | {np.median(score):.3f} | {np.count_nonzero(score < 0)} | {comparison} |"
                 )
@@ -262,6 +275,17 @@ def compare(
         for a in LIBRITTS_PILOTS:
             flips = _flips([deltas[a, b] for b in LIBRITTS_TESTS])
             rows.append(f"| Pilot | {a} | {flips}/{len(PATHS)} |")
+    if groups:
+        rows.extend(
+            [
+                "",
+                "Median paired ERLE changes vs Box by simulated MPV prior.",
+                "",
+                "| Pilot | Test | Prior | MPV nonuniform (dB) | Wins | MPV uniform (dB) | Wins |",
+                "| --- | --- | --- | ---: | ---: | ---: | ---: |",
+                *groups,
+            ]
+        )
     return "\n".join(rows)
 
 

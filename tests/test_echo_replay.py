@@ -318,3 +318,42 @@ def test_fixed_split_counts_strict_path_reversals_on_both_axes(
     for i, count in enumerate((1, 0, 3, 1, 2), start=1):
         fixed = "Pilot" if i <= 3 else "Test"
         assert f"| {fixed} | gt{i}_orig | {count}/28 |" in report
+
+
+@pytest.mark.parametrize(
+    ("fallbacks", "expected"),
+    [
+        (0, "+2.000 | 26/28 | — | 0/0"),
+        (3, "+2.000 | 25/25 | -1.000 | 1/3"),
+        (28, "— | 0/0 | +2.000 | 26/28"),
+    ],
+)
+def test_report_groups_existing_scores_by_mpv_prior(
+    cli: ModuleType, monkeypatch: pytest.MonkeyPatch, fallbacks: int, expected: str
+) -> None:
+    speech = {name: np.ones(1) for name in cli.LIBRITTS}
+    plant = np.ones((28, 2))
+    weights = np.tile([0.5, 1.5], (28, 1))
+    weights[:fallbacks] = 1
+    priors = {"Box": plant, "MPV": weights}
+    box, mpv = np.zeros(28), np.full(28, 2.0)
+    # On the first three paths the difference of medians is +1, paired median -1.
+    box[:3], mpv[:3] = [0, 1, 10], [-1, 4, 2]
+    scores = {"Box": box, "MPV": mpv}
+    if fallbacks == 3:
+        priors["Hybrid"] = plant  # Its own uniform weights must not change the split.
+        scores["Hybrid"] = box - 2
+        scores["Hybrid"][:3] = [1e-10, 2, 12]  # One tie and two wins.
+    replay = Mock(return_value={name: scores for name in cli.LIBRITTS_TESTS})
+    monkeypatch.setattr(cli, "replay", replay)
+    base = cli.compare(plant, priors, speech)
+    replay.reset_mock()
+    report = cli.compare(plant, priors, speech, show_fallbacks=True)
+    assert replay.call_count == 3
+    assert report.startswith(base + "\n\n")
+    added = report[len(base) :]
+    assert added.count(f"| MPV | {expected} |") == 6
+    if fallbacks == 3:
+        assert added.count("| Hybrid | -2.000 | 0/25 | +1.000 | 2/3 |") == 6
+    else:
+        assert "Hybrid" not in added
