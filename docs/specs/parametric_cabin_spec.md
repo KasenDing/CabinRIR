@@ -201,7 +201,7 @@ CadQuery checks the distance from each seat to the other seats and every cabin p
 
 `occupants` requires an interior and one boolean for every seat, including vacant seats. Stature, yaw and pitch take a shared value or an array in the same order as the mask. See the [SUV](../../configs/vehicles/suv.json).
 
-`transducers` requires speaker and microphone layouts. Choose a channel preset below or provide a nonempty list of device poses, as in the [coupe](../../configs/vehicles/coupe.json). `arbitrary_devices` defaults to an empty list. Use [`resolve_transducers`](#resolve-channel-counts) to expand the channel counts when needed.
+`transducers` requires speaker and microphone layouts. Choose a channel preset below or provide a nonempty list of device poses, as in the [coupe](../../configs/vehicles/coupe.json). `arbitrary_devices` defaults to an empty list. For poses from another right-handed survey frame, [register the origin and axes together](../context/VEHICLE_CHECKS.md#register-a-device-with-local-microphone-offsets) before assigning local offsets. Use [`resolve_transducers`](#resolve-channel-counts) to expand the channel counts when needed.
 
 | Parameter | Unit | Supported Range | Description |
 | :--- | :--- | :--- | :--- |

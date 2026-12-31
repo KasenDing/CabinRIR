@@ -1,11 +1,13 @@
 """Rigid registration of paired survey and cabin landmarks in meters."""
 
 from dataclasses import dataclass
+from math import atan2, cos, degrees, hypot, sin
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from .._arrays import xyz_rows
+from .._arrays import finite_numbers, xyz_rows
+from .spec import DeviceSpec
 
 _Point = tuple[float, float, float]
 _Array = NDArray[np.float64]
@@ -15,6 +17,29 @@ def _finite(values: _Array) -> _Array:
     if not np.isfinite(values).all():
         raise ValueError("registration calculations must remain finite")
     return values
+
+
+def _triple(values: ArrayLike, name: str) -> _Point:
+    vector = finite_numbers(values, name)
+    if vector.shape != (3,):
+        raise ValueError(f"{name} must have three components")
+    return tuple(vector.tolist())
+
+
+def _angles(rotation: _Array) -> _Point:
+    """Recover roll, pitch and yaw from Rz @ Ry @ Rx, including vertical +X."""
+    x, y, z = rotation[:, 0]
+    horizontal = hypot(x, y)
+    if horizontal <= 16 * np.finfo(float).eps:
+        # At a pole yaw is arbitrary. Let roll carry the remaining rotation.
+        horizontal = yaw = 0.0
+    else:
+        yaw = atan2(y, x)
+    pitch = atan2(-z, horizontal)
+    # Undo yaw. Row two of Ry @ Rx is (0, cos(roll), -sin(roll)) even
+    # when the usual third-row terms are scaled by a tiny cos(pitch).
+    _, c, minus_s = [-sin(yaw), cos(yaw), 0] @ rotation
+    return degrees(atan2(-minus_s, c)), degrees(pitch), degrees(yaw)
 
 
 @dataclass(frozen=True)
@@ -31,6 +56,29 @@ class Registration:
         with np.errstate(over="ignore", invalid="ignore"):
             points = xyz_rows(points_m, "points_m")
             return _finite(points @ np.transpose(self.rotation) + self.translation_m)
+
+    def apply_pose(self, position_m: ArrayLike, orientation_deg: ArrayLike) -> DeviceSpec:
+        """Register a survey origin and local-to-survey roll, pitch and yaw in degrees.
+
+        The returned cabin pose still needs the usual placement and clearance checks.
+        """
+        pose = DeviceSpec(
+            position_m=_triple(position_m, "position_m"),
+            orientation_deg=_triple(orientation_deg, "orientation_deg"),
+        )
+        angles = np.radians(pose.orientation_deg)
+        cx, cy, cz = np.cos(angles)
+        sx, sy, sz = np.sin(angles)
+        rotation = (
+            np.asarray(self.rotation)
+            @ [[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]]
+            @ [[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]]
+            @ [[1, 0, 0], [0, cx, -sx], [0, sx, cx]]
+        )
+        return DeviceSpec(
+            position_m=tuple(self.apply([pose.position_m])[0].tolist()),
+            orientation_deg=_angles(rotation),
+        )
 
 
 def _center(points: _Array, name: str) -> tuple[_Array, _Array, bool]:

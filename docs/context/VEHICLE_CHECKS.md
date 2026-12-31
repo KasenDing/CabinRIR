@@ -151,9 +151,42 @@ The four anchors map a survey point (x, y, z) to cabin coordinates (1 − y, x, 
 
 The fit minimizes the sum of squared residuals with equal weights and a rotation of determinant +1. For column vectors it applies $R p + t$. It accepts at least three distinct noncollinear pairs and rejects a fit if any individual residual exceeds `max_error_m`. Choose that tolerance from your survey and landmark uncertainties. Inspect `residuals_m` in anchor order. A small training residual alone cannot establish the accuracy of a device far from the landmarks.
 
-If `coplanar` is true, the anchors alone cannot verify handedness. Check a point away from the plane and confirm the axis directions. Near-coplanar or noisy data can still be ambiguous. The transformation handles points only. Device axes need the rotation alone. A fit neither rescales coordinates nor moves an excluded point into air.
+If `coplanar` is true, the anchors alone cannot verify handedness. Check a point away from the plane and confirm the axis directions. Near-coplanar or noisy data can still be ambiguous. Registration preserves scale and does not move an excluded point into air. Use the full pose below when offsets or local bearings matter.
 
 The McVAMPIRE archive supplies relative positions. Without matched survey control points, the [two translations below](#locate-the-built-in-speakers-and-microphones) remain hypotheses. Keep the fitting errors, independent checks and actual mounting offsets with any future vehicle comparison.
+
+### Register a device with local microphone offsets
+
+Continue the [synthetic survey](#register-a-survey-from-paired-landmarks) with the same `fit` and `spec`. Supply the device origin in meters and its local-to-survey roll, pitch and yaw in degrees. `apply_pose` composes the rotations in order, then translates only the origin. The returned [device pose](../specs/parametric_cabin_spec.md#device-poses) is in the cabin frame. When the local X axis is vertical, yaw is set to zero and roll retains the remaining rotation. Compare transformed axes when angles are ambiguous.
+
+In this example the survey's X axis points toward vehicle right. A phone aligned with the survey has a cabin yaw of 90°. Save the registered device without changing the installed microphones. Use new filenames and the `geometry` and `rendering` extras.
+
+```python
+import json
+from dataclasses import replace
+from pathlib import Path
+
+from cabinrir.rendering import device_positions
+
+phone = fit.apply_pose(position_m=(-0.22, 0.48, 0.85), orientation_deg=(0, 0, 0))
+offsets = [[-0.06, 0, 0], [0.06, 0, 0]]
+points = device_positions(phone, offsets)
+np.testing.assert_allclose(points, [[0.52, -0.28, 0.85], [0.52, -0.16, 0.85]])
+
+layout = replace(spec.transducers, arbitrary_devices=(phone,))
+registered = replace(spec, transducers=layout)
+with Path("registered.json").open("x", encoding="utf-8") as out:
+    json.dump(registered.to_dict(), out, indent=2)
+assert load_cabin_spec("registered.json") == registered
+```
+
+```sh
+python -m cabinrir simulate-early registered.json --occupants --seed 19 \
+    --materials configs/materials/illustrative_cabin.json \
+    --device-mic 0 -0.06 0 0 --device-mic 0 0.06 0 0 --output registered.h5
+```
+
+The [unrotated example](../specs/rendering.md#add-device-microphones-to-the-installed-array) has the same center but places the capsules along cabin X. Both placements clear the cabin. Each capsule moves 84.85 mm between placements. In this synthetic case S1 reaches the two phone channels by three first-order reflections each with the registered orientation and two each with the unrotated orientation. The two overhead responses per source are unchanged.
 
 ### Locate the built-in speakers and microphones
 
