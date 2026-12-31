@@ -49,6 +49,8 @@ The validator supports the inclusive ranges below to catch unit errors such as a
 
 The [builder](../../src/cabinrir/geometry/shell.py) uses the same construction for all [six synthetic presets](../../configs/vehicles). It validates any layout fields but omits seats, occupants, devices and interior blocks from the mesh.
 
+Compare volumes only for equivalent closed air boundaries. For example, two [footwell paths](../context/VEHICLE_CHECKS.md#does-the-camry-mesh-enclose-passenger-air) connect the Camry crash model to the exterior. Record the surfaces used to close openings and verify the whole cavity before using a reconstructed shell as a reference.
+
 - The floor spans the shoulder width. The window sill sits at 55% of cabin height. Above it, the width narrows linearly to the specified roof width at the apex. Side glass triangles connect each roof chord to the sill point below the crown. This avoids thin triangles between adjacent roof chords and short sill edges below steep rear glass.
 - The front and rear glass rise at their configured angles to the cabin height minus the roof arch height. A circular arc through the glass tops and crown uses six equal chords, or four if the end chord's X projection would fall below the feature floor. The builder rejects insufficient roof span and checks the final triangles in either case.
 - Sealed cabins have a flat floor at Z = 0. A coupled bay starts at X = `cabin_length - cargo_length`. A step raises the load floor to 20% of cabin height, a synthetic assumption shared by all coupled presets. Air flows freely above the step to the tailgate. The floor, step and load floor use `carpet`.

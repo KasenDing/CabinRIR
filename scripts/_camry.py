@@ -10,6 +10,8 @@ from math import fsum, isfinite
 from pathlib import Path
 from zipfile import ZipFile
 
+from _camry_openings import Passage, passages
+
 # CCSA at George Mason University and FHWA. Release and usage notes in VEHICLE_CHECKS.md.
 # https://www.ccsa.gmu.edu/models/2012-toyota-camry/
 SHA384 = (
@@ -65,6 +67,7 @@ class CamryDimensions:
     floor_gap_m: float
     section_gap_m: float
     sections: tuple[StructuralSection, ...]
+    openings: tuple[Passage, ...] = ()
 
 
 def _foam_boundary(cells: list[tuple[int, ...]]) -> Faces:
@@ -239,7 +242,9 @@ def _structural_section(
     return StructuralSection(offset, spans, rise, member)
 
 
-def _camry_dimensions(lines: Iterable[bytes]) -> CamryDimensions:
+def _camry_dimensions(
+    lines: Iterable[bytes], *, assembly: Iterable[bytes] | None = None
+) -> CamryDimensions:
     # Element connectivity precedes the nodes in this release.
     parts: dict[int, list[tuple[int, ...]]] = {LEFT: [], RIGHT: []}
     shells: dict[int, Faces] = {pid: [] for pid in (*WINDSHIELD, FLOOR, ROOF, *MEMBERS)}
@@ -265,7 +270,7 @@ def _camry_dimensions(lines: Iterable[bytes]) -> CamryDimensions:
                 wanted.update(corners)
         elif card == b"*NODE":
             node = int(row[:8])
-            if node in wanted:
+            if assembly is not None or node in wanted:
                 # Rotate to rearward X and vehicle-right Y. Translation cancels.
                 nodes[node] = (
                     -float(row[8:24]) / 1000,
@@ -273,7 +278,7 @@ def _camry_dimensions(lines: Iterable[bytes]) -> CamryDimensions:
                     float(row[40:56]) / 1000,
                 )
 
-    if not all(parts.values()) or not all(shells.values()) or nodes.keys() != wanted:
+    if not all(parts.values()) or not all(shells.values()) or not wanted.issubset(nodes):
         raise ValueError("incomplete Camry parts or nodes")
 
     def span(part: int) -> tuple[float, float]:
@@ -290,6 +295,13 @@ def _camry_dimensions(lines: Iterable[bytes]) -> CamryDimensions:
     floor = shells[FLOOR]
     floor_start = min(nodes[i][0] for face in floor for i in face)
     section_start = min(x for x, _ in _section(_boundary(floor), nodes, y))
+    openings = () if assembly is None else passages(assembly, nodes, x0, y)
+    for route in openings:
+        # Check the vertical leg and two nearby controls on the front floor.
+        x, station = x0 + route.x_m, y + route.y_m
+        hits = [_height(floor, nodes, x + dx, station) is not None for dx in (-0.03, 0, 0.03)]
+        if hits != [True, False, True]:
+            raise ValueError("expected each Camry opening between two front floor hits")
     return CamryDimensions(
         headrests=(span(LEFT), span(RIGHT)),
         foam_volumes=(_foam_volume(parts[LEFT], nodes), _foam_volume(parts[RIGHT], nodes)),
@@ -301,10 +313,11 @@ def _camry_dimensions(lines: Iterable[bytes]) -> CamryDimensions:
             _structural_section(shells, nodes, x0, y, dx)
             for dx in (1.0, 1.25, 1.40, 1.50, 1.55, 1.60)
         ),
+        openings=openings,
     )
 
 
-def camry_dimensions(path: Path) -> CamryDimensions:
+def camry_dimensions(path: Path, *, openings: bool = False) -> CamryDimensions:
     """Verify the official archive before interpreting revision-specific part IDs."""
     with path.open("rb") as source:
         digest = sha384()
@@ -314,4 +327,11 @@ def camry_dimensions(path: Path) -> CamryDimensions:
             raise ValueError("SHA-384 mismatch for the 2012 Camry detailed v5a ZIP")
         source.seek(0)
         with ZipFile(source) as archive, archive.open(VEHICLE) as vehicle:
+            if openings:
+                # The connectivity precedes the nodes. Reopen for a second pass
+                # rather than retaining every element alongside the node table.
+                with archive.open(VEHICLE) as assembly:
+                    return _camry_dimensions(
+                        BufferedReader(vehicle), assembly=BufferedReader(assembly)
+                    )
             return _camry_dimensions(BufferedReader(vehicle))

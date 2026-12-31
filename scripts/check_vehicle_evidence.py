@@ -11,6 +11,7 @@ from cabinrir.geometry._seat_frame import BACK_DEPTH
 
 if TYPE_CHECKING:
     from _camry import FoamVolume, Spans, StructuralSection
+    from _camry_openings import Passage
 
 VEHICLES = Path(__file__).resolve().parents[1] / "configs/vehicles"
 # GM U/X drawing ANB01673b, front and rear views, projected Y and Z spans in meters.
@@ -195,6 +196,25 @@ def check_glazing() -> str:
     )
 
 
+def opening_table(routes: tuple["Passage", ...]) -> str:
+    """Report a bound for each leg in order from the cabin to the exterior."""
+    from _camry_openings import HALF_WIDTH_M
+
+    rows = [
+        "Camry main file only. Gaps in m to shell, solid and beam axis boxes (part ID).",
+        "Excludes shell thickness, beam sections and missing trim. No inference about real leaks.",
+        "",
+        "| Side | X offset | Y offset | Forward | Sideways | Down | Out | "
+        f"{HALF_WIDTH_M:g} m half-width |",
+        "| --- | ---: | ---: | --- | --- | --- | --- | --- |",
+    ]
+    for route in routes:
+        status = "clear" if route.clear else "unresolved"
+        cells = " | ".join(f"{gap:.7f} ({part})" for gap, part in route.gaps)
+        rows.append(f"| {route.side} | {route.x_m:.3f} | {route.y_m:+.3f} | {cells} | {status} |")
+    return "\n".join(rows)
+
+
 def synthetic_volumes() -> str:
     from cabinrir.geometry.interior import build_cabin
     from cabinrir.geometry.shell import build_shell
@@ -226,6 +246,11 @@ if __name__ == "__main__":
         help="check headrest widths and volumes, glass, roof and floor with a local CCSA v5a ZIP",
     )
     parser.add_argument(
+        "--openings",
+        action="store_true",
+        help="with --camry, check both routes against main-file shells, solids and beam axes",
+    )
+    parser.add_argument(
         "--glazing", action="store_true", help="check MPV glass projections with the geometry extra"
     )
     parser.add_argument(
@@ -240,13 +265,15 @@ if __name__ == "__main__":
         help="compare MPV seat positions with the geometry extra and a local McVAMPIRE ZIP",
     )
     args = parser.parse_args()
+    if args.openings and not args.camry:
+        parser.error("--openings requires --camry ZIP")
     if not (args.row_spacing or args.camry) or args.glazing or args.volumes:
         print(published_dimensions())
     try:
         if args.camry:
             from _camry import camry_dimensions
 
-            model = camry_dimensions(args.camry)
+            model = camry_dimensions(args.camry, openings=args.openings)
             print("2012 Camry detailed v5a · CCSA at George Mason University and FHWA\n")
             print(headrest_table(model.headrests, model.foam_volumes))
             print("\n" + windshield_table(model.run_m, model.rise_m))
@@ -255,6 +282,8 @@ if __name__ == "__main__":
                 f"Extent gap {model.floor_gap_m:g} | Mid-width section {model.section_gap_m:g}"
             )
             print("\n" + section_table(model.sections))
+            if model.openings:
+                print("\n" + opening_table(model.openings))
         if args.row_spacing:
             from _row_spacing import row_spacing_report
 
