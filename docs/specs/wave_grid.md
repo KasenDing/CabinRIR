@@ -159,6 +159,34 @@ For a pair of grids *A*, *B* in the same state, MAC *ij* is the modal assurance 
 
 On the finest occupied grid, mode eight has small values at both points (absolute amplitudes 0.00383 and 0.01186). That mode has very little coupling here. On the coarsest grid, the eighth product dominates. The sum is invariant under an orthogonal rotation **within** one grid's pair, yet still changes with resolution. A pressure response would weight the products by different frequency-dependent factors including losses. This check cannot establish a peak level, decay time or correspondence to a microphone in a measured vehicle.
 
+### Can the microphone layout distinguish nearby modes?
+
+Use the [verified McVAMPIRE archive](../context/IN_CAR_MCVAMPIRE.md#download-and-inspect) and the seated scene exported above. This check borrows the coordinates and record length only. It does not fit the [measured peaks](../context/IN_CAR_MCVAMPIRE.md#which-low-frequency-peaks-recur).
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 NUMBA_NUM_THREADS=1 PYTHONPATH="$trial/pffdtd/python:$PWD/src" \
+    "$trial/env/bin/python" -B scripts/check_cabin_modes.py "$trial/mpv-scenes" \
+    --array data/mcvampire/In-Car_McVAMPIRE_V1.0.zip
+```
+
+Translate the eight forward mouth points and fourteen microphones together as in the [early response comparison](../context/EARLY_WINDOWS.md). Place M1 at (0.635, −0.420, *z*) m. Require all eight corners at every point to lie in regular air. M1–4 lack support at *z* = 1.27 and 1.24 m on every grid. At the wave placement of 1.21 m, the same four fail at 12 PPW. All 22 points pass at 16 and 20 PPW. Only those two complete layouts enter the table.
+
+A small minimum singular value (σmin) means that some unit combination of modes produces little signal. The [script](../../scripts/_modal_array.py) checks two different ways this can happen.
+
+- **Time.** One column per ideal undamped complex tone at the simulated frequency, with unit norm over 2,040 samples at 24 kHz. Modes 7–9 span 151.95–159.22 Hz and 152.12–159.73 Hz on the two grids, less than 1/(85 ms) = 11.76 Hz apart from first to last.
+- **Space.** One column per signed field with unit mean square over the cavity. Retain separate microphone rows. For *N* retained sites, divide each row in a site of *k* microphones by √(*Nk*). Pair consecutive microphones M1–12 into six sites, then use M13 and M14 individually. Try all 28 ways to remove two sites, reweighting the remaining six each time.
+
+| PPW | Modes | Time σmin | Space σmin | Worst two sites removed | Remaining σmin |
+| ---: | --- | ---: | ---: | --- | ---: |
+| 16 | 7–8 | 0.06456 | 0.96152 | 1, 2 | 0.34194 |
+| 20 | 7–8 | 0.08488 | 1.00729 | 1, 2 | 0.29042 |
+| 16 | 7–9 | 0.03180 | 0.81391 | 3, 4 | 0.06415 |
+| 20 | 7–9 | 0.04326 | 0.81170 | 3, 4 | 0.13794 |
+
+The full array samples distinct spatial patterns even when the short tones are nearly dependent. Dropping M1–4 hurts the pair most. Including mode 9 moves the largest loss to M5–8 on both grids. Source position also matters. At seat 4 the absolute excitation of mode 9 is only 0.00803 and 0.00256, against RMS values of 0.67533 and 0.67125 across seats. These separate time and space checks give no measured pole estimates. Recovering those would require evidence about damping, excitation, registration and measurement noise.
+
+Layout and duration derived from Kaspar Müller and Tobias Wolff (Cerence GmbH), [In-Car McVAMPIRE V1.0](https://doi.org/10.5281/zenodo.12806684), 2024, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
 ## Verify the CPU updates
 
 To check the analytical result against the external engine, export a fresh empty sedan in the CabinRIR `geometry` environment. These are the [burst test](../../tests/test_pffdtd_external.py) points in meters.

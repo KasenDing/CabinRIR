@@ -60,7 +60,7 @@ def test_rigid_box_cosine_modes_and_clock(modes: ModuleType) -> None:
     pair *= np.sign((pair * fields[:, 7:9]).sum(axis=0))
     coords = tuple((np.arange(n) + 0.5) * H for n in CELLS)
     points = np.array([[1.7, 2.1, 2.4], [6.4, 3.6, 1.7]]) * H
-    actual = modes.ModePair(coords, pair.reshape(*CELLS, 2)).sample(points)
+    actual = modes.ModeFields(coords, pair.reshape(*CELLS, 2)).sample(points)
 
     def cosine(axis: int, order: int) -> np.ndarray:
         x = coords[axis]
@@ -117,7 +117,7 @@ def test_shared_physical_points_exclude_incomplete_cubes(modes: ModuleType) -> N
     def fields(h: float) -> Any:
         axes = tuple(np.arange(start, start + 2 + h, h) for start in (-1, 2, 3))
         x, y, z = np.meshgrid(*axes, indexing="ij")
-        return modes.ModePair(axes, np.stack([x * y * z, x + y * z], axis=-1))
+        return modes.ModeFields(axes, np.stack([x * y * z, x + y * z], axis=-1))
 
     coarse, fine = fields(1.0), fields(0.5)
     # The first cube center lies exactly on a fine node. Its zero-weight lower
@@ -158,7 +158,7 @@ def test_both_endpoint_roles_are_checked(
 ) -> None:
     axes = (np.arange(4), np.arange(2), np.arange(2))
     x, y, z = np.meshgrid(*axes, indexing="ij")
-    pair = modes.ModePair(axes, np.stack([x - 1, y + 2 * z], axis=-1))
+    pair = modes.ModeFields(axes, np.stack([x - 1, y + 2 * z], axis=-1))
     points = np.array([[0.5, 0.5, 0.5], [2.5, 0.5, 0.5]])
     ids = np.arange(16).reshape(2, 8)
     damage = False

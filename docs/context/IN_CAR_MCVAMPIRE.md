@@ -130,6 +130,8 @@ On full records, the two matched peaks are 154 Hz apart in the loudspeaker avera
 
 A [two-pulse control](../../tests/test_measured_peaks.py) shows why the distinction matters. Put a half-amplitude echo 160 samples after an impulse. Its power is 1.25 + cos(2π*f*/150) at 24 kHz. It produces recurrent 150 and 300 Hz peaks in all four windows without a resonant tail. The measured spacings cannot establish adjacent eigenfrequencies. A [rigid box mode check](../specs/wave_grid.md#check-rigid-cavity-modes) uses full-field projections unavailable in these recordings. The [rigid MPV calculation](../specs/wave_grid.md#check-the-rigid-mpv-spectrum) finds sub-hertz gaps among low modes on the finest grid. Comparing modes in a vehicle still requires matching its geometry, boundaries and source and receiver coupling.
 
+A [spatial sampling check](../specs/wave_grid.md#can-the-microphone-layout-distinguish-nearby-modes) uses the fourteen microphones to separate simulated mode shapes. The most informative sites change when a third nearby mode is included.
+
 ## Compare the early response with the MPV
 
 The [early energy comparison](EARLY_WINDOWS.md) selects the eight 0° mouth sweeps, keeps all 14 microphones and tests three assumed placements of the entire array. It reports which paths share direct visibility in the model and compares first and second reflections using the same windows. A match in relative geometry leaves the distance to each cabin surface uncertain.
