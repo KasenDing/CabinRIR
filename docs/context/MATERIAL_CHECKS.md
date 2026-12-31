@@ -114,6 +114,46 @@ Combine the eight complex spectra over 700–3800 Hz inclusive (12.5 Hz bins), w
 
 All four runs per rate retain four direct and 29 reflected paths. The fabric example shows how a small change in total level can accompany a larger change in complex pressure. Both the backing and the facing vary. Scattering stays fixed. This comparison measures sensitivity to a modeling choice. It cannot validate installed seat performance.
 
+### Does propagation inside the seat change the array?
+
+Keep the [two seat cutouts](#automotive-seat-cutouts), path geometry and scattering fixed. Vary only the [propagation in the foam](../specs/material_impedance_spec.md#plane-waves-in-continuous-porous-layers). This compares two early reflection calculations. A finite seat can also transmit sound between faces, as investigated by [Kano et al. (2011), §§2–3](https://doi.org/10.11188/seisankenkyu.63.235). Neither calculation here resolves that coupling.
+
+Use the same setup through `profile = load_material_profile(EXAMPLE)` in the [preceding example](#how-seat-cutouts-change-the-early-response). Replace the loop with the following code. Include second-order reflections and swap only the omnidirectional endpoints for the reciprocity check.
+
+```python
+src, mic = devices.speaker_layout, devices.mic_array_layout
+norm = np.linalg.norm
+for rate in (16000, 48000):
+    for trim in ("fabric", "leather"):
+        spec = replace(base, interior=replace(base.interior, seat_trim_type=trim))
+        opts = dict(
+            profile=seat_cutouts(profile),
+            occupants=True,
+            seed=19,
+            max_order=2,
+            sample_rate_hz=rate,
+            design_band_hz=(500, 4000),
+        )
+        local = early_rir_tensor(spec, sources=src, receivers=mic, **opts)
+        opts["extended_reaction_tags"] = ("seat_" + trim,)
+        extended = early_rir_tensor(spec, sources=src, receivers=mic, **opts)
+        reverse = early_rir_tensor(spec, sources=mic, receivers=src, **opts)
+        assert local.metadata["path_counts"] == extended.metadata["path_counts"]
+        f = np.fft.rfftfreq(local.rirs.shape[-1], 1 / rate)
+        band = (700 <= f) & (f <= 3800)
+        x, y, z = (np.fft.rfft(t.rirs.astype(float))[..., band] for t in (local, extended, reverse))
+        change = norm(y - x, axis=-1) / norm(x, axis=-1)
+        error = norm(y - z.swapaxes(0, 1), axis=-1) / norm(y, axis=-1)
+        print(rate, trim, norm(y - x) / norm(x), change.max(), error.max())
+```
+
+| Cover and backing | Relative complex difference | Largest channel difference |
+| --- | ---: | ---: |
+| Moving scrim, PU and cushion | 10.34% | 15.96% |
+| Sealed sheet and cushion | 6.75% | 11.11% |
+
+Both rates give the same rounded changes across the 4 × 2 array. The paths remain 4 direct, 29 first order and 69 second order. The maximum relative error on swapping endpoints was below 10⁻⁶. These differences concern the complex spectra, without level matching or time shifts. The available normal-incidence cutout data cannot decide which treatment of oblique paths is closer to the installed seat.
+
 ## One polyester panel, two orientations
 
 T. Yang et al. (2020), [*Characterization on Polyester Fibrous Panels and Their Homogeneity Assessment*](https://doi.org/10.3390/polym12092098), [Tables 1 and 2, sample 12](https://pmc.ncbi.nlm.nih.gov/articles/PMC7569921/#polymers-12-02098-t002). The thickness is 14.27 mm. The measured flow resistivity is 14,989 ± 285 Pa·s/m². The illustrative Miki model uses the central value.

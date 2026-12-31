@@ -15,6 +15,7 @@ from cabinrir.materials import (
     JCAModel,
     LimpMembrane,
     MaterialBounds,
+    MaterialSpec,
     MikiModel,
     PermeableFacing,
     PorousStack,
@@ -54,6 +55,42 @@ def test_sheet_resistance_reactance_and_limits(backing: PorousBacking) -> None:
     heavy = PermeableFacing(1e15, R, backing).surface_impedance(f, air=AIR)
     np.testing.assert_allclose(fixed, bare + R, rtol=1e-12)
     np.testing.assert_allclose(heavy, fixed, rtol=1e-12)
+
+
+@pytest.mark.parametrize("gap", [0.0, 0.035])
+@pytest.mark.parametrize("mu", [1.0, 0.5, 0.04])
+def test_facing_over_continuous_foam(gap: float, mu: float) -> None:
+    backing = PorousStack((MIKI,), air_gap=gap) if gap else MIKI
+    f = np.array([250, 1000, 2500, 5000])
+    k0 = 2 * np.pi * f / AIR.c0
+    x = 1000 * f / MIKI.flow_resistivity
+    k = k0 * (1 + (7.81 - 11.41j) * x**-0.618)
+    cosine = np.sqrt(1 - (k0 / k) ** 2 * (1 - mu**2))
+    foam = AIR.z0 * (1 + (5.50 - 8.43j) * x**-0.632) / cosine
+    air = AIR.z0 / mu
+    # Reflect at the foam/cavity interface, then propagate back to the sheet.
+    phase = k0 * mu * gap
+    p, u = np.cos(phase), 1j * np.sin(phase) / air
+    rear = (p - foam * u) / (p + foam * u)
+    front = rear * np.exp(-2j * k * cosine * MIKI.thickness)
+    velocity = (1 - front) / foam
+    mass = 2j * np.pi * f * MASS
+    for model, jump in (
+        (LimpMembrane(MASS, backing), mass),
+        (ResistiveFacing(R, backing), R),
+        (PermeableFacing(MASS, R, backing), R * mass / (R + mass)),
+    ):
+        spec = MaterialSpec(
+            model=model, scattering=0.36, model_source="cover", scattering_source="test"
+        )
+        pressure = 1 + front + jump * velocity
+        expected = (pressure - air * velocity) / (pressure + air * velocity)
+        gain = spec.specular_gain(f, incidence_cosine=mu, air=AIR, extended_reaction=True)
+        np.testing.assert_allclose(gain, 0.8 * expected, atol=1e-12, rtol=0)
+        assert np.all(abs(gain) <= 0.8)
+        if mu == 1:
+            local = spec.specular_gain(f, incidence_cosine=mu, air=AIR)
+            np.testing.assert_allclose(gain, local, atol=1e-12, rtol=0)
 
 
 @pytest.mark.parametrize("bad", [0, -1, True, np.inf, np.nan])

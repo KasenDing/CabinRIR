@@ -12,7 +12,6 @@ from numpy.typing import ArrayLike, NDArray
 
 from ..geometry import CabinSpec, DeviceSpec
 from ..materials import Air, MaterialProfile
-from ..materials.models import PorousBacking
 from ..solvers._arrays import finite_numbers
 from ..solvers._specular import Reflection, trace, trace_pairs, trace_triples
 from .devices import _rotation
@@ -79,7 +78,7 @@ def _check_settings(
     if len(selected) != len(tags):
         raise ValueError("duplicate surface in extended_reaction_tags")
     for tag in selected:
-        if not isinstance(profile.surfaces[tag].model, PorousBacking):
+        if not profile.surfaces[tag].supports_extended_reaction:
             raise ValueError(f"{tag}: extended reaction requires a porous layer or stack")
     return tuple(selected)
 
