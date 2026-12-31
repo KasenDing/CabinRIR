@@ -18,6 +18,8 @@ python -m pytest tests/test_material_evidence.py::test_seat_cutout_order_provena
 
 For example, the `seat_leather` row lists three sources. The [PVC study](docs/context/MATERIAL_CHECKS.md#automotive-synthetic-leather) gives the facing mass. The cushion is illustrative and the scattering value comes from a simulation assumption. An `unknown` band means the source record declares no limits. Passing the numerical check leaves those assumptions open.
 
+If you have a tube measurement, [compare a surface to a local impedance CSV](docs/specs/material_impedance_spec.md#compare-a-profile-with-a-local-sweep). Include the measurement conditions, file hash and error summary in the PR. Keep raw measurements outside Git.
+
 A useful PR can check just one of these inputs. Cite the table or figure, specimen, mounting, measurement method, SI conversion and applicable band where available. State what remains unknown. For a numerical change, include a small offline test or a reproducible comparison like the [carpet example](docs/context/MATERIAL_CHECKS.md#compressed-carpets-with-and-without-a-rear-cavity). The [profile notes](docs/specs/material_impedance_spec.md#36-material-profiles) explain how to cite model inputs separately from measured results. Use capability names for files, branches and issues. Keep phase numbers in the roadmap.
 
 ## Local checks

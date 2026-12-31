@@ -192,7 +192,7 @@ See the [layer order comparison](../context/MATERIAL_CHECKS.md#layer-order-in-au
 
 Supply normal-incidence specific impedance in Pa·s/m at the material surface. Use pressure divided by normal velocity **into the material** and exp(+*jωt*). Multiply normalized impedance by the measurement air's ρ₀*c*₀ first. Confirm the phase convention and reference plane from the instrument. A scalar absorption table lacks the required phase.
 
-Install `python -m pip install -e ".[calibration]"`. This example starts with a synthetic resonator. For a local numeric CSV with columns frequency (Hz), resistance and reactance (both Pa·s/m), replace the two input lines with `f, real, imag = np.loadtxt(path, delimiter=",", unpack=True)` and `z = real + 1j * imag`.
+Install `python -m pip install -e ".[calibration]"`. This first example checks recovery of a synthetic resonator with known parameters.
 
 ```python
 import numpy as np
@@ -205,6 +205,19 @@ z = 270 + 1j * (2 * np.pi * f * 0.1 - 1e6 / (2 * np.pi * f))
 fit = fit_impedance(f, z, air=Air(), max_branches=1, max_reflection_error=1e-6)
 print(fit.fit_error, fit.validation_error)
 np.testing.assert_allclose(fit.model.branches[0], [0.1, 270, 1e6], rtol=1e-6)
+```
+
+For your own [three-column sweep](#compare-a-profile-with-a-local-sweep), choose a reflection error budget for the intended use. Here 0.05 is an example. Keep the synthetic assertions above out of this check.
+
+```python
+import numpy as np
+
+from cabinrir.calibration.impedance import fit_impedance
+from cabinrir.materials import Air
+
+f, real, imag = np.loadtxt("sweep.csv", delimiter=",", unpack=True)
+fit = fit_impedance(f, real + 1j * imag, air=Air(), max_reflection_error=0.05)
+print(fit.fit_error, fit.validation_error)
 ```
 
 Use a single contiguous measurement band with at least three strictly increasing positive frequencies and finite complex values with strictly positive real parts. Inspect uncertain or nonpassive measurements before fitting. Keep both endpoints and every even-indexed row for fitting. Reserve the odd interior indices, starting at index 1, for validation. In the example 121 points constrain the model and 120 test it.
@@ -324,6 +337,33 @@ Hz | Re Z (Pa·s/m) | Im Z (Pa·s/m) | Re R | Im R | α
 Here $Z$ is the dimensional surface impedance, $R=(Z-Z_0)/(Z+Z_0)$ is the pressure ratio and $\alpha=1-|R|^2$ is the absorbed energy fraction for the modeled termination. The sign convention is $e^{+j\omega t}$. The query preserves frequency order and checks the profile schema, the selected model and its declared model and backing bands. An unknown band stays unchecked. Ray scattering and the other tags' frequency limits are outside this query. Run the complete check above for a solver grid.
 
 Try `--response dashboard_trim` on the same grid. The [dashboard measurement](../context/MATERIAL_CHECKS.md#dashboard-transmission-and-reflection) illustrates why a transmission loss curve alone cannot calibrate this result.
+
+#### Compare a profile with a local sweep
+
+To test an existing model **without fitting**, use the `materials` extra. Supply one UTF-8 CSV row per measured point, with no header or blank rows. Columns are frequency in Hz, resistance and reactance in Pa·s/m. For example, save these three synthetic resistor readings as `sweep.csv`.
+
+```text
+500,375,0
+1000,375,0
+2000,375,0
+```
+
+```bash
+python -m cabinrir check-materials configs/materials/illustrative_cabin.json \
+    --response dashboard_trim --compare-impedance sweep.csv --air 1.204 343
+```
+
+The example compares a constant 375 Pa·s/m with the illustrative dashboard resistance of 30,000 Pa·s/m. The peak impedance difference is 29,625 Pa·s/m. The first tied frequency is 500 Hz. Supply at least one point, positive and strictly increasing frequencies, finite values and strictly positive resistance. A [passive fit](#fit-a-complex-impedance-sweep) requires at least three points.
+
+Use the measured air density and sound speed for `--air` (kg/m³ and m/s). They set the reference impedance for both curves and the air supplied to the model. Other [air properties](../../src/cabinrir/materials/models.py) retain their defaults. The same option works with `--response` and explicit frequencies. Use dimensional impedance with the phase convention and reference plane [above](#fit-a-complex-impedance-sweep). Check that the measured specimen, exposed face and backing match the selected model. Keep the measurement notes with the original file.
+
+The [report](../../src/cabinrir/materials/_report.py) fingerprints the exact input bytes with SHA-256 and evaluates every supplied frequency without interpolation. The source and backing checks still apply. Each row has equal weight even on an irregular grid. Read the RMS, peak and first peak frequency of three pointwise absolute differences.
+
+- **Impedance** measures the complex difference in Pa·s/m.
+- **Pressure reflection** retains both phase and magnitude. Reversing the sign of reactance conjugates the reflection and can leave a large error.
+- **Unreflected fraction** compares $1-|R|^2$. Conjugation leaves this unchanged. In a transmitting assembly this fraction can include transmitted power as well as dissipated power.
+
+A successful command computes the differences. Set acceptance limits separately for the experiment. The [tube comparison](../context/TUBE_IMPEDANCE.md#check-the-backing-with-the-same-fitted-model) demonstrates the effect of changing just the backing while retaining the fitted model.
 
 #### What the example establishes
 

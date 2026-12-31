@@ -1,3 +1,4 @@
+import hashlib
 import json
 import subprocess
 import sys
@@ -83,6 +84,7 @@ def test_cli_reports_bad_files(tmp_path: Path, content: str | None) -> None:
     [
         ("check-materials", []),
         ("check-materials", ["--response", "door_panel", "--frequencies", "500"]),
+        ("check-materials", ["--response", "door_panel", "--compare-impedance", "sweep.csv"]),
         ("sample-materials", []),
     ],
 )
@@ -267,6 +269,111 @@ def test_response_errors_before_output(
         _check_materials(monkeypatch, materials, "--response", *args)
     captured = capsys.readouterr()
     assert error.value.code == 2 and message in captured.err and not captured.out
+
+
+def _sweep_metrics(out: str) -> dict[str, list[float]]:
+    assert "Metric | RMS | Peak | Peak Hz" in out
+    rows = [line.split(" | ") for line in out.splitlines() if line.startswith("abs(")]
+    return {name: list(map(float, values)) for name, *values in rows}
+
+
+def test_impedance_sweep_matches_resistor_and_weights_each_row_equally(
+    materials: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    data = json.loads(materials.read_text(encoding="utf-8"))
+    door = data["surfaces"]["door_panel"]
+    door["model"] = dict(type="resistive", resistance=375)
+    door["scattering_source"] = "scatter"  # Excludes 100 Hz, irrelevant for pressure.
+    materials.write_text(json.dumps(data), encoding="utf-8")
+    args = ("--response", "door_panel", "--air", "1.25", "300")
+    _check_materials(monkeypatch, materials, *args, "--frequencies", "100")
+    assert capsys.readouterr().out.splitlines()[-1] == "100 | 375 | 0 | 0 | 0 | 1"
+
+    sweep = materials.with_suffix(".csv")
+    sweep.write_bytes(b"100,375,0\r\n")
+    _check_materials(monkeypatch, materials, *args, "--compare-impedance", str(sweep))
+    out = capsys.readouterr().out
+    assert hashlib.sha256(sweep.read_bytes()).hexdigest() in out
+    assert "Z0 = 375 Pa·s/m" in out and "unknown (unchecked)" in out
+    assert list(_sweep_metrics(out).values()) == [[0, 0, 100]] * 3
+
+    # R = 0, (1+2j)/5, -1/2. Peak impedance and reflection errors occur on different rows.
+    sweep.write_bytes(b"100,375,0\n101,375,375\n1700,125,0\n")
+    _check_materials(monkeypatch, materials, *args, "--compare-impedance", str(sweep))
+    metrics = _sweep_metrics(capsys.readouterr().out)
+    assert metrics["abs(ΔZ) (Pa·s/m)"] == pytest.approx([((375**2 + 250**2) / 3) ** 0.5, 375, 101])
+    assert metrics["abs(ΔR)"] == pytest.approx([0.15**0.5, 0.5, 1700])
+    assert metrics["abs(Δ(1-|R|²))"] == pytest.approx([((0.2**2 + 0.25**2) / 3) ** 0.5, 0.25, 1700])
+
+
+def test_impedance_sweep_detects_phase_change_at_equal_absorption(
+    materials: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import numpy as np
+
+    from cabinrir.materials import MikiModel
+
+    f = np.array([125, 500, 8000])
+    z = MikiModel(10000, 0.08).surface_impedance(f) + 1j * np.pi * f
+    r = (z - 412.972) / (z + 412.972)
+    sweep = materials.with_suffix(".csv")
+    np.savetxt(sweep, np.column_stack((f, z.real, -z.imag)), delimiter=",")
+    _check_materials(
+        monkeypatch, materials, "--response", "seat_leather", "--compare-impedance", str(sweep)
+    )
+    out = capsys.readouterr().out
+    assert "Model source | base" in out and "Backing source | cushion" in out
+    metrics = _sweep_metrics(out)
+    assert metrics["abs(ΔR)"][1] == pytest.approx(2 * abs(r.imag).max())
+    assert metrics["abs(Δ(1-|R|²))"][:2] == pytest.approx([0, 0], abs=1e-12)
+
+
+def test_impedance_sweep_rejects_bad_input_before_output(
+    materials: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    data = json.loads(materials.read_text(encoding="utf-8"))
+    data["surfaces"]["carpet"]["model_source"] = "scatter"
+    materials.write_text(json.dumps(data), encoding="utf-8")
+    sweep = materials.with_suffix(".csv")
+    compare = ("--compare-impedance", str(sweep))
+    query = ("--response", "carpet", *compare)
+
+    def reject(*args: str) -> str:
+        with pytest.raises(SystemExit) as error:
+            _check_materials(monkeypatch, materials, *args)
+        captured = capsys.readouterr()
+        assert error.value.code == 2 and not captured.out
+        return captured.err
+
+    for bad in (
+        "",
+        "Hz,Re,Im",
+        "500,12",
+        "500,12,0,1",
+        "nan,1,0",
+        "0,1,0",
+        "500,inf,0",
+        "500,0,0",
+        "500,-1,0",
+        "500,1,0\n600,1,nan",
+        "500,1,0\n500,2,0",
+        "500,1,0\n400,1,0",
+    ):
+        sweep.write_text(bad, encoding="utf-8")
+        reject(*query)
+    sweep.write_bytes(b"500,375,0\n8001,375,0\n")
+    assert "source 'scatter'" in reject(*query)
+    assert "source 'cushion'" in reject("--response", "seat_leather", *compare)
+    sweep.write_bytes(b"500,375,0\n10000,375,0\n")
+    assert "Miki" in reject("--response", "door_panel", *compare)
+
+    sweep.write_bytes(b"500,375,0\n")
+    reject(*compare)
+    reject("--air", "1", "340", "--frequencies", "500")
+    reject(*query, "--air", "0", "340")
+    reject(*query, "--air", "1", "inf")
+    reject(*query, "--frequencies", "500")
+    reject(*query, "--ray-rate", "16000")
 
 
 def test_material_grid_coverage(
