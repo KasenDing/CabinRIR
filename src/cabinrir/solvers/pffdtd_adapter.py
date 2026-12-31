@@ -120,10 +120,6 @@ class WaveBandResponse:
 
     def at_rate(self, sample_rate_hz: int) -> NDArray[np.float64]:
         """Return 80 ms of impulse weights at 16 or 48 kHz, including 15 ms latency."""
-        if type(sample_rate_hz) is not int or sample_rate_hz not in (16000, 48000):
-            raise ValueError("sample_rate_hz must be 16000 or 48000")
-        if not np.isfinite(self.native_samples).all():
-            raise ValueError("native wave samples must be finite")
         return wave.resample(self.native_samples, self.native_time_step_s, sample_rate_hz)
 
 

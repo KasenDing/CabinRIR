@@ -31,7 +31,11 @@ def drive(time_step_s: float) -> Samples:
 
 
 def resample(samples: Samples, time_step_s: float, sample_rate_hz: int) -> Samples:
-    """Convert [source, receiver, sample] impulse weights to the output clock."""
+    """Convert impulse weights on the last axis to the output clock."""
+    if type(sample_rate_hz) is not int or sample_rate_hz not in (16000, 48000):
+        raise ValueError("sample_rate_hz must be 16000 or 48000")
+    if not np.isfinite(samples).all():
+        raise ValueError("native wave samples must be finite")
     if samples.shape[-1] < ceil((OUTPUT_S + LOOKAHEAD_S) / time_step_s):
         raise ValueError("native wave response needs the full interpolation lookahead")
     times = np.arange(round(OUTPUT_S * sample_rate_hz)) / sample_rate_hz
@@ -45,7 +49,7 @@ def resample(samples: Samples, time_step_s: float, sample_rate_hz: int) -> Sampl
     indices[outside] = 0
     # Digital impulse weights include dt. Replace it with the output sample interval.
     taps /= sample_rate_hz * time_step_s
-    output = np.empty((*samples.shape[:2], times.size), dtype=np.float64)
-    for path in np.ndindex(samples.shape[:2]):
+    output = np.empty((*samples.shape[:-1], times.size), dtype=np.float64)
+    for path in np.ndindex(samples.shape[:-1]):
         output[path] = np.einsum("ij,ij->i", samples[path][indices], taps)
     return output
