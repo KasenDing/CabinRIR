@@ -125,6 +125,8 @@ To add a wave solver below 1500 Hz, prepare the [separate CPU trial](docs/specs/
 python -m cabinrir simulate-hybrid configs/vehicles/hatchback.json --materials configs/materials/illustrative_cabin.json --occupants --seed 19 --trial "$trial" --output hybrid.h5
 ```
 
+To compare the same array with downward-facing cardioid microphones, add [`--receiver-alpha 0.5`](docs/specs/crossover.md#rotate-a-hybrid-source-or-microphone) and choose a new output file. The pattern applies to both bands. For directional door speakers instead, use `--source-alpha 0.5 --ppw 12` so the extra probes clear the walls.
+
 Hybrid runs include two reflections by default. Try [`--max-order 3`](docs/specs/crossover.md#choose-the-early-reflection-order) with a new output file to see which channels gain paths. For a [200–4000 Hz fit](docs/specs/crossover.md#use-a-limited-material-band), add `--design-band 200 4000`. Both options affect only the early branch. Wave boundaries still need data from 200 to 2000 Hz.
 
 ### Simulate two microphones on CPU

@@ -119,7 +119,13 @@ def test_hybrid_array_report_and_handoff(
     expected = meta.copy()
     if occupied:
         flags.extend(["--design-band", "200", "4000", "--max-order", str(order), "--all-angles"])
-    if direction == "reciprocal":
+    patterns = {}
+    if direction == "forward":
+        flags.extend(["--source-alpha", "0"])
+        patterns = {"source_alpha": [0.0] * 4}
+    elif direction == "reciprocal":
+        flags.extend(["--source-alpha", "1", "--receiver-alpha", "0.5"])
+        patterns = {"source_alpha": [1.0] * 4, "receiver_alpha": [0.5] * 3}
         flags.extend(["--device-mic", "0", "-0.06", "0", "0"])
         expected["device_mics"] = [
             {"receiver_index": 2, "device_index": 0, "offset_m": [-0.06, 0, 0]}
@@ -142,6 +148,7 @@ def test_hybrid_array_report_and_handoff(
         direction=direction,
         ppw=ppw,
         all_angles=occupied,
+        **patterns,
     )
     stored = load_hdf5(path)
     assert stored.metadata == expected

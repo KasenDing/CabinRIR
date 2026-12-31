@@ -80,6 +80,26 @@ def settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
     )
 
 
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"source_alpha": [0.5]}, "per source"),
+        ({"receiver_alpha": [0.5, np.nan]}, "finite"),
+        ({"receiver_alpha": [None, -0.1]}, "alpha"),
+        ({"receiver_alpha": [0, None], "fcc": True}, "Cartesian"),
+        ({"receiver_alpha": [0.5, 1], "source_alpha": [None, 0, None]}, "one directional"),
+    ],
+)
+def test_invalid_patterns_before_build(
+    settings: dict[str, Any], monkeypatch: pytest.MonkeyPatch, kwargs: dict[str, Any], message: str
+) -> None:
+    build = Mock()
+    monkeypatch.setattr("cabinrir.geometry.interior.build_cabin", build)
+    with pytest.raises(ValueError, match=message):
+        hybrid_rir_tensor(**settings, **kwargs)
+    build.assert_not_called()
+
+
 @pytest.mark.parametrize("band", [(1001, 4000), (200, 1999)])
 def test_invalid_early_interval_before_build(
     settings: dict[str, Any], monkeypatch: pytest.MonkeyPatch, band: tuple[int, int]
@@ -221,6 +241,10 @@ def test_clock_order_and_replay(
     assert meta["build"] == {"seats": True, "occupants": True}
     assert meta["material_spec"] == PROFILE.to_dict() and meta["cabin_spec"] == SPEC.to_dict()
     assert meta["directivity"] == "omnidirectional"
+    builds.clear()
+    explicit = hybrid_rir_tensor(**settings, source_alpha=[1, None, 1], receiver_alpha=[None, 1])
+    np.testing.assert_array_equal(explicit.rirs, loaded.rirs)
+    assert explicit.metadata == meta
     assert loaded.rirs.shape == (3, 2, 96 * rate // 1000)
     expected = np.zeros_like(loaded.rirs)
     expected[..., 23 * rate // 1000 + 17] = gains
@@ -230,6 +254,97 @@ def test_clock_order_and_replay(
     for m in range(2):
         truth = sum(np.convolve(dry[s], expected[s, m]) for s in range(3))
         np.testing.assert_allclose(actual[m], truth, atol=1e-12)
+
+
+@pytest.mark.parametrize(("role", "rate"), [("receiver", 16000), ("source", 48000)])
+def test_directional_playback(
+    role: str, rate: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two axial paths. Only the wave dipole survives the rear cardioid null."""
+    pytest.importorskip("cadquery")
+    from cabinrir.geometry import DeviceSpec
+    from cabinrir.geometry.interior import build_cabin
+    from cabinrir.solvers._wave_signal import drive
+    from cabinrir.solvers.wave_gradient import WaveGradientResponse
+
+    shell = build_cabin(SPEC, seed=19, occupants=True, c0=343.2)
+    monkeypatch.setattr("cabinrir.geometry.interior.build_cabin", lambda *a, **kw: shell)
+    dt = 0.999 / (16000 * np.sqrt(3))
+    zeros = np.zeros((2, 1, int(np.ceil(0.0815 / dt))))
+    gradient = np.zeros((2, 1, 3, zeros.shape[-1]))
+    pulse = drive(dt)
+    gradient[:, 0, 0, : len(pulse)] = np.array([[1], [2]]) * pulse
+
+    def field(shell: object, **kw: Any) -> WaveGradientResponse:
+        assert kw["endpoint"] == role and kw["all_angles"] and kw["ppw"] == 8
+        reverse = kw["direction"] == "reciprocal" or (
+            kw["direction"] == "auto" and role == "source"
+        )
+        drives = (7 if role == "receiver" else 1) if reverse else (14 if role == "source" else 2)
+        p = pffdtd_adapter.WaveBandResponse(
+            zeros, dt, "reciprocal" if reverse else "forward", np.zeros(drives)
+        )
+        return WaveGradientResponse(p, gradient, role, 0.02145)
+
+    monkeypatch.setattr(hybrid, "simulate_wave_gradient", field)
+
+    def render(facing: bool, direction: str = "auto", alpha: float = 0.5) -> Any:
+        def point(x: float, toward_rear: bool) -> DeviceSpec:
+            return DeviceSpec(
+                position_m=(x, 0.045, 0.86), orientation_deg=(0, 0, 0 if toward_rear else 180)
+            )
+
+        return hybrid_rir_tensor(
+            SPEC,
+            profile=PROFILE,
+            occupants=True,
+            seed=19,
+            sample_rate_hz=rate,
+            sources=[point(0.81, facing), point(0.855, facing)],
+            receivers=[point(1.24, not facing)],
+            source_alpha=[alpha, None] if role == "source" else None,
+            receiver_alpha=[alpha] if role == "receiver" else None,
+            direction=direction,
+            ppw=8,
+            all_angles=True,
+            max_order=0,
+            python_executable="unused",
+            pffdtd_root=tmp_path,
+        )
+
+    rear, front = render(False), render(True)
+    expected = "forward" if role == "receiver" else "reciprocal"
+    forced = render(False, "forward" if role == "source" else "reciprocal")
+    np.testing.assert_array_equal(forced.rirs, rear.rirs)
+    path = tmp_path / "cardioid.h5"
+    save_hdf5(path, rear)
+    loaded = load_hdf5(path)
+    meta = loaded.metadata
+    assert meta["direction"] == expected and meta["path_counts"] == [[[1]], [[1]]]
+    assert meta["latency_samples"] == round(rate * 0.023)
+    assert meta[f"{role}_alpha"] == ([0.5] if role == "receiver" else [0.5, 1.0])
+    assert meta["wave"]["gradient_endpoint"] == role and meta["wave"]["gradient_step_m"] == 0.02145
+    assert len(forced.metadata["wave"]["energy_fraction"]) == (7 if role == "receiver" else 14)
+    # The synthetic gradient points toward +X. Rear-facing gain on the
+    # direct ray is zero, so this channel contains only the low branch.
+    lo, _ = crossover_filters(sample_rate_hz=rate, crossover_hz=1500)
+    sign = 1 if role == "receiver" else -1
+    f = 1000
+    ik = 2j * np.pi * f / 343.2
+    g = pulse @ np.exp(-2j * np.pi * f * dt * np.arange(len(pulse)))
+    reference = sign * 0.5 * g * np.fft.rfft(lo, n=rate)[f] / ik
+    actual = np.fft.rfft(loaded.rirs[0, 0], n=rate)
+    assert actual[f] == pytest.approx(reference, rel=7e-5)
+    assert abs(actual[3000]) < 1e-5
+
+    omni = pffdtd_adapter.WaveBandResponse(zeros, dt, "reciprocal", np.zeros(1))
+    monkeypatch.setattr(hybrid, "simulate_wave_band", Mock(return_value=omni))
+    scalar = render(True, alpha=1)
+    assert np.linalg.norm(scalar.rirs[0, 0]) > 0
+    np.testing.assert_allclose(front.rirs[0] + loaded.rirs[0], scalar.rirs[0], atol=1e-8)
+    if role == "source":
+        np.testing.assert_array_equal(front.rirs[1], rear.rirs[1])
+        np.testing.assert_array_equal(front.rirs[1], scalar.rirs[1])
 
 
 def test_third_order_opens_an_occluded_channel(

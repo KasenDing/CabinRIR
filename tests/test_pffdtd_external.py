@@ -200,6 +200,37 @@ def test_hybrid_rir_tensor(leather_fcc: bool) -> None:
         assert np.all(np.isfinite(relative) & (relative > 0))
 
 
+def test_hybrid_cardioid_reciprocity() -> None:
+    """Compare two source drives with seven drives around the physical microphone."""
+    from cabinrir.rendering import hybrid_rir_tensor
+
+    spec = load_cabin_spec(ROOT / "configs/vehicles/hatchback.json")
+    settings = dict(
+        **SETTINGS,
+        sources=[
+            DeviceSpec(position_m=p, orientation_deg=(0, 0, 0))
+            for p in ((0.81, -0.05, 0.77), (0.855, 0.05, 0.80))
+        ],
+        receivers=[DeviceSpec(position_m=(1.24, 0.045, 0.86), orientation_deg=(0, 0, 180))],
+        receiver_alpha=[0.5],
+        occupants=True,
+        seed=19,
+        ppw=8,
+        sample_rate_hz=16000,
+    )
+    auto = hybrid_rir_tensor(spec, **settings)
+    reverse = hybrid_rir_tensor(spec, direction="reciprocal", **settings)
+    for result, direction, drives in ((auto, "forward", 2), (reverse, "reciprocal", 7)):
+        meta = result.metadata
+        assert meta["direction"] == direction and meta["latency_samples"] == 368
+        assert meta["path_counts"] == [[[1, 7, 12]], [[1, 8, 14]]]
+        assert len(meta["wave"]["energy_fraction"]) == drives
+        assert meta["wave"]["gradient_endpoint"] == "receiver"
+    error = np.linalg.norm(auto.rirs - reverse.rirs, axis=-1) / np.linalg.norm(auto.rirs, axis=-1)
+    print("Cardioid relative errors", error.ravel())
+    assert np.all(error < 0.01)
+
+
 def test_door_probe_clearance() -> None:
     spec = load_cabin_spec(ROOT / "configs/vehicles/hatchback.json")
     shell = build_cabin(spec, occupants=True, seed=19, c0=343.2)

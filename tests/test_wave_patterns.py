@@ -1,4 +1,4 @@
-"""Directional wave spectra at one or both endpoints, without an external engine."""
+"""Directional wave responses at one or both endpoints, without an external engine."""
 
 from dataclasses import replace
 
@@ -11,22 +11,60 @@ import numpy as np
 
 from cabinrir.geometry import DeviceSpec
 from cabinrir.rendering import device_axis, first_order_wave, first_order_wave_pair
-from cabinrir.rendering.wave_patterns import _first_order
+from cabinrir.rendering.wave_patterns import _first_order, _first_order_samples
 from cabinrir.solvers._wave_signal import drive
 from cabinrir.solvers.pffdtd_adapter import WaveBandResponse
 from cabinrir.solvers.wave_gradient import WaveGradientPair, WaveGradientResponse
 
 
-@pytest.fixture
-def field() -> WaveGradientResponse:
-    dt = 0.999 / (20000 * np.sqrt(3))
+def _pulse_field(ppw: int) -> WaveGradientResponse:
+    dt = 0.999 / (2000 * ppw * np.sqrt(3))
     pulse = np.zeros(int(np.ceil(0.0815 / dt)))
     taps = drive(dt)
     pulse[: taps.size] = taps
     pressure = np.arange(1, 7).reshape(2, 3, 1) * pulse
     batch = WaveBandResponse(pressure, dt, "reciprocal", np.full(3, 0.05))
     g = pressure[:, :, None, :] * np.array([2.0, -3.0, 4.0])[:, None]
-    return WaveGradientResponse(batch, g, "source", 0.01716)
+    return WaveGradientResponse(batch, g, "source", 343.2 / (2000 * ppw))
+
+
+@pytest.fixture
+def field() -> WaveGradientResponse:
+    return _pulse_field(10)
+
+
+@pytest.mark.parametrize("rate", [16000, 48000])
+@pytest.mark.parametrize(("ppw", "rtol"), [(8, 7e-5), (10, 2e-5), (12, 7e-6)])
+def test_first_order_samples(rate: int, ppw: int, rtol: float) -> None:
+    # A complete zero-mean pulse lets us check the complex 1/(ik) response at every Hz.
+    field = _pulse_field(ppw)
+    pressure = np.fft.rfft(field.pressure.at_rate(rate), n=rate)[..., 400:1801]
+    ik = 2j * np.pi * np.arange(400, 1801) / 343.2
+    for endpoint, axes, weights, projection in (
+        ("source", [[1, 0, 0], [0, 0.6, -0.8]], [0.0, 0.5], [2, -5]),
+        ("receiver", [[0, 0, -1], [0, -1, 0], [1, 0, 0]], [0.0, 0.25, 1.0], [-4, 3, 2]),
+    ):
+        alpha = np.array(weights)
+        samples = _first_order_samples(
+            replace(field, endpoint=endpoint), np.array(axes, dtype=float), alpha, rate
+        )
+        assert samples.shape == (2, 3, round(0.080 * rate))
+        gain = alpha[:, None] + ((1 - alpha) * projection)[:, None] / ik
+        expected = pressure * (gain[:, None] if endpoint == "source" else gain)
+        actual = np.fft.rfft(samples, n=rate)[..., 400:1801]
+        np.testing.assert_allclose(actual, expected, rtol=rtol)
+
+
+def test_late_gradient_does_not_wrap(field: WaveGradientResponse) -> None:
+    # A late impulse leaves a nonzero integral at the end of the finite record.
+    gradient = np.zeros_like(field.native_gradient)
+    gradient[..., 0, round(0.078 / field.pressure.native_time_step_s)] = 1
+    late = replace(field, native_gradient=gradient)
+    axes = np.array([[1.0, 0, 0], [-1.0, 0, 0]])
+    dipoles = _first_order_samples(late, axes, np.zeros(2), 16000)
+    assert not dipoles[..., : round(0.076 * 16000)].any()  # Allow 1.5 ms resampler lookahead.
+    assert dipoles[0, 0, -1] > 0
+    np.testing.assert_array_equal(dipoles[0], -dipoles[1])
 
 
 @pytest.mark.parametrize("rate", [16000, 48000])
