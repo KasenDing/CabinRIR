@@ -120,3 +120,25 @@ def test_compare_only_runs_wave_at_lowest_common_layout(
     runs[0][2].by_order[:, 0] = 0
     with pytest.raises(ValueError, match="M1 waveform"):
         cli.compare(None, tmp_path, [10])
+
+
+def test_blocked_timing_uses_separate_visible_clocks_and_strict_wins(cli: ModuleType) -> None:
+    visible = np.array([[True, False, False, False], [False, True, False, False]])
+    blocked = np.array([[False, True, False, True], [True, False, False, False]])
+    flight = np.array([[1, 4, 10, 8], [2, 1, 3, 4]], dtype=float)
+    late = np.array([[0, 3, 7, -2], [0, 0, 3, 8]])
+
+    def record(offsets: list[int], delay: np.ndarray) -> np.ndarray:
+        ticks = flight.astype(int) + np.array(offsets)[:, None] + delay
+        return np.eye(64)[ticks]
+
+    measured = record([7, 17], late)
+    recovered = record([23, 11], late)
+    same_as_flight = record([9, 8], np.zeros_like(late))
+    models = {"Early": same_as_flight, "Wave": recovered}
+    report = cli.blocked_timing(measured, models, flight, visible, blocked)
+    assert "| 0.10 | Straight | 2.00 | 2.80 | — |" in report
+    assert "| 0.10 | Early | 2.00 | 2.80 | 0 |" in report
+    assert "| 0.10 | Wave | 0.00 | 0.00 | 2 |" in report  # One tie at zero.
+    with pytest.raises(ValueError, match="disjoint"):
+        cli.blocked_timing(measured, models, flight, visible, visible)

@@ -402,12 +402,21 @@ def main(argv: list[str] | None = None) -> None:
         help="check side-window delays against competing paths and measured mouth sweeps",
     )
     modes.add_argument(
+        "--blocked-arrivals",
+        action="store_true",
+        help="compare released onsets with the earliest specular arrival on blocked paths",
+    )
+    modes.add_argument(
         "--third-order",
         action="store_true",
         help="add a third reflection and compare window errors and spatial loss",
     )
     args = parser.parse_args(argv)
-    if args.side_arrivals:
+    if args.blocked_arrivals:
+        from _blocked_arrivals import compare as command
+
+        description = "Released 24 kHz forward responses without additional filtering and simulated path times."
+    elif args.side_arrivals:
         from _side_arrivals import compare as command
 
         description = "Side-window timing, measured peak counts and cyclic yaw controls at 24 kHz."
