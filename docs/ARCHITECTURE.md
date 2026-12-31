@@ -51,7 +51,7 @@ The [seeded sampler](specs/material_impedance_spec.md#4-sampling-material-profil
 
 The [HDF5 v1 format](specs/rir_tensor.md) stores one `float32` array per file at 16 or 48 kHz. Its axes are always physical source, physical receiver and sample time. Metadata records the solver's execution direction, positions in meters, configuration snapshots, seed, solver version, crossover, sound speed and any computed acoustic descriptors.
 
-The [reader and writer](../src/cabinrir/solvers/rir_tensor.py) use the optional `rir` extra. [ADR-0003](adr/0003-rir-tensor-hdf5.md) explains why a reciprocal pass keeps the same channel order as a forward pass. The [CPU forward adapter](specs/cpu_ray_tracing.md) records the mesh and octave energy table. The [hatchback example](../scripts/simulate_hatchback.py) adds configuration, build flags and [metrics](specs/rir_metrics.md). Exporting wave solver responses to this format and writing SOFA files remain planned.
+The [reader and writer](../src/cabinrir/solvers/rir_tensor.py) use the optional `rir` extra. [ADR-0003](adr/0003-rir-tensor-hdf5.md) explains why a reciprocal pass keeps the same channel order as a forward pass. The [CPU forward adapter](specs/cpu_ray_tracing.md) records the mesh and octave energy table. The [hatchback example](../scripts/simulate_hatchback.py) adds configuration, build flags and [metrics](specs/rir_metrics.md). The [experimental hybrid renderer](specs/rir_tensor.md#experimental-hybrid-responses) saves a combined wave and early response with the actual boundary fits. Standalone wave export and SOFA writing remain planned.
 
 The [linear renderer](specs/rendering.md) convolves synchronous source tracks with the physical channels stored in the tensor. It preserves the full tail and receiver order for both forward and reciprocal simulations. Nonlinear processing and noise remain separate from the linear response.
 
@@ -60,6 +60,8 @@ The [direct and reflected path reference](specs/early_reflections.md) evaluates 
 ## 4. Hybrid Crossover & Reciprocity Strategy
 
 The [PFFDTD scene exporter](specs/pffdtd_scene.md) writes verified inward meshes and ordered source and receiver positions for the upstream geometry reader. The [CPU reference experiment](specs/pffdtd_scene.md#run-the-cpu-reference) runs the upstream voxelizer and wave engine separately on an occupied hatchback. It checks grid links, source interpolation, energy balance and reciprocal signals using synthetic resistors or [fitted profile boundaries](specs/pffdtd_scene.md#run-with-a-fitted-profile). For each exposed tag it verifies the grid clock and material parameters before packaging and checks every loaded branch against the original assignment. The [CPU point adapter](specs/pffdtd_scene.md#run-omnidirectional-point-batches) reuses those checks on verified shells and can excite the smaller endpoint set. It returns native-clock responses to the specified burst or a [band-limited response](specs/pffdtd_scene.md#run-a-band-limited-impulse) with a known 15 ms latency at 16 and 48 kHz. Full-band output and GPU execution remain planned.
+
+The [low-frequency comparison](context/IN_CAR_MCVAMPIRE.md#can-low-frequency-wave-responses-predict-an-omitted-site) uses a separate point drive and resistive boundaries at 140–160 Hz. It scores held-out microphone sites. The 400–1800 Hz hybrid passband does not cover that interval.
 
 ### 4.1 Crossover Frequency Selection
 
