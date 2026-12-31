@@ -198,18 +198,18 @@ for fcc in (False, True):
 
 For measured coordinates, [check all mouth orientations and 14 microphone positions](../context/VEHICLE_CHECKS.md#check-all-mouth-positions-against-the-wave-grid) using the three assumed MPV placements. The offline check needs no external solver.
 
-For *h* = 343.2 / (2000 × PPW) m, each distance must **exceed** (√3 + 1) *h* on Cartesian or (2√3 + √2) *h* on FCC. The first term bounds the interpolation cube diagonal. The second bounds one neighbor step. Compare unrounded values. In the occupied MPV the source at index zero is 0.050 m from the door, passing the Cartesian wall check at 10 and 12 PPW. Its FCC tuple is empty.
+For *h* = 343.2 / (2000 × PPW) m, each distance must **exceed** √6 *h* on Cartesian or (2√3 + √2) *h* on FCC. A [Cartesian link](../adr/0019-cartesian-clearance.md) can extend only one coordinate of an interpolation corner, giving a worst-case offset of (2, 1, 1) grid steps up to permutation and sign. The FCC check uses the full two-step cube diagonal plus one diagonal link. Compare unrounded values. In the occupied MPV the source at index zero is 0.050 m from the door, passing the Cartesian wall check at 10 and 12 PPW. Its FCC tuple is empty.
 
 | Grid | PPW | Required gap (m, rounded) | Speakers passing | Microphones passing |
 | --- | ---: | ---: | ---: | ---: |
-| Cartesian | 8 | 0.058602 | 4 / 12 | 8 / 8 |
-| Cartesian | 10 | 0.046882 | 12 / 12 | 8 / 8 |
-| Cartesian | 12 | 0.039068 | 12 / 12 | 8 / 8 |
+| Cartesian | 8 | 0.052542 | 4 / 12 | 8 / 8 |
+| Cartesian | 10 | 0.042033 | 12 / 12 | 8 / 8 |
+| Cartesian | 12 | 0.035028 | 12 / 12 | 8 / 8 |
 | FCC | 8 | 0.104640 | 0 / 12 | 6 / 8 |
 | FCC | 10 | 0.083712 | 0 / 12 | 8 / 8 |
 | FCC | 12 | 0.069760 | 4 / 12 | 8 / 8 |
 
-A batch needs a common resolution across **all** devices. This check never moves points, drops channels or switches grids. The external worker still needs to check the actual voxelization, boundary nodes and any shared interpolation nodes. The [five-preset results](https://github.com/KasenDing/CabinRIR/issues/76) show why a layout that works for ray tracing can have no supported wave resolution.
+A batch needs a common resolution across **all** devices. This check never moves points, drops channels or switches grids. The external worker still needs to check the actual voxelization, boundary nodes and any shared interpolation nodes. The [earlier point checks](https://github.com/KasenDing/CabinRIR/issues/76) used the more conservative (√3 + 1) *h* on Cartesian. For [gradient probes](#check-the-configured-gradient-probes), the offset positions change with the resolution.
 
 ## Run omnidirectional point batches
 
@@ -245,7 +245,7 @@ print(result.time_step_s, result.energy_fraction)  # one energy ratio per excita
 - `direction="auto"` excites the smaller set of points, choosing the sources on ties. Select `"forward"` to drive each source or `"reciprocal"` to drive each receiver. Each excitation records all points on the opposite side. Samples always have axes **physical source, physical receiver, time**, including square arrays. Energy ratios are in excitation order. The adapter does not apply device orientation or directivity.
 - The grid and burst use the [reference settings](#what-the-experiment-checks). Select `ppw=8`, `10` or `12` and `fcc=False` (Cartesian) or `True`. The adapter rechecks the shell at 343.2 m/s and fits only the exposed surfaces on that clock over 200–2000 Hz. It runs in temporary directories and leaves the parent working directory and Python path unchanged.
 - Set `all_angles=True` in `simulate_burst`, `simulate_wave_band`, `simulate_wave_gradient` or `simulate_wave_gradient_pair` to [check local plane-wave reflection at all incidence cosines](pffdtd_boundary.md#check-oblique-incidence) against the 0.02 budget before starting the worker. The default and the hybrid renderer retain the normal-incidence check. Inspect `boundary_fits` on the wave-band response for the actual coefficients and acceptance scope.
-- Each point must be farther from the mesh than (√3 + 1) *h* on Cartesian or (2√3 + √2) *h* on FCC. A source and receiver may not share a nonzero interpolation node. The worker checks for nonzero exterior boundary values in the final two states in addition to checking global energy. This can detect some leaks. It cannot prove closure.
+- Each point must pass the [wall clearance check](#check-point-clearance-offline). A source and receiver may not share a nonzero interpolation node. The worker checks for nonzero exterior boundary values in the final two states in addition to checking global energy. This can detect some leaks. It cannot prove closure.
 - Each trace begins at time zero, with native sample period `time_step_s` in seconds. It includes a 6 ms drive and stops after approximately 26 ms. The amplitude follows the solver's scalar source convention. Do not label this burst an impulse response, use it as calibrated pressure in Pa or pass it to the full-band crossover.
 
 ### Run a band-limited impulse
@@ -336,7 +336,7 @@ The second command repeats the three-source example on an occupied hatchback wit
 
 ### Record gradients at both endpoints
 
-For [two directional devices](rendering.md#rotate-the-source-and-microphone-together), use the same occupied hatchback and trial as above. This example keeps the three interior sources and one microphone. Use the positions as given to leave room for **all** offsets. At 12 PPW the preset door sources clear the walls by 50 mm but their outward probes leave only 35.7 mm, below the required 39.07 mm.
+For [two directional devices](rendering.md#rotate-the-source-and-microphone-together), use the same occupied hatchback and trial as above. This example keeps the three interior sources and one microphone. Use the positions as given to leave room for **all** offsets at 8 PPW. The [preset door sources](#check-the-configured-gradient-probes) need a finer grid.
 
 ```python
 from cabinrir.solvers.wave_gradient import simulate_wave_gradient_pair
@@ -368,6 +368,23 @@ The [paired capture](../adr/0018-paired-wave-gradients.md) costs seven drives he
 For each mixed component, move both points. Take the four pressure traces at offsets (++), (+−), (−+) and (−−) along the selected source and receiver axes. Combine with signs +, −, −, + and divide by 4*h*². The [offline test](../../tests/test_pffdtd_adapter.py) uses nine distinct coefficients so exchanging the axes changes the result.
 
 Run `CABINRIR_PFFDTD_TRIAL="$trial" python -m pytest -qs tests/test_pffdtd_external.py -k wave_gradient_pair` to repeat the first pair with seven drives in each direction. At 8 PPW and seed 19, the largest final energy fraction was 4.61 × 10⁻⁵ or less. The relative L₂ difference between excitation orders was 7.30 × 10⁻¹⁵ or less across the nine native mixed traces. With axes +X at the source and −Y at the microphone, the largest relative complex spectrum difference over both output rates was below 6.80 × 10⁻¹⁵ for dipoles and 1.42 × 10⁻¹⁵ for cardioids. These checks test reciprocity. See the [isolated near-field comparison](rendering.md#check-the-paired-near-field) for spatial error.
+
+### Check the configured gradient probes
+
+Run `python -m pytest -q tests/test_pffdtd_adapter.py -k gradient_probe_clearance` with the geometry extra. The [test](../../tests/test_pffdtd_adapter.py) uses seed 19 and the configured occupancy masks. Recompute the six offsets at every resolution. A device passes only if its center and all six probes pass the Cartesian wall check on that grid.
+
+| Preset | Speakers passing at 8 / 10 / 12 PPW | Microphones passing at every resolution |
+| --- | --- | --- |
+| Coupe | 0 / 0 / 4 | 0 of 2 |
+| Hatchback | 0 / 0 / 4 | 2 of 2 |
+| Pickup | 2 / 2 / 6 | 4 of 4 |
+| Sedan | 2 / 2 / 6 | 4 of 4 |
+| SUV | 2 / 2 / 8 | 6 of 6 |
+| Three-row MPV | 4 / 4 / 12 | 8 of 8 |
+
+The door speaker centers are 50 mm from the wall. At 12 PPW the outward probe leaves 35.7 mm, about 0.67 mm above the strict threshold. At 10 PPW it leaves 32.84 mm and fails. The coupe's microphone centers have only 34.82 mm of clearance even before adding offsets. Five complete layouts pass the geometric screen at 12 PPW.
+
+For the worker check run `CABINRIR_PFFDTD_TRIAL="$trial" python -m pytest -qs tests/test_pffdtd_external.py -k door_probe_clearance`. In the occupied hatchback at 12 PPW, drive S1's outward probe and monitor all 14 microphone probes. Then drive M1's center and monitor all 28 speaker probes. The two [burst](#run-omnidirectional-point-batches) runs passed the voxelized stencil and energy checks. On the one shared path the relative waveform difference was below 9.28 × 10⁻¹⁵. This exercises every point in the layout with two drives. A complete paired capture would need 14 drives.
 
 ### Reproduce the physical checks
 

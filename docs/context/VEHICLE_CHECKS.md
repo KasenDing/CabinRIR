@@ -296,12 +296,14 @@ Build the seated MPV without occupants at the [CPU wave experiment's](../specs/p
 | 1.27 | FCC | 159.96 | 5.61 | M1, M2, M3, M4 | M1, M2, M3, M4 | M1, M2, M3, M4 |
 | 1.24 | Cartesian | 159.96 | 29.25 | M1, M2, M3, M4 | M1, M2, M3, M4 | M1, M2, M3, M4 |
 | 1.24 | FCC | 159.96 | 29.25 | M1, M2, M3, M4 | M1, M2, M3, M4 | M1, M2, M3, M4 |
-| 1.21 | Cartesian | 159.96 | 52.89 | M1, M2, M3, M4 | — | — |
+| 1.21 | Cartesian | 159.96 | 52.89 | — | — | — |
 | 1.21 | FCC | 159.96 | 52.89 | M1, M2, M3, M4 | M1, M2, M3, M4 | M1, M2, M3, M4 |
 
-All 102 positions lie in air at each placement. Only two of the 18 combinations pass for the whole array. At 1.21 m the smallest gap of 52.89 mm exceeds the Cartesian requirements of 46.88 and 39.07 mm at 10 and 12 PPW. Even the finest FCC grid here requires more than 69.76 mm. Use the unrounded gaps and strict inequalities in the code.
+All 102 positions lie in air at each placement. Three of the 18 combinations pass for the whole array. At 1.21 m the smallest gap of 52.89 mm exceeds the [Cartesian requirement](../adr/0019-cartesian-clearance.md) of 52.54 mm at 8 PPW and also passes at 10 and 12 PPW. Even the finest FCC grid here requires more than 69.76 mm. Use the unrounded gaps and strict inequalities in the code.
 
-This is an offline screen. The external engine must still check actual interpolation corners, source–receiver overlap and blocked links. A passing case cannot identify the measured vehicle’s floor datum or establish that a point transducer reproduces the physical mount.
+For a separate worker check at 1.21 m and 8 PPW, use the [Cartesian burst](../specs/pffdtd_scene.md#run-omnidirectional-point-batches) and the illustrative profile on the same seated MPV. Drive the forward-facing S1 mouth and monitor all 14 microphones. Then drive M1 and monitor all 88 alternative mouth positions. Both runs passed the voxelized stencil and energy checks. The relative waveform difference on their shared S1–M1 path was below 2.13 × 10⁻¹⁵.
+
+These two drives check the translated points. Other pairs still need their own overlap checks. A passing case cannot identify the measured vehicle’s floor datum or establish that a point transducer reproduces the physical mount.
 
 Derived from Kaspar Müller and Tobias Wolff (Cerence GmbH), [In-Car McVAMPIRE V1.0](https://doi.org/10.5281/zenodo.12806684), 2024, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We transformed and translated the published coordinates and calculated distances in the synthetic cabin.
 

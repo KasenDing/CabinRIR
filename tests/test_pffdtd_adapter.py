@@ -4,6 +4,7 @@ import json
 import subprocess
 import sys
 from dataclasses import replace
+from itertools import product
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, BinaryIO
@@ -27,7 +28,11 @@ from cabinrir.solvers.pffdtd_adapter import (
     simulate_wave_band,
     wave_clearance,
 )
-from cabinrir.solvers.wave_gradient import simulate_wave_gradient, simulate_wave_gradient_pair
+from cabinrir.solvers.wave_gradient import (
+    _probes,
+    simulate_wave_gradient,
+    simulate_wave_gradient_pair,
+)
 
 if TYPE_CHECKING:
     from cabinrir.geometry.shell import CabinShell
@@ -42,10 +47,20 @@ def test_clearance_excludes_each_grid_threshold(fcc: bool) -> None:
     resolutions = (8, 10, 12)
     for i, ppw in enumerate(resolutions):
         h = 343.2 / (2000 * ppw)
-        cube = (2 if fcc else 1) * h
-        link = np.sqrt(2) * h if fcc else h
         limit = required_clearance_m(ppw, fcc=fcc)
-        assert limit == pytest.approx(np.linalg.norm([cube] * 3) + link, rel=1e-14)
+        if fcc:
+            assert limit == pytest.approx(np.linalg.norm([2 * h] * 3) + np.sqrt(2) * h, rel=1e-14)
+        else:
+            # Extremes of the convex distance function on the interpolation cube.
+            # Include zero-weight corners at points exactly on grid nodes.
+            corners = np.array(list(product((0, 1), repeat=3)))
+            links = np.vstack((np.eye(3), -np.eye(3)))
+            offsets = corners[:, None, :] - corners
+            distances = np.linalg.norm((offsets[:, :, None, :] + links) * h, axis=-1)
+            assert limit == pytest.approx(distances.max(), rel=1e-14)
+            # A gap computed from the physical step must also fail at equality.
+            corner = PointClearance("source", 0, float(np.sqrt(6) * h))
+            assert ppw not in corner.supported_ppw(fcc=False)
         at = PointClearance("source", 0, limit)
         above = PointClearance("source", 0, float(np.nextafter(limit, np.inf)))
         assert at.supported_ppw(fcc=fcc) == resolutions[i + 1 :]
@@ -85,6 +100,46 @@ def test_offline_clearance_on_occupied_hatchback() -> None:
     for bad in ([0.785, -0.355, 0.90], [0.85, 0, 0.10], sources[0]):  # Driver, console, overlap.
         with pytest.raises(ValueError):
             wave_clearance(shell, spec=spec, source_positions=sources, receiver_positions=[bad])
+
+
+@pytest.mark.parametrize(
+    ("name", "speakers", "microphones"),
+    [
+        ("coupe", (0, 0, 4), 0),
+        ("hatchback", (0, 0, 4), 2),
+        ("pickup", (2, 2, 6), 4),
+        ("sedan", (2, 2, 6), 4),
+        ("suv", (2, 2, 8), 6),
+        ("mpv_3row", (4, 4, 12), 8),
+    ],
+)
+def test_gradient_probe_clearance(
+    name: str, speakers: tuple[int, int, int], microphones: int
+) -> None:
+    pytest.importorskip("cadquery")
+    from cabinrir.geometry.interior import build_cabin
+
+    spec = load_cabin_spec(ROOT / f"configs/vehicles/{name}.json")
+    shell = build_cabin(spec, occupants=True, seed=19, c0=343.2)
+    devices = resolve_transducers(spec)
+    sources = np.array([p.position_m for p in devices.speaker_layout])
+    receivers = np.array([p.position_m for p in devices.mic_array_layout])
+    for ppw, expected in zip((8, 10, 12), speakers, strict=True):
+        # Rebuild the seven probes at each spacing. Fixed probes would test
+        # a different physical capture when the grid resolution changes.
+        h = 343.2 / (2000 * ppw)
+        points = wave_clearance(
+            shell,
+            spec=spec,
+            source_positions=_probes(sources, h),
+            receiver_positions=_probes(receivers, h),
+        )
+        gaps = np.array([p.gap_m for p in points]).reshape(-1, 7)
+        passing = gaps.min(axis=1) > required_clearance_m(ppw, fcc=False)
+        assert passing[: len(sources)].sum() == expected
+        assert passing[len(sources) :].sum() == microphones
+        if ppw == 12:
+            assert gaps[0].min() == pytest.approx(0.0357, abs=1e-8)
 
 
 def test_loaded_points_follow_the_output_permutation() -> None:
@@ -364,7 +419,7 @@ def test_windshield_trim_reduces_pillar_microphone_clearance() -> None:
     )
     for receiver in points[1:]:
         assert receiver.gap_m == pytest.approx(0.05372, abs=5e-6)
-        assert receiver.supported_ppw(fcc=False) == (10, 12)
+        assert receiver.supported_ppw(fcc=False) == (8, 10, 12)
         assert receiver.supported_ppw(fcc=True) == ()
 
 
