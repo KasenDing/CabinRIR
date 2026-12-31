@@ -81,7 +81,9 @@ def run(
 
 
 def main() -> None:
+    from _cross_ratios import CROSS_HZ, cross_report
     from _field_prediction import report
+    from _mode_prediction import FREQUENCIES_HZ
 
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -94,16 +96,24 @@ def main() -> None:
         help="Compare the second-order shoebox in the CabinRIR environment",
     )
     parser.add_argument("archive", type=Path, help="In-Car McVAMPIRE V1.0 ZIP")
-    parser.add_argument(
+    diagnostic = parser.add_mutually_exclusive_group()
+    diagnostic.add_argument(
         "--polarity", action="store_true", help="also reverse one measured channel at a time"
+    )
+    diagnostic.add_argument(
+        "--cross-ratios",
+        action="store_true",
+        help="compare four-path ratios at 140–160 and 293–313 Hz instead of predicting sites",
     )
     args = parser.parse_args()
     if args.wave and not __debug__:
         parser.error("PFFDTD requires Python assertions")
     points, mouths, _, credit = load_layout(args.archive)
     points += [0.635, -0.420, 1.21]
+    box = None
+    waves = {}
+    rows = [credit]
     if args.box:
-        from _mode_prediction import FREQUENCIES_HZ
         from _shoebox import steering
 
         from cabinrir.geometry import load_cabin_spec
@@ -113,24 +123,24 @@ def main() -> None:
         )
         env = spec.envelope
         lengths = np.array([env.cabin_length, env.cabin_width_shoulder, env.cabin_height])
-        _, box = steering(lengths, points[:8], points[8:], FREQUENCIES_HZ, cpu.C0)
-        print(credit)
-        print(report(points, mouths, {}, box=box, polarity=args.polarity))
-        return
-    path = args.wave.resolve() / "seats.json"
-    waves = {}
-    rows = [
-        credit,
-        "",
-        "| MPV | Maximum final energy fraction | Worst reciprocal error (dB) |",
-        "| --- | ---: | ---: |",
-    ]
-    for resolution in (16, 20):
-        responses, diagnostics = run(path, points, resolution)
-        waves.update(responses)
-        rows.extend(diagnostics)
+        hz = CROSS_HZ if args.cross_ratios else FREQUENCIES_HZ
+        _, box = steering(lengths, points[:8], points[8:], hz, cpu.C0)
+    else:
+        path = args.wave.resolve() / "seats.json"
+        rows += [
+            "",
+            "| MPV | Maximum final energy fraction | Worst reciprocal error (dB) |",
+            "| --- | ---: | ---: |",
+        ]
+        for resolution in (16, 20):
+            responses, diagnostics = run(path, points, resolution)
+            waves.update(responses)
+            rows.extend(diagnostics)
     print("\n".join(rows))
-    print(report(points, mouths, waves, polarity=args.polarity))
+    if args.cross_ratios:
+        print(cross_report(points, mouths, waves, box=box))
+    else:
+        print(report(points, mouths, waves, box=box, polarity=args.polarity))
 
 
 if __name__ == "__main__":

@@ -29,12 +29,22 @@ def site_errors(model: np.ndarray, observed: np.ndarray) -> np.ndarray:
     return errors
 
 
-def native_spectra(records: np.ndarray, dt: float, duration_ms: int) -> np.ndarray:
+def native_spectra(
+    records: np.ndarray,
+    dt: float,
+    duration_ms: int,
+    frequencies_hz: np.ndarray = FREQUENCIES_HZ,
+) -> np.ndarray:
     """Apply the same rectangular window to wave responses on their own clock."""
     _check(records, (8, 14, None))
+    _check(frequencies_hz, (None,))
     if type(duration_ms) is not int or duration_ms not in (85, 60):
         raise ValueError("expected a duration of 85 or 60 ms")
-    if not isinstance(dt, (float, np.floating)) or not 0 < dt < 0.5 / FREQUENCIES_HZ[-1]:
+    if (
+        not isinstance(dt, (float, np.floating))
+        or np.any(frequencies_hz <= 0)
+        or not 0 < dt < 0.5 / frequencies_hz.max()
+    ):
         raise ValueError("expected a native clock covering the analysis band")
     # Exclude the stop tick even if its timestamp rounds down by one ulp.
     stop = np.nextafter(duration_ms / 1000, 0.0)
@@ -42,7 +52,7 @@ def native_spectra(records: np.ndarray, dt: float, duration_ms: int) -> np.ndarr
         raise ValueError("native response does not cover the window")
     t = dt * np.arange(records.shape[-1])
     n = np.searchsorted(t, stop)
-    return records[..., :n] @ np.exp(-2j * np.pi * np.outer(t[:n], FREQUENCIES_HZ))
+    return records[..., :n] @ np.exp(-2j * np.pi * np.outer(t[:n], frequencies_hz))
 
 
 def polarity_errors(model: np.ndarray, observed: np.ndarray) -> np.ndarray:
@@ -50,6 +60,16 @@ def polarity_errors(model: np.ndarray, observed: np.ndarray) -> np.ndarray:
     _check(observed, (8, 14, len(FREQUENCIES_HZ)), "cfiu")
     signs = 1 - 2 * np.eye(14)
     return np.stack([site_errors(model, observed * sign[None, :, None]) for sign in signs])
+
+
+def direct_field(points: np.ndarray, frequencies_hz: np.ndarray) -> np.ndarray:
+    """Spherical spreading from the eight mouths to the fourteen microphones."""
+    _check(points, (22, 3))
+    points = points.astype(float, copy=False)
+    distance = np.linalg.norm(points[:8, None] - points[None, 8:], axis=-1)[..., None]
+    if not np.all(np.isfinite(distance) & (distance > 0)):
+        raise ValueError("expected positive source–microphone distances")
+    return np.exp(-2j * np.pi * frequencies_hz * distance / C0) / distance
 
 
 def report(
@@ -61,13 +81,8 @@ def report(
     polarity: bool = False,
 ) -> str:
     """Compare complex and magnitude-only predictors against the same complex measurements."""
-    _check(points, (22, 3))
     _check(measured, (8, 14, SAMPLES))
-    points = points.astype(float, copy=False)
-    distance = np.linalg.norm(points[:8, None] - points[None, 8:], axis=-1)[..., None]
-    if not np.all(np.isfinite(distance) & (distance > 0)):
-        raise ValueError("expected positive source–microphone distances")
-    direct = np.exp(-2j * np.pi * FREQUENCIES_HZ * distance / C0) / distance
+    direct = direct_field(points, FREQUENCIES_HZ)
     rows = [
         "Held-out site errors at 140–160 Hz. Magnitude-only models still predict complex pressure.",
         "",
