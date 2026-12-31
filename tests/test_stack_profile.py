@@ -15,6 +15,7 @@ from cabinrir.materials import (
     JCALModel,
     JCAModel,
     LimpMembrane,
+    LimpSheet,
     MaterialBounds,
     MaterialProfile,
     MikiModel,
@@ -92,6 +93,40 @@ def test_stack_sampling_and_ray_bands(
         resolve_profile_bands(draw, ["headliner"], 48000)
 
 
+def test_buried_sheet_keeps_position_source_and_limit(tmp_path: Path, data: dict[str, Any]) -> None:
+    panel = data["surfaces"]["headliner"]
+    panel["model"]["layers"].append({"type": "limp_sheet", "surface_mass": 0.075})
+    profile = _load(tmp_path, data)
+    assert profile.to_dict() == data
+    path = "headliner.model.layers.3.surface_mass"
+    bounds = MaterialBounds(
+        profiles=[profile], frequencies_hz=[250, 1000, 4000], limits={path: (0.07, 0.08)}
+    )
+    draw = sample_material_profile(seed=37, bounds=bounds)
+    assert _load(tmp_path, draw.to_dict()) == draw
+    spec = draw.surfaces["headliner"]
+    assert spec.model == PorousStack((*LAYERS, LimpSheet(0.075)), air_gap=0.012)
+    assert draw.sources[spec.model_source] == profile.sources["panel"]
+    bands = resolve_profile_bands(draw, ["headliner"], 16000)["headliner"]
+    np.testing.assert_allclose(bands["absorption"], spec.model.absorption(octave_centers(16000)))
+    with pytest.raises(ValueError, match="surface_mass"):
+        MaterialBounds(profiles=[profile], frequencies_hz=[1000], limits={path: (0, 0.07)})
+
+
+def test_sheet_is_not_a_boundary_or_a_nested_assembly(tmp_path: Path, data: dict[str, Any]) -> None:
+    panel = data["surfaces"]["headliner"]
+    stack = panel["model"]
+    sheet = {"type": "limp_sheet", "surface_mass": 0.075}
+    for bad in (sheet, dict(type="limp_membrane", surface_mass=0.1, backing=sheet)):
+        panel["model"] = bad
+        with pytest.raises(ValueError, match="headliner"):
+            _load(tmp_path, data)
+    panel["model"] = stack
+    stack["layers"].append(dict(sheet, thickness=0.01))
+    with pytest.raises(ValueError, match="headliner"):
+        _load(tmp_path, data)
+
+
 def test_covered_seats_retain_backing_and_source_band(
     tmp_path: Path, covered: dict[str, Any]
 ) -> None:
@@ -117,11 +152,15 @@ def test_covered_seats_retain_backing_and_source_band(
         MaterialBounds(profiles=[draw], frequencies_hz=(250, 8001))
 
 
-def test_stack_wave_export(tmp_path: Path, covered: dict[str, Any]) -> None:
+@pytest.mark.parametrize("internal_sheet", [False, True])
+def test_stack_wave_export(tmp_path: Path, covered: dict[str, Any], internal_sheet: bool) -> None:
     pytest.importorskip("scipy")
     h5py = pytest.importorskip("h5py")
     from cabinrir.solvers.pffdtd_boundary import fit_profile
 
+    if internal_sheet:
+        stack = covered["surfaces"]["headliner"]["model"]
+        stack["layers"].insert(1, {"type": "limp_sheet", "surface_mass": 0.075})
     tags = ("headliner", "seat_fabric", "seat_leather")
     fits = fit_profile(
         _load(tmp_path, covered),

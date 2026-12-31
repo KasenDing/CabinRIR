@@ -12,6 +12,7 @@ from cabinrir.materials import (
     JCALModel,
     JCAModel,
     LimpMembrane,
+    LimpSheet,
     MikiModel,
     PermeableFacing,
     PorousStack,
@@ -51,7 +52,14 @@ def _wave(layer: PorousLayer, f: float) -> tuple[complex, complex]:
     return np.sqrt(rho * bulk), omega * np.sqrt(rho / bulk) * layer.thickness
 
 
-def _matched(layers: tuple[PorousLayer, ...], gap: float, f: float, mu: float = 1) -> complex:
+def _matched(
+    layers: tuple[PorousLayer, ...],
+    gap: float,
+    f: float,
+    mu: float = 1,
+    *,
+    sheets: dict[int, float] | None = None,
+) -> complex:
     waves = []
     k0 = 2 * np.pi * f / AIR.c0
     for layer in layers:
@@ -67,11 +75,14 @@ def _matched(layers: tuple[PorousLayer, ...], gap: float, f: float, mu: float = 
     matrix = np.zeros((n, n), complex)
     for i, (z, phase) in enumerate(waves):
         j = 2 * i
-        front = np.array([[1, 1], [1 / z, -1 / z]])
+        front = np.array([[1, 1], [1 / z, -1 / z]], complex)
         rear = front * np.exp([-1j * phase, 1j * phase])
         if j == 0:
             matrix[0, :2] = front[1]  # Unit velocity at the cabin surface.
         else:
+            # Match velocity across the interface. The difference of the two
+            # pressures accelerates the sheet just before fluid i.
+            front[0] = front[0] + 2j * np.pi * f * (sheets or {}).get(i, 0) * front[1]
             matrix[j - 1 : j + 1, j : j + 2] = -front
         if j + 2 == n:
             matrix[-1, -2:] = rear[1]  # Rigid wall.
@@ -99,6 +110,58 @@ def test_interface_continuity_and_order(gap: float) -> None:
             np.testing.assert_allclose(actual, (face - load) / (face + load), atol=1e-12, rtol=0)
         results.append(z)
     assert not np.allclose(*results)
+
+
+@pytest.mark.parametrize("mu", [1.0, 0.6, 0.04])
+def test_internal_sheets_match_pressure_jumps(mu: float) -> None:
+    f = np.array([500, 2570, 420, 500, 6400])
+    a, b = LimpSheet(0.09), LimpSheet(0.13)
+    for gap, sheets, stack in (
+        (0.0, {1: a.surface_mass}, PorousStack((MIKI, a, JCA))),
+        (0.05, {2: b.surface_mass}, PorousStack((MIKI, JCA, b), 0.05)),
+        (0.05, {1: a.surface_mass, 2: b.surface_mass}, PorousStack((MIKI, a, JCA, b), 0.05)),
+    ):
+        face = np.array([_matched((MIKI, JCA), gap, hz, mu, sheets=sheets) for hz in f])
+        if mu == 1:
+            np.testing.assert_allclose(stack.surface_impedance(f, air=AIR), face, rtol=1e-12)
+        r = stack.plane_wave_reflection(f, air=AIR, incidence_cosine=mu)
+        np.testing.assert_allclose(
+            r, (mu * face - AIR.z0) / (mu * face + AIR.z0), atol=1e-12, rtol=0
+        )
+        assert np.all(abs(r) <= 1)
+
+
+def test_internal_sheet_position_and_mass_limits() -> None:
+    f = np.geomspace(200, 7000, 257)
+    bare = PorousStack((MIKI, JCA))
+    film = PorousStack((MIKI, LimpSheet(0.08), JCA))
+    outer = LimpMembrane(0.08, bare)
+    assert not np.allclose(outer.surface_impedance(f), film.surface_impedance(f))
+    np.testing.assert_allclose(
+        film.plane_wave_reflection(f, incidence_cosine=1e-12), -1, atol=1e-10, rtol=0
+    )
+    for mass, limit in [(1e-18, bare), (1e16, MIKI)]:
+        stack = PorousStack((MIKI, LimpSheet(mass), JCA))
+        np.testing.assert_allclose(
+            stack.surface_impedance(f), limit.surface_impedance(f), rtol=1e-12
+        )
+    with pytest.raises(ValueError, match="Miki"):
+        film.surface_impedance([160])
+
+
+@pytest.mark.parametrize("mass", [0, -0.1, True, np.nan, np.inf])
+def test_invalid_sheet_mass(mass: float) -> None:
+    with pytest.raises(ValueError, match="surface_mass"):
+        LimpSheet(mass)
+
+
+def test_sheet_needs_a_porous_front_and_a_moving_back() -> None:
+    film = LimpSheet(0.1)
+    for layers in ((film,), (film, MIKI), (MIKI, film), (MIKI, film, film, JCA)):
+        with pytest.raises(ValueError):
+            PorousStack(layers)
+    with pytest.raises(ValueError, match="backing"):
+        LimpMembrane(0.1, film)
 
 
 def test_facing_in_series_with_the_complete_stack() -> None:

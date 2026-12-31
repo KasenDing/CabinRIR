@@ -13,6 +13,7 @@ from cabinrir.materials import (
     JCALModel,
     JCAModel,
     LimpMembrane,
+    LimpSheet,
     MaterialBounds,
     MaterialProfile,
     MaterialSource,
@@ -307,6 +308,29 @@ def carpet_bounds(base: MaterialProfile, gap_m: float) -> MaterialBounds:
     )
 
 
+def floor_barrier_comparison() -> str:
+    """Use John's Ch. 3 dimensions and barrier mass, with illustrative fluid properties."""
+    front = MikiModel(16000, 0.0065)
+    pad = JCAModel(0.98, 15000, 1.2, 150e-6, 300e-6, 0.034)
+    bare = PorousStack((front, pad))
+    air = Air()
+    rows = [
+        "| Barrier | Frequency (Hz) | Normal α | Reflection phase (deg) |",
+        "| --- | ---: | ---: | ---: |",
+    ]
+    hz = [250, 500, 1000, 2000, 4000]
+    for label, model in (
+        ("None", bare),
+        ("Exposed", LimpMembrane(1.7, bare)),
+        ("Internal", PorousStack((front, LimpSheet(1.7), pad))),
+    ):
+        z = model.surface_impedance(hz, air=air)
+        reflection = (z - air.z0) / (z + air.z0)
+        for f, r in zip(hz, reflection, strict=True):
+            rows.append(f"| {label} | {f} | {1 - abs(r) ** 2:.5f} | {np.angle(r, deg=True):+.2f} |")
+    return "\n".join(rows)
+
+
 def carpet_comparison() -> str:
     """Compare normal absorption and the effect of shifting each resistivity by ±1000 Pa·s/m²."""
     base = load_material_profile(EXAMPLE)
@@ -513,6 +537,7 @@ if __name__ == "__main__":
     print("\n" + seat_comparison())
     print("\n" + trim_comparison())
     print("\n" + stack_comparison())
+    print("\n" + floor_barrier_comparison())
     print("\n" + carpet_comparison())
     print("\n" + carpet_gap_comparison())
     print("\n" + carpet_angle_comparison())

@@ -228,20 +228,35 @@ PorousLayer = JCALModel | JCAModel | MikiModel
 
 
 @dataclass(frozen=True)
-class PorousStack(_Boundary):
-    """Contiguous equivalent fluids in cabin-to-wall order with an optional rear air gap."""
+class LimpSheet(_PositiveParameters):
+    """Impervious internal film with no stiffness, tension or losses."""
 
-    layers: tuple[PorousLayer, ...]
+    surface_mass: float  # kg/m²
+
+
+@dataclass(frozen=True)
+class PorousStack(_Boundary):
+    """Porous layers and internal sheets in cabin-to-wall order with an optional rear gap."""
+
+    layers: tuple[PorousLayer | LimpSheet, ...]
     air_gap: float = 0.0  # m
 
     def __post_init__(self) -> None:
         if (
             not isinstance(self.layers, tuple)
             or not self.layers
-            or not all(isinstance(layer, PorousLayer) for layer in self.layers)
+            or not isinstance(self.layers[0], PorousLayer)
         ):
-            raise ValueError("layers must be a nonempty tuple of MikiModel, JCAModel or JCALModel")
+            raise ValueError("layers must be a tuple starting with a porous layer")
         object.__setattr__(self, "air_gap", _positive("air_gap", self.air_gap, allow_zero=True))
+        for i, layer in enumerate(self.layers):
+            if type(layer) is LimpSheet:
+                if not isinstance(self.layers[i - 1], PorousLayer):
+                    raise ValueError("combine adjacent sheets into a single surface mass")
+                if i == len(self.layers) - 1 and not self.air_gap:
+                    raise ValueError("a sheet against the rigid wall cannot move")
+            elif not isinstance(layer, PorousLayer):
+                raise ValueError("expected porous layers or internal limp sheets")
 
     def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
         return self._normal_impedance(f, air, 1.0)
@@ -275,6 +290,10 @@ class PorousStack(_Boundary):
         if cosine != 1:
             tangent = (2 * np.pi * f / air.c0) * np.sqrt((1 - cosine) * (1 + cosine))
         for layer in reversed(self.layers):
+            if isinstance(layer, LimpSheet):
+                # v_n is continuous. p_front - p_rear = j omega m' v_n.
+                p = p + (2j * np.pi * f * (layer.surface_mass / air.z0)) * u
+                continue
             zc, k = layer._waves(f, air)
             if tangent is not None:
                 # Forward waves exp(-j q x) must decay into the stack. Project
