@@ -59,6 +59,10 @@ This field is optional in v1. Replay uses the stored samples as supplied.
 For a missing or unfamiliar value, `render-mics` reports `unspecified`.
 Check the original simulation settings before comparing levels.
 
+## CPU ray scattering
+
+For a [grouped octave simulation](cpu_ray_tracing.md#octave-dependent-scattering), `ray_tracing.scattering_groups_hz` lists the octave centers in each ray pass, in order of first occurrence. The original octave vectors stay in `material_spec.surfaces`. The stored `n_rays` is per source per pass. Single-pass files omit the grouping key. Older files with varying scattering and no groups used a shared direction for all octaves. Rerunning those tables can change the reflected field. Previously stored samples remain readable.
+
 ## Device microphone channels
 
 When [adding microphones to an installed array](rendering.md#add-device-microphones-to-the-installed-array), the early and hybrid commands include an optional `device_mics` list in argument order. Each entry maps a zero-based `receiver_index` on the physical receiver axis to a zero-based `device_index` in `cabin_spec.transducers.arbitrary_devices` and a local XYZ `offset_m` in meters. The configured array occupies the preceding channels. The original cabin snapshot is unchanged.

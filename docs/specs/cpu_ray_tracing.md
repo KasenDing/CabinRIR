@@ -75,8 +75,22 @@ The [integration test](../../tests/test_cpu_cabin.py) isolates line of sight wit
   spheres crossing a triangle. Check convergence by
   increasing the number of rays.
 - The default `sample_rate_hz` is 16000, `c0` is 343 m/s, `n_rays` is 2048
-  per source, `receiver_radius_m` is 0.08 m and `duration_s` is 0.12 s.
+  per source per scattering group, `receiver_radius_m` is 0.08 m and `duration_s` is 0.12 s.
   These parameters are intended for a small CPU experiment.
+
+## Octave-dependent scattering
+
+One ray has one outgoing direction at each reflection. In pyroomacoustics 0.11.1 the [engine](https://github.com/LCAV/pyroomacoustics/blob/v0.11.1/pyroomacoustics/libroom_src/room.cpp#L1173-L1208) uses mean wall scattering to sample that direction. A frequency-dependent correction on the next segment alone cannot preserve the right mix of directions across later reflections.
+
+The [adapter](../../src/cabinrir/solvers/pra_adapter.py) groups octave centers that share the same scattering fraction **on every exposed tag**. Each group gets a fresh trace with the same seed, ray count and full absorption vectors. Only the scattering fractions are held constant across bands in that trace. Keep the group's octave energy rows for each microphone and source, then synthesize one response including line of sight. This keeps the backend's multiband absorption and energy cutoff. See [ADR-0012](../adr/0012-octave-scattering.md).
+
+For example, with a single exposed tag at 16 kHz, scattering `[0.1, 0.1, 0.1, 1, 0.1, 0.1, 0.1]` takes two passes. Only 1 kHz uses the fully scattered trace. With several tags, changing a second surface at 2 kHz can require a third pass. Unused tags never add passes. Scalar fractions, flat vectors and material profiles take one pass. Budget for up to seven passes per source at 16 kHz or eight at 48 kHz.
+
+For a control, let only the floor and ceiling reflect and only at 1 kHz, with absorption 0.1 and scattering 1. All other bands absorb completely. Vary their scattering from 0.1 to 1. The [regression tests](../../tests/test_pra_adapter.py) require identical samples across both settings at each rate. Separate tests compare the grouped energy histograms with independent flat-scattering runs for a 2 × 3 array.
+
+```bash
+python -m pytest tests/test_pra_adapter.py -k 'absorbed_octaves or scattering_groups'
+```
 
 ## Using a material profile
 
