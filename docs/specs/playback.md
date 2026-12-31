@@ -2,7 +2,7 @@
 
 Use the [playback functions](../../src/cabinrir/augmentation/playback.py) after generating the linear RIRs and before [rendering microphone signals](rendering.md). Install `python -m pip install -e ".[rendering]"`. Both functions are optional and deterministic. They take finite real arrays of shape `[sources, samples]` and return new float64 arrays in the same source order. Integer samples keep their numerical scale.
 
-The [echo cancellation comparison](../context/ECHO_REPLAY.md) tests a linear, single-talk baseline. It uses the same dry signal for playback and as the adaptive filter reference.
+The [echo cancellation comparison](../context/ECHO_REPLAY.md) tests a linear, single-talk baseline. It uses the same dry signal for playback and as the adaptive filter reference. To [score a steered array](../context/ECHO_REPLAY.md#does-cancellation-improve-after-steering), retain the full echo and residual on every microphone and combine the complex channels before measuring power.
 
 ## Signal chain
 

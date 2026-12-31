@@ -227,6 +227,42 @@ At 250 ms no path lost on every split on either grid. The smallest positive medi
 
 Against Box, the paired median for Hybrid was negative on every split on both grids. Hybrid 3 was ahead on four of six splits at 250 ms (behind on 1 → 5 and 3 → 5) and all six at one second on both grids. These results cover single-talk replay on the same vehicle. Keep the second-order default for comparison until testing on independent recordings and vehicles.
 
+## Does cancellation improve after steering?
+
+**The shoebox prior keeps its advantage when the microphone outputs are combined.** On this minivan it beats the MPV prior in median paired ERLE on each of six speech splits for all four steering methods. With the MPV beam fixed, the MPV prior wins 8 of 96 comparisons. Keep the shoebox control when evaluating a new canceller.
+
+Use the [nominal placement and CPU extras](#run-the-comparison), the verified vehicle archive and the [five original LibriTTS clips](#hold-the-test-utterances-fixed). Skip the LJ Speech download. From the repository root, run
+
+```sh
+python scripts/compare_beam_echo.py
+```
+
+To use other paths, pass the ZIP first and `--libritts-dir DIR`. The [script](../../scripts/compare_beam_echo.py) verifies the local files before replay. It uses the released microphone signs, M1 at 1.27 m and 343 m/s. It keeps all four [uniform fallbacks](#measured-paths-and-controls).
+
+**Change one thing at a time.** The tap prior controls how fast each echo filter coefficient adapts. The steering weights combine the 14 microphone outputs for a given seat. For example, the MPV row compares all four tap priors under the same MPV steering weights. Every beam uses the same [eight forward target responses](BEAMFORMING.md#evaluate-all-ordered-seat-pairs) to check target gain independently. With MPV steering, the target gains range from +4.617 to +8.418 dB relative to the average microphone power.
+
+For each pilot, [adapt once](#adapt-once-and-test-from-rest) for one second and freeze. Start each test from rest. For LS5 and LS6 separately form the full 16 kHz echo and residual waveforms, including the convolution tails. To retain the relative phases, apply the same window to every microphone. Use 1600 samples per frame, hop 800, and window sin(π(*n* + 0.5)/1600) for *n* from 0 to 1599. Start the first frame 800 samples before the recording and zero-pad through the last frame starting within it. Each sample enters two frames with squared weights summing to one.
+
+Let *E* and *D* be the vectors of echo and residual spectra at one frame and bin. For each unit steering vector *w*, sum across microphones **before** taking power. Sum the powers across all frames and the 351 bins from 500 to 4000 Hz.
+
+```text
+ERLE = 10 log₁₀ (Σ |wᴴ E|² / Σ |wᴴ D|²) dB
+```
+
+The single-microphone control uses the same frames and band. This changes the scoring band from the full-waveform experiment above. For S1–S8, Nearest selects M1, M4, M6, M13, M8, M10, M14 and M12 respectively. Each score agrees with the selected microphone. [Offline tests](../../tests/test_beam_echo.py) cover phase, the last sample, cancellation losses and late echoes.
+
+Within each output, speaker and split, subtract Box ERLE from MPV ERLE. Count changes beyond ±10⁻¹⁰ dB as wins or losses. Read the wins, losses and median change from the `All` rows, which pool individual differences before rounding. The last column below gives the range of the **six split medians**. Two speakers and eight seats give 16 comparisons per split for each steering method.
+
+| Fixed output | Wins | Losses | Median change (dB) | Split medians (dB) |
+| --- | ---: | ---: | ---: | ---: |
+| Individual microphones | 18 | 150 | −0.629 | −1.195 to −0.504 |
+| Nearest | 13 | 83 | −0.541 | −0.980 to −0.444 |
+| Free | 9 | 87 | −0.781 | −1.638 to −0.584 |
+| Box | 1 | 95 | −0.830 | −1.553 to −0.696 |
+| MPV | 8 | 88 | −0.818 | −1.429 to −0.581 |
+
+The differences can change sign within a split. With MPV steering on 2 → 4, the paired median is −1.429 dB, yet four of the sixteen outputs improve and one gains 1.725 dB. The rows reuse channels and speech in one vehicle. The target gain check is separate from this single-talk replay. Real double-talk, speech quality and generalization to another vehicle remain open.
+
 ## Sources
 
 - Kaspar Müller and Tobias Wolff (Cerence GmbH), [*In-Car McVAMPIRE V1.0*](https://doi.org/10.5281/zenodo.12806684), Zenodo (2024), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We translated the coordinates, resampled and filtered impulse responses, and used them for speech replay.

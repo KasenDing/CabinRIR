@@ -2,7 +2,7 @@
 
 Run [one command](../../scripts/benchmark_speech_ml.py) to compare predictions with the measured MPV in two tasks. It holds placement and sound speed fixed across tasks in each report. At the wave placement the 10 PPW hybrid beat the shoebox on **19 of 56** steering pairs. Its median echo reduction relative to the shoebox was **negative in all six speech splits**. Keep the shoebox as a control.
 
-For a trained recognizer, run the separate [spoken-digit comparison](SPOKEN_DIGITS.md). It holds out a speaker and tests all five training conditions on identical measured paths.
+To [score the echo residual through the passenger beam](ECHO_REPLAY.md#does-cancellation-improve-after-steering), use the same recordings and nominal placement. For a trained recognizer, run the separate [spoken-digit comparison](SPOKEN_DIGITS.md). It holds out a speaker and tests all five training conditions on identical measured paths.
 
 ## Run from a checkout
 

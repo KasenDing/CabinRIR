@@ -227,6 +227,24 @@ def prepare(
     return plant, priors
 
 
+def freeze(
+    plant: Real,
+    priors: dict[str, Real],
+    train: Real,
+    *,
+    pilot_ms: int,
+) -> dict[str, Real]:
+    """Learn from the pilot alone, with one filter per path and prior."""
+    if type(pilot_ms) is not int or pilot_ms not in PILOT_CHOICES_MS:
+        raise ValueError("pilot duration must be 250 or 1000 ms")
+    count = RATE * pilot_ms // 1000
+    if len(train) < count:
+        raise ValueError("speech must cover the complete adaptation interval")
+    pilot = train[:count]
+    echoes = fftconvolve(plant, pilot[None], axes=-1)[:, :count]
+    return {name: adapt(pilot, echoes, weights) for name, weights in priors.items()}
+
+
 def replay(
     plant: Real,
     priors: dict[str, Real],
@@ -236,14 +254,7 @@ def replay(
     pilot_ms: int = DEFAULT_PILOT_MS,
 ) -> dict[str, dict[str, Real]]:
     """Adapt once per method, then score each full test from rest with the same taps."""
-    if type(pilot_ms) is not int or pilot_ms not in PILOT_CHOICES_MS:
-        raise ValueError("pilot duration must be 250 or 1000 ms")
-    count = RATE * pilot_ms // 1000
-    if len(train) < count:
-        raise ValueError("speech must cover the complete adaptation interval")
-    pilot = train[:count]
-    echoes = fftconvolve(plant, pilot[None], axes=-1)[:, :count]
-    frozen = {name: adapt(pilot, echoes, weights) for name, weights in priors.items()}
+    frozen = freeze(plant, priors, train, pilot_ms=pilot_ms)
     return {
         test: {name: erle_db(track, plant, taps) for name, taps in frozen.items()}
         for test, track in tests.items()
