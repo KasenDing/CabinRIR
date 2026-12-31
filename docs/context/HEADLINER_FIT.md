@@ -1,6 +1,6 @@
 # Can one roof parameter explain the measured array?
 
-A thicker effective layer reduces the average error on the four held-out seats at all three assumed heights. **Visible direct sound alone gives a smaller error on every held-out seat.** All three fits reach the 25 mm search limit. Keep the [illustrative profile](../../configs/materials/illustrative_cabin.json) unchanged. The data do not establish an installed thickness.
+A thicker effective layer reduces the average error on the four held-out seats at all three assumed heights. All three fits reach the 25 mm search limit. [Omitting the simulated paths that hit the roof](#does-adding-roof-paths-improve-the-array-prediction) reduces the mean error further. **Visible direct sound alone gives the smallest error on every held-out seat.** Keep the [illustrative profile](../../configs/materials/illustrative_cabin.json) unchanged. The data do not establish an installed thickness.
 
 This fit uses the released microphone signs. Check [M13 relative polarity](IN_CAR_MCVAMPIRE.md#does-m13-have-the-same-relative-polarity) before attributing spatial errors to the roof.
 
@@ -42,6 +42,35 @@ Changes are selected minus original, calculated before rounding. The only increa
 | 1.21 | 0.683278 | 0.668319 | 0.492330 | −0.014959 | −0.006390, −0.019596, −0.014182, −0.019668 |
 
 The simulated reflections depend on uncertain surface locations, boundary properties and directivity. The measured records include later arrivals that the model omits. The fit can compensate for these errors. A boundary minimum cannot identify a physical thickness, and a single array in one vehicle cannot establish transfer to other cabins. Before increasing the number of fitted parameters, check the placement and individual reflected arrivals against an independently surveyed cabin. Retain the direct control.
+
+## Does adding roof paths improve the array prediction?
+
+Split each simulated field into visible direct sound (D), paths that hit the headliner (H) and all other reflections (O). A path that hits both the headliner and a window counts once in H, in either order, with both reflection gains. Sum complex pressures before computing loss. Select thickness only on the complete field D + O + H using the training seats. Reuse that choice in every [control](https://github.com/KasenDing/CabinRIR/issues/414).
+
+The command above also reports these held-out mean losses. Compare them with the direct and complete fields in the [preceding table](#held-out-seats).
+
+| Mic 1 Z (m) | D + O | D + H (14.27 mm) | D + H (25 mm) |
+| ---: | ---: | ---: | ---: |
+| 1.27 | 0.636708 | 0.646285 | 0.607938 |
+| 1.24 | 0.677879 | 0.615443 | 0.585253 |
+| 1.21 | 0.646727 | 0.609077 | 0.572137 |
+
+The change below is the loss **after adding H at 25 mm minus the loss before adding it**, calculated before rounding. Positive values mean a worse prediction.
+
+| Mic 1 Z (m) | Starting field | Mean change | Seat 2 | Seat 4 | Seat 6 | Seat 8 |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1.27 | D | +0.102972 | +0.057388 | +0.044248 | +0.155547 | +0.154705 |
+| 1.24 | D | +0.082725 | +0.058773 | +0.024006 | +0.144885 | +0.103236 |
+| 1.21 | D | +0.079808 | +0.069594 | +0.014019 | +0.112712 | +0.122907 |
+| 1.27 | D + O | +0.011456 | +0.011748 | +0.016198 | +0.011993 | +0.005884 |
+| 1.24 | D + O | +0.010588 | +0.012496 | +0.015467 | +0.020444 | **−0.006056** |
+| 1.21 | D + O | +0.021592 | +0.024627 | **−0.003648** | +0.031366 | +0.034024 |
+
+Adding H to D increases loss in all 12 comparisons at either thickness. With O present, adding H at 25 mm helps only seat 8 at 1.24 m and seat 4 at 1.21 m. At 14.27 mm only the seat 8 improvement remains. The three placements reuse the same four recordings.
+
+Individual signs are sensitive to M13. Repeat the [polarity check](https://github.com/KasenDing/CabinRIR/issues/4#issuecomment-8248329420) with this script to reverse M13 in copies of the measurements. At seat 4 and 1.21 m, adding H at 25 mm to D then changes loss by −0.002520 instead of +0.014019. The training choices and the signs of all six mean changes above hold. This check cannot establish the hardware polarity.
+
+Even without H, the other reflections raise mean loss by 0.13 to 0.18 relative to direct sound. Interference and the normalization in spatial loss make the change depend on the starting field. These comparisons isolate simulated paths. They cannot separate the real roof signal in the recordings or justify a perfectly absorbing roof.
 
 ## Check roof arrivals before fitting
 

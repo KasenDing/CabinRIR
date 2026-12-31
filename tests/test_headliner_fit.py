@@ -32,9 +32,11 @@ def test_recover_known_layer_from_independently_retraced_paths(cli: ModuleType) 
     original = mpv.profile.to_dict()
     sources = np.array([[0.84, -0.38, 1.04], [1.74, 0.44, 1.04]])
     mics = np.array([[0.635, -0.42, 1.21], [0.8, 0.24, 1.24]])
-    trials, direct = cli.transfers(mpv, sources, mics)
+    paths = cli.transfers(mpv, sources, mics)
+    trials = paths.direct + paths.other + paths.roof
     assert mpv.profile.to_dict() == original
-    assert trials.shape == (14, 2, 2, 321)
+    assert paths.direct.shape == paths.other.shape == (2, 2, 321)
+    assert paths.roof.shape == (14, 2, 2, 321)
     np.testing.assert_array_equal(cli.HZ, np.arange(800, 4001, 10))
     roof = mpv.profile.surfaces["headliner"]
     layer = replace(roof, model=MikiModel(14989, 0.019), model_source="synthetic")
@@ -44,7 +46,8 @@ def test_recover_known_layer_from_independently_retraced_paths(cli: ModuleType) 
         surfaces={**mpv.profile.surfaces, "headliner": layer},
         sources={**mpv.profile.sources, "synthetic": source},
     )
-    target = np.empty_like(direct)
+    target = np.empty_like(paths.direct)
+    mixed_hits = set()
     for i, a in enumerate(sources):
         for j, b in enumerate(mics):
             args = dict(
@@ -54,10 +57,20 @@ def test_recover_known_layer_from_independently_retraced_paths(cli: ModuleType) 
                 frequencies_hz=cli.HZ,
                 air=mpv.air,
             )
-            for order, expected in [(0, direct), (2, trials[0])]:
-                response = early_response(mpv.shell, profile=mpv.profile, max_order=order, **args)
-                np.testing.assert_allclose(expected[i, j], response.total, atol=1e-14, rtol=0)
+            direct = early_response(mpv.shell, profile=mpv.profile, max_order=0, **args)
+            full = early_response(mpv.shell, profile=mpv.profile, max_order=2, **args)
+            np.testing.assert_allclose(paths.direct[i, j], direct.total, atol=1e-14, rtol=0)
+            np.testing.assert_allclose(trials[0, i, j], full.total, atol=1e-14, rtol=0)
+            roof_only = np.zeros_like(full.total)
+            for path in full.paths:
+                tags = [hit.tag for hit in path.reflections]
+                if "headliner" in tags:
+                    roof_only += path.transfer
+                    if len(set(tags)) == 2:
+                        mixed_hits.add(tags.index("headliner"))
+            np.testing.assert_allclose(paths.roof[0, i, j], roof_only, atol=1e-14, rtol=0)
             target[i, j] = early_response(mpv.shell, profile=profile, max_order=2, **args).total
+    assert mixed_hits == {0, 1}
 
     # One unknown delay and level per source. No per-microphone alignment.
     target_filter = np.array([[0.5], [2.0]]) * np.exp(-2j * np.pi * cli.HZ * [[0.003], [0.011]])
@@ -92,7 +105,7 @@ def test_fixed_split_heights_and_signed_changes(
         guesses = np.tile(miss, (14, 1, 1, 1))
         guesses[0, 1::2] = match[1::2]
         guesses[-1, ::2] = match[::2]
-        return guesses, match
+        return cli.PathGroups(direct=match, roof=guesses - match, other=np.zeros_like(match))
 
     monkeypatch.setattr(cli, "seated_mpv", lambda: SimpleNamespace(spec=spec))
     monkeypatch.setattr(cli, "transfers", predict)
@@ -103,8 +116,32 @@ def test_fixed_split_heights_and_signed_changes(
     assert report.count("Selected minus direct +1.000000") == 3
 
 
+def test_roof_controls_keep_the_full_pressure_selection(cli: ModuleType) -> None:
+    # Direct + roof favors the original. Full pressure favors 25 mm on all training seats.
+    match = np.tile([[[1.0], [0.0]]], (8, 1, 1))
+    miss = match[:, ::-1]
+    roof = np.zeros((14, *match.shape))
+    roof[-1] = match - miss
+    roof[0, 1::2] = -roof[-1, 1::2]
+    roof[-1, 3::4] = 0  # The selected roof has no effect on seats 4 and 8.
+    paths = cli.PathGroups(direct=match, roof=roof, other=miss - match)
+    report = cli.summarize(1.27, paths, match)
+    assert "selected 25.00 mm, upper bound" in report
+    assert (
+        "Test without roof 1.000000, direct + roof original 1.000000, selected 0.100000" in report
+    )
+    direct = "Roof added to direct"
+    full = direct + " + other reflections"
+    assert f"{direct}, original +1.000000" in report
+    assert f"{full}, original -0.200000" in report
+    assert f"{direct}, selected +0.100000 (+0.200000, +0.000000, +0.200000, +0.000000)" in report
+    assert f"{full}, selected -0.500000 (-1.000000, +0.000000, -1.000000, +0.000000)" in report
+
+
 def test_flat_training_grid_keeps_original(cli: ModuleType) -> None:
-    report = cli.summarize(1.27, np.ones((14, 8)), np.zeros(8))
+    direct = np.tile([[[1.0], [0.0]]], (8, 1, 1))
+    paths = cli.PathGroups(direct, np.zeros((14, *direct.shape)), np.zeros_like(direct))
+    report = cli.summarize(1.27, paths, direct[:, ::-1])
     assert "selected 14.27 mm" in report and "candidates at minimum 14" in report
 
 

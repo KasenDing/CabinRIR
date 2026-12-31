@@ -2,7 +2,7 @@
 
 import argparse
 from collections.abc import Iterable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
@@ -30,8 +30,17 @@ def _point(xyz: Real) -> DeviceSpec:
     return DeviceSpec(position_m=tuple(xyz.tolist()), orientation_deg=(0, 0, 0))
 
 
-def transfers(mpv: SeatedMPV, sources: Real, mics: Real) -> tuple[Complex, Complex]:
-    """Return [trial, seat, mic, frequency] pressures and visible direct sound alone."""
+@dataclass(frozen=True, eq=False)
+class PathGroups:
+    """Disjoint pressures in [seat, mic, frequency] order. Only roof varies by trial."""
+
+    direct: Complex
+    roof: Complex  # [trial, seat, mic, frequency], including mixed reflections
+    other: Complex
+
+
+def transfers(mpv: SeatedMPV, sources: Real, mics: Real) -> PathGroups:
+    """Trace once per channel and keep each complete path in exactly one group."""
     roof = mpv.profile.surfaces["headliner"]
     if roof.model != MikiModel(14989, THICKNESS_M[0]):
         raise ValueError("expected the original 14.27 mm Miki headliner")
@@ -40,7 +49,8 @@ def transfers(mpv: SeatedMPV, sources: Real, mics: Real) -> tuple[Complex, Compl
         for h in THICKNESS_M
     ]
     direct = np.zeros((len(sources), len(mics), len(HZ)), dtype=complex)
-    trials = np.zeros((len(layers), *direct.shape), dtype=complex)
+    other = np.zeros_like(direct)
+    roof_paths = np.zeros((len(layers), *direct.shape), dtype=complex)
     for i, source in enumerate(sources):
         for j, mic in enumerate(mics):
             response = early_response(
@@ -56,8 +66,9 @@ def transfers(mpv: SeatedMPV, sources: Real, mics: Real) -> tuple[Complex, Compl
             for path in response.paths:
                 if not path.reflections:
                     direct[i, j] = path.transfer
+                    continue
                 if all(hit.tag != "headliner" for hit in path.reflections):
-                    trials[:, i, j] += path.transfer
+                    other[i, j] += path.transfer
                     continue
                 # Reuse the traced geometry. Rebuild from free propagation so that
                 # a zero reflection in the original profile never becomes a divisor.
@@ -74,12 +85,14 @@ def transfers(mpv: SeatedMPV, sources: Real, mics: Real) -> tuple[Complex, Compl
                             for material in materials
                         ]
                     )
-                trials[:, i, j] += pressure
-    return trials, direct
+                roof_paths[:, i, j] += pressure
+    return PathGroups(direct, roof_paths, other)
 
 
-def summarize(z: float, losses: Real, direct: Real) -> str:
-    """Report the fixed split and a training-only leave-one-seat-out check."""
+def summarize(z: float, paths: PathGroups, measured: Complex) -> str:
+    """Select on full pressures, then add the same roof group to two reference fields."""
+    remaining = paths.direct + paths.other
+    losses = np.stack([spatial_loss(remaining + roof, measured) for roof in paths.roof])
     selected = fit_candidate(losses, training_seats=TRAIN)
     train = losses[:, TRAIN].mean(axis=1)
     folds = [fit_candidate(losses, training_seats=TRAIN[TRAIN != seat]) for seat in TRAIN]
@@ -87,8 +100,16 @@ def summarize(z: float, losses: Real, direct: Real) -> str:
     bound = "upper" if mm[selected] == mm.max() else "lower" if mm[selected] == mm.min() else "no"
     baseline, fitted = losses[0, TEST], losses[selected, TEST]
 
-    def changes(reference: Real) -> str:
-        delta = fitted - reference
+    def held_out(pressure: Complex) -> Real:
+        return spatial_loss(pressure[TEST], measured[TEST])
+
+    direct = held_out(paths.direct)
+    without_roof = held_out(remaining)
+    original_roof = held_out(paths.direct + paths.roof[0])
+    selected_roof = held_out(paths.direct + paths.roof[selected])
+
+    def changes(value: Real, reference: Real) -> str:
+        delta = value - reference
         return f"{delta.mean():+.6f} (" + ", ".join(f"{d:+.6f}" for d in delta) + ")"
 
     return "\n".join(
@@ -100,9 +121,15 @@ def summarize(z: float, losses: Real, direct: Real) -> str:
             f"Training range {np.ptp(train):.6f}, omitting seats 1, 3, 5, 7 in turn (mm) "
             + ", ".join(f"{mm[k]:.2f}" for k in folds),
             f"Test original {baseline.mean():.6f}, selected {fitted.mean():.6f}, "
-            f"direct {direct[TEST].mean():.6f}",
-            "Selected minus original " + changes(baseline),
-            "Selected minus direct " + changes(direct[TEST]),
+            f"direct {direct.mean():.6f}",
+            "Selected minus original " + changes(fitted, baseline),
+            "Selected minus direct " + changes(fitted, direct),
+            f"Test without roof {without_roof.mean():.6f}, "
+            f"direct + roof original {original_roof.mean():.6f}, selected {selected_roof.mean():.6f}",
+            "Roof added to direct, original " + changes(original_roof, direct),
+            "Roof added to direct, selected " + changes(selected_roof, direct),
+            "Roof added to direct + other reflections, original " + changes(baseline, without_roof),
+            "Roof added to direct + other reflections, selected " + changes(fitted, without_roof),
         ]
     )
 
@@ -116,9 +143,8 @@ def compare(responses: Iterable[MeasuredResponse]) -> str:
     reports = []
     for drop in DROPS_M:
         shift = nominal - [0, 0, drop]
-        trials, direct = transfers(mpv, sources + shift, mouths[0].microphones_m + shift)
-        losses = np.stack([spatial_loss(trial, measured) for trial in trials])
-        reports.append(summarize(shift[2], losses, spatial_loss(direct, measured)))
+        paths = transfers(mpv, sources + shift, mouths[0].microphones_m + shift)
+        reports.append(summarize(shift[2], paths, measured))
     return "\n\n".join(reports)
 
 
@@ -150,6 +176,7 @@ def main(argv: list[str] | None = None) -> None:
         print(
             "Mean spatial loss at 800–4000 Hz, lower is better. Test changes by seat (2, 4, 6, 8)."
         )
+        print("Roof includes every path hitting the headliner. Positive changes mean higher loss.")
         print("Effective layer trials only. Installed thickness is unknown.\n")
     print(report)
 
