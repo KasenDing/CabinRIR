@@ -269,6 +269,11 @@ class PorousStack(_Boundary):
         Conserve tangential wavenumber through the stack and gap. The incident angle
         is measured from the surface normal. Exact grazing has no incident normal flux.
         """
+        return self._reflection(f_hz, incidence_cosine, air, None)
+
+    def _reflection(
+        self, f_hz: ArrayLike, incidence_cosine: float, air: Air, facing: "_Facing | None"
+    ) -> NDArray[np.complex128]:
         cosine = _positive("incidence_cosine", incidence_cosine)
         if cosine > 1:
             raise ValueError("incidence_cosine must be at most 1")
@@ -276,7 +281,11 @@ class PorousStack(_Boundary):
             raise ValueError("air must be an Air instance")
         z0 = _positive("air.z0", air.z0)
         f = _frequencies(f_hz)
-        z = _passive(self._normal_impedance(f, air, cosine)) * cosine
+        z = _passive(self._normal_impedance(f, air, cosine))
+        if facing is not None:
+            # The sheet and stack share normal velocity. Project their sum only once.
+            z = _passive(z + facing._sheet_impedance(f))
+        z = z * cosine
         return (z - z0) / (z + z0)
 
     def _normal_impedance(
@@ -358,8 +367,21 @@ def _check_backing(backing: FacingBacking) -> None:
         raise ValueError("backing must be a porous layer, PorousStack or PassiveImpedance")
 
 
+class _Facing(_Boundary):
+    """A local pressure jump in series with the load at the contact plane."""
+
+    backing: FacingBacking
+
+    @abstractmethod
+    def _sheet_impedance(self, f: NDArray[np.float64]) -> float | NDArray[np.complex128]:
+        """Pressure jump divided by normal velocity, in Pa·s/m."""
+
+    def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
+        return self.backing.surface_impedance(f, air=air) + self._sheet_impedance(f)
+
+
 @dataclass(frozen=True)
-class LimpMembrane(_Boundary):
+class LimpMembrane(_Facing):
     """Impervious, tension-free sheet over a porous or fitted backing."""
 
     surface_mass: float  # kg/m²
@@ -369,13 +391,12 @@ class LimpMembrane(_Boundary):
         object.__setattr__(self, "surface_mass", _positive("surface_mass", self.surface_mass))
         _check_backing(self.backing)
 
-    def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
-        # The same normal velocity drives the sheet and the porous backing.
-        return self.backing.surface_impedance(f, air=air) + 2j * np.pi * f * self.surface_mass
+    def _sheet_impedance(self, f: NDArray[np.float64]) -> NDArray[np.complex128]:
+        return 2j * np.pi * f * self.surface_mass
 
 
 @dataclass(frozen=True)
-class ResistiveFacing(_Boundary):
+class ResistiveFacing(_Facing):
     """Thin stationary screen in contact with the backing. Only air flows through it."""
 
     specific_resistance: float  # Pa·s/m
@@ -386,12 +407,12 @@ class ResistiveFacing(_Boundary):
         object.__setattr__(self, "specific_resistance", value)
         _check_backing(self.backing)
 
-    def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
-        return self.backing.surface_impedance(f, air=air) + self.specific_resistance
+    def _sheet_impedance(self, f: NDArray[np.float64]) -> float:
+        return self.specific_resistance
 
 
 @dataclass(frozen=True)
-class PermeableFacing(_Boundary):
+class PermeableFacing(_Facing):
     """Acoustically thin, freely moving textile in contact with a porous or fitted backing."""
 
     surface_mass: float  # kg/m²
@@ -403,11 +424,10 @@ class PermeableFacing(_Boundary):
             object.__setattr__(self, name, _positive(name, getattr(self, name)))
         _check_backing(self.backing)
 
-    def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
+    def _sheet_impedance(self, f: NDArray[np.float64]) -> NDArray[np.complex128]:
         # The pressure drop drives sheet motion and flow through the fabric in parallel.
         mass = 2j * np.pi * f * self.surface_mass
-        sheet = 1 / (1 / mass + 1 / self.specific_resistance)
-        return self.backing.surface_impedance(f, air=air) + sheet
+        return 1 / (1 / mass + 1 / self.specific_resistance)
 
 
 @dataclass(frozen=True)

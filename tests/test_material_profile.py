@@ -298,6 +298,7 @@ def test_extended_reaction_uses_the_porous_stack_before_scattering() -> None:
     air = Air(c0=337)
     for tag in ("carpet", "headliner"):
         surface = profile.surfaces[tag]
+        assert surface.supports_extended_reaction
         stack = PorousStack((surface.model,))
         normal = surface.specular_gain(f, incidence_cosine=1, air=air, extended_reaction=True)
         np.testing.assert_allclose(normal, surface.specular_gain(f, incidence_cosine=1, air=air))
@@ -306,6 +307,8 @@ def test_extended_reaction_uses_the_porous_stack_before_scattering() -> None:
         np.testing.assert_allclose(gain, np.sqrt(1 - surface.scattering) * expected)
         with pytest.raises(ValueError, match="boolean"):
             surface.specular_gain(f, incidence_cosine=1, extended_reaction=1)
-    for tag in ("door_panel", "seat_leather"):
-        with pytest.raises(ValueError, match="porous layer or stack"):
-            profile.surfaces[tag].specular_gain(f, incidence_cosine=1, extended_reaction=True)
+    assert profile.surfaces["seat_leather"].supports_extended_reaction
+    door = profile.surfaces["door_panel"]
+    assert not door.supports_extended_reaction
+    with pytest.raises(ValueError, match="porous layer or stack"):
+        door.specular_gain(f, incidence_cosine=1, extended_reaction=True)

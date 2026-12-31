@@ -209,6 +209,7 @@ def test_facing_adds_to_dimensional_fit_and_keeps_each_band(
     assert drawn.model == sheet.model
     assert sample.sources[drawn.model_source] == profile.sources["sheet"]
     assert sample.sources[drawn.backing_source] == profile.sources["panel"]
+    assert not drawn.supports_extended_reaction
     with pytest.raises(ValueError, match="porous layer or stack"):
         drawn.specular_gain([500], incidence_cosine=0.8, extended_reaction=True)
 

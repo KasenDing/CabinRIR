@@ -136,6 +136,18 @@ class MaterialSpec:
             ids.append(self.backing_source)
         return tuple(ids)
 
+    def _continuous_layers(self) -> tuple[PorousStack, Facing | None] | None:
+        facing = self.model if isinstance(self.model, Facing) else None
+        body = facing.backing if facing is not None else self.model
+        if isinstance(body, PorousLayer):
+            body = PorousStack((body,))
+        return (body, facing) if isinstance(body, PorousStack) else None
+
+    @property
+    def supports_extended_reaction(self) -> bool:
+        """Only a porous body with known internal waves can propagate along the face."""
+        return self._continuous_layers() is not None
+
     def specular_gain(
         self,
         f_hz: ArrayLike,
@@ -148,14 +160,11 @@ class MaterialSpec:
         if type(extended_reaction) is not bool:
             raise ValueError("extended_reaction must be a boolean")
         if extended_reaction:
-            model = self.model
-            if isinstance(model, PorousLayer):
-                model = PorousStack((model,))
-            if not isinstance(model, PorousStack):
+            layers = self._continuous_layers()
+            if layers is None:
                 raise ValueError("extended reaction requires a porous layer or stack")
-            reflection = model.plane_wave_reflection(
-                f_hz, incidence_cosine=incidence_cosine, air=air
-            )
+            body, facing = layers
+            reflection = body._reflection(f_hz, incidence_cosine, air, facing)
         else:
             cosine = _positive("incidence_cosine", incidence_cosine)
             if cosine > 1:

@@ -104,6 +104,33 @@ def test_batch_by_order_matches_complex_paths_and_reciprocity(
     np.testing.assert_allclose(reverse.by_order.swapaxes(0, 1), result.by_order, atol=1e-13, rtol=0)
 
 
+def test_covered_seat_oblique_paths_and_reciprocity(shell: CabinShell) -> None:
+    from cabinrir.materials import PassiveImpedance, PermeableFacing
+
+    tag = "seat_fabric"
+    seat = PROFILE.surfaces[tag]
+    cover = PermeableFacing(0.12, 200, seat.model)
+    surfaces = {**PROFILE.surfaces, tag: replace(seat, model=cover)}
+    args = dict(BATCH, profile=replace(PROFILE, surfaces=surfaces), max_order=2)
+    local = early_impulses(shell, **args)
+    args["extended_reaction_tags"] = [tag]
+    result = early_impulses(shell, **args)
+    np.testing.assert_array_equal(result.path_counts, local.path_counts)
+    np.testing.assert_array_equal(result.by_order[:, :, 0], local.by_order[:, :, 0])
+    assert not np.allclose(local.samples, result.samples)
+    reverse = early_impulses(
+        shell, **dict(args, source_positions=MICS, receiver_positions=[SOURCE])
+    )
+    np.testing.assert_allclose(reverse.by_order.swapaxes(0, 1), result.by_order, atol=1e-13, rtol=0)
+
+    # Even a full-band fitted load supplies no internal wavenumber.
+    load = PassiveImpedance(branches=((0, 300, 0),), frequency_range_hz=(200, 7000))
+    surfaces[tag] = replace(seat, model=replace(cover, backing=load))
+    args["profile"] = replace(PROFILE, surfaces=surfaces)
+    with pytest.raises(ValueError, match="seat_fabric.*porous layer or stack"):
+        early_impulses(shell, **args)
+
+
 def test_reflected_paths_need_the_full_design_band(shell: CabinShell) -> None:
     for bounds, missing in [((501, 4000), 500), ((500, 3999), 4000)]:
         args = dict(BATCH, profile=_roof_band(bounds), design_band_hz=(500, 4000))

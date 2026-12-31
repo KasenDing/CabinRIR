@@ -599,7 +599,7 @@ def main() -> None:
         "--extended-reaction",
         action="append",
         metavar="TAG",
-        help="Allow lateral propagation in a porous layer or stack (repeat per surface tag)",
+        help="Allow lateral propagation in porous layers, including under a facing (repeat per tag)",
     )
     early.add_argument(
         "--design-band",
