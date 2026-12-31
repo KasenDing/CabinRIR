@@ -39,7 +39,8 @@ LIBRITTS_PILOTS = tuple(LIBRITTS)[:3]
 LIBRITTS_TESTS = tuple(LIBRITTS)[3:]
 TIE_DB = 1e-10
 RATE = 16_000
-PILOT = RATE // 4
+DEFAULT_PILOT_MS = 250
+PILOT_CHOICES_MS = (DEFAULT_PILOT_MS, 1000)
 PATHS = [f"LS{s}/M{m}" for s in (5, 6) for m in range(1, 15)]
 
 
@@ -161,13 +162,21 @@ def prepare(
 
 
 def replay(
-    plant: Real, priors: dict[str, Real], train: Real, tests: dict[str, Real]
+    plant: Real,
+    priors: dict[str, Real],
+    train: Real,
+    tests: dict[str, Real],
+    *,
+    pilot_ms: int = DEFAULT_PILOT_MS,
 ) -> dict[str, dict[str, Real]]:
     """Adapt once per method, then score each full test from rest with the same taps."""
-    if len(train) < PILOT:
+    if type(pilot_ms) is not int or pilot_ms not in PILOT_CHOICES_MS:
+        raise ValueError("pilot duration must be 250 or 1000 ms")
+    count = RATE * pilot_ms // 1000
+    if len(train) < count:
         raise ValueError("speech must cover the complete adaptation interval")
-    pilot = train[:PILOT]
-    echoes = fftconvolve(plant, pilot[None], axes=-1)[:, :PILOT]
+    pilot = train[:count]
+    echoes = fftconvolve(plant, pilot[None], axes=-1)[:, :count]
     frozen = {name: adapt(pilot, echoes, weights) for name, weights in priors.items()}
     return {
         test: {name: erle_db(track, plant, taps) for name, taps in frozen.items()}
@@ -190,7 +199,13 @@ def _paired(delta: Real) -> str:
     )
 
 
-def compare(plant: Real, priors: dict[str, Real], speech: dict[str, Real]) -> str:
+def compare(
+    plant: Real,
+    priors: dict[str, Real],
+    speech: dict[str, Real],
+    *,
+    pilot_ms: int = DEFAULT_PILOT_MS,
+) -> str:
     fallback = np.flatnonzero(np.all(priors["MPV"] == 1, axis=1))
     rows = [
         "MPV uniform fallback on " + (", ".join(PATHS[i] for i in fallback) or "no paths"),
@@ -202,6 +217,8 @@ def compare(plant: Real, priors: dict[str, Real], speech: dict[str, Real]) -> st
     if fixed:
         splits = {pilot: LIBRITTS_TESTS for pilot in LIBRITTS_PILOTS}
     elif speech.keys() == SPEECH.keys():
+        if pilot_ms != DEFAULT_PILOT_MS:
+            raise ValueError("LJ Speech uses a 250 ms pilot")
         first, second = SPEECH
         splits = {first: (second,), second: (first,)}
     else:
@@ -212,7 +229,7 @@ def compare(plant: Real, priors: dict[str, Real], speech: dict[str, Real]) -> st
     deltas = {}
     for a, test_ids in splits.items():
         tests = {b: speech[b] for b in test_ids}
-        for b, scores in replay(plant, priors, speech[a], tests).items():
+        for b, scores in replay(plant, priors, speech[a], tests, pilot_ms=pilot_ms).items():
             for name, score in scores.items():
                 comparison = "— | — | — | —" if name == "Box" else _paired(score - scores["Box"])
                 rows.append(
@@ -259,12 +276,21 @@ def main(argv: list[str] | None = None) -> None:
         help="use three LibriTTS pilots and two held-out examples instead of LJ Speech",
     )
     parser.add_argument(
+        "--pilot-ms",
+        type=int,
+        choices=PILOT_CHOICES_MS,
+        default=DEFAULT_PILOT_MS,
+        help="adapt from sample zero for 250 ms (default) or 1000 ms with --libritts-dir",
+    )
+    parser.add_argument(
         "--hybrid-ppw",
         type=int,
         choices=(10, 12),
         help="add a hybrid prior at the shifted placement, two CPU excitations",
     )
     args = parser.parse_args(argv)
+    if args.pilot_ms != DEFAULT_PILOT_MS and args.libritts_dir is None:
+        parser.error("--pilot-ms 1000 requires --libritts-dir")
     hybrid = None
     if args.hybrid_ppw is not None:
         trial = os.environ.get("CABINRIR_PFFDTD_TRIAL")
@@ -279,7 +305,7 @@ def main(argv: list[str] | None = None) -> None:
         verify_archive(args.archive)
         with ZipFile(args.archive) as archive:
             plant, priors = prepare(iter_responses(archive), hybrid=hybrid)
-        report = compare(plant, priors, speech)
+        report = compare(plant, priors, speech, pilot_ms=args.pilot_ms)
     except (OSError, BadZipFile, ValueError, FloatingPointError, RuntimeError) as exc:
         parser.error(str(exc))
     print(f"Derived from In-Car McVAMPIRE V1.0 by {CREDIT}")
@@ -294,6 +320,8 @@ def main(argv: list[str] | None = None) -> None:
             "The LJ Speech Dataset, Keith Ito and Linda Johnson (2017), https://keithito.com/LJ-Speech-Dataset/"
         )
     print("Resampled speech replayed through filtered measured RIRs. Single talk at 16 kHz.")
+    if args.pilot_ms != DEFAULT_PILOT_MS:
+        print(f"Adaptation uses the first {args.pilot_ms} ms of each pilot.")
     if hybrid:
         print(
             f"Cartesian {hybrid[1]} PPW, 343.2 m/s, M1 at 1.21 m, 23 ms latency, {plant.shape[1]} taps."

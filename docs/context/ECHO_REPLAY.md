@@ -1,6 +1,6 @@
 # Does a simulated delay profile help echo cancellation?
 
-The canceller learns from 250 ms of far-end speech played through a measured loudspeaker response. The simulation tells it which filter taps to update more quickly. We freeze the coefficients and replay a second utterance through the same channel. **The shoebox gave the largest median echo reduction in both splits.** The seated MPV beat it on 10 of 28 paths in one split and 5 of 28 in the other.
+In the first experiment the canceller learns from 250 ms of far-end speech played through a measured loudspeaker response. The simulation tells it which filter taps to update more quickly. We freeze the coefficients and replay a second utterance through the same channel. **The shoebox gave the largest median echo reduction in both splits.** The seated MPV beat it on 10 of 28 paths in one split and 5 of 28 in the other.
 
 ## Run the comparison
 
@@ -54,7 +54,7 @@ The remaining differences include finite resampling filter and endpoint effects.
 
 ## Adapt once and test from rest
 
-[Normalized LMS](../../scripts/_echo_filter.py) updates one filter per path. At each of the first 4000 pilot samples, *u* contains the current playback sample followed by its *L* − 1 predecessors, initially zero. The target *y* is the current measured-path convolution. The product ⊙ acts elementwise.
+[Normalized LMS](../../scripts/_echo_filter.py) updates one filter per path. At each pilot sample (4000 by default or 16,000 in the [longer experiment](#extend-adaptation-to-one-second)), *u* contains the current playback sample followed by its *L* − 1 predecessors, initially zero. The target *y* is the current measured-path convolution. The product ⊙ acts elementwise.
 
 ```text
 e = y − wᵀu
@@ -165,6 +165,34 @@ Count a reversal on a path only if its Hybrid minus Box change exceeds +10⁻¹�
 Both choices can affect individual rankings. The two axes have different numbers of opportunities for a reversal. The counts cannot rank the two sources of variation. Each split reuses the same vehicle and paths. These short, linear replays cannot establish performance on live calls.
 
 Without `--hybrid-ppw`, the script reports MPV minus Box reversals instead. That run uses the nominal geometry and 1840 taps. Keep its results separate from the shifted experiment.
+
+### Extend adaptation to one second
+
+Keep the [fixed splits](#hold-the-test-utterances-fixed) and the trusted CPU trial. Run from sample zero for the first 16,000 samples of each resampled pilot. The default is 4000 samples (`--pilot-ms 250`). The one-second option requires the five verified LibriTTS examples. Each pilot must cover the entire interval.
+
+```bash
+CABINRIR_PFFDTD_TRIAL="$trial" python scripts/compare_echo.py \
+    --libritts-dir data/libritts --hybrid-ppw 10 --pilot-ms 1000
+```
+
+Use the same 28 measured paths, shifted array, 1968 taps and normalized LMS step size. Only the adaptation prefix changes. As before, reset for each pilot, freeze once, and score the two complete held-out recordings independently from rest with their full convolution tails. Each method column reports median ERLE in dB. Each Δ is the median of the 28 **paired** Hybrid differences in dB against the named control. Wins count paths above +10⁻¹⁰ dB.
+
+| Pilot → test | Uniform | Free | Box | MPV | Hybrid | Δ Box | Wins | Δ MPV | Wins |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 → 4 | 2.476 | 1.091 | 3.490 | 2.840 | 3.756 | −0.217 | 11/28 | +0.330 | 23/28 |
+| 1 → 5 | 3.237 | 1.161 | 3.916 | 2.764 | 4.747 | −0.270 | 11/28 | +0.423 | 22/28 |
+| 2 → 4 | 6.196 | 4.190 | 7.390 | 6.304 | 7.695 | −0.175 | 13/28 | +0.892 | 22/28 |
+| 2 → 5 | 6.049 | 4.573 | 7.884 | 6.520 | 8.048 | −0.472 | 13/28 | +0.891 | 25/28 |
+| 3 → 4 | 3.469 | 2.553 | 4.385 | 3.594 | 4.708 | −0.118 | 13/28 | +0.568 | 22/28 |
+| 3 → 5 | 3.336 | 2.547 | 3.851 | 3.241 | 4.572 | −0.320 | 12/28 | +0.578 | 22/28 |
+
+**More adaptation improved the median ERLE of both Hybrid and Box in every split.** Relative to [250 ms](#hold-the-test-utterances-fixed), the paired median of Hybrid minus MPV increased in every split. Its paired deficit against Box also grew in every split. Hybrid won on 11–13 of 28 paths per split against Box and 22–25 against MPV.
+
+The two overall medians rank Hybrid above Box in every row. On 1 → 5, for example, subtracting 3.916 from 4.747 gives +0.831 dB. Comparing the same path first gives a median of −0.270 dB. The paired changes span −1.585 dB on LS6/M8 to +4.443 dB on LS6/M1. LS6/M1 had the largest gain against Box in all six splits.
+
+There were fewer reversals against Box. With test 4 or 5 held fixed, the counts across pilots fell from 6 and 12 to 2 and 3 paths respectively. With pilots 1–3 held fixed, switching tests yielded 2, 0 and 1 reversals, compared with 5, 0 and 9. Greater consistency on this vehicle does not establish a general advantage over Box.
+
+The longer prefix adds different speech content as well as more updates. The six splits reuse the same vehicle and paths. This experiment does not measure live double talk or transfer to unseen vehicles.
 
 ## Sources
 
