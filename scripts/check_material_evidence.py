@@ -24,6 +24,7 @@ from cabinrir.materials import (
     RigidAirGap,
     load_material_profile,
 )
+from cabinrir.materials._backing import backing_errors
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "configs/materials/illustrative_cabin.json"
 # Schulz & Andrä, CFA/DAGA 2004, Table 1. Assume the decoration faces the cabin.
@@ -69,6 +70,47 @@ def _trim_bands(
 def cabin_trim_bands(profile: MaterialProfile) -> str:
     """Compare octave bands at normal incidence with the in-car measurements."""
     return _trim_bands(profile, ("carpet", "headliner"), (500, 1000, 2000, 4000), diffuse=False)
+
+
+def installed_gap_comparison(profile: MaterialProfile) -> str:
+    """Aretz (2012), Figs. 9.8 and 9.11, approximate normalized impedances at 1 kHz."""
+    # Keep the in-car readings and tube results separate. The nominal roof
+    # spacings test the same ideal rigid termination with the illustrative layer.
+    cases = (
+        ("headliner", "Car", 3.4 - 4.4j, 0.050),
+        ("headliner", "Tube", 3.0 + 3.8j, 0.048),
+        ("carpet", "Car", 1.7 - 3.3j, None),
+        ("carpet", "Tube", 3.8 - 2.2j, None),
+    )
+    rows = [
+        "| Layer | Reading | Flush | Nominal gap | Any passive load | Any gap | ±0.3 | ±0.5 |",
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    air = Air()
+    for tag, source, z, gap in cases:
+        layer = profile.surfaces[tag].model
+        profile.check_source_bands(tag, [1000], include_scattering=False)
+        target = (z - 1) / (z + 1)
+        errors = []
+        for depth in (0.0, gap):
+            if depth is None:
+                errors.append("—")
+                continue
+            stack = PorousStack((layer,), air_gap=depth)
+            value = stack.surface_impedance([1000], air=air)[0] / air.z0
+            errors.append(f"{abs((value - 1) / (value + 1) - target):.4f}")
+
+        # Enclose each component-wise reading box in a disk, then map it through
+        # R = 1 - 2 / (1 + z). Distance to the gap circle can drop by at most r.
+        q = np.sqrt(2) * np.array([0.0, 0.3, 0.5])
+        den = abs(z + 1) ** 2 - q**2
+        center = 1 - 2 * (z + 1).conjugate() / den
+        radius = 2 * q / den
+        _, passive, rigid = backing_errors((layer,), [1000] * len(q), center, air=air)
+        bounds = np.maximum(0, rigid - radius)
+        errors.extend(f"{v:.4f}" for v in (passive[0], *bounds))
+        rows.append(f"| {tag} | {source} | " + " | ".join(errors) + " |")
+    return "\n".join(rows)
 
 
 def _carpet_level_change(off: tuple[float, ...], on: tuple[float, ...]) -> NDArray[np.float64]:
@@ -696,6 +738,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     example = load_material_profile(EXAMPLE)
     print(cabin_trim_bands(example))
+    print("\n" + installed_gap_comparison(example))
     print("\n" + installed_carpet_comparison())
     print("\n" + assembly_comparison(example))
     print("\n" + cabin_angle_comparison(example))

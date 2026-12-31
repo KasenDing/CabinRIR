@@ -362,11 +362,30 @@ Marc Aretz (2012), [*Combined Wave And Ray Based Room Acoustic Simulations Of Sm
 - **Floor.** [§9.2.2 and Figs. 9.8–9.9](https://d-nb.info/1029471134/34#page=160) describe a porous carpet with a thin airtight backing glued to heavy foam of variable thickness. A removable mat adds another layer. The author covered nearby surfaces with absorbers to reduce reflections in the footwell. For mat over carpet, the car and rigid tube without the heavy foam give roughly 1.7 − 3.3*j* and 3.8 − 2.2*j* for *Z* / *Z*₀ at 1 kHz. The 50 mm foam depth is a modeling assumption.
 - **Roof.** [§9.2.3 and Figs. 9.10–9.11](https://d-nb.info/1029471134/34#page=162) describe a thin porous facing with a light airtight backing about 50 mm from the metal roof. With the 48 mm tube gap, the sign of reactance differs from the in-car reading. At 1 kHz the in-car and tube curves give about 3.4 − 4.4*j* and 3.0 + 3.8*j* respectively. The text describes a rigid tube termination. The right plot also labels metal sheeting and an anechoic trap. Check the termination before using the comparison as a boundary condition.
 
-Read real and imaginary parts at the 1 kHz tick of the right-hand panels, red dashed for the car and green dash-dot for the tube. Treat the values as approximate to a few tenths. Applying (*z* − 1) / (*z* + 1) to the two normalized roof readings gives reflection phases near −16° and +19°. The upper absorption panels use third octaves. Clamping affected the roof samples, while diffraction and close reflections interfered in the car. The author ultimately used chamber measurements of the assembled roof for average absorption.
+Read real and imaginary parts at the 1 kHz tick of the right-hand panels, red for the car and green for the tube. The floor reading in the car averages two positions. Both tube curves average two samples. Treat the values as approximate to a few tenths. Applying (*z* − 1) / (*z* + 1) to the two normalized roof readings gives reflection phases near −16° and +19°. The upper absorption panels use third octaves. Clamping affected the roof samples, while diffraction and close reflections interfered in the car. The author ultimately used chamber measurements of the assembled roof for average absorption.
 
 These checks cannot isolate the effect of the 2 mm difference in nominal gap. A usable [complex sweep](../specs/material_impedance_spec.md#fit-a-complex-impedance-sweep) still needs a matched layer stack and termination, air properties, reference plane, reliable frequency range and repeatability. Neither source provides scattering measurements for these assemblies.
 
 **Check for reused data.** Katrin Nusser (2019) describes [3 mm felt on a simplified car floor](https://d-nb.info/1200637534/34#page=68). The actual carpet was unavailable for impedance measurements. The simulation used Aretz's measurement of a similar carpet without foam backing ([§5.5.2 and Fig. 5.22](https://d-nb.info/1200637534/34#page=89), [reference 2](https://d-nb.info/1200637534/34#page=147)). Count this as a reuse of the earlier source. The plotted absorption cannot supply an independent repeat on that felt.
+
+#### Can a rear air gap explain the installed readings?
+
+**Changing only the gap leaves at least 0.1324 complex reflection error at the nominal 1 kHz roof reading.** A general passive load could match that point. Keeping the example layer and adding 50 mm of air against a rigid wall increases the error from 0.3054 to 1.0718.
+
+Run `python scripts/check_material_evidence.py` with the `materials` extra. Compare each [Aretz reading](#check-the-mounting-before-transferring-impedance) above independently with the corresponding [illustrative layer](../../configs/materials/illustrative_cabin.json) in default air. Use exp(+*jωt*) and normal incidence ([Aretz, Eqs. 3.4 and 3.9](https://d-nb.info/1029471134/34#page=29)). Entries are absolute pressure reflection differences before scattering, relative to incident pressure.
+
+| Layer | Reading | Flush | Nominal gap | Any passive load | Any gap | ±0.3 | ±0.5 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| headliner | Car | 0.3054 | 1.0718 | 0.0000 | 0.1324 | 0.1111 | 0.0975 |
+| headliner | Tube | 0.7810 | 1.1489 | 0.0000 | 0.0659 | 0.0382 | 0.0195 |
+| carpet | Car | 0.4915 | — | 0.0000 | 0.0603 | 0.0146 | 0.0000 |
+| carpet | Tube | 0.6065 | — | 0.0000 | 0.1244 | 0.0962 | 0.0795 |
+
+Flush puts the layer directly on the rigid wall. Nominal gap uses 50 mm for the roof in the car and 48 mm for its tube comparison with the same ideal wall. The carpet's foam backing gives no corresponding air depth. The next two columns give the [minimum errors for any passive load and for a lossless rear air gap](../specs/material_impedance_spec.md#can-changing-the-backing-explain-the-sweep). The [test](../../tests/test_material_evidence.py) checks the in-car minima by sweeping a half wavelength of gap depths.
+
+The last two columns give conservative lower bounds for **any gap** if each plotted component of *z* could differ by up to *e* = 0.3 or 0.5. Enclose that square in a disk of radius *q* = √2 *e*. Under *R* = 1 − 2/(1 + *z*), the disk maps to a disk centered at 1 − 2 conj(1 + *z*) / *D* with radius 2*q* / *D*, where *D* = |1 + *z*|² − *q*² > 0. Subtract this radius from the center's distance to the gap circle and floor at zero.
+
+At an illustrative 0.10 limit the in-car roof still fails for ±0.3. The ±0.5 bound leaves the decision open. These are reading sensitivity checks. Measurement uncertainty, roof curvature, surface construction and the reference plane remain unresolved. Keep the original layers illustrative.
 
 ### What varies between measurements in a car?
 

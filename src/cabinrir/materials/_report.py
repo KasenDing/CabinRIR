@@ -305,13 +305,17 @@ def _backing_report(
 ) -> list[str]:
     with np.errstate(over="raise", divide="raise", invalid="raise"):
         target = (measured - air.z0) / (measured + air.z0)
-        magnitude, pressure = backing_errors(layers, grid, target, air=air)
+        magnitude, pressure, gap = backing_errors(layers, grid, target, air=air)
     rows = [
         f"Passive load after layer {len(layers)} | Independent at each frequency | "
         f"Errors ≤ {ROUND_OFF:g} counted as zero",
         "Reflection error floor | Outside | RMS | Peak | Peak Hz",
     ]
-    for name, errors in (("Magnitude only", magnitude), ("Complex R", pressure)):
+    for name, errors in (
+        ("Magnitude only", magnitude),
+        ("Complex R", pressure),
+        ("Complex R with rigid-backed air gap", gap),
+    ):
         peak = int(np.argmax(errors))
         hz = _hz(grid[peak]) if errors[peak] else "—"
         rms = np.sqrt(np.mean(errors**2))

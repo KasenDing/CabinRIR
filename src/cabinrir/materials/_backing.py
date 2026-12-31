@@ -60,14 +60,19 @@ def reflection_disk(
 
 def backing_errors(
     layers: Layers, f_hz: ArrayLike, target: NDArray[np.complex128], *, air: Air
-) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-    """Minimum magnitude and complex reflection errors, allowing a new load at each bin."""
+) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+    """Passive magnitude and complex errors, then complex error for a rigid-backed air gap."""
     center, radius = reflection_disk(layers, f_hz, air=air)
     if target.shape != center.shape or not np.isfinite(target).all():
         raise ValueError("expected one finite pressure reflection per frequency")
     # With phase discarded, the target can take the phase of the disk center.
     magnitude = np.abs(np.abs(target) - np.abs(center)) - radius
-    pressure = np.abs(target - center) - radius
-    return np.where(magnitude > ROUND_OFF, magnitude, 0.0), np.where(
-        pressure > ROUND_OFF, pressure, 0.0
+    distance = np.abs(target - center) - radius
+    # A lossless air gap against a rigid wall sweeps the circle.
+    # A target inside the disk still has to reach that circle.
+    gap = np.abs(distance)
+    return (
+        np.where(magnitude > ROUND_OFF, magnitude, 0.0),
+        np.where(distance > ROUND_OFF, distance, 0.0),
+        np.where(gap > ROUND_OFF, gap, 0.0),
     )

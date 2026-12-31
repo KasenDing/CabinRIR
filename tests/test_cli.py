@@ -621,7 +621,7 @@ def test_fixed_layers_use_corrected_face_and_keep_full_model_errors(
 ) -> None:
     import numpy as np
 
-    from cabinrir.materials import Air, MikiModel
+    from cabinrir.materials import Air, MikiModel, load_material_profile
 
     data = json.loads(materials.read_text(encoding="utf-8"))
     data["surfaces"]["carpet"]["model"] = dict(
@@ -640,8 +640,8 @@ def test_fixed_layers_use_corrected_face_and_keep_full_model_errors(
     r = (z - air.z0) / (z + air.z0) * np.exp(-4j * np.pi * f * 0.075 / air.c0)
     sweep = materials.with_suffix(".csv")
     np.savetxt(sweep, np.column_stack((f, r.real, r.imag)), delimiter=",")
-    args = ("--response", "carpet", "--air", "1.25", "300", "--compare-impedance", str(sweep))
-    args += ("--reflection", "--front-air-m", "0.075")
+    common = ("--response", "carpet", "--air", "1.25", "300", "--compare-impedance", str(sweep))
+    args = (*common, "--reflection", "--front-air-m", "0.075")
     _check_materials(monkeypatch, materials, *args)
     reference = capsys.readouterr().out
     assert "Passive load" not in reference
@@ -652,6 +652,7 @@ def test_fixed_layers_use_corrected_face_and_keep_full_model_errors(
         assert f"Passive load after layer {count}" in out
         if count == "1":
             assert "Complex R | 0/3 | 0 | 0 | —" in out
+            assert "Complex R with rigid-backed air gap | 0/3 | 0 | 0 | —" in out
         else:
             assert "Complex R | 3/3" in out and "Magnitude only | 3/3" in out
             row = next(line for line in out.splitlines() if line.startswith("Complex R |"))
@@ -667,6 +668,19 @@ def test_fixed_layers_use_corrected_face_and_keep_full_model_errors(
     assert error.value.code == 2 and not rejected.out
     assert "Complex R | 0/3 | 0 | 0 | —" in rejected.err
     assert _sweep_metrics(rejected.err) == _sweep_metrics(reference)
+
+    # The unmodified saved stack has a dissipative second layer. A free load
+    # after the first layer can reproduce it, but a rigid-backed air gap cannot.
+    stack = load_material_profile(materials).surfaces["carpet"].model
+    z = stack.surface_impedance(f, air=air)
+    np.savetxt(sweep, np.column_stack((f, z.real, z.imag)), delimiter=",")
+    _check_materials(
+        monkeypatch, materials, *common, "--fixed-layers", "1", "--max-reflection-error", "1e-8"
+    )
+    out = capsys.readouterr().out
+    assert "Complex R | 0/3 | 0 | 0 | —" in out
+    assert "Complex R with rigid-backed air gap | 3/3" in out
+    assert "Peak meets the limit" in out
 
 
 def test_fixed_layer_count_and_model_errors_before_output(
