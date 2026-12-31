@@ -246,6 +246,18 @@ def test_response_complex_pressure_and_backing_sources(
         monkeypatch, materials, "--response", "seat_leather", "--frequencies", *map(str, grid)
     )
     out = capsys.readouterr().out
+    _check_materials(
+        monkeypatch,
+        materials,
+        "--response",
+        "seat_leather",
+        "--frequencies",
+        "8000",
+        "125",
+        "--frequencies",
+        "8000",
+    )
+    assert capsys.readouterr().out == out
     assert "Model source | base" in out and "Synthetic example" in out and "Test only" in out
     assert "Backing source | cushion" in out and "[125, 8000] Hz" in out
     assert "Foam study" in out and "Rigid wall" in out
@@ -266,6 +278,7 @@ def test_response_complex_pressure_and_backing_sources(
         (["carpet", "--frequencies", "0"], "positive"),
         (["carpet", "--frequencies", "500", "100"], "carpet model at 100 Hz (Miki"),
         (["seat_leather", "--frequencies", "124.9"], "source 'cushion'"),
+        (["seat_leather", "--frequencies", "124.9", "--frequencies", "500"], "source 'cushion'"),
     ],
 )
 def test_response_errors_before_output(
@@ -796,6 +809,9 @@ def test_material_grid_coverage(
 
     # Declared ranges include both endpoints. Omitted ranges impose no constraint.
     _check_materials(monkeypatch, materials, "--frequencies", "125", "8000")
+    single = capsys.readouterr().out
+    _check_materials(monkeypatch, materials, "--frequencies", "125", "--frequencies", "8000")
+    assert capsys.readouterr().out == single
     _check_materials(monkeypatch, materials, "--ray-rate", "16000")
     assert "125, 250, 500, 1000, 2000, 4000, 8000 Hz" in capsys.readouterr().out
     # Both declarations can fail even when every Miki layer is in range.
@@ -805,6 +821,7 @@ def test_material_grid_coverage(
     assert "Miki" not in err and err.count("124.5, 8000.5 Hz") == 2
     for args, excluded in [
         (("--frequencies", "100", "10000"), ("100", "10000")),
+        (("--frequencies", "100", "--frequencies", "500"), ("100",)),
         (("--ray-rate", "48000"), ("16000",)),
     ]:
         with pytest.raises(SystemExit) as error:
