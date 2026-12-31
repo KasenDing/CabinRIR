@@ -281,7 +281,7 @@ With the `calibration` extra, use `python -m cabinrir fit-impedance` to [fit a c
 
 Add `--repeat CSV` for each extra run at the same mounting. The [tube example](docs/context/TUBE_IMPEDANCE.md#can-one-acquisition-predict-two-repeats) shows why a third run can change the export decision. Use `--all-angles` to [check the fit at oblique incidence](docs/specs/material_impedance_spec.md#check-a-fit-at-oblique-incidence) assuming local reaction. The input sweeps remain at normal incidence.
 
-The [profile notes](docs/specs/material_impedance_spec.md#36-material-profiles) identify the published layer inputs and the illustrative assumptions. Use `python -m cabinrir sample-materials` to [draw a profile from ordered candidates](docs/specs/material_impedance_spec.md#save-a-draw-for-an-array) and replay it with `simulate-early`. Use [`--limit`](docs/specs/material_impedance_spec.md#check-limits-for-one-experiment) to check thickness, backing or other numeric fields before drawing. The examples have yet to be calibrated to a vehicle.
+The [profile notes](docs/specs/material_impedance_spec.md#36-material-profiles) identify the published layer inputs and the illustrative assumptions. Use `python -m cabinrir sample-materials` to [draw a profile from ordered candidates](docs/specs/material_impedance_spec.md#save-a-draw-for-an-array) and replay it with `simulate-early`. Use [`--limit`](docs/specs/material_impedance_spec.md#check-limits-for-one-experiment) to check thickness, backing or other numeric fields before drawing. Add [`--link-zones seats headliner carpet`](docs/specs/material_impedance_spec.md#keep-matched-trim-together) to keep those materials from the same candidate. The examples have yet to be calibrated to a vehicle.
 
 <br />
 

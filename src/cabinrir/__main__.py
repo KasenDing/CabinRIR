@@ -256,7 +256,9 @@ def _sample_materials(args: argparse.Namespace) -> None:
             limits[field] = (float(low), float(high))
         except ValueError as exc:
             raise ValueError(f"expected numeric limits for {field}") from exc
-    bounds = MaterialBounds(profiles=profiles, frequencies_hz=grid, limits=limits)
+    bounds = MaterialBounds(
+        profiles=profiles, frequencies_hz=grid, limits=limits, linked_zones=args.link_zones
+    )
     draw = sample_material_profile(args.seed, bounds=bounds)
     _write_profile(args.output, draw.to_dict())
     print(f"Seed {args.seed} | {len(profiles)} profiles | {len(grid)} frequencies | {args.output}")
@@ -615,6 +617,15 @@ def main() -> None:
     sample.add_argument("profiles", type=Path, nargs="+", help="Ordered JSON material profiles")
     sample.add_argument("--seed", type=int, required=True, help="Nonnegative sampling seed")
     sample.add_argument("--output", type=Path, required=True, help="New JSON material profile")
+    sample.add_argument(
+        "--link-zones",
+        nargs="+",
+        action="append",
+        default=[],
+        metavar="ZONE",
+        help="Take two or more zones from the same candidate. Choose from glass, seats, "
+        "headliner, carpet, dashboard_trim, door_panel and occupant. Repeat for disjoint groups.",
+    )
     sample.add_argument(
         "--limit",
         nargs=3,

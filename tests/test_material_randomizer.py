@@ -121,6 +121,57 @@ def test_seven_independent_choices_and_replay(tmp_path: Path) -> None:
         assert len(set(zip(a, b))) == 4
 
 
+def test_linked_zones_preserve_unrelated_draws_and_sources() -> None:
+    profiles = (*CANDIDATES, CANDIDATES[0])  # Equal constructions retain distinct source prefixes.
+    groups = (("seats", "headliner", "carpet"), ("glass", "dashboard_trim"))
+    bounds = MaterialBounds(profiles=profiles, frequencies_hz=FREQUENCIES, linked_zones=groups)
+    reordered = replace(bounds, linked_zones=(groups[1][::-1], groups[0][::-1]))
+    for seed in range(100):
+        draw = sample_material_profile(seed, bounds=bounds)
+        assert draw == sample_material_profile(seed, bounds=reordered)
+
+        # Each group follows the earliest member in the original seven draws.
+        rng = random.Random(seed)
+        glass, seats, _, _, _, door, occupant = (rng.randrange(len(profiles)) for _ in ZONES)
+        expected = (glass, seats, seats, seats, glass, door, occupant)
+        for zone, i in zip(ZONES, expected, strict=True):
+            for tag in zone:
+                assert _construction(draw, tag) == _construction(profiles[i], tag)
+                keys = profiles[i].surfaces[tag].source_ids()
+                assert draw.surfaces[tag].source_ids() == tuple(f"p{i}.{key}" for key in keys)
+
+
+def test_link_all_zones_snapshots_both_sequences() -> None:
+    group = ["glass", "seats", "headliner", "carpet", "dashboard_trim", "door_panel", "occupant"]
+    groups = [group]
+    bounds = MaterialBounds(profiles=CANDIDATES, frequencies_hz=FREQUENCIES, linked_zones=groups)
+    group.clear()
+    groups.clear()
+    draw = sample_material_profile(19, bounds=bounds)
+    i = random.Random(19).randrange(len(CANDIDATES))
+    assert all(_construction(draw, t) == _construction(CANDIDATES[i], t) for t in SURFACE_TAGS)
+
+
+@pytest.mark.parametrize(
+    "groups",
+    [
+        None,
+        "",
+        ("seats", "carpet"),
+        ({"seats", "carpet"},),
+        ((),),
+        (("carpet",),),
+        (("carpet", "carpet"),),
+        (("carpet", "seats"), ("headliner", "carpet")),
+        (("seat_fabric", "carpet"),),
+        (("seats", []),),
+    ],
+)
+def test_reject_invalid_zone_groups(groups: object) -> None:
+    with pytest.raises(ValueError):
+        MaterialBounds(profiles=CANDIDATES, frequencies_hz=FREQUENCIES, linked_zones=groups)
+
+
 def test_closed_limits_preserve_repeated_candidate_indices() -> None:
     profiles = (*CANDIDATES, CANDIDATES[0])
     limits = {
