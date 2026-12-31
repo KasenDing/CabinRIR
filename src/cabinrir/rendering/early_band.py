@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar
 
 import numpy as np
@@ -177,5 +176,5 @@ def directional_impulses(
         counts,
         sample_rate_hz,
         design_band_hz,
-        surface_path_counts=MappingProxyType(by_surface),
+        surface_path_counts=by_surface,
     )
