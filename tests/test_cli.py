@@ -323,6 +323,16 @@ def test_impedance_sweep_matches_resistor_and_weights_each_row_equally(
     assert hashlib.sha256(sweep.read_bytes()).hexdigest() in out
     assert _sweep_metrics(out) == metrics
 
+    # Same three points as complex pressure ratios, including a matched load.
+    sweep.write_bytes(b"100,0,0\n101,0.2,0.4\n1700,-0.5,0\n")
+    _check_materials(
+        monkeypatch, materials, *args, "--compare-impedance", str(sweep), "--reflection"
+    )
+    out = capsys.readouterr().out
+    assert "complex pressure reflection R" in out
+    assert hashlib.sha256(sweep.read_bytes()).hexdigest() in out
+    assert _sweep_metrics(out) == metrics
+
 
 def test_upstream_sweep_removes_only_the_front_air_path(
     materials: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -443,6 +453,17 @@ def test_impedance_sweep_rejects_bad_input_before_output(
     )
     sweep.write_bytes(b"500,1,1e307\n")  # Finite input, overflow on conversion to Pa·s/m.
     assert "line 1" in reject(*query, *air, "--normalized")
+    assert "--reflection" in reject(*query, "--reflection")
+    assert "--reflection" in reject(*query, *air, "--normalized", "--reflection")
+    assert "--reflection" in reject(
+        "--response", "carpet", "--frequencies", "500", *air, "--reflection"
+    )
+    for bad in ("1,0", "-1,0", "0,1", ".6,.8", ".8,.8", "0,nan", "inf,0", "1e308,1e308"):
+        sweep.write_text(f"500,0,0\n600,{bad}\n", encoding="utf-8")
+        err = reject(*query, *air, "--reflection")
+        assert "line 2: expected Hz, Re R, Im R" in err and "|R| < 1" in err
+    sweep.write_bytes(b"500,0.35\n")
+    assert "Hz, Re R, Im R" in reject(*query, *air, "--reflection")
 
 
 def test_material_grid_coverage(
