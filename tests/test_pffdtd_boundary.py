@@ -226,6 +226,75 @@ def test_stack_load_resonance_rechecked_under_a_facing() -> None:
     assert wide.max_error >= error - 1e-12
 
 
+@pytest.mark.parametrize("all_angles", [False, True])
+def test_recover_a_narrow_resonance_on_the_wave_clock(all_angles: bool) -> None:
+    # The 121 fitting frequencies miss this peak. Check its center and both
+    # flanks by solving the discrete states rather than evaluating the DEF sum.
+    center, mass = 1700.0, 50.0
+    model = PassiveImpedance(
+        branches=((mass, AIR.z0, mass * (2 * np.pi * center) ** 2),),
+        frequency_range_hz=(200, 2000),
+    )
+    dt = 0.999 / (np.sqrt(3) * 20000)
+    settings = dict(SETTINGS, time_step_s=dt, max_branches=1, max_reflection_error=0.01)
+    fit = fit_boundary(model, **settings, all_angles=all_angles)
+    assert fit.all_angles is all_angles
+    assert fit.max_error <= 0.01
+    rows = np.asarray(fit.coefficients)
+    assert rows.shape == (1, 3)
+    f = np.linspace(center - 5, center + 5, 1001)
+    r = _state_reflection(rows, dt, f)
+    assert abs(r[500]) < 1e-10
+    z = (1 + r) / (1 - r)
+    slope = (z[501].imag - z[499].imag) / (2 * np.pi * (f[501] - f[499]))
+    assert slope == pytest.approx(2 * mass / AIR.z0, rel=1e-7)
+    target = model.surface_impedance(f, air=AIR)
+    assert np.max(abs(r - (target - AIR.z0) / (target + AIR.z0))) < 0.01
+    wide = np.linspace(1, 0.5 / dt - 1, 2053)
+    assert np.max(abs(_state_reflection(rows, dt, wide))) <= 1 + 1e-12
+
+    # On a coarser clock the center still matches, but grazing incidence fails.
+    with pytest.raises(ValueError, match="complex reflection error"):
+        fit_boundary(model, **dict(settings, time_step_s=DT), all_angles=True)
+
+
+@pytest.mark.parametrize(("center", "band"), [(1350, (200, 1350)), (1700, (1700, 2000))])
+def test_direct_conversion_includes_band_edges(center: int, band: tuple[int, int]) -> None:
+    # Recovering the center from stiffness/mass can round just outside the band.
+    model = PassiveImpedance(
+        branches=((50, AIR.z0, 50 * (2 * np.pi * center) ** 2),),
+        frequency_range_hz=band,
+    )
+    fit = fit_boundary(
+        model, **dict(SETTINGS, frequency_range_hz=band, max_branches=1, max_reflection_error=0.01)
+    )
+    assert abs(fit.reflection([center])[0]) < 1e-10
+
+
+def test_direct_conversion_keeps_other_branches_and_checks_the_whole_surface(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Force a budget miss so this also exercises rows with no in-band center.
+    from cabinrir.solvers import pffdtd_boundary
+
+    poor = np.array([[0.0, 100.0, 0.0]])
+    monkeypatch.setattr(pffdtd_boundary, "fit_branches", lambda *args, **kwargs: poor)
+    rows = ((0, 400, 0), (0, 2800, 1e6), (2, 3100, 0), (1, 2500, (2 * np.pi * 12000) ** 2))
+    model = PassiveImpedance(branches=rows, frequency_range_hz=(200, 2000))
+    fit = fit_boundary(model, **SETTINGS)
+    np.testing.assert_allclose(fit.coefficients, np.asarray(rows) / AIR.z0)
+    with pytest.raises(ValueError, match="complex reflection error"):
+        fit_boundary(model, **dict(SETTINGS, max_reflection_error=1e-10))
+    with pytest.raises(ValueError, match="complex reflection error"):
+        fit_boundary(model, **SETTINGS, max_branches=3)
+    with pytest.raises(ValueError, match="complex reflection error"):
+        fit_boundary(ResistiveFacing(1, model), **SETTINGS)
+
+    # The direct conversion cannot displace an already accepted search result.
+    accepted = fit_boundary(model, **dict(SETTINGS, max_reflection_error=2.0))
+    np.testing.assert_array_equal(accepted.coefficients, poor)
+
+
 def test_incidence_peak_is_inside_the_interval_even_near_grazing() -> None:
     # Two real admittances a,b give a peak at min(sqrt(a*b), 1).
     from cabinrir.solvers.pffdtd_boundary import BoundaryFit

@@ -84,11 +84,68 @@ R = (1 − Y) / (1 + Y)
 - Both endpoints must be positive, inside the material model's valid range and strictly below Nyquist. Check the maximum absolute difference between complex reflections at 1,921 logarithmically spaced frequencies including both endpoints. Add each in-band DEF resonance at arctan(Δ*t* √(*F*/*D*) / 2) / (π Δ*t*). For a [passive impedance target](material_impedance_spec.md#fit-a-complex-impedance-sweep), including a [fit behind a facing](material_impedance_spec.md#use-a-fitted-bare-backing) or [at the back of a stack](material_impedance_spec.md#specify-the-load-behind-a-lining), also check each in-band branch with positive mass *M* and stiffness *K* at its physical resonance √(*K*/*M*) / (2π). Only the DEF frequencies depend on the solver clock.
 - Subdivide the neighborhood of each sampled error peak into 64 intervals and refine the band edges too. An over-budget result raises `ValueError` before export. This sampled check can miss narrow features between points. Inspect additional frequencies for the intended application.
 
+### When the search misses a resonance
+
+For a complete `PassiveImpedance`, a failed search can still leave a usable model. After the requested searches exceed the budget, `fit_boundary` tries the physical branches directly if they fit the branch limit. It adjusts mass and stiffness to preserve the center and reactance slope of each in-band resonance on the wave clock. See [ADR-0020](../adr/0020-passive-resonance-mapping.md). The same error check applies to the entire surface. A passing search keeps its original coefficients. A fitted backing alone cannot replace a facing or stack.
+
+Try the covered specimen `woven_on_glasswool/12` from [Gaborit et al. (2019), CC BY 4.0](../context/TUBE_IMPEDANCE.md#reproduce-the-screen-comparison). Follow the linked setup for `$data/dataset.zip`. Here we fit the complete assembly using its own tube sweep. This exercise checks conversion to wave coefficients. The separate [screen prediction](../context/TUBE_IMPEDANCE.md#what-stays-out-of-the-fit) withholds the covered sweeps.
+
+```bash
+OPENBLAS_NUM_THREADS=1 PYTHONPATH=scripts python - "$data/dataset.zip" <<'PY'
+import sys
+from pathlib import Path
+from zipfile import ZipFile
+
+import numpy as np
+
+from check_screen_backings import F, check_digest, read_sweep
+from cabinrir.calibration.impedance import fit_impedance
+from cabinrir.materials import Air
+from cabinrir.solvers.pffdtd_boundary import fit_boundary
+
+archive = Path(sys.argv[1])
+check_digest(archive)
+with ZipFile(archive) as z:
+    tube, r = read_sweep(z, "woven_on_glasswool/12")
+z_meas = tube.z0 * (1 + r) / (1 - r)
+target = fit_impedance(F, z_meas, air=tube, max_reflection_error=0.15, all_angles=True)
+print(target.fit_error, target.validation_error)
+
+air = Air(c0=343.2)
+f = F[F <= 2000]
+for grid, courant in [("Cartesian", 0.999 / np.sqrt(3)), ("FCC", 0.999)]:
+    for ppw in (8, 10, 12):
+        for angular in (False, True):
+            fit = fit_boundary(
+                target.model, air=air, time_step_s=courant / (2000 * ppw),
+                frequency_range_hz=(200, 2000), max_reflection_error=0.02, all_angles=angular,
+            )
+            # Recover SI impedance on the wave clock, then use the original tube air.
+            rw = fit.reflection(f)
+            zw = air.z0 * (1 + rw) / (1 - rw)
+            error = abs((zw - tube.z0) / (zw + tube.z0) - r[: len(f)])
+            print(grid, ppw, angular, fit.max_error, error[::2].max(), error[1::2].max())
+PY
+```
+
+In a binary64 run the continuous model had eight branches. Its peak errors over angle on 200–4000 Hz were 0.08465 for training and 0.06115 for withheld frequencies. On the shorter wave interval, compare each discrete fit with that model in solver air. The two columns use separate calls and may return different coefficients.
+
+| Grid | PPW | Normal | All angles |
+| --- | ---: | ---: | ---: |
+| Cartesian | 8 | 0.002270 | 0.001941 |
+| Cartesian | 10 | 0.001455 | 0.000366 |
+| Cartesian | 12 | 0.001011 | 0.003492 |
+| FCC | 8 | 0.006750 | 0.008500 |
+| FCC | 10 | 0.004343 | 0.009676 |
+| FCC | 12 | 0.003023 | 0.006788 |
+
+All six normal fits and the last two angular fits needed the direct conversion. At 10 PPW Cartesian the normal search alone gave 0.03595. Against the original **normal** reflection in the tube air, the converted result gave 0.02598 on 226 training frequencies and 0.01961 on 225 withheld frequencies from 200 to 2000 Hz. Those differences include the continuous fit error. The 0.02 limit controls only the wave approximation. The angular comparison assumes local reaction and the tube specimen supplies no vehicle installation data.
+
 ## Check oblique incidence
 
 For a plane wave arriving at angle θ from the normal, pass `incidence_cosine=np.cos(θ)` to `fit.reflection(f, ...)` with θ in radians and 0 < cos(θ) ≤ 1. The local model has normalized admittance *Y* = ρ₀*c*₀ / *Z*ₙ and reflection (cos(θ) − *Y*) / (cos(θ) + *Y*). On any fit, `error, cosine = fit.angular_error(f)` gives the worst absolute complex reflection error and a maximizing cosine at **each** requested frequency.
 
-Use `all_angles=True` in `fit_boundary`, `fit_profile` or the [CPU point adapter](pffdtd_scene.md#run-omnidirectional-point-batches) to apply that check during acceptance. The default `max_error` covers normal incidence. With the option enabled it covers all positive incidence cosines at the sampled frequencies. A passing baseline keeps its coefficients. Otherwise the fitter retries once and checks the result independently. See [ADR-0014](../adr/0014-oblique-boundary-error.md) for the peak search and retry objective. This check still samples frequency. It excludes spatial grid error, scattering and angle-dependent propagation inside the material.
+Use `all_angles=True` in `fit_boundary`, `fit_profile` or the [CPU point adapter](pffdtd_scene.md#run-omnidirectional-point-batches) to apply that check during acceptance. The default `max_error` covers normal incidence. With the option enabled it covers all positive incidence cosines at the sampled frequencies. A passing baseline keeps its coefficients. Otherwise the fitter retries the optimization once before considering [direct conversion](#when-the-search-misses-a-resonance). See [ADR-0014](../adr/0014-oblique-boundary-error.md) for the peak search and retry objective. This check still samples frequency. It excludes spatial grid error, scattering and angle-dependent propagation inside the material.
 
 Run this offline with the same dependencies as above. Check all nine illustrative surfaces on six clocks, including the unselected seat trim. Use a separate 0.1 Hz grid to inspect the results.
 
