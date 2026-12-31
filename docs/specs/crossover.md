@@ -223,6 +223,8 @@ Changing the grid moves the complex sum by 0.018233 1/m at 1524 Hz at every orde
 
 This comparison varies grid dispersion, voxelized boundaries, interpolation and time-step-dependent material fits together. Reciprocity alone cannot verify convergence. Removing order two tests the contribution of those seven paths. It gives no estimate of the omitted higher orders, diffraction or diffuse energy. No delay or gain was fitted.
 
+The [local grid check](wave_grid.md#locate-grid-links-at-two-cabin-reflections) measures where blocked links cross the glass and seat at these two first-order reflections. Their midpoint offsets have both signs on each panel.
+
 The [shared translation experiment](wave_grid.md#move-both-endpoints-within-a-cell) separates endpoint interpolation from the remaining direct-path error in free space. A [rigid floor check](wave_grid.md#shift-the-grid-across-a-fixed-rigid-floor) also shows how two reflection paths respond differently to one vertical grid shift. The cabin comparison also changes the voxelized surfaces and the path mixture. Keep the two error measures separate.
 
 ## Estimate a common delay
