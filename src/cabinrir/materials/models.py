@@ -312,64 +312,6 @@ class PorousStack(_Boundary):
         return air.z0 * (p / u)
 
 
-PorousBacking = PorousLayer | PorousStack
-
-
-@dataclass(frozen=True)
-class LimpMembrane(_Boundary):
-    """Impervious, tension-free sheet over a rigid-backed porous layer or stack."""
-
-    surface_mass: float  # kg/m²
-    backing: PorousBacking
-
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "surface_mass", _positive("surface_mass", self.surface_mass))
-        if not isinstance(self.backing, PorousBacking):
-            raise ValueError("backing must be a porous layer or PorousStack")
-
-    def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
-        # The same normal velocity drives the sheet and the porous backing.
-        return self.backing.surface_impedance(f, air=air) + 2j * np.pi * f * self.surface_mass
-
-
-@dataclass(frozen=True)
-class ResistiveFacing(_Boundary):
-    """Thin stationary screen in contact with the backing. Only air flows through it."""
-
-    specific_resistance: float  # Pa·s/m
-    backing: PorousBacking
-
-    def __post_init__(self) -> None:
-        value = _positive("specific_resistance", self.specific_resistance)
-        object.__setattr__(self, "specific_resistance", value)
-        if not isinstance(self.backing, PorousBacking):
-            raise ValueError("backing must be a porous layer or PorousStack")
-
-    def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
-        return self.backing.surface_impedance(f, air=air) + self.specific_resistance
-
-
-@dataclass(frozen=True)
-class PermeableFacing(_Boundary):
-    """Acoustically thin, freely moving woven fabric in contact with a porous layer or stack."""
-
-    surface_mass: float  # kg/m²
-    specific_resistance: float  # Pa·s/m
-    backing: PorousBacking
-
-    def __post_init__(self) -> None:
-        for name in ("surface_mass", "specific_resistance"):
-            object.__setattr__(self, name, _positive(name, getattr(self, name)))
-        if not isinstance(self.backing, PorousBacking):
-            raise ValueError("backing must be a porous layer or PorousStack")
-
-    def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
-        # The pressure drop drives sheet motion and flow through the fabric in parallel.
-        mass = 2j * np.pi * f * self.surface_mass
-        sheet = 1 / (1 / mass + 1 / self.specific_resistance)
-        return self.backing.surface_impedance(f, air=air) + sheet
-
-
 @dataclass(frozen=True, kw_only=True)
 class PassiveImpedance(_Boundary):
     """Parallel mass, resistance and stiffness branches in SI units on a closed band."""
@@ -405,6 +347,67 @@ class PassiveImpedance(_Boundary):
         s = 2j * np.pi * f[:, None]
         m, r, k = np.asarray(self.branches).T
         return 1 / np.sum(1 / (s * m + r + k / s), axis=1)
+
+
+PorousBacking = PorousLayer | PorousStack
+FacingBacking = PorousBacking | PassiveImpedance
+
+
+def _check_backing(backing: FacingBacking) -> None:
+    if not isinstance(backing, FacingBacking):
+        raise ValueError("backing must be a porous layer, PorousStack or PassiveImpedance")
+
+
+@dataclass(frozen=True)
+class LimpMembrane(_Boundary):
+    """Impervious, tension-free sheet over a porous or fitted backing."""
+
+    surface_mass: float  # kg/m²
+    backing: FacingBacking
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "surface_mass", _positive("surface_mass", self.surface_mass))
+        _check_backing(self.backing)
+
+    def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
+        # The same normal velocity drives the sheet and the porous backing.
+        return self.backing.surface_impedance(f, air=air) + 2j * np.pi * f * self.surface_mass
+
+
+@dataclass(frozen=True)
+class ResistiveFacing(_Boundary):
+    """Thin stationary screen in contact with the backing. Only air flows through it."""
+
+    specific_resistance: float  # Pa·s/m
+    backing: FacingBacking
+
+    def __post_init__(self) -> None:
+        value = _positive("specific_resistance", self.specific_resistance)
+        object.__setattr__(self, "specific_resistance", value)
+        _check_backing(self.backing)
+
+    def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
+        return self.backing.surface_impedance(f, air=air) + self.specific_resistance
+
+
+@dataclass(frozen=True)
+class PermeableFacing(_Boundary):
+    """Acoustically thin, freely moving textile in contact with a porous or fitted backing."""
+
+    surface_mass: float  # kg/m²
+    specific_resistance: float  # Pa·s/m
+    backing: FacingBacking
+
+    def __post_init__(self) -> None:
+        for name in ("surface_mass", "specific_resistance"):
+            object.__setattr__(self, name, _positive(name, getattr(self, name)))
+        _check_backing(self.backing)
+
+    def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
+        # The pressure drop drives sheet motion and flow through the fabric in parallel.
+        mass = 2j * np.pi * f * self.surface_mass
+        sheet = 1 / (1 / mass + 1 / self.specific_resistance)
+        return self.backing.surface_impedance(f, air=air) + sheet
 
 
 @dataclass(frozen=True)

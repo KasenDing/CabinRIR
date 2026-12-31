@@ -155,6 +155,98 @@ def test_sample_replay_and_independent_limits(
     assert load_material_profile(path) == sample
 
 
+@pytest.fixture(params=["limp_membrane", "permeable_facing", "resistive_facing"])
+def faced_panel(request: pytest.FixtureRequest, tmp_path: Path) -> tuple[MaterialProfile, str]:
+    data = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    for name, band in (("panel", [250, 3000]), ("sheet", [150, 1800])):
+        data["sources"][name] = dict(
+            kind="illustrative", reference=name, conditions="synthetic", frequency_range_hz=band
+        )
+    tag = "seat_leather" if request.param == "limp_membrane" else "seat_fabric"
+    model = {"type": request.param, "backing": MODEL}
+    if request.param != "resistive_facing":
+        model["surface_mass"] = 0.04
+    if request.param != "limp_membrane":
+        model["specific_resistance"] = 150
+    data["surfaces"][tag].update(model=model, model_source="sheet", backing_source="panel")
+    path = tmp_path / "faced.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    loaded = load_material_profile(path)
+    assert loaded.to_dict() == data
+    return loaded, tag
+
+
+def test_facing_adds_to_dimensional_fit_and_keeps_each_band(
+    faced_panel: tuple[MaterialProfile, str],
+) -> None:
+    profile, tag = faced_panel
+    sheet = profile.surfaces[tag]
+    kind = profile.to_dict()["surfaces"][tag]["model"]["type"]
+    f = np.array([200, 500, 1000, 2000])
+    mass = 2j * np.pi * f * 0.04
+    delta = {
+        "limp_membrane": mass,
+        "permeable_facing": 150 * mass / (150 + mass),
+        "resistive_facing": 150,
+    }[kind]
+    np.testing.assert_allclose(sheet.model.surface_impedance(f), _impedance(f) + delta, rtol=1e-13)
+    for hz in (199, 2001):
+        with pytest.raises(ValueError, match="impedance requires"):
+            sheet.model.surface_impedance([hz])
+    for hz, source in ((200, "panel"), (2000, "sheet")):
+        with pytest.raises(ValueError, match=rf"{tag}.*{source}.*{hz} Hz"):
+            MaterialBounds(profiles=[profile], frequencies_hz=[hz])
+    bounds = MaterialBounds(profiles=[profile], frequencies_hz=[250, 1800])
+    sample = sample_material_profile(seed=0, bounds=bounds)
+    drawn = sample.surfaces[tag]
+    assert drawn.model == sheet.model
+    assert sample.sources[drawn.model_source] == profile.sources["sheet"]
+    assert sample.sources[drawn.backing_source] == profile.sources["panel"]
+    with pytest.raises(ValueError, match="porous layer or stack"):
+        drawn.specular_gain([500], incidence_cosine=0.8, extended_reaction=True)
+
+
+def test_fitted_load_on_a_screen_must_cover_every_ray_band(tmp_path: Path) -> None:
+    from cabinrir.solvers.energy_bands import octave_centers, resolve_profile_bands
+
+    data = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    tag = "seat_fabric"
+    data["surfaces"][tag]["model"] = dict(
+        type="resistive_facing",
+        specific_resistance=150,
+        backing=dict(MODEL, frequency_range_hz=[125, 8000]),
+    )
+    path = tmp_path / "screen.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    profile = load_material_profile(path)
+    bands = resolve_profile_bands(profile, [tag], 16000)[tag]
+    z = _impedance(np.asarray(octave_centers(16000))) + 150
+    np.testing.assert_allclose(bands["absorption"], 1 - abs((z - Air().z0) / (z + Air().z0)) ** 2)
+    with pytest.raises(ValueError, match="seat_fabric at 16000 Hz"):
+        resolve_profile_bands(profile, [tag], 48000)
+
+
+def test_wave_export_keeps_the_fitted_backing(
+    faced_panel: tuple[MaterialProfile, str], tmp_path: Path
+) -> None:
+    pytest.importorskip("scipy")
+    h5py = pytest.importorskip("h5py")
+    from cabinrir.solvers.pffdtd_boundary import fit_profile
+
+    profile, tag = faced_panel
+    settings = dict(air=Air(c0=343.2), time_step_s=0.999 / 16000, max_reflection_error=0.025)
+    for band, source in (((200, 1800), "panel"), ((250, 2000), "sheet")):
+        with pytest.raises(ValueError, match=rf"{tag}.*{source}"):
+            fit_profile(profile, [tag], frequency_range_hz=band, **settings)
+    fit = fit_profile(profile, [tag], frequency_range_hz=(250, 1800), **settings)[tag]
+    path = tmp_path / "faced.h5"
+    fit.save(path)
+    with h5py.File(path, "r") as saved:
+        assert json.loads(saved.attrs["model_json"]) == profile.to_dict()["surfaces"][tag]["model"]
+        np.testing.assert_array_equal(saved.attrs["frequency_range_hz"], (250, 1800))
+        np.testing.assert_array_equal(saved["DEF"][()], fit.coefficients)
+
+
 def test_wave_export_retains_original_si_model(
     profile: MaterialProfile, tag: str, tmp_path: Path
 ) -> None:

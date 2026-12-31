@@ -14,6 +14,7 @@ from .._config import unique_fields
 from ..surfaces import SURFACE_TAGS
 from .models import (
     Air,
+    FacingBacking,
     JCALModel,
     JCAModel,
     LimpMembrane,
@@ -21,7 +22,6 @@ from .models import (
     MikiModel,
     PassiveImpedance,
     PermeableFacing,
-    PorousBacking,
     PorousLayer,
     PorousStack,
     ResistiveFacing,
@@ -31,7 +31,7 @@ from .models import (
 )
 
 Facing = LimpMembrane | PermeableFacing | ResistiveFacing
-Boundary = PorousBacking | Facing | ResistiveMaterial | PassiveImpedance
+Boundary = FacingBacking | Facing | ResistiveMaterial
 _MODELS = {
     "miki": MikiModel,
     "jca": JCAModel,
@@ -198,7 +198,7 @@ class MaterialProfile:
                     mass or stiffness for mass, _, stiffness in spec.model.branches
                 ):
                     raise ValueError(
-                        "seat_leather requires a limp_membrane over a porous backing "
+                        "seat_leather requires a limp_membrane over a porous or fitted backing "
                         "or a passive_impedance with mass or stiffness for the whole assembly"
                     )
             for key in spec.source_ids():
@@ -330,8 +330,10 @@ def _read_model(data: object, *, backing: bool = False) -> Boundary:
     if not isinstance(kind, str) or kind not in _MODELS:
         raise ValueError(f"unknown model type {kind!r}")
     cls = _MODELS[kind]
-    if backing and not issubclass(cls, PorousBacking):
-        raise ValueError("facing backing must be miki, jca, jcal or porous_stack")
+    if backing and not issubclass(cls, FacingBacking):
+        raise ValueError(
+            "facing backing must be miki, jca, jcal, porous_stack or passive_impedance"
+        )
     if issubclass(cls, Facing):
         values["backing"] = _read_model(values.get("backing"), backing=True)
     elif cls is PorousStack:

@@ -117,7 +117,7 @@ The [tests](../../tests/test_materials.py) compare complex impedance and absorpt
 
 ### 3.5 Impervious limp membrane over a porous layer
 
-`LimpMembrane(surface_mass=..., backing=...)` represents an idealized leather facing in direct contact with a rigid-backed `MikiModel`, `JCAModel`, `JCALModel` or `PorousStack`. Supply a finite positive mass per unit area *m′* in kg/m². The backing retains its frequency limits. The sheet has no perforations, tension, bending stiffness or internal damping.
+`LimpMembrane(surface_mass=..., backing=...)` represents an idealized leather facing in direct contact with a rigid-backed `MikiModel`, `JCAModel`, `JCALModel`, `PorousStack` or a [fitted bare backing](#use-a-fitted-bare-backing). Supply a finite positive mass per unit area *m′* in kg/m². The backing retains its frequency limits. The sheet has no perforations, tension, bending stiffness or internal damping.
 
 The sheet and backing share the same normal velocity *v* into the layer. Newton's second law per unit area gives the pressure difference across the sheet. Under the phase convention in Section 3.2,
 
@@ -317,19 +317,19 @@ Python profiles and [wave boundary fits](pffdtd_boundary.md) accept only the con
 
 A [porous stack](#ordered-porous-layers-and-rear-air-gap) can stand alone or serve as the backing of one facing. The facing touches the first layer. Any air gap stays behind the last layer. Each layer must be an individual porous model. Nested stacks and multiple facings are invalid. The source for the stack must describe all layers, order and mounting. Sampling preserves the whole assembly. See the [two seat cutouts](../context/MATERIAL_CHECKS.md#automotive-seat-cutouts) for both configurations.
 
-A `limp_membrane`, `permeable_facing` or `resistive_facing` surface can also include `backing_source`. When present, `model_source` identifies the facing parameters and `backing_source` identifies the porous cushion. Put both IDs on the surface, outside the nested model. When omitted, `model_source` covers the entire boundary and the serialized profile keeps its original two source fields. Leave out unused fields. A backing ID on any other boundary, a null value or an unresolved ID is invalid. Sampling preserves all source records with the construction.
+A `limp_membrane`, `permeable_facing` or `resistive_facing` surface can also include `backing_source`. When present, `model_source` identifies the facing parameters and `backing_source` identifies the backing assembly. Put both IDs on the surface, outside the nested model. When omitted, `model_source` covers the entire boundary and the serialized profile keeps its original two source fields. Leave out unused fields. A backing ID on any other boundary, a null value or an unresolved ID is invalid. Sampling preserves all source records with the construction.
 
 | Type | Required inputs |
 | :--- | :--- |
 | `resistive` | `resistance` (Pa·s/m) |
-| `passive_impedance` | [Continuous SI triples](#fit-a-complex-impedance-sweep) in `branches` and two inclusive limits in `frequency_range_hz`. This represents the whole boundary. |
+| `passive_impedance` | [Continuous SI triples](#fit-a-complex-impedance-sweep) in `branches` and two inclusive limits in `frequency_range_hz`. Represents the whole boundary or the complete load behind a facing. |
 | `miki` | `flow_resistivity` (Pa·s/m²), `thickness` (m) |
 | `jca` | The Miki input names plus `porosity`, `tortuosity`, `viscous_length` (m) and `thermal_length` (m) |
 | `jcal` | All `jca` fields plus `thermal_permeability` (m²) |
 | `porous_stack` | A nonempty `layers` array of `miki`, `jca` or `jcal` fluids with optional [internal `limp_sheet` elements](#put-a-barrier-behind-the-exposed-layer) in cabin-to-wall order. Optional `air_gap` (m) defaults to zero. |
-| `permeable_facing` | `surface_mass` (kg/m²), `specific_resistance` (Pa·s/m) and `backing`, a complete `miki`, `jca`, `jcal` or `porous_stack` model |
+| `permeable_facing` | `surface_mass` (kg/m²), `specific_resistance` (Pa·s/m) and `backing`, a complete `miki`, `jca`, `jcal`, `porous_stack` or `passive_impedance` model |
 | `resistive_facing` | `specific_resistance` (Pa·s/m) and the same `backing` choices as `permeable_facing`. The sheet is stationary. |
-| `limp_membrane` | `surface_mass` (kg/m²) and `backing`, a complete `miki`, `jca`, `jcal` or `porous_stack` model. The [leather seat](#fit-a-complete-leather-seat) can also use a complete assembly fit. |
+| `limp_membrane` | `surface_mass` (kg/m²) and the same `backing` choices as `permeable_facing`. The [leather seat](#fit-a-complete-leather-seat) can also use a complete assembly fit. |
 
 ```python
 from cabinrir.materials import load_material_profile
@@ -341,6 +341,26 @@ print(profile.sources[floor.model_source].reference)
 ```
 
 Use `profile.surfaces[tag]` directly with the tags in `CabinShell.tags`. `profile.to_dict()` returns an independent, JSON-compatible copy. The illustrated layers share the open interval 160 < *f* < 12,000 Hz imposed by their Miki inputs. Each model checks its own band at evaluation time.
+
+#### Use a fitted bare backing
+
+Measure the uncovered assembly, including any rear cavity and rigid support, at the plane where the sheet will touch it. Use the model returned by [`fit_impedance`](#fit-a-complex-impedance-sweep) as the `backing` and keep it fixed. For example, take one synthetic branch with a resonance at 1 kHz.
+
+```python
+from math import pi
+from cabinrir.materials import PassiveImpedance, ResistiveFacing
+
+bare = PassiveImpedance(
+    branches=((0.02, 300, 0.02 * (2 * pi * 1000) ** 2),),
+    frequency_range_hz=(250, 2000),
+)
+covered = ResistiveFacing(specific_resistance=150, backing=bare)
+print(covered.surface_impedance([1000]))  # Approximately 450 + 0j Pa·s/m
+```
+
+For a separately measured backing, cite its sweep and fit in `backing_source` and the added sheet in `model_source`. Evaluate only where the fit band, both source bands and any applicable scattering band overlap. The load stays dimensional when air changes. It has no through-thickness propagation model. Use local reaction only, as described in [ADR-0015](../adr/0015-fitted-backing.md).
+
+Compare the prediction with a separate covered sweep. Record any change in compression, support or air path. If the original measurement already includes the sheet, keep that fit at the top level. Adding the sheet again double counts its pressure drop. The [CSV fitting command](#save-a-fitted-profile-from-a-csv) always replaces the whole surface.
 
 #### Fit a complete leather seat
 
