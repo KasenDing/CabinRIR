@@ -244,6 +244,8 @@ for stack in (lining, replace(lining, termination=panel)):
 
 For a measured support, record the load plane and the fit's band, air and mounting in the stack source. If the measurement already includes the gap, leave `air_gap` at zero. The [tube example](../context/TUBE_IMPEDANCE.md#where-does-the-rear-load-start) checks how adding a second air space affects the result. Energy leaving the cabin can include transmission through the support. The reflection alone cannot separate it from heat loss.
 
+When the support is unknown, first check whether any passive rear load can reproduce the measurement. In the [four-layer headliner](../context/MATERIAL_CHECKS.md#can-a-different-backing-recover-the-headliner-peak), the modeled front two layers limit normal-incidence absorption to 0.473 at 800 Hz even if the foams and support can all change.
+
 A terminal fit supplies no propagation constant or incidence-angle data. Keep it out of `layers` and use local reaction for the assembly, including under a facing ([ADR-0016](../adr/0016-stack-termination.md)).
 
 #### Plane waves in continuous porous layers
