@@ -340,6 +340,17 @@ Choose a new source ID and output path. Supply the measurement air with `--air`,
 
 The [two-backing experiment](../context/TUBE_IMPEDANCE.md#check-the-backing-with-the-same-fitted-model) uses a narrower measured interval. The stored band continues to limit simulation. If the default design band is too wide, choose a [smaller interval](early_reflections.md#choose-a-smaller-design-interval) that includes both transitions.
 
+##### Check a second measurement before export
+
+Add `--repeat second.csv` to the fit command with a fresh output path. Acquire both runs on the **same assembly** at the same frequencies, reference plane, air conditions, mounting and backing. Record both run IDs and the fixture details in `--reference` and `--conditions`. Choose a budget before inspecting the repeat. The CSVs contain no installation metadata, so check those conditions separately.
+
+The first file alone determines the branches and band. The command then checks every row of the repeat, including both endpoints. It reports two maxima and their frequencies, using complex pressure reflection before scattering.
+
+- **Repeat model** compares the frozen prediction with the second measurement. Exceeding `--max-reflection-error` prevents writing a profile.
+- **Between sweeps** compares the two measurements directly. Inspect this spread separately. Two measurements can both fit the model within budget while differing from each other by up to twice that budget.
+
+The source stores both file digests and both peaks. A different frequency grid or a numerically identical copy of the first sweep is rejected. Different numbers alone cannot establish independent acquisition. The [tube control](../context/TUBE_IMPEDANCE.md#reject-a-changed-mounting-before-export) deliberately violates the mounting condition to test rejection.
+
 #### Declared source frequencies
 
 A source record can include an inclusive `frequency_range_hz` pair. Set two finite positive endpoints in increasing order, using only a documented continuous band. Omit the field when coverage is unknown. An omitted band stays absent on export and adds no source constraint. Model limits such as the open Miki interval always apply.

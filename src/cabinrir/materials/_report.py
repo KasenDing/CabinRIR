@@ -9,7 +9,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from .library import MaterialProfile, _hz, _model_kind
-from .models import Air, _positive
+from .models import Air, PassiveImpedance, _positive
 
 
 def read_sweep(path: Path) -> tuple[list[float], NDArray[np.complex128], str]:
@@ -32,6 +32,41 @@ def read_sweep(path: Path) -> tuple[list[float], NDArray[np.complex128], str]:
     if not frequencies:
         raise ValueError(f"{path}: empty impedance sweep")
     return frequencies, np.asarray(values), sha256(raw).hexdigest()
+
+
+def repeat_report(
+    path: Path,
+    grid: list[float],
+    first: NDArray[np.complex128],
+    model: PassiveImpedance,
+    air: Air,
+    budget: float,
+) -> str:
+    """Check the frozen fit against every row of a second run at the same mounting."""
+    frequencies, repeat, digest = read_sweep(path)
+    if frequencies != grid:
+        raise ValueError(f"{path}: the repeat must use the same frequencies as the first sweep")
+    if np.array_equal(first, repeat):
+        raise ValueError(f"{path}: identical impedance values cannot establish a repeat")
+
+    def reflection(z: NDArray[np.complex128]) -> NDArray[np.complex128]:
+        return (z - air.z0) / (z + air.z0)
+
+    try:
+        with np.errstate(over="raise", divide="raise", invalid="raise"):
+            reference = reflection(repeat)
+            errors = np.abs(reflection(model.surface_impedance(grid)) - reference)
+            spread = np.abs(reflection(first) - reference)
+    except ArithmeticError as exc:
+        raise ValueError(f"{path}: repeat comparison failed ({exc})") from exc
+    if not np.isfinite(errors).all() or not np.isfinite(spread).all():
+        raise ValueError(f"{path}: nonfinite repeat comparison")
+    i, j = int(np.argmax(errors)), int(np.argmax(spread))
+    peak = f"{float(errors[i])} at {_hz(grid[i])} Hz"
+    between = f"Between sweeps peak |ΔR| {float(spread[j])} at {_hz(grid[j])} Hz."
+    if errors[i] > budget:
+        raise ValueError(f"{path}: repeat reflection error {peak} exceeds {budget:g}. {between}")
+    return f"Repeat CSV SHA-256 {digest}. Repeat model peak |ΔR| {peak}. {between}"
 
 
 def _errors(

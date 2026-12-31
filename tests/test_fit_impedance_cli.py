@@ -1,6 +1,7 @@
 """Fit a synthetic complete seat without changing the other profile data."""
 
 import hashlib
+import re
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -21,6 +22,11 @@ OMEGA = 2 * np.pi * F
 Z = 320 + 1j * (0.04 * OMEGA - 2e6 / OMEGA)
 
 
+def _sweep(path: Path, f: np.ndarray, z: np.ndarray, newline: str = "\n") -> None:
+    with path.open("wb") as stream:
+        np.savetxt(stream, np.column_stack((f, z.real, z.imag)), delimiter=",", newline=newline)
+
+
 def _fit(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -28,18 +34,19 @@ def _fit(
     source: str = "myid",
     reference: str = "Synthetic sweep",
     conditions: str = "Rigid support",
-    conjugate: bool = False,
+    primary: np.ndarray = Z,
+    repeat: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> None:
     sweep = tmp_path / "seat.csv"
-    z = Z.copy()
-    if conjugate:
-        z[1] = z[1].conjugate()  # Only the held-out 300 Hz phase changes.
-    with sweep.open("wb") as stream:
-        np.savetxt(stream, np.column_stack((F, z.real, z.imag)), delimiter=",", newline="\r\n")
+    _sweep(sweep, F, primary, "\r\n")
     command = ["cabinrir", "fit-impedance", str(BASE), TAG, str(sweep)]
     command += ["--source-id", source, "--kind", "illustrative", "--reference", reference]
     command += ["--conditions", conditions, "--air", "1.17", "346", "--max-branches", "3"]
     command += ["--max-reflection-error", "0.002", "--output", str(tmp_path / "new.json")]
+    if repeat is not None:
+        path = tmp_path / "repeat.csv"
+        _sweep(path, *repeat)
+        command += ["--repeat", str(path)]
     monkeypatch.setattr(sys, "argv", command)
     main()
 
@@ -71,10 +78,57 @@ def test_fit_complete_seat(
         seat.model.surface_impedance([2201])
 
 
+def test_repeat_checks_the_one_sweep_fit(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Opposite deviations on a held-out row exceed the budget only between sweeps.
+    first, second = Z.copy(), Z.copy()
+    first[9] += 1j
+    second[9] -= 0.8j
+    second[10] += 1.1j
+    single = tmp_path / "single"
+    single.mkdir()
+    _fit(monkeypatch, single, primary=first)
+    capsys.readouterr()
+    _fit(monkeypatch, tmp_path, primary=first, repeat=(F, second))
+    fitted = load_material_profile(tmp_path / "new.json")
+    assert fitted.surfaces == load_material_profile(single / "new.json").surfaces
+    report = capsys.readouterr().out
+    for name in ("seat.csv", "repeat.csv"):
+        digest = hashlib.sha256((tmp_path / name).read_bytes()).hexdigest()
+        assert digest in report and digest in fitted.sources["myid"].conditions
+
+    z0 = 1.17 * 346
+    for label, other in (("Repeat model", Z), ("Between sweeps", first)):
+        delta = np.abs(2 * z0 * (other - second) / ((other + z0) * (second + z0)))
+        i = np.argmax(delta)
+        match = re.search(rf"{label} peak \|ΔR\| (\S+) at {F[i]} Hz", report)
+        assert match and match[0] in fitted.sources["myid"].conditions
+        assert float(match[1]) == pytest.approx(delta[i], rel=1e-5)
+
+
+@pytest.mark.parametrize("frequency", [200, 300, 2200])
+def test_repeat_rejects_phase_only_error(
+    frequency: int,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    second = np.where(F == frequency, Z.conj(), Z)
+    with pytest.raises(SystemExit) as error:
+        _fit(monkeypatch, tmp_path, repeat=(F, second))
+    captured = capsys.readouterr()
+    assert error.value.code == 2 and not captured.out
+    assert re.search(rf"repeat reflection error \S+ at {frequency} Hz", captured.err)
+    assert not (tmp_path / "new.json").exists()
+
+
 @pytest.mark.parametrize(
     "options, message",
     [
-        (dict(conjugate=True), "validation reflection error"),
+        (dict(primary=np.where(F == 300, Z.conj(), Z)), "validation reflection error"),
+        (dict(repeat=(F, Z)), "identical"),  # Different line endings, same numbers.
+        (dict(repeat=(F + (F == 700), Z)), "same frequencies"),
         (dict(source="trim"), "trim"),
         (dict(reference=" "), "reference"),
         (dict(conditions=" "), "conditions"),
