@@ -285,6 +285,22 @@ Read real and imaginary parts at the 1 kHz tick of the right-hand panels, red da
 
 These checks cannot isolate the effect of the 2 mm difference in nominal gap. A usable [complex sweep](../specs/material_impedance_spec.md#fit-a-complex-impedance-sweep) still needs a matched layer stack and termination, air properties, reference plane, reliable frequency range and repeatability. Neither source provides scattering measurements for these assemblies.
 
+### What varies between measurements in a car?
+
+E. H. G. Tijs, [*Study and development of an in situ acoustic absorption measurement method*](https://ris.utwente.nl/ws/portalfiles/portal/6033048/thesis_E_Tijs.pdf#page=163), University of Twente, 2013, §8.2.1, pp. 162–164, compares a reference car with 25 other cars of the same make. Before each car, the researchers measured the reference car again.
+
+- **Headliner** (Figs. 8-3 to 8-5). The reference spot was unmarked. Those 25 absorption measurements include position changes. Measurements at 25 positions across a larger area of an installed headliner varied more than the reference runs. Measurements on a typical felt sample varied little. The author suggests differences in the air gap or adhesive mounting. The experiment does not isolate either cause.
+- **Passenger seat** (Fig. 8-6). The reference readings varied little, while readings on seats of the same type across cars varied appreciably. The roof and seat need separate checks.
+
+The plots report mean absorption and its standard deviation. Tijs cautions that the absolute values still need validation. These results cannot set a tolerance on [complex reflection between sweeps](../specs/material_impedance_spec.md#check-a-second-measurement-before-export) or identify distributions of layer parameters. Keep four comparisons separate when collecting evidence.
+
+| Comparison | What to record |
+| --- | --- |
+| Repeat acquisition | Keep the assembly installed. Mark the spot and record probe height, orientation and reference plane. Identify each independent sweep. |
+| Remount | Repeat at the mark after reinstalling the assembly. Give the mounting a new ID and record the gap and attachment. |
+| Spatial variation | Record distinct coordinates on the same installation and any local changes in support or backing. |
+| Across vehicles | Use separate vehicle IDs, matching trim and corresponding marked sites. Retain repeats within each vehicle for the [sampling check](../specs/material_impedance_spec.md#what-stays-together). |
+
 ## How much does installing carpet change the level?
 
 **The same carpet set lowered the driver's outer-ear level by 2.7 to 6.4 dB at 250–1250 Hz, depending on the other trim.** This is one vehicle and one receiver. The comparison changes an installed assembly, including a damping layer under the rear seat.

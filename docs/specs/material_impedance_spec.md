@@ -462,6 +462,8 @@ The [two-backing experiment](../context/TUBE_IMPEDANCE.md#check-the-backing-with
 
 Add `--repeat second.csv` to the fit command with a fresh output path. For three runs, supply `--repeat second.csv --repeat third.csv`. Acquire all runs on the **same assembly** at the same frequencies, reference plane, air conditions, mounting and backing. Record all run IDs and the fixture details in `--reference` and `--conditions`. Choose a budget before inspecting the repeats. The CSVs contain no installation metadata, so check those conditions separately.
 
+For installed trim, mark the spot and keep the probe height and orientation fixed. Compare remounts, other sites and other vehicles separately. The [reference car example](../context/MATERIAL_CHECKS.md#what-varies-between-measurements-in-a-car) shows why the same vehicle and material name are insufficient.
+
 The first file alone determines the branches and band. The command checks every row of each repeat, including both endpoints. For each run it reports two maxima and their frequencies, using complex pressure reflection before scattering.
 
 - **Repeat model** compares the frozen prediction with the repeat. If any repeat exceeds `--max-reflection-error`, the command stops without writing a profile.
@@ -830,7 +832,9 @@ For a [carpet example with published inputs](../context/MATERIAL_CHECKS.md#compr
 
 For each zone a local `random.Random(seed)` draws one uniform profile index with replacement. The order is glass (windshield and other glass together), seats (both trim options together), headliner, carpet, dashboard, doors and occupant. Each selected surface keeps the model, all its parameters, any membrane and backing, scattering and both source records. Prefixes such as `p1.` identify the zero-based candidate and prevent collisions between local source IDs. The result uses the existing [JSON format](#36-material-profiles). The geometry's `interior.seat_trim_type` selects which seat surface is exposed.
 
-Only supplied values can appear. Repeating an entry increases its probability. Different zones are sampled independently, so supply candidates whose zones can be combined. For a matched set of dependent zones, use a whole input profile directly. Keep the ordered inputs, nonnegative integer seed, air, frequencies and software versions with the experiment. The saved result allows replay without drawing again.
+Only supplied values can appear. The [sampler counts each list entry](../../tests/test_material_randomizer.py), including duplicates. For example, listing C3, C3, C4 and C5 gives C3 a probability of 1/2 instead of 1/3. Keep [repeat sweeps](#check-a-second-measurement-before-export) with the construction they check. Adding a candidate per sweep would give frequently measured assemblies more weight.
+
+Different zones are sampled independently, so supply candidates whose zones can be combined. For a matched set of dependent zones, use a whole input profile directly. Keep the ordered inputs, nonnegative integer seed, air, frequencies and software versions with the experiment. The saved result allows replay without drawing again.
 
 ### What is checked
 
