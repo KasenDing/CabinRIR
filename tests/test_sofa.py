@@ -248,6 +248,48 @@ def test_tensor_requires_one_file_per_device(tmp_path: Path, cabin: dict[str, An
     assert 4 * np.pi * distance * direct == pytest.approx(expected, abs=1e-4)
     assert result.metadata["source_sofa_sha256"] == [None]
     assert result.metadata["receiver_sofa_sha256"] == [None]
+    explicit = early_rir_tensor(**args, air=Air(c0=343.2, rho0=1.20), source_alpha=[1.0])
+    np.testing.assert_array_equal(explicit.rirs, result.rirs)
+    assert explicit.metadata == {**result.metadata, "source_alpha": [1.0]}
+
+
+def test_mix_ideal_and_file_patterns_without_losing_provenance(
+    tmp_path: Path, cabin: dict[str, Any]
+) -> None:
+    f = np.arange(200.0, 7001.0)
+    angles = np.array([[0, 0, 1], [90, 0, 1]])
+    data = np.stack([np.ones_like(f), np.full(f.shape, 0.25)])
+    source = _write_sofa(tmp_path, "source", f, angles, data.astype(complex))
+    settings = dict(
+        spec=cabin["spec"],
+        profile=cabin["profile"],
+        sample_rate_hz=16000,
+        sources=[_pose(0.785, -90), _pose(0.815, 180)],
+        receivers=[_pose(1.16, 0)],
+        max_order=0,
+        seed=19,
+        occupants=True,
+    )
+    ref = early_rir_tensor(**settings)
+    assert "source_alpha" not in ref.metadata and "receiver_alpha" not in ref.metadata
+    result = early_rir_tensor(
+        **settings,
+        source_sofa=[source, None],
+        source_alpha=[None, np.float32(0)],
+        receiver_alpha=[0],
+    )
+    path = tmp_path / "patterns.h5"
+    save_hdf5(path, result)
+    loaded = load_hdf5(path)
+    assert loaded.metadata["source_sofa_sha256"] == [sha256(source.read_bytes()).hexdigest(), None]
+    assert loaded.metadata["receiver_sofa_sha256"] == [None]
+    assert loaded.metadata["source_alpha"] == [None, 0.0]
+    assert loaded.metadata["receiver_alpha"] == [0.0]
+    np.testing.assert_array_equal(loaded.rirs[0], -0.25 * ref.rirs[0])
+    np.testing.assert_array_equal(loaded.rirs[1], ref.rirs[1])
+    for bad in ([0], [None, False], [0, 0.5], "00", 0.5):
+        with pytest.raises(ValueError, match="alpha"):
+            early_rir_tensor(**settings, source_sofa=[source, None], source_alpha=bad)
 
 
 def test_receiver_selects_one_of_two_occluded_paths(tmp_path: Path, cabin: dict[str, Any]) -> None:

@@ -133,6 +133,10 @@ def _simulate_array(spec: CabinSpec, args: argparse.Namespace) -> None:
         else:
             from .rendering import early_rir_tensor
 
+            if args.source_alpha is not None:
+                settings["source_alpha"] = [args.source_alpha] * len(sources)
+            if args.receiver_alpha is not None:
+                settings["receiver_alpha"] = [args.receiver_alpha] * (len(receivers) + len(extra))
             tensor = early_rir_tensor(
                 spec,
                 **settings,
@@ -602,7 +606,8 @@ def main() -> None:
     early = commands.add_parser(
         "simulate-early",
         help="Write early array responses to HDF5 (geometry and rendering extras)",
-        description="Simulate omnidirectional speakers and microphones with seats installed. "
+        description="Simulate speakers and microphones with seats installed. "
+        "All points are omnidirectional by default. "
         "Early sound only, without low-frequency modes or a diffuse tail.",
     )
     hybrid = commands.add_parser(
@@ -663,6 +668,14 @@ def main() -> None:
         default="auto",
         help="Excitation order (default auto uses the smaller group)",
     )
+    for role, group in (("source", "speakers"), ("receiver", "microphones including device mics")):
+        early.add_argument(
+            f"--{role}-alpha",
+            type=float,
+            metavar="ALPHA",
+            help=f"First-order pressure weight for all {group} "
+            "(0 dipole, 0.5 cardioid, 1 omnidirectional)",
+        )
     early.add_argument(
         "--max-order",
         type=int,

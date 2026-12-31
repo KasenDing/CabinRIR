@@ -22,7 +22,7 @@ from cabinrir.geometry import (
     resolve_transducers,
 )
 from cabinrir.materials import load_material_profile
-from cabinrir.rendering import device_positions
+from cabinrir.rendering import DirectPath, device_positions
 from cabinrir.solvers.rir_tensor import RIRTensor, load_hdf5
 
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
@@ -226,6 +226,40 @@ def test_direct_occupied_array(
     np.testing.assert_array_equal(info["path_counts"], direct[..., None])
     assert all(not np.any(a) for a in info["surface_path_counts"].values())
     np.testing.assert_array_equal(tensor.rirs.any(axis=-1), direct)
+
+
+def test_first_order_patterns_include_device_mics(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    default, directed = tmp_path / "omni.h5", tmp_path / "directed.h5"
+    args = "--max-order 0 --device-mic 0 0 0 0".split()
+    _simulate(monkeypatch, default, *args)
+    _simulate(monkeypatch, directed, *args, "--source-alpha", "0", "--receiver-alpha", "0.5")
+    omni, result = load_hdf5(default), load_hdf5(directed)
+    assert "source_alpha" not in omni.metadata and "receiver_alpha" not in omni.metadata
+    assert result.metadata["source_alpha"] == [0.0] * 4
+    assert result.metadata["receiver_alpha"] == [0.5] * 3
+    assert result.metadata["path_counts"] == omni.metadata["path_counts"]
+    assert omni.rirs[:, -1].any()
+    devices = resolve_transducers(load_cabin_spec(CABIN))
+    for i, src in enumerate(devices.speaker_layout):
+        for j, mic in enumerate(devices.mic_array_layout + devices.arbitrary_devices):
+            path = DirectPath(src, mic)
+            gain = path.departure_xyz[0] * (1 + path.arrival_xyz[0]) / 2
+            np.testing.assert_allclose(result.rirs[i, j], gain * omni.rirs[i, j], atol=1e-8)
+
+
+def test_invalid_first_order_patterns_leave_no_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    output = tmp_path / "invalid.h5"
+    for option, value in (("--source-alpha", "nan"), ("--receiver-alpha", "1.1")):
+        with pytest.raises(SystemExit) as error:
+            _simulate(monkeypatch, output, option, value)
+        message = capsys.readouterr().err
+        assert error.value.code == 2 and not output.exists()
+        assert "alpha" in message and "unrecognized arguments" not in message
+        assert "Traceback" not in message
 
 
 def test_third_order_occupied_array(
