@@ -18,7 +18,7 @@ python -m pytest tests/test_material_evidence.py::test_seat_cutout_order_provena
 
 For example, the `seat_leather` row lists three sources. The [PVC study](docs/context/MATERIAL_CHECKS.md#automotive-synthetic-leather) gives the facing mass. The cushion is illustrative and the scattering value comes from a simulation assumption. An `unknown` band means the source record declares no limits. Passing the numerical check leaves those assumptions open.
 
-If you have a tube measurement, [compare a surface to a local impedance CSV](docs/specs/material_impedance_spec.md#compare-a-profile-with-a-local-sweep). Include the measurement conditions, file hash and error summary in the PR. If you [fit a complete assembly](docs/specs/material_impedance_spec.md#save-a-fitted-profile-from-a-csv), report training and withheld errors separately. Keep raw measurements outside Git.
+If you have a tube measurement, [compare a surface to a local CSV](docs/specs/material_impedance_spec.md#compare-a-profile-with-a-local-sweep). Include air conditions, reference plane, file hash and error summary in the PR. If you [fit a complete assembly](docs/specs/material_impedance_spec.md#save-a-fitted-profile-from-a-csv), report training and withheld errors separately. For [repeat acquisitions](docs/context/TUBE_IMPEDANCE.md#can-one-acquisition-predict-two-repeats), identify the primary run, state whether you remounted the sample and report every repeat, including failures. Keep raw measurements outside Git.
 
 A useful PR can check just one of these inputs. Cite the table or figure, specimen, mounting, measurement method, SI conversion and applicable band where available. State what remains unknown. For a numerical change, include a small offline test or a reproducible comparison like the [carpet example](docs/context/MATERIAL_CHECKS.md#compressed-carpets-with-and-without-a-rear-cavity). The [profile notes](docs/specs/material_impedance_spec.md#36-material-profiles) explain how to cite model inputs separately from measured results. Use capability names for files, branches and issues. Keep phase numbers in the roadmap.
 
@@ -78,7 +78,8 @@ For [passive wave boundaries](docs/specs/pffdtd_boundary.md), check the discrete
 
 ```bash
 python -m pip install -e ".[dev,calibration,rir]"
-python -m pytest tests/test_impedance_fit.py tests/test_impedance_profile.py tests/test_tube_impedance.py
+python -m pytest tests/test_impedance_fit.py tests/test_impedance_profile.py tests/test_fit_impedance_cli.py
+python -m pytest tests/test_tube_impedance.py tests/test_tube_repeats.py
 python -m pytest tests/test_pffdtd_boundary.py tests/test_pffdtd_profile.py tests/test_pffdtd_reference.py tests/test_compiled_wave.py tests/test_wave_signal.py
 python -m pytest tests/test_wave_grid.py tests/test_reflection_links.py tests/test_grid_updates.py tests/test_free_field.py tests/test_room_modes.py tests/test_cabin_modes.py
 python -m pytest tests/test_rigid_box.py tests/test_floor_modes.py tests/test_rigid_floor.py tests/test_resistive_floor.py tests/test_floor_crossover.py
