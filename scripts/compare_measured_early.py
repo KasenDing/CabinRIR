@@ -319,8 +319,17 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="report signed gaps for all six built-in speakers and 14 mics without rendering",
     )
+    modes.add_argument(
+        "--side-arrivals",
+        action="store_true",
+        help="check side-window delays against competing paths and measured mouth sweeps",
+    )
     args = parser.parse_args(argv)
-    if args.speaker_gaps:
+    if args.side_arrivals:
+        from _side_arrivals import compare as command
+
+        description = "Side-window timing, measured peak counts and cyclic yaw controls at 24 kHz."
+    elif args.speaker_gaps:
         command = speaker_gaps
         description = "Translated positions. Signed gaps to the seated MPV air boundary."
     elif args.clearance:

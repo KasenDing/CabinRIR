@@ -323,7 +323,7 @@ As a cross-check, compare the direct and full first-order arrays with the 16 kHz
 
 The carpet affects only 11 target positions, so a zero median can hide changes. The side and rear glazing affects all 80. Its omission raises target gain on 78 and lowers interferer gain in 363 comparisons. The headliner has the next largest median ΔSIR increase. The rows cannot be added because the paths interact and the beam is normalized again after each omission.
 
-Check the placement and lengths of side-glass paths before fitting a surface response. The generic MPV has [unverified glass dimensions](VEHICLE_CHECKS.md#gm-ux-van-glass-projections) relative to the measured vehicle. The [glazing transmission studies](https://github.com/KasenDing/CabinRIR/issues/4#issuecomment-8242673659) cannot supply cabin-side phase. The shared tag combines side and rear windows. This check cannot separate those panels, vehicle registration, source radiation or material errors.
+The [side-window timing check](EARLY_WINDOWS.md#can-the-side-windows-be-identified-by-timing) finds competing two-bounce paths within 0.5 ms for 1121 of 1122 predictions across the three placements. The generic MPV has [unverified glass dimensions](VEHICLE_CHECKS.md#gm-ux-van-glass-projections) relative to the measured vehicle. The [glazing transmission studies](https://github.com/KasenDing/CabinRIR/issues/4#issuecomment-8242673659) cannot supply cabin-side phase. The shared tag combines side and rear windows. This check cannot separate those panels, vehicle registration, source radiation or material errors.
 
 ## Data credit
 
