@@ -1,4 +1,4 @@
-"""Normal-incidence CLI reports for a selected surface, before ray scattering."""
+"""CLI reports for normal-incidence sweeps and local reflection before ray scattering."""
 
 import csv
 from dataclasses import dataclass
@@ -116,7 +116,7 @@ def _peak(
 ) -> tuple[float, str]:
     errors, cosines = reflection_errors(reference, candidate, z0, all_angles=all_angles)
     if not np.isfinite(errors).all():
-        raise ValueError("nonfinite repeat comparison")
+        raise ValueError("nonfinite reflection comparison")
     i = int(np.argmax(errors))
     value = float(errors[i])
     text = f"{value} at {_hz(grid[i])} Hz"
@@ -318,8 +318,12 @@ def response_report(
     sweep: Path | None,
     *,
     fixed_layers: int | None = None,
+    all_angles: bool = False,
+    budget: float | None = None,
 ) -> str:
     """Validate the full selected grid before returning any output."""
+    if budget is not None:
+        budget = _positive("--max-reflection-error", budget)
     air = plane.air
     z0 = air.z0
     surface = profile.surfaces[tag]
@@ -370,13 +374,26 @@ def response_report(
                     )
         except (ArithmeticError, ValueError) as exc:
             raise ValueError(f"{tag} model at {_hz(hz)} Hz ({exc})") from exc
-    if sweep is not None:
-        try:
-            if fixed_layers is not None:
-                rows.extend(_backing_report(surface.model, fixed_layers, grid, measured, air))
-            if isinstance(surface.model, Facing):
-                rows.extend(_required_facing(surface.model, grid, measured, air))
-            rows.extend(_errors(grid, predicted, measured, z0))
-        except ArithmeticError as exc:
-            raise ValueError(f"{tag} impedance comparison failed ({exc})") from exc
+    if sweep is None:
+        return "\n".join(rows)
+
+    try:
+        if fixed_layers is not None:
+            rows.extend(_backing_report(surface.model, fixed_layers, grid, measured, air))
+        if isinstance(surface.model, Facing):
+            rows.extend(_required_facing(surface.model, grid, measured, air))
+        rows.extend(_errors(grid, predicted, measured, z0))
+        if not all_angles and budget is None:
+            return "\n".join(rows)
+        with np.errstate(over="raise", divide="raise", invalid="raise"):
+            error, peak = _peak(grid, measured, predicted, z0, all_angles)
+    except ArithmeticError as exc:
+        raise ValueError(f"{tag} impedance comparison failed ({exc})") from exc
+
+    scope = "All angles (local reaction)" if all_angles else "Normal incidence"
+    rows.append(f"Saved model | {scope} | Peak |ΔR| {peak}")
+    if budget is not None:
+        if error > budget:
+            raise ValueError("\n".join([*rows, f"Peak exceeds the limit {budget}."]))
+        rows.append(f"Peak meets the limit {budget}.")
     return "\n".join(rows)

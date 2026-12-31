@@ -381,8 +381,14 @@ def _check_materials(args: argparse.Namespace) -> None:
         ) from exc
 
     profile = load_material_profile(args.path)
-    if args.fixed_layers is not None and args.compare_impedance is None:
-        raise ValueError("--fixed-layers requires --response TAG and --compare-impedance CSV")
+    if args.response is None or args.compare_impedance is None:
+        for flag, used in (
+            ("--fixed-layers", args.fixed_layers is not None),
+            ("--all-angles", args.all_angles),
+            ("--max-reflection-error", args.max_reflection_error is not None),
+        ):
+            if used:
+                raise ValueError(f"{flag} requires --response TAG and --compare-impedance CSV")
     if args.compare_impedance is None or args.air is None:
         if args.sweep_format:
             raise ValueError(
@@ -402,6 +408,8 @@ def _check_materials(args: argparse.Namespace) -> None:
                 args.frequencies,
                 args.compare_impedance,
                 fixed_layers=args.fixed_layers,
+                all_angles=args.all_angles,
+                budget=args.max_reflection_error,
             )
         )
         return
@@ -592,6 +600,19 @@ def main() -> None:
     )
     sample_grid = sample.add_mutually_exclusive_group(required=True)
     check_grid = materials.add_mutually_exclusive_group()
+    materials.add_argument(
+        "--max-reflection-error",
+        type=float,
+        metavar="B",
+        help="With --compare-impedance, fail if the saved model's peak absolute complex "
+        "reflection error exceeds B before scattering",
+    )
+    materials.add_argument(
+        "--all-angles",
+        action="store_true",
+        help="With --compare-impedance, check the peak over all angles assuming local reaction. "
+        "The input sweep remains at normal incidence.",
+    )
     materials.add_argument(
         "--fixed-layers",
         type=int,
