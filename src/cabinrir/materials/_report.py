@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 from io import StringIO
 from itertools import combinations
-from math import hypot, isfinite
+from math import cos, hypot, isfinite, sin
 from pathlib import Path
 from typing import Literal
 
@@ -19,18 +19,45 @@ from .library import Boundary, Facing, MaterialProfile, _hz, _model_kind
 from .models import Air, PassiveImpedance, PorousLayer, PorousStack, _positive
 
 
+def _tube_impedance(air: Air, hz: float, spacing: float, h: complex) -> complex:
+    """Return near-plane p/u from calibrated p_near/p_far in a lossless tube."""
+    fraction = hz * spacing / air.c0
+    eps = np.finfo(float).eps
+    # Allow for decimal inputs rounding into the open band at either end.
+    if not 0.05 * (1 + 4 * eps) < fraction < 0.4 * (1 - 4 * eps):
+        raise ValueError("tube spacing requires 0.05 < f*spacing/c0 < 0.4")
+    if not isfinite(h.real) or not isfinite(h.imag):
+        raise ValueError("expected a finite complex tube transfer")
+    # p_far = p_near cos(ks) + j Z0 u_near sin(ks). In this band
+    # sin(ks) > 0, so -Im H must resolve positive power into the load.
+    # Reject roundoff at pressure nodes and purely reactive boundaries.
+    if -h.imag <= 16 * eps * (1 + h.real * h.real + h.imag * h.imag):
+        raise ValueError("tube transfer does not resolve positive resistance")
+    ks = 2 * np.pi * fraction
+    return air.z0 * (1j * sin(ks) * h / (1 - cos(ks) * h))
+
+
 @dataclass(frozen=True)
 class SweepReference:
     """One measurement convention shared by the primary sweep and any repeat."""
 
     air: Air
-    sweep_format: Literal["normalized", "reflection", "pressure-velocity"] | None
+    sweep_format: Literal["normalized", "reflection", "pressure-velocity", "tube-transfer"] | None
     front_air_m: float = 0.0
+    tube_spacing_m: float | None = None
 
     def __post_init__(self) -> None:
-        if self.sweep_format not in (None, "normalized", "reflection", "pressure-velocity"):
-            raise ValueError("unknown sweep format")
-        _positive("--front-air-m", self.front_air_m, allow_zero=True)
+        if self.sweep_format == "tube-transfer":
+            if self.tube_spacing_m is None:
+                raise ValueError("tube transfer requires microphone spacing")
+            _positive("--tube-transfer-m spacing", self.tube_spacing_m)
+            _positive("--tube-transfer-m near distance", self.front_air_m, allow_zero=True)
+        else:
+            if self.sweep_format not in (None, "normalized", "reflection", "pressure-velocity"):
+                raise ValueError("unknown sweep format")
+            if self.tube_spacing_m is not None:
+                raise ValueError("microphone spacing requires a tube transfer")
+            _positive("--front-air-m", self.front_air_m, allow_zero=True)
         _positive("air.z0", self.air.z0)
 
     def describe(self) -> str:
@@ -43,6 +70,12 @@ class SweepReference:
             units = (
                 "CSV input complex pressure p (Pa) and normal particle velocity u (m/s) "
                 "into the material. Z = p/u in Pa·s/m."
+            )
+        elif self.sweep_format == "tube-transfer":
+            units = (
+                f"CSV input calibrated tube transfer H = p_near/p_far, "
+                f"spacing {self.tube_spacing_m} m, near microphone {self.front_air_m} m "
+                "from the specimen."
             )
         if self.front_air_m:
             units += f" Removed {self.front_air_m} m of lossless air in front of the specimen."
@@ -70,6 +103,8 @@ class SweepReference:
 
         hz, real, imag = map(float, row)
         value = complex(real, imag)
+        if self.tube_spacing_m is not None:
+            return hz, _tube_impedance(self.air, hz, self.tube_spacing_m, value)
         if self.sweep_format == "reflection":
             if not hypot(real, imag) < 1:
                 raise ValueError("expected finite pressure reflection with |R| < 1")
@@ -103,6 +138,7 @@ def _read_csv(path: Path, plane: SweepReference) -> tuple[list[float], NDArray[n
     columns = {
         "reflection": "Hz, Re R, Im R",
         "pressure-velocity": "Hz, Re p, Im p, Re u, Im u",
+        "tube-transfer": "Hz, Re H, Im H",
     }.get(plane.sweep_format, "Hz, Re Z, Im Z")
     raw = path.read_bytes()
     frequencies: list[float] = []
@@ -131,9 +167,9 @@ def _read_repeat(
     if frequencies != grid:
         raise ValueError(f"{path}: the repeat must use the same frequencies as the first sweep")
 
-    # A common complex gain on both channels leaves p/u unchanged up to roundoff.
+    # A common complex gain leaves p/u and p_near/p_far unchanged up to roundoff.
     def same(previous: NDArray[np.complex128]) -> bool:
-        if plane.sweep_format == "pressure-velocity":
+        if plane.sweep_format in ("pressure-velocity", "tube-transfer"):
             return bool(np.allclose(previous, repeat, rtol=8 * np.finfo(float).eps, atol=0))
         return np.array_equal(previous, repeat)
 

@@ -313,7 +313,7 @@ To retain the scattering split, call `MaterialSpec.specular_gain(..., extended_r
 
 #### Fit a complex impedance sweep
 
-Supply normal-incidence specific impedance in Pa·s/m at the material surface. Use pressure divided by normal velocity **into the material** and exp(+*jωt*). The Python API requires dimensional values. The CLI also reads [normalized impedance](#read-an-air-normalized-sweep), [complex pressure reflection](#read-a-complex-pressure-reflection-sweep) or [paired pressure and velocity](#read-paired-pressure-and-velocity). Confirm the phase convention and reference plane from the instrument. A scalar absorption table lacks the required phase.
+Supply normal-incidence specific impedance in Pa·s/m at the material surface. Use pressure divided by normal velocity **into the material** and exp(+*jωt*). The Python API requires dimensional values. The CLI also reads [normalized impedance](#read-an-air-normalized-sweep), [complex pressure reflection](#read-a-complex-pressure-reflection-sweep), [paired pressure and velocity](#read-paired-pressure-and-velocity) or a [two-microphone tube transfer](#read-a-two-microphone-tube-transfer). Confirm the phase convention and reference plane from the instrument. A scalar absorption table lacks the required phase.
 
 Install `python -m pip install -e ".[calibration]"`. This first example checks recovery of a synthetic resonator with known parameters.
 
@@ -485,7 +485,7 @@ python -m cabinrir compare-sweeps first.csv second.csv third.csv \
     --air 1.202 343.24 --reflection --max-reflection-error 0.10
 ```
 
-Supply at least two independent [same-site acquisitions](../context/MATERIAL_CHECKS.md#what-varies-between-measurements-in-a-car) on one frequency grid. Use the measured air density and sound speed. All CSVs share the [format and reference plane](#compare-a-profile-with-a-local-sweep). The default is dimensional impedance. Use `--normalized` for *Z* / (ρ₀*c*₀), `--reflection` for complex pressure reflection or [`--pressure-velocity`](#read-paired-pressure-and-velocity) for simultaneous channels. Use `--front-air-m` for a known air path in front of the specimen. Identical impedance arrays are rejected.
+Supply at least two independent [same-site acquisitions](../context/MATERIAL_CHECKS.md#what-varies-between-measurements-in-a-car) on one frequency grid. Use the measured air density and sound speed. All CSVs share the [format and reference plane](#compare-a-profile-with-a-local-sweep). The default is dimensional impedance. Use `--normalized` for *Z* / (ρ₀*c*₀), `--reflection` for complex pressure reflection or [`--pressure-velocity`](#read-paired-pressure-and-velocity) for simultaneous channels. Use `--front-air-m` for a known air path in front of the specimen. [`--tube-transfer-m`](#read-a-two-microphone-tube-transfer) includes this distance in the microphone geometry. Identical impedance arrays are rejected.
 
 For each pair the command reports the peak |*Rᵢ* − *Rⱼ*| and its frequency. If a common response is within *B* of both observations at the same frequency, the triangle inequality gives |*Rᵢ* − *Rⱼ*| ≤ 2*B*. Half the largest difference is therefore a **lower bound** on the necessary budget.
 
@@ -908,6 +908,33 @@ python -m cabinrir check-materials "$d/control.json" --response carpet \
 The second file differs by 2 Pa·s/m, giving a peak reflection error of 2/818 ≈ 0.002445. Replace `second.csv` with `late.csv` in the **comparison before fitting**. This delays velocity alone by one sample at 48 kHz. The apparent reflection is *j* tan(π*f*/48000). At 4 kHz its magnitude reaches 0.26795. The lower bound of 0.13397 rules out a shared response within 0.10. Check timing before changing the material.
 
 Changing the common drive can alter both channels without changing impedance. For paired inputs, the [repeat check](#check-a-second-measurement-before-export) rejects matching impedances within eight float64 epsilons relative to each repeat value. To avoid fitting spurious resonances, a training sweep within the same relative tolerance of its first resistance uses a single resistor across all input formats. The original observations still determine both fit and validation errors.
+
+##### Read a two-microphone tube transfer
+
+Use `--tube-transfer-m S D --air RHO0 C0` for headerless `Hz, Re H, Im H` rows. Supply the **calibrated complex pressure ratio H = p_near / p_far** with exp(+*jωt*). Measure both distances along the tube toward the source, in metres. The near microphone is *D* from the specimen face and the far microphone is *D + S* from it. A valid |*H*| can exceed one.
+
+```sh
+# Synthetic matched load at 1500 Hz. The microphones are a quarter wavelength apart.
+printf '1500,0,-1\n' > transfer.csv
+python -m cabinrir check-materials configs/materials/illustrative_cabin.json \
+    --response dashboard_trim --compare-impedance transfer.csv \
+    --tube-transfer-m 0.05 0.075 --air 1.25 300
+```
+
+The example gives *Z* = 375 Pa·s/m. Use the same option for `compare-sweeps` or `fit-impedance`, including repeats. The geometry applies to every input file. The reader already removes *D* using the [front air correction](#move-a-known-upstream-reference-plane-to-the-face). Combining this format with `--front-air-m` would move the reference plane twice. If the instrument already reports *R* at the face, use [`--reflection`](#read-a-complex-pressure-reflection-sweep) instead.
+
+For a plane wave in uniform lossless air with no mean flow, set θ = 2π*f S* / *c*₀. With axial velocity positive toward the sample, pressure propagation gives
+
+```text
+p_far = p_near cos θ + j Z₀ u_near sin θ
+Z_near / Z₀ = j H sin θ / (1 − H cos θ)
+```
+
+See [Chung and Blaser (1980)](https://doi.org/10.1121/1.384778) for the transfer method and [Bodén and Åbom (1986)](https://doi.org/10.1121/1.393542) for error sensitivity. CabinRIR accepts **0.05 < f S / c₀ < 0.4** to stay away from coincident and half-wavelength phases. It excludes values within four relative machine epsilons of each endpoint to account for rounding. Check the tube's own usable band, higher modes, losses, microphone calibration and coherence separately. An [open tube pressed against a seat](https://github.com/KasenDing/CabinRIR/issues/4#issuecomment-8266232283) can also leak. Ordinary cabin microphone pairs do not establish a plane wave.
+
+In this band the sign of resistance is the sign of −Im *H*. The reader requires −Im *H* > 16 ε (1 + |*H*|²), with ε the float64 machine epsilon. This numerical check rejects unresolved power near pressure nodes. A reversed passive ratio also fails. Check the channel order and time convention before processing. As with paired pressure and velocity, changing the common drive alone cannot establish an independent repeat.
+
+See the [90 tube records](../context/TUBE_IMPEDANCE.md#which-microphone-is-closest-to-the-sample) for the effect of choosing the wrong reference distance and the [offline recovery tests](../../tests/test_tube_transfer.py) for an independent wave construction.
 
 ##### Move a known upstream reference plane to the face
 

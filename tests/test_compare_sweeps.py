@@ -103,6 +103,22 @@ def test_angular_pair_can_still_set_the_limit(
     assert _bound(report) == pytest.approx(1 / 3)
 
 
+def test_common_gain_does_not_establish_a_second_tube_measurement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    f = np.arange(500, 2001, 100)
+    near = np.exp(2j * np.pi * f * 0.075 / 340)
+    far = np.exp(2j * np.pi * f * 0.125 / 340)
+    paths = [tmp_path / "a.csv", tmp_path / "b.csv"]
+    for path, gain in zip(paths, (1, 5 + 3j), strict=True):
+        h = (gain * near) / (gain * far)
+        np.savetxt(path, np.column_stack((f, h.real, h.imag)), delimiter=",")
+    assert paths[0].read_bytes() != paths[1].read_bytes()
+    with pytest.raises(SystemExit):
+        _run(monkeypatch, paths, "--tube-transfer-m", "0.05", "0.075")
+    assert "identical impedance" in capsys.readouterr().err
+
+
 def test_pressure_velocity_common_gain_and_relative_delay(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
