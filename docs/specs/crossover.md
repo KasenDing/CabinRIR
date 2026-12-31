@@ -223,6 +223,8 @@ Changing the grid moves the complex sum by 0.018233 1/m at 1524 Hz at every orde
 
 This comparison varies grid dispersion, voxelized boundaries, interpolation and time-step-dependent material fits together. Reciprocity alone cannot verify convergence. Removing order two tests the contribution of those seven paths. It gives no estimate of the omitted higher orders, diffraction or diffuse energy. No delay or gain was fitted.
 
+The [shared translation experiment](wave_grid.md#move-both-endpoints-within-a-cell) separates endpoint interpolation from the remaining direct-path error in free space. The cabin comparison also changes the voxelized surfaces and the path mixture. Keep the two error measures separate.
+
 ## Estimate a common delay
 
 Supply two isolated 1-D broadband references of equal length with the same time origin. A positive result means the wave reference arrives later. The estimator evaluates the cross-spectrum `W · conj(R)` in 0.8–1.2 times the crossover frequency. For a pure delay *d* samples the unwrapped phase has slope −*d* against angular frequency in radians per sample. A least-squares line gives the estimate. Scaling each reference to unit peak before the FFT protects the phase calculation at extreme input levels.

@@ -245,6 +245,43 @@ Both grids reduce the worst error on these paths as resolution increases. The sm
 
 The check concerns the native point transfer. It supplies no absolute transducer calibration in Pa, wall reflection check, or evidence for a global channel correction. The [output-clock experiment](crossover.md#cross-an-isolated-direct-path) applies the wave drive and sample conversion to this captured pulse and combines it with the corresponding geometric response.
 
+### Move both endpoints within a cell
+
+How much does the direct response change when the distance and direction stay fixed? Use [the isolated trial above](#check-spherical-spreading) on Cartesian grids. Each row uses a new excitation, both receivers and the same native clock, Gaussian drive, energy check and grid-face exclusion as the spherical spreading experiment.
+
+```bash
+OPENBLAS_NUM_THREADS=1 NUMBA_NUM_THREADS=1 PYTHONPATH="$trial/pffdtd/python:$PWD/src" \
+    "$trial/env/bin/python" -B scripts/check_free_field.py --ppw 10 12 --subcell
+```
+
+Use receiver offsets **v** of (0.3432, 0, 0) and (0.1716, 0.1716, 0.1716) m from the source. Every component spans a whole number of cells on both grids. Move all three points by *ah* along **each** axis, where *h* is 17.16 mm at 10 PPW and 14.30 mm at 12 PPW. The same fraction *a* therefore represents different physical translations across grids.
+
+For a point separation *r* = ‖**v**‖ let *G*(*r*) = exp(−jkr)/(4π*r*), with *k* = 2π*f* / 343.2. Divide the native pressure by the drive and *G*(*r*) to obtain *Q*. For an independent reference *C*, propagate analytically between the eight source corners and eight receiver corners. Each binary corner index **i** has trilinear weight *w*ᵢ, the product of *a* for each high coordinate and 1 − *a* for each low one.
+
+```text
+C = Σᵢ Σⱼ wᵢ wⱼ G(‖v + h(j − i)‖) / G(r)
+Q − 1 = (C − 1) + (Q − C)
+```
+
+The corner term isolates interpolation with exact spherical propagation. The remainder includes the discrete evolution, native time sampling and finite capture with those same endpoints. Subtract complex pressures before taking magnitudes. The maxima below can occur on different paths or frequencies and need not add.
+
+For both paths and all 49 frequencies from 1200 to 1800 Hz report maximum absolute total error, corner term and remainder. Shift measures |*Q*(*a*) − *Q*(0)| and Δ phase is the absolute argument of *Q*(*a*) times the conjugate of *Q*(0). Tail uses the full 400–1800 Hz window check above.
+
+| PPW | *a* | Total | Corner | Remainder | Shift | Δ phase (rad) | Tail |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 0 | 0.097395 | 0.000000 | 0.097395 | 0.000000 | 0.000000 | 1.21e-09 |
+| 10 | 0.25 | 0.110777 | 0.058353 | 0.091165 | 0.061708 | 0.000599 | 3.65e-10 |
+| 10 | 0.5 | 0.121229 | 0.077696 | 0.089102 | 0.081834 | 0.001087 | 2.29e-10 |
+| 10 | 0.75 | 0.110777 | 0.058353 | 0.091165 | 0.061708 | 0.000599 | 3.65e-10 |
+| 12 | 0 | 0.066789 | 0.000000 | 0.066789 | 0.000000 | 0.000000 | 1.20e-09 |
+| 12 | 0.25 | 0.076917 | 0.040860 | 0.063800 | 0.042466 | 0.000287 | 7.88e-10 |
+| 12 | 0.5 | 0.084484 | 0.054428 | 0.062808 | 0.056409 | 0.000517 | 6.09e-10 |
+| 12 | 0.75 | 0.076917 | 0.040860 | 0.063800 | 0.042466 | 0.000287 | 7.88e-10 |
+
+The largest change from moving the endpoints occurs at half a cell on both grids. The complex shift reaches 0.081834 at 10 PPW, yet phase moves by at most 0.001087 rad. Much of the propagation error is already present on the nodes where the corner term vanishes. Quarter and three-quarter offsets agree to the displayed precision. For the analytical sum the distribution of corner differences on each axis depends only on *a*(1 − *a*), as checked by an [independent 27-offset sum](../../tests/test_free_field.py).
+
+This check isolates a common shift on two short direct paths. It cannot bound changes under unequal endpoint shifts, moving voxelized walls or interference between multiple paths. The [S4/M1 cabin result](crossover.md#resolve-the-s4m1-dip-by-reflection-order) uses a different normalization and includes reflections. A global delay correction would require separate timing evidence.
+
 ## Isolate one rigid reflection
 
 A rigid plane in air has a positive pressure image. Use the same [isolated CPU environment](pffdtd_scene.md#run-the-cpu-reference), pulse, clock and 113 frequencies as above. The [script](../../scripts/check_rigid_floor.py) builds its own room in a temporary directory.

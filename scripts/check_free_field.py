@@ -220,8 +220,8 @@ def output_check(
     )
 
 
-def probe(ppw: int, fcc: bool, *, crossover: bool = False) -> str:
-    """Run two source and six reciprocal excitations in an isolated directory."""
+def air_setup(ppw: int, fcc: bool) -> tuple[Any, SimpleNamespace, np.ndarray, np.ndarray, int]:
+    """Prepare a face-isolated grid and the original native drive."""
     from fdtd.sim_consts import SimConsts
     from voxelizer.cart_grid import CartGrid
 
@@ -234,7 +234,82 @@ def probe(ppw: int, fcc: bool, *, crossover: bool = False) -> str:
     grid = CartGrid(h=sim.h, offset=float(offset), bmin=np.zeros(3), bmax=np.zeros(3), fcc=fcc)
     sim.save(Path.cwd())
     grid.save(Path.cwd())
-    air = write_air(grid, fcc)
+    return grid, write_air(grid, fcc), t, x, offset
+
+
+def corner_ratio(vectors: np.ndarray, h: float, fraction: float) -> np.ndarray:
+    """Compare a trilinear Green sum at both endpoints with exact point propagation."""
+    if not 0 <= fraction <= 1:
+        raise ValueError("expected a cell fraction between zero and one")
+    if (
+        not np.isfinite(h)
+        or h <= 0
+        or vectors.ndim != 2
+        or vectors.shape[1] != 3
+        or not vectors.size
+        or not np.isfinite(vectors).all()
+        or not np.allclose(vectors, h * np.rint(vectors / h), atol=1e-14, rtol=0)
+    ):
+        raise ValueError("expected fixed vectors spanning whole grid intervals")
+    # Generate ideal Cartesian weights independently of the engine. The common
+    # shift cancels in the direct vector but changes both sets of weights.
+    corners = np.indices((2, 2, 2)).reshape(3, -1).T
+    weights = np.prod(np.where(corners, fraction, 1 - fraction), axis=1)
+    offsets = h * (corners[None, :, :] - corners[:, None, :])
+    r = np.linalg.norm(vectors, axis=1)[:, None, None, None]
+    d = np.linalg.norm(vectors[:, None, None, :] + offsets, axis=-1)[..., None]
+    if np.any(d == 0):
+        raise ValueError("source and receiver cubes must be disjoint")
+    k = 2 * np.pi * FREQUENCIES / cpu.C0
+    relative = (r / d) * np.exp(-1j * k * (d - r))
+    return np.einsum("i,j,pijf->pf", weights, weights, relative)
+
+
+def subcell_errors(measured: np.ndarray, reference: np.ndarray) -> np.ndarray:
+    """Maxima of total, corner and residual complex errors in the overlap."""
+    if (
+        measured.shape != reference.shape
+        or measured.ndim != 2
+        or measured.shape[1] != FREQUENCIES.size
+        or not measured.size
+        or not np.isfinite(measured).all()
+        or not np.isfinite(reference).all()
+    ):
+        raise ValueError("expected finite matched path spectra")
+    errors = np.stack([measured - 1, reference - 1, measured - reference])
+    return np.max(np.abs(errors[..., FREQUENCIES >= 1200]), axis=(1, 2))
+
+
+def subcell_probe(ppw: int) -> str:
+    """Shift fixed axial and diagonal paths together on a Cartesian grid."""
+    grid, air, t, x, _ = air_setup(ppw, False)
+    vectors = 0.1716 * np.array([[2, 0, 0], [1, 1, 1]])
+    distances = np.linalg.norm(vectors, axis=1)
+    rows = []
+    overlap = FREQUENCIES >= 1200
+    baseline = None
+    for fraction in (0.0, 0.25, 0.5, 0.75):
+        source = np.full(3, fraction * grid.h)
+        com = cpu.prepare_points(grid, air, source, source + vectors, fcc=False)
+        pressure = record(grid, com, x, ppw, False)
+        ratio, change = compare(t, x, pressure, distances)
+        corners = corner_ratio(vectors, grid.h, fraction)
+        current = ratio[:, overlap]
+        if baseline is None:
+            baseline = current
+        shift = np.max(np.abs(current - baseline))
+        phase = np.max(np.abs(np.angle(current * baseline.conj())))
+        total, interp, residual = subcell_errors(ratio, corners)
+        rows.append(
+            f"| {ppw} | {fraction:g} | {total:.6f} | {interp:.6f} | "
+            f"{residual:.6f} | {shift:.6f} | {phase:.6f} | {change:.2e} |"
+        )
+    return "\n".join(rows)
+
+
+def probe(ppw: int, fcc: bool, *, crossover: bool = False) -> str:
+    """Run two source and six reciprocal excitations in an isolated directory."""
+    grid, air, t, x, offset = air_setup(ppw, fcc)
     sources = np.array([[0, 0, 0], [0.007, -0.004, 0.003]])
     directions = np.array([[1, 0, 0], [2, 0, 0], [1, 1, 0], [1, 1, 1]])
     nodes = grid.xv[offset + ppw * directions]
@@ -272,11 +347,19 @@ def probe(ppw: int, fcc: bool, *, crossover: bool = False) -> str:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ppw", type=int, nargs="+", choices=cpu.PPW_VALUES, default=[8])
-    parser.add_argument("--crossover", action="store_true", help="also check both output clocks")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--subcell", action="store_true", help="shift two Cartesian paths within a cell"
+    )
+    mode.add_argument("--crossover", action="store_true", help="also check both output clocks")
     args = parser.parse_args()
     if not __debug__:
         parser.error("PFFDTD requires Python assertions")
     for resolution in sorted(set(args.ppw)):
+        if args.subcell:
+            with cpu.scratch_directory():
+                print(subcell_probe(resolution), flush=True)
+            continue
         for use_fcc in (False, True):
             with cpu.scratch_directory():
                 print(probe(resolution, use_fcc, crossover=args.crossover), flush=True)
