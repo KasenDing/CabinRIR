@@ -1,6 +1,6 @@
 # Simulated steering on measured minivan responses
 
-Which simulated transfer functions help an overhead array isolate a passenger? In this test the **nearest microphone** gives the largest median improvement in signal-to-interference ratio (SIR) at **8.15 dB**. Free-space steering gives 7.77 dB. At the nominal placement the rectangular room gives 5.64 dB and the seated MPV through two reflections gives 4.90 dB. The MPV beats the box on 17 of 56 ordered seat pairs. These are frequency-domain calculations on measured impulse responses in one vehicle.
+Which simulated transfer functions help an overhead array isolate a passenger? In this test the **nearest microphone** gives the largest median improvement in signal-to-interference ratio (SIR) at **8.15 dB**. Free-space steering gives 7.77 dB. At the nominal placement the rectangular room gives 5.64 dB and the seated MPV through two reflections gives 4.90 dB. The MPV beats the box on 17 of 56 ordered seat pairs. These are frequency-domain calculations on measured impulse responses in one vehicle. The [turning test](#hold-the-beam-fixed-while-either-passenger-turns) checks what changes when the target or interferer faces another direction.
 
 ## Reproduce the comparison
 
@@ -232,6 +232,34 @@ For each 16 kHz hybrid, subtract the named control **within each pair** before s
 
 The hybrid falls behind Box at both resolutions. Its median paired difference against geometric MPV steering changes sign between grids. Moving from 10 to 12 PPW changes one pair by 0.24 dB. The [wave-only scores](#band-limited-wave-steering) use a narrower band, so comparing their medians directly would also change the evaluation frequencies. This test uses measured transfer functions from one array. Live speech, directional devices, measured mounting and a calibrated high-frequency tail remain open.
 
+## Hold the beam fixed while either passenger turns
+
+Run the [hybrid command](#wave-and-early-steering-through-the-crossover) with a fresh CSV path. This adds no wave excitations. Keep the terminal report with the CSV for attribution, placement, frequency band and solver diagnostics.
+
+```bash
+export CABINRIR_PFFDTD_TRIAL="$trial"
+python scripts/compare_wave_steering.py --ppw 10 --hybrid --yaw-csv scores.csv
+```
+
+Keep all six controls and both hybrid output clocks at the same forward steering positions, microphone 1 height 1.21 m and sound speed 343.2 m/s. No beam uses a measured response to choose weights. The 14-channel measurements provide eleven signed mouth angles per seat. Zero faces forward and positive angles turn left in the authors' convention. Pair the angles independently for different seats, including when both angles are equal.
+
+For target *t* at angle *a* and interferer *i* at angle *b*, compute `G_tt(a) − G_ti(b)` with the [same integrated powers](#evaluate-all-ordered-seat-pairs). Use the fixed beam for *t* in both terms. The [scorer](../../scripts/_steering_yaw.py) computes each beam's gain on each sweep once. Every CSV row identifies both seats (1–8), their angles in degrees and ΔSIR in dB for each method. Without `--hybrid` the same option scores only the wave comparison band of 500–1800 Hz.
+
+The table uses 500–4000 Hz and the 16 kHz hybrid. Median gains use all rows in each group. Subtract Box within each row before taking the median difference. Count wins only for differences above 10⁻¹⁰ dB.
+
+| Turned | Tasks | Nearest | Free | Box | MPV | Hybrid | Hybrid − Box | Beats Box | Beats Nearest |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Neither | 56 | +8.15 | +7.76 | +5.63 | +5.62 | +5.48 | -0.40 | 19 | 0 |
+| Target | 560 | +7.99 | +5.84 | +4.47 | +4.24 | +4.22 | -0.21 | 239 | 3 |
+| Interferer | 560 | +8.56 | +7.72 | +5.74 | +5.60 | +5.68 | -0.43 | 191 | 27 |
+| Both | 5600 | +8.02 | +5.92 | +4.40 | +4.25 | +4.26 | -0.16 | 2459 | 187 |
+
+**The target turn matters more for this fixed hybrid beam.** Relative to each seat pair's own forward result, the median change is −1.29 dB when only the target turns, −0.03 dB when only the interferer turns and −1.18 dB when both turn. The 16 and 48 kHz hybrid scores differ by at most 0.000019 dB over all cases.
+
+With both turned, Hybrid improves SIR in 5249 of 5600 cases and Nearest in 5503. The lowest Hybrid result is −2.27 dB for target seat 5 at +45° against seat 4 at −30°. The largest loss against Box is 3.11 dB at seat 8 (−60°) against seat 1 (−15°). Hybrid occasionally beats Nearest once a mouth turns, but its median paired difference against Box remains negative in every group.
+
+The 6776 rows reuse **88 sweeps from one vehicle**. Each source was measured separately. The mouth reference point moves with yaw on a 70 mm radius. These results combine that motion with directional radiation and cabin reflections. They cannot isolate a source pattern, establish performance on simultaneous speech or predict word error rate.
+
 ## Data credit
 
-Kaspar Müller and Tobias Wolff (Cerence GmbH), 2024. [In-Car McVAMPIRE V1.0](https://doi.org/10.5281/zenodo.12806684), Zenodo, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We transformed coordinates, selected the 0° mouth sweeps, evaluated spectra and calculated aggregate gains using simulated steering weights. We also windowed the 14 driving-noise files and compared their spatially filtered powers. See the [reuse notes](IN_CAR_MCVAMPIRE.md#attribution-and-reuse).
+Kaspar Müller and Tobias Wolff (Cerence GmbH), 2024. [In-Car McVAMPIRE V1.0](https://doi.org/10.5281/zenodo.12806684), Zenodo, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We transformed coordinates, evaluated spectra and calculated gains using simulated steering weights, first on forward sweeps and then on all measured mouth angles. We also windowed the 14 driving-noise files and compared their spatially filtered powers. See the [reuse notes](IN_CAR_MCVAMPIRE.md#attribution-and-reuse).
