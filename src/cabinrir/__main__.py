@@ -278,7 +278,13 @@ def _fit_impedance(args: argparse.Namespace) -> None:
 
     repeat = ""
     if args.repeat is not None:
-        repeat = repeat_report(args.repeat, f, z, fit.model, plane, args.max_reflection_error)
+        try:
+            repeat = repeat_report(args.repeat, f, z, fit.model, plane, args.max_reflection_error)
+        except ValueError as exc:
+            raise ValueError(
+                f"Repeat validation failed. Primary CSV SHA-256 {digest}. "
+                f"Peak limit {args.max_reflection_error}.\n{exc}"
+            ) from exc
     source = replace(
         source,
         frequency_range_hz=fit.model.frequency_range_hz,

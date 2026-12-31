@@ -102,7 +102,6 @@ def repeat_report(
 ) -> str:
     """Check every repeat against the same frozen model and primary sweep."""
     seen = [first]
-    reports = []
 
     def reflection(z: NDArray[np.complex128]) -> NDArray[np.complex128]:
         return (z - plane.air.z0) / (z + plane.air.z0)
@@ -114,7 +113,7 @@ def repeat_report(
     except ArithmeticError as exc:
         raise ValueError(f"primary reflection calculation failed ({exc})") from exc
 
-    for path in paths:
+    def compare(path: Path) -> tuple[bool, str]:
         frequencies, repeat, digest = plane.read(path)
         if frequencies != grid:
             raise ValueError(f"{path}: the repeat must use the same frequencies as the first sweep")
@@ -133,11 +132,31 @@ def repeat_report(
         i, j = int(np.argmax(errors)), int(np.argmax(spread))
         peak = f"{float(errors[i])} at {_hz(grid[i])} Hz"
         between = f"Between sweeps peak |ΔR| {float(spread[j])} at {_hz(grid[j])} Hz."
+        fingerprint = f"Repeat CSV SHA-256 {digest}."
         if errors[i] > budget:
-            raise ValueError(
-                f"{path}: repeat reflection error {peak} exceeds {budget:g}. {between}"
+            return (
+                False,
+                f"repeat reflection error {peak} exceeds {budget}. {between} {fingerprint}",
             )
-        reports.append(f"Repeat CSV SHA-256 {digest}. Repeat model peak |ΔR| {peak}. {between}")
+        return True, f"{fingerprint} Repeat model peak |ΔR| {peak}. {between}"
+
+    # Keep local file names in failure diagnostics only, never in the saved profile.
+    reports, diagnostics = [], []
+    for path in paths:
+        try:
+            passed, report = compare(path)
+        except (OSError, ValueError) as exc:
+            detail = str(exc)
+            if not detail.startswith((f"{path}:", f"{path} line ")):
+                detail = f"{path}: {detail}"
+            diagnostics.append(f"Invalid repeat: {detail}")
+            continue
+        if passed:
+            reports.append(report)
+            report = f"passed. {report}"
+        diagnostics.append(f"{path}: {report}")
+    if len(reports) != len(paths):
+        raise ValueError("\n".join(diagnostics))
     return "\n".join(reports)
 
 
