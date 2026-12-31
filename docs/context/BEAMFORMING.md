@@ -292,6 +292,39 @@ The nearest microphone changed at just 9 of 80 turned target positions. Free wit
 
 These tasks reuse the same 88 measured sweeps. Each of the 80 turned target sweeps appears against seven different interferers. The angles are known and the imposed translation is approximate. The result tests position information with the existing illustrative reflections. It cannot estimate a mouth pattern, separate registration error from material error, or establish performance for a tracker, a hybrid solver or simultaneous speech.
 
+## Which first reflections affect steering?
+
+**Omitting the side and rear glass group helped in 529 of 560 comparisons.** The same omission lowered target gain on a synthetic array exactly matched to the full first-order field. This identifies a sensitive group of paths. It does not tell us to reduce glass reflectivity.
+
+Use the [known mouth positions](#update-the-target-mouth-position) with the same optional extras and verified archive. Run from the repository root. An optional positional argument selects a local ZIP.
+
+```bash
+python scripts/check_steering_surfaces.py
+python -m pytest tests/test_steering_surfaces.py
+```
+
+The [surface check](../../scripts/check_steering_surfaces.py) uses the seated MPV at the same 1.21 m placement. Evaluate the complex point pressures directly at the 351 scoring frequencies. Keep the direct path if visible. Add all first reflections **coherently** by surface tag. For each row remove the named pressure term from the sum, then normalize again at each frequency. The shape, occlusion, losses of all retained paths and measured waveforms stay fixed. The first row keeps only the direct field.
+
+As a cross-check, compare the direct and full first-order arrays with the 16 kHz finite impulses used for the position test. Apply the common 15 ms synthesis delay to the point spectra first. The relative L₂ differences over all 88 positions, microphones and frequencies were 2.93 × 10⁻⁶ and 2.62 × 10⁻⁶ respectively. The largest absolute change in matched-position ΔSIR was below 0.000001 dB.
+
+| Omitted | Exposed | Target dB | Up | Interferer dB | Down | ΔSIR dB | Better | Worse | Matched target dB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| All reflections | 80 | +1.563 | 80 | -0.471 | 395 | +2.091 | 557 | 3 | -2.197 |
+| carpet | 11 | +0.000 | 9 | +0.000 | 43 | +0.000 | 52 | 25 | +0.000 |
+| dashboard_trim | 40 | +0.000 | 20 | +0.000 | 140 | +0.000 | 155 | 125 | -0.011 |
+| glass_side_rear | 80 | +0.743 | 78 | -0.200 | 363 | +0.955 | 529 | 31 | -1.028 |
+| glass_windshield | 80 | +0.098 | 51 | +0.006 | 276 | +0.040 | 319 | 241 | -0.162 |
+| headliner | 80 | +0.233 | 63 | +0.018 | 264 | +0.182 | 369 | 191 | -0.585 |
+| seat_fabric | 80 | -0.004 | 37 | +0.012 | 230 | -0.014 | 233 | 327 | -0.012 |
+
+- **Exposed** counts turned target positions where at least one steering entry changes. **Target** is the median change in target gain over all 80 turned positions. **Up** counts increases.
+- **Interferer** gives the median change in interferer gain. **Down** counts decreases. Subtract each change from the target change in the same task before taking the median **ΔSIR** change. These columns cover 560 comparisons. All changes use the complete first-order model as the baseline. Count wins and losses beyond 10⁻¹⁰ dB and include ties in the medians.
+- **Matched target** replaces measured target pressure with the full simulated field. The original unit-norm beam then maximizes target output by Cauchy–Schwarz. Removing a group can only maintain or lower target gain. This column tests the calculation on synthetic data.
+
+The carpet affects only 11 target positions, so a zero median can hide changes. The side and rear glazing affects all 80. Its omission raises target gain on 78 and lowers interferer gain in 363 comparisons. The headliner has the next largest median ΔSIR increase. The rows cannot be added because the paths interact and the beam is normalized again after each omission.
+
+Check the placement and lengths of side-glass paths before fitting a surface response. The generic MPV has [unverified glass dimensions](VEHICLE_CHECKS.md#gm-ux-van-glass-projections) relative to the measured vehicle. The [glazing transmission studies](https://github.com/KasenDing/CabinRIR/issues/4#issuecomment-8242673659) cannot supply cabin-side phase. The shared tag combines side and rear windows. This check cannot separate those panels, vehicle registration, source radiation or material errors.
+
 ## Data credit
 
 Kaspar Müller and Tobias Wolff (Cerence GmbH), 2024. [In-Car McVAMPIRE V1.0](https://doi.org/10.5281/zenodo.12806684), Zenodo, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We transformed coordinates, evaluated spectra and calculated gains using simulated steering weights, first on forward sweeps and then on all measured mouth angles. We also windowed the 14 driving-noise files and compared their spatially filtered powers. See the [reuse notes](IN_CAR_MCVAMPIRE.md#attribution-and-reuse).
