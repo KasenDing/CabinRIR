@@ -133,6 +133,39 @@ The default output rate is 16000 Hz. Seats are always installed. Add `--occupant
 
 The Cartesian grid accepts `--ppw 8`, `10` (default) or `12`. The hatchback door sources have 50 mm wall clearance, which rules out 8 PPW. Check [positions](pffdtd_scene.md#check-point-clearance-offline) before a long run.
 
+### Rotate a hybrid source or microphone
+
+To simulate two ideal cardioid microphones in the occupied hatchback, add `--receiver-alpha 0.5` to the [48 kHz example](#run-from-the-command-line) and choose a new output filename. Each microphone faces its own local +X axis. The four speakers now drive the grid because the two microphones need 14 probes in total. The default omnidirectional run needs two drives. Keep the same physical channel order when comparing the files.
+
+- Use `--source-alpha` for the speakers or `--receiver-alpha` for all microphones, including added device microphones. A weight of 0 gives a dipole, 0.5 a cardioid and 1 an omnidirectional response. Only one side may have weights below 1. Use the [Python renderer](#use-the-python-renderer) for individual weights, for example `receiver_alpha=[0.5, None]` on this hatchback.
+- Every device on the selected side needs a center and six [Cartesian probes](pffdtd_scene.md#record-a-pressure-gradient), including any omnidirectional channels on that side. At expanded index `j`, the physical index is `j // 7` and `j % 7` selects center, +X, −X, +Y, −Y, +Z or −Z. Recompute the offsets at each resolution. For directional **door speakers** use `--ppw 12`. Their [outer probes](pffdtd_scene.md#check-the-configured-gradient-probes) fail the wall check at 10 PPW.
+- The high branch evaluates the [plane-wave gain](early_reflections.md#rotate-ideal-early-patterns) separately on each path. A null can silence a visible ray without changing the path count. The wave branch retains the [near-field term](rendering.md#check-the-near-field-and-a-rigid-reflection). Expect differences near the device and around nulls. Inspect the overlap even if reciprocity passes.
+
+**Wave integration.** For local +X expressed in cabin coordinates, project the physical pressure gradient onto that axis to obtain *g*. Starting from rest, integrate at the native time step Δ*t* with the [zero-DC drive](pffdtd_scene.md#run-a-band-limited-impulse). For the dipole signal *D*, use
+
+```text
+b = [475, 1427, −798, 482, −173, 27] / 1440
+D[n] = D[n−1] + c₀ Δt Σⱼ b[j] g[n−j]
+output = α pressure + (1 − α) D
+```
+
+The [sixth-order rule](../adr/0025-directional-hybrid.md) uses zero prehistory. Mix before resampling, retaining the native lookahead. There is no added filter delay. On a complete synthetic pulse the [offline test](../../tests/test_wave_patterns.py) checks the complex response against 1/(i*k*) at each integer Hz from 400 through 1800 at both output rates. Relative error stays below 0.00007 on all three grids. This tests integration and resampling. Spatial error and truncation of a reverberant tail are separate. Integrating before the cut can differ from dividing the spectrum of a truncated record by i*k*.
+
+**Occupied hatchback check.** The preset microphones face downward (pitch +90°). Compare the two 48 kHz HDF5 files at 10 PPW with occupants, seed 19 and reflections through order two. All eight path counts stayed fixed. Both files held 4 × 2 × 4608 samples with a delay of 1104 samples. Driving each speaker separately with a unit impulse recovered its stored channels.
+
+| Microphones | Drives | Smallest [overlap ratio](#inspect-cancellation-before-replay) | Pair | Frequency |
+| --- | --- | ---: | --- | ---: |
+| Omnidirectional | 2 reciprocal | 0.054876 | S4/M1 | 1524 Hz |
+| Cardioid | 4 forward | 0.208179 | S4/M1 | 1519 Hz |
+
+Changing the pattern weakened cancellation at the worst pair. The full-record level fell by 3.60–5.24 dB across channels, using 20 log₁₀ of the cardioid to omni ℓ₂ norm ratio. These are synthetic device settings. A larger minimum ratio alone cannot establish better agreement with a vehicle.
+
+To isolate excitation order, run the [external test](../../tests/test_pffdtd_external.py) with `CABINRIR_PFFDTD_TRIAL` set as above. It compares two source drives with seven drives around one cardioid microphone facing −X, using interior points at 8 PPW and 16 kHz. The relative ℓ₂ error must stay below 1% on each full record, without fitting gain or delay.
+
+```sh
+python -m pytest -qs tests/test_pffdtd_external.py::test_hybrid_cardioid_reciprocity
+```
+
 ### Check wave boundaries at oblique incidence
 
 Add `--all-angles` to the hybrid command above with a new output path, or pass `all_angles=True` to [the Python renderer](#use-the-python-renderer). By default the wave fit checks normal incidence. The option checks the **same 0.02 reflection error limit** over all positive incidence cosines at each sampled frequency from 200 to 2000 Hz. It assumes local reaction. The [fitter](pffdtd_boundary.md#check-oblique-incidence) retains passing coefficients and retries failing surfaces. If an exposed surface still exceeds the limit, the command names it and stops before starting PFFDTD or writing the output.
@@ -217,7 +250,7 @@ mics = render_microphones(loaded, dry, sample_rate_hz=loaded.sample_rate_hz)
 np.testing.assert_allclose(mics, loaded.rirs[0], atol=1e-12)
 ```
 
-The [renderer](../../src/cabinrir/rendering/hybrid_tensor.py) builds one occupied cabin at 343.2 m/s for both solvers. It treats all points as omnidirectional. With `direction="auto"` the smaller group excites the wave grid, with sources winning ties. Specular paths use the same direction. Both branches return to physical source and microphone order **before** summation. The default grid is Cartesian at 10 points per wavelength at 2 kHz. Check [point clearance](pffdtd_scene.md#check-point-clearance-offline) for other layouts. Passing the distance check still requires valid interpolation stencils in the voxelized scene.
+The [renderer](../../src/cabinrir/rendering/hybrid_tensor.py) builds one occupied cabin at 343.2 m/s for both solvers. By default all points are omnidirectional. With `direction="auto"` the smaller group of grid probes excites the wave grid, with sources winning ties. Specular paths use the same direction. Both branches return to physical source and microphone order **before** summation. The default grid is Cartesian at 10 points per wavelength at 2 kHz. Check [point clearance](pffdtd_scene.md#check-point-clearance-offline) for other layouts. Passing the distance check still requires valid interpolation stencils in the voxelized scene.
 
 | Output rate | Input samples per branch | Shared delay | Additional crossover delay | Stored samples | Total delay |
 | ---: | ---: | ---: | ---: | ---: | ---: |

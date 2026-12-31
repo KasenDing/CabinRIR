@@ -18,6 +18,16 @@ from .sofa import Role, SofaDirectivity, load_sofa_directivity
 PatternFiles = Sequence[str | Path | None]
 
 
+def _first_order_patterns(
+    alpha: Sequence[float | None] | None, count: int, role: Role
+) -> list[FirstOrderDirectivity | None]:
+    if alpha is None:
+        return [None] * count
+    if isinstance(alpha, (str, bytes)) or not isinstance(alpha, Sequence) or len(alpha) != count:
+        raise ValueError(f"expected one alpha or None per {role}")
+    return [None if weight is None else FirstOrderDirectivity(weight) for weight in alpha]
+
+
 def _patterns(
     paths: PatternFiles | None, alpha: Sequence[float | None] | None, count: int, role: Role
 ) -> tuple[list[Pattern], list[str | None]]:
@@ -31,19 +41,16 @@ def _patterns(
         or any(p is not None and not isinstance(p, (str, Path)) for p in paths)
     ):
         raise ValueError(f"expected one SOFA path or None per {role}")
-    if alpha is None:
-        alpha = [None] * count
-    if isinstance(alpha, (str, bytes)) or not isinstance(alpha, Sequence) or len(alpha) != count:
-        raise ValueError(f"expected one alpha or None per {role}")
+    ideal = _first_order_patterns(alpha, count, role)
     cache: dict[Path, tuple[SofaDirectivity, str]] = {}
     patterns: list[Pattern] = []
     digests: list[str | None] = []
-    for i, (entry, weight) in enumerate(zip(paths, alpha, strict=True)):
+    for i, (entry, directivity) in enumerate(zip(paths, ideal, strict=True)):
         if entry is None:
-            patterns.append(None if weight is None else FirstOrderDirectivity(weight))
+            patterns.append(directivity)
             digests.append(None)
             continue
-        if weight is not None:
+        if directivity is not None:
             raise ValueError(f"{role} {i} cannot specify both SOFA and alpha")
         path = Path(entry)
         if path not in cache:

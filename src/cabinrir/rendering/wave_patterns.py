@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
+from scipy.signal import lfilter
 
 from ..solvers import _wave_signal as wave
 from ..solvers._arrays import finite_numbers
@@ -19,6 +20,27 @@ class WavePatternResponse:
     frequencies_hz: NDArray[np.float64]
     transfer: NDArray[np.complex128]
     latency_s: float
+
+
+def _first_order_samples(
+    field: WaveGradientResponse,
+    axes: NDArray[np.float64],
+    alpha: NDArray[np.float64],
+    sample_rate_hz: int,
+) -> NDArray[np.float64]:
+    """Apply per-device weights on the native clock before the 80 ms cut."""
+    pressure = field.pressure
+    source = field.endpoint == "source"
+    projection = "smct,sc->smt" if source else "smct,mc->smt"
+    gradient = np.einsum(projection, field.native_gradient, axes)
+    # 1/(ik) integrates from rest with a factor c. Six-point Adams–Moulton
+    # uses the current sample and five past samples, including zero prehistory.
+    dt = pressure.native_time_step_s
+    taps = np.array([475, 1427, -798, 482, -173, 27]) * (C0 * dt / 1440)
+    dipole = lfilter(taps, [1.0, -1.0], gradient, axis=-1)
+    weight = alpha[:, None, None] if source else alpha[None, :, None]
+    samples = weight * pressure.native_samples + (1 - weight) * dipole
+    return wave.resample(samples, dt, sample_rate_hz)
 
 
 def _first_order(
