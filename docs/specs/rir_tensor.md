@@ -71,6 +71,7 @@ Use `receiver_positions` for the resolved cabin coordinates and `receiver_orient
 
 - `build` records effective seat and occupant flags. The dashboard and console are present. `air` and `material_spec` hold the air parameters and complete material profile.
 - `source_orientations_deg` and `receiver_orientations_deg` follow the physical channel axes. The corresponding `source_sofa_sha256` and `receiver_sofa_sha256` lists contain file checksums or `null` for omnidirectional points. Keep the original files externally to reproduce a run. A newly written file can have a different header and checksum for the same numerical pattern.
+- Optional `extended_reaction_tags` lists the sorted surface tags selected for [lateral propagation](early_reflections.md#compare-local-and-extended-reaction). Pass these tags alongside the stored material profile when replaying. If absent, every hit uses local reaction.
 - `directivity` records local +X normalization and application per path. Do not apply the patterns again. `path_counts` holds visible counts by source, receiver and order from zero through `max_order`, including directional nulls. An order-three file has four counts per pair. The samples store the coherent sum over orders.
 - `passband_hz` and `design_band_hz` distinguish the usable band from the wider grid required to synthesize the transitions. Read both pairs from each file. For example, a [500–4000 Hz design](early_reflections.md#choose-a-smaller-design-interval) gives a 700–3800 Hz passband. The stored samples are digital pressure weights in 1/m.
 

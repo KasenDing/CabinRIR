@@ -290,3 +290,22 @@ def test_reject_unknown_and_duplicate_tags(tmp_path: Path) -> None:
     path.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ValueError, match="unknown surface tags.*hood"):
         load_material_profile(path)
+
+
+def test_extended_reaction_uses_the_porous_stack_before_scattering() -> None:
+    profile = load_material_profile(EXAMPLE)
+    f = [250, 1500, 4000]
+    air = Air(c0=337)
+    for tag in ("carpet", "headliner"):
+        surface = profile.surfaces[tag]
+        stack = PorousStack((surface.model,))
+        normal = surface.specular_gain(f, incidence_cosine=1, air=air, extended_reaction=True)
+        np.testing.assert_allclose(normal, surface.specular_gain(f, incidence_cosine=1, air=air))
+        gain = surface.specular_gain(f, incidence_cosine=0.4, air=air, extended_reaction=True)
+        expected = stack.plane_wave_reflection(f, incidence_cosine=0.4, air=air)
+        np.testing.assert_allclose(gain, np.sqrt(1 - surface.scattering) * expected)
+        with pytest.raises(ValueError, match="boolean"):
+            surface.specular_gain(f, incidence_cosine=1, extended_reaction=1)
+    for tag in ("door_panel", "seat_leather"):
+        with pytest.raises(ValueError, match="porous layer or stack"):
+            profile.surfaces[tag].specular_gain(f, incidence_cosine=1, extended_reaction=True)

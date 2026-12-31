@@ -136,6 +136,7 @@ def _simulate_array(spec: CabinSpec, args: argparse.Namespace) -> None:
                 spec,
                 **settings,
                 max_order=args.max_order,
+                extended_reaction_tags=args.extended_reaction or (),
                 design_band_hz=tuple(args.design_band) if args.design_band else DESIGN_BAND_HZ,
             )
     except ImportError as exc:
@@ -579,6 +580,12 @@ def main() -> None:
         choices=(0, 1, 2, 3),
         default=1,
         help="Reflection order (default 1)",
+    )
+    early.add_argument(
+        "--extended-reaction",
+        action="append",
+        metavar="TAG",
+        help="Allow lateral propagation in a porous layer or stack (repeat per surface tag)",
     )
     early.add_argument(
         "--design-band",

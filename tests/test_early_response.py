@@ -249,3 +249,49 @@ def test_only_reflections_require_scattering_evidence() -> None:
     assert early_response(shell, max_order=0, **args).paths
     with pytest.raises(ValueError, match="carpet.*scattering.*4000 Hz"):
         early_response(shell, max_order=1, **args)
+
+
+def test_only_selected_hits_use_extended_reaction() -> None:
+    from cabinrir.materials import LimpSheet, MikiModel, PorousStack
+
+    spec = load_cabin_spec(ROOT / "configs/vehicles/sedan.json")
+    air = Air(c0=341)
+    shell = build_shell(spec, c0=air.c0)
+    carpet = PROFILE.surfaces["carpet"]
+    stack = PorousStack((MikiModel(16000, 0.0065), LimpSheet(1.7), carpet.model), air_gap=0.03)
+    surfaces = {**PROFILE.surfaces, "carpet": replace(carpet, model=stack)}
+    args = dict(
+        spec=spec,
+        air=air,
+        profile=replace(PROFILE, surfaces=surfaces),
+        source=SOURCE,
+        receiver=MIC,
+        frequencies_hz=F,
+        max_order=3,
+        source_gain=lambda xyz, f: (1 + xyz[0]) / 2,
+        receiver_gain=lambda xyz, f: np.exp(-2j * np.pi * f * 0.0001),
+    )
+    local = early_response(shell, **args)
+    result = early_response(shell, **args, extended_reaction_tags=["carpet"])
+    angles = set()
+    orders = set()
+    for original, path in zip(local.paths, result.paths, strict=True):
+        assert path.reflections == original.reflections
+        if not any(hit.tag == "carpet" for hit in path.reflections):
+            np.testing.assert_array_equal(path.transfer, original.transfer)
+            continue
+        orders.add(len(path.reflections))
+        pressure = (1 + path.departure_xyz[0]) / (8 * np.pi * path.distance_m)
+        expected = pressure * np.exp(-2j * np.pi * F * (path.delay_s + 0.0001))
+        for hit in path.reflections:
+            mu = hit.incidence_cosine
+            if hit.tag == "carpet":
+                angles.add(round(mu, 3))
+                expected *= np.sqrt(1 - carpet.scattering) * stack.plane_wave_reflection(
+                    F, incidence_cosine=mu, air=air
+                )
+            else:
+                expected *= surfaces[hit.tag].specular_gain(F, incidence_cosine=mu, air=air)
+        np.testing.assert_allclose(path.transfer, expected, atol=1e-14)
+    assert orders == {1, 2, 3} and len(angles) > 2
+    assert not np.allclose(result.total, local.total)
