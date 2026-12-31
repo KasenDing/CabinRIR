@@ -360,7 +360,7 @@ print(covered.surface_impedance([1000]))  # Approximately 450 + 0j Pa·s/m
 
 For a separately measured backing, cite its sweep and fit in `backing_source` and the added sheet in `model_source`. Evaluate only where the fit band, both source bands and any applicable scattering band overlap. The load stays dimensional when air changes. It has no through-thickness propagation model. Use local reaction only, as described in [ADR-0015](../adr/0015-fitted-backing.md).
 
-Compare the prediction with a separate covered sweep. Record any change in compression, support or air path. If the original measurement already includes the sheet, keep that fit at the top level. Adding the sheet again double counts its pressure drop. The [CSV fitting command](#save-a-fitted-profile-from-a-csv) always replaces the whole surface.
+Compare the prediction with a [separate covered sweep](../context/TUBE_IMPEDANCE.md#can-a-bare-backing-predict-a-covered-surface). Record any change in compression, support or air path. If the original measurement already includes the sheet, keep that fit at the top level. Adding the sheet again double counts its pressure drop. The [CSV fitting command](#save-a-fitted-profile-from-a-csv) always replaces the whole surface.
 
 #### Fit a complete leather seat
 

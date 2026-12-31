@@ -1,6 +1,6 @@
 # Complex impedance in a tube
 
-For an example with multiple acquisitions on one mounting, see the [repeat check](#can-one-acquisition-predict-two-repeats). The first experiment below varies the backing and layer order.
+The first experiment varies backing and layer order. For multiple acquisitions on one mounting, see the [repeat check](#can-one-acquisition-predict-two-repeats). For separate measurements of a sheet and its backing, see the [screen comparison](#can-a-bare-backing-predict-a-covered-surface).
 
 The six published sweeps allow a [passive surface fit](../specs/material_impedance_spec.md#fit-a-complex-impedance-sweep) and a check of how a change in backing affects reflection. **Count stack 14 as a consistency check only.** Its impedance is algebraically linked to three other columns to numerical precision. Reversing the stack exposes larger discrepancies and a passivity problem.
 
@@ -267,3 +267,49 @@ For each limit, refit each acquisition in turn and require both other acquisitio
 | 0.20 | 19 | 20 | 19 | 19 |
 
 Choose the limit and primary run before inspecting the repeats. These values test the procedure under one fixture and drive setting. They do not measure variation after remounting, identify a cause for the discrepancies or establish a tolerance for installed cabin trim.
+
+## Can a bare backing predict a covered surface?
+
+The stationary sheet gave a smaller complex reflection error than the moving sheet for every woven cut on both supports. For the nonwoven fabric, even a small change in the assumed reference plane could change the choice. Measure the completed assembly before selecting a sheet model for an installation.
+
+### Reproduce the screen comparison
+
+M. Gaborit, L. Jaouen, O. Dazel and P. Göransson (2019), [*Statistical characterisation and responses of acoustics screens and two-layers systems*](https://doi.org/10.5281/zenodo.3358921), [Zenodo version 1.0](https://doi.org/10.5281/zenodo.3967083), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The [checker](../../scripts/check_screen_backings.py) verifies the SHA-256 of the local archive, reads the original measurements and computes the comparisons below. The [offline tests](../../tests/test_screen_backings.py) use synthetic data.
+
+```bash
+python -m pip install -e ".[dev,calibration,yaml]"
+python -m pytest tests/test_screen_backings.py
+data=$(mktemp -d)
+curl -fL https://zenodo.org/api/records/3967083/files/dataset.zip/content -o "$data/dataset.zip"
+OPENBLAS_NUM_THREADS=1 python scripts/check_screen_backings.py "$data/dataset.zip"
+```
+
+### What stays out of the fit?
+
+Reserve all 80 covered sweeps from the 44.44 mm three-microphone tube. The same 20 cuts of each fabric (IDs 1–20) appear on both melamine foam and glass wool. Use two independent inputs for each prediction.
+
+- **Sheet.** The authors characterized each cut separately over a rigidly terminated 200 mm air cavity without the grid. Interpret `rho_1` as bulk density and `sigma` as flow resistivity. Multiply each by that cut's thickness in metres to get surface mass (kg/m²) and specific resistance (Pa·s/m). Keep this pair together.
+- **Backing.** Fit the [uncovered load](../specs/material_impedance_spec.md#use-a-fitted-bare-backing) for each of three melamine and two wool specimens, with and without the grid. The covered runs keep one backing in place without specifying its specimen ID. Report all candidate loads. The plastic grid sits upstream of the clamped sheet. Including its effect in the terminal load is a sensitivity check, since this changes the order of the elements. Omit the two grid-only records, which exceed unit reflection magnitude in the band.
+
+Use 951 bins from 200 Hz (generator low cutoff) to 4000 Hz at 4 Hz spacing. This analysis window excludes the upper end of the recorded 4–4520 Hz grid. Read complex pressure reflection `R` from each `.rok` file. Require `|R| < 1` and agreement with `(z−1)/(z+1)` from its normalized impedance `z` to within 1e−12. Assume the exposed face and `exp(+jωt)`. The archive leaves both conventions implicit. All ten uncovered reactances are negative from 200 to 300 Hz, consistent with that sign for a compliant backing.
+
+Convert the `.irk` temperature from °C to kelvin and use the recorded pressure in Pa. Estimate dry air for each run with `ρ = P/(287.05 T)` and `c = √(1.4 × 287.05 T)`. Ignore humidity. Backing measurements with and without the grid also differ in temperature, pressure and humidity, so the experiment cannot isolate the grid's effect.
+
+Convert each bare sweep to `Z = ρc (1+R)/(1−R)` in Pa·s/m. Allow up to eight passive branches and a peak reflection error of 0.15. The printed Fit and Held columns show peak errors on 476 fit bins and 475 interleaved validation bins. The largest held error was 0.04050.
+
+### What predicts the covered response?
+
+Keep the fitted backing impedance fixed in SI units. Compare it alone, in series with the stationary resistance, and in series with the parallel combination of moving mass and resistance. Convert all three to reflection in the covered run's air. Each score is the root mean square of the complex reflection difference, weighting all 20 cuts and all frequencies equally. Ranges span the candidate loads for each family. The final column counts cuts on which the fixed sheet has a lower RMS error than the moving sheet at the nominal plane.
+
+| Fabric | Backing | Loads | Bare | Fixed | Moving | Fixed wins out of 20 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Woven | Melamine | 6 | 0.89635–0.91357 | 0.03915–0.03995 | 0.15390–0.16014 | 20 |
+| Woven | Glass wool | 4 | 0.38377–0.40419 | 0.02786–0.02913 | 0.09131–0.09718 | 20 |
+| Nonwoven | Melamine | 6 | 0.47381–0.49434 | 0.06873–0.08323 | 0.06556–0.07141 | 0–6 |
+| Nonwoven | Glass wool | 4 | 0.14082–0.16661 | 0.02406–0.03218 | 0.02660–0.02775 | 1–20 |
+
+**Does the cut matter?** The two Other columns pool squared errors over all 19 nonzero cyclic shifts of the sheet inputs. This assigns each cut every other measured pair of its fabric once. For both models the matching pair lowered pooled RMS in all 20 fabric and load comparisons. For example, on `melamine1` the woven fixed error fell from 0.05111 to 0.03982. These comparisons reuse the same observations and do not isolate the effects of mass and resistance.
+
+**Which backing is closest?** Subtracting each sheet thickness from the recorded assembly thickness gives about 24.0 mm for melamine and 49.8 mm for glass wool. The closest wool records are specimen 2 (49.83 mm without the grid, 49.80 mm with it). The moving model gave lower pooled error for nonwoven fabric on both. Specimen 1 (49.00 mm) gave the opposite result.
+
+**Does the plane matter?** Multiply only the measured covered reflection by `exp(−4πj f D/c)` for D of 0, −0.5 and +0.5 mm. On the thinner `glasswool1_grid` the fixed model won for 20, 1 and 20 nonwoven cuts respectively. The woven result held at all three offsets on every load. These offsets test sensitivity without selecting or applying a correction. The 40 laboratory cuts cannot establish automotive sampling bounds or reproduce changes in compression, support and sheet motion after installation.

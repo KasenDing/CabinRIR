@@ -77,9 +77,9 @@ python -m pytest tests/test_rir_tensor.py tests/test_crossover.py
 For [passive wave boundaries](docs/specs/pffdtd_boundary.md), check the discrete response and HDF5 export without installing PFFDTD. The [wave-grid check](docs/specs/wave_grid.md) uses the same environment.
 
 ```bash
-python -m pip install -e ".[dev,calibration,rir]"
+python -m pip install -e ".[dev,calibration,rir,yaml]"
 python -m pytest tests/test_impedance_fit.py tests/test_impedance_profile.py tests/test_fit_impedance_cli.py
-python -m pytest tests/test_tube_impedance.py tests/test_tube_repeats.py
+python -m pytest tests/test_tube_impedance.py tests/test_tube_repeats.py tests/test_screen_backings.py
 python -m pytest tests/test_pffdtd_boundary.py tests/test_pffdtd_profile.py tests/test_pffdtd_reference.py tests/test_compiled_wave.py tests/test_wave_signal.py
 python -m pytest tests/test_wave_grid.py tests/test_reflection_links.py tests/test_grid_updates.py tests/test_free_field.py tests/test_room_modes.py tests/test_cabin_modes.py
 python -m pytest tests/test_rigid_box.py tests/test_floor_modes.py tests/test_rigid_floor.py tests/test_resistive_floor.py tests/test_floor_crossover.py
