@@ -263,6 +263,8 @@ python -m pip install -e ".[materials]"
 python -m cabinrir check-materials configs/materials/illustrative_cabin.json --frequencies 250 1000 4000
 ```
 
+To [inspect a single surface](docs/specs/material_impedance_spec.md#inspect-one-surface-at-normal-incidence), add `--response seat_leather` to the check above. It reports complex impedance, pressure reflection and absorption together with the facing and backing sources.
+
 The [profile notes](docs/specs/material_impedance_spec.md#36-material-profiles) identify the published layer inputs and the illustrative assumptions. Use `python -m cabinrir sample-materials` to [draw a profile from ordered candidates](docs/specs/material_impedance_spec.md#save-a-draw-for-an-array) and replay it with `simulate-early`. The example changes the carpet while keeping the seats and geometry fixed. The examples have yet to be calibrated to a vehicle.
 
 <br />

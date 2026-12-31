@@ -78,11 +78,18 @@ def test_cli_reports_bad_files(tmp_path: Path, content: str | None) -> None:
     assert not result.stdout
 
 
-@pytest.mark.parametrize("command", ["check-materials", "sample-materials"])
-def test_optional_materials_install_hint(command: str, tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "command, extra",
+    [
+        ("check-materials", []),
+        ("check-materials", ["--response", "door_panel", "--frequencies", "500"]),
+        ("sample-materials", []),
+    ],
+)
+def test_optional_materials_install_hint(command: str, extra: list[str], tmp_path: Path) -> None:
     # Suppress site packages while keeping the source checkout importable.
     profile = SEDAN.parents[1] / "materials/illustrative_cabin.json"
-    args = [sys.executable, "-S", "-m", "cabinrir", command, str(profile)]
+    args = [sys.executable, "-S", "-m", "cabinrir", command, str(profile), *extra]
     out = tmp_path / "draw.json"
     if command == "sample-materials":
         args.extend(["--seed", "19", "--output", str(out), "--design-band", "500", "4000"])
@@ -186,6 +193,80 @@ def _check_materials(monkeypatch: pytest.MonkeyPatch, path: Path, *args: str) ->
 
     monkeypatch.setattr(sys, "argv", ["cabinrir", "check-materials", str(path), *args])
     main()
+
+
+def test_response_matched_resistance_isolated_from_other_bands(
+    materials: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    data = json.loads(materials.read_text(encoding="utf-8"))
+    door = data["surfaces"]["door_panel"]
+    door["model"] = dict(type="resistive", resistance=412.972)
+    door["scattering_source"] = "scatter"
+    materials.write_text(json.dumps(data), encoding="utf-8")
+    # Other Miki layers and the door's own scattering source exclude 100 Hz.
+    _check_materials(monkeypatch, materials, "--response", "door_panel", "--frequencies", "100")
+    out = capsys.readouterr().out
+    assert "door_panel | resistive | Normal incidence before scattering" in out
+    assert "Z0 = 412.972 Pa·s/m" in out and "unknown (unchecked)" in out
+    assert "seat_leather" not in out and "scatter |" not in out
+    assert out.splitlines()[-1] == "100 | 412.972 | 0 | 0 | 0 | 1"
+
+    # The same source must constrain the query if it also supplies the resistance.
+    door["model_source"] = "scatter"
+    materials.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(SystemExit):
+        _check_materials(monkeypatch, materials, "--response", "door_panel", "--frequencies", "100")
+    assert "door_panel source 'scatter'" in capsys.readouterr().err
+
+
+def test_response_complex_pressure_and_backing_sources(
+    materials: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import numpy as np
+
+    from cabinrir.materials import MikiModel
+
+    data = json.loads(materials.read_text(encoding="utf-8"))
+    data["sources"]["cushion"].update(reference="Foam study", conditions="Rigid wall")
+    materials.write_text(json.dumps(data), encoding="utf-8")
+    grid = [8000, 125, 8000]
+    _check_materials(
+        monkeypatch, materials, "--response", "seat_leather", "--frequencies", *map(str, grid)
+    )
+    out = capsys.readouterr().out
+    assert "Model source | base" in out and "Synthetic example" in out and "Test only" in out
+    assert "Backing source | cushion" in out and "[125, 8000] Hz" in out
+    assert "Foam study" in out and "Rigid wall" in out
+    # The membrane adds mass reactance. Scattering does not attenuate R here.
+    z = MikiModel(10000, 0.08).surface_impedance(grid) + 2j * np.pi * 0.5 * np.array(grid)
+    r = (z - 412.972) / (z + 412.972)
+    expected = np.column_stack((grid, z.real, z.imag, r.real, r.imag, 1 - abs(r) ** 2))
+    rows = [line.split("|") for line in out.splitlines()[-len(grid) :]]
+    np.testing.assert_allclose(np.array(rows, dtype=float), expected, rtol=1e-8)
+
+
+@pytest.mark.parametrize(
+    "args, message",
+    [
+        (["missing", "--frequencies", "500"], "invalid choice"),
+        (["carpet"], "requires --frequencies"),
+        (["carpet", "--ray-rate", "16000"], "requires --frequencies"),
+        (["carpet", "--frequencies", "0"], "positive"),
+        (["carpet", "--frequencies", "500", "100"], "carpet model at 100 Hz (Miki"),
+        (["seat_leather", "--frequencies", "124.9"], "source 'cushion'"),
+    ],
+)
+def test_response_errors_before_output(
+    materials: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    args: list[str],
+    message: str,
+) -> None:
+    with pytest.raises(SystemExit) as error:
+        _check_materials(monkeypatch, materials, "--response", *args)
+    captured = capsys.readouterr()
+    assert error.value.code == 2 and message in captured.err and not captured.out
 
 
 def test_material_grid_coverage(

@@ -306,6 +306,25 @@ The strict Miki interval explains both ends. For a single layer, admitting 125 H
 
 The command checks the entire library, including both seat trims and scattering, so its scope matches the [sampler](#4-sampling-material-profiles). A particular mesh may expose fewer tags. The wave boundary fit checks its own interval and ignores scattering.
 
+#### Inspect one surface at normal incidence
+
+For a pressure calculation, select a tag and supply explicit frequencies in Hz.
+
+```bash
+python -m cabinrir check-materials configs/materials/illustrative_cabin.json --response seat_leather --frequencies 500 1000 2000
+```
+
+The report lists air properties, model and backing references, mounting conditions and declared bands. The leather example combines a published facing mass with an illustrative backing. At 1 kHz the result in default air is
+
+```text
+Hz | Re Z (Pa·s/m) | Im Z (Pa·s/m) | Re R | Im R | α
+1000 | 610.473815 | 4640.29847 | 0.962563508 | 0.169736879 | 0.0446608857
+```
+
+Here $Z$ is the dimensional surface impedance, $R=(Z-Z_0)/(Z+Z_0)$ is the pressure ratio and $\alpha=1-|R|^2$ is the absorbed energy fraction for the modeled termination. The sign convention is $e^{+j\omega t}$. The query preserves frequency order and checks the profile schema, the selected model and its declared model and backing bands. An unknown band stays unchecked. Ray scattering and the other tags' frequency limits are outside this query. Run the complete check above for a solver grid.
+
+Try `--response dashboard_trim` on the same grid. The [dashboard measurement](../context/MATERIAL_CHECKS.md#dashboard-transmission-and-reflection) illustrates why a transmission loss curve alone cannot calibrate this result.
+
 #### What the example establishes
 
 The [A1 and B1 automotive trim fits](../context/MATERIAL_CHECKS.md#two-commercial-automotive-trims) provide two additional rigid-backed JCA checks. A separate chamber measurement tests the A1 diffuse-field estimate. Keep the mounting and frequency limits with each specimen.

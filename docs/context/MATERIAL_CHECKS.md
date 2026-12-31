@@ -291,6 +291,14 @@ At 2 kHz, the nominal model overstates the gain by about 0.10 for C4 and C5. All
 
 Treat this as a sensitivity check. The nine inputs sample individual thickness and resistivity choices. They provide neither statistical confidence limits nor a bound on model error. We lack paired thickness and flow measurements on the acoustically tested disks. Overlap for a difference can mask large absolute errors at **both** mountings, as for C5 at 4 kHz.
 
+## Dashboard transmission and reflection
+
+L. Dejaeger, J.-F. Rondeau, P. Chanudet and B. Auffray, [*Transmission Loss trim FEM simulation of lightweight automotive dashboard insulators with consideration of the instrument panel*](https://dael.euracoustics.org/confs/acoustics2012/data/articles/000201.pdf#page=3), Acoustics 2012 Nantes, §§1–2, Fig. 3, p. 723, compare two assemblies in coupled reverberation rooms. The baseline dash insulator has openings. Adding the instrument panel and under-panel increased transmission loss by about 3–4 dB overall. The paper also reports simulations separately.
+
+Transmission loss describes power reaching the other room. The remaining incident power can be reflected or dissipated. Subtracting the transmitted fraction from one cannot separate those contributions, and neither quantity gives the phase of cabin-side pressure reflection.
+
+The [single-surface check](../specs/material_impedance_spec.md#inspect-one-surface-at-normal-incidence) for `dashboard_trim` at 1 kHz gives a purely resistive 30,000 Pa·s/m, $R \approx 0.973$ and $\alpha \approx 0.054$. These are illustrative model values. Replacing them requires cabin-side complex data or a supported layer model with the openings, backing and cavities specified.
+
 ## Automotive synthetic leather
 
 Hongfu Li, Ying Wu, Lingyan Wu, Changwei Cui and Kangmin Niu (2024), [*Innovative CF/PVC Foam Applicated for Automotive Synthetic Leather with High-Performance and Reduced VOC Emissions*](https://doi.org/10.3390/ma17051076), Sections 2.4 and 3.3.1, [Table 2](https://pmc.ncbi.nlm.nih.gov/articles/PMC10934881/#materials-17-01076-t002). The two average areal densities are 765 g/m² for the PVC foam construction and 773 g/m² for the carbon-fiber reinforced variant. The separate 800 ± 80 g/m² specification gives a manufacturing requirement. The two averages alone cannot define a sampling distribution.
