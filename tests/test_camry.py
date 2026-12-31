@@ -60,12 +60,13 @@ def _records(shift: int = 0) -> list[bytes]:
     # Right first, with unrelated nodes outside both headrests. Full-width
     # node IDs can touch the preceding field without intervening whitespace.
     solids = [b"*ELEMENT_SOLID\n", b"$ eid, pid, eight nodes\n"]
-    for eid, (part, y) in enumerate(((2001053, 300), (123, -2000), (2005052, -490)), 1):
+    blocks = ((2001053, 300, 100), (123, -2000, 50), (2005052, -490, 120))
+    for eid, (part, y, depth) in enumerate(blocks, 1):
         start = 10_000_000 + eid * 8
         ids = range(start, start + 8)
         solids.append(("".join(f"{n:8d}" for n in (eid, part, *ids)) + "\n").encode())
         for i, nid in enumerate(ids):
-            x = 1200 + 100 * (i % 4 in (1, 2))
+            x = 1200 + depth * (i % 4 in (1, 2))
             side = y + 210 * (i % 4 >= 2)
             z = 900 + 200 * (i // 4)
             points[nid] = (x, side, z)
@@ -79,6 +80,64 @@ def test_lateral_limits_in_cabin_meters(camry: ModuleType) -> None:
     left, right = camry._camry_dimensions(iter(_records())).headrests
     assert left == pytest.approx((-0.490, -0.280))
     assert right == pytest.approx((0.300, 0.510))
+
+
+@pytest.mark.parametrize("shift", [0, 1200])
+def test_foam_volumes_in_cubic_meters(camry: ModuleType, shift: int) -> None:
+    left, right = camry._camry_dimensions(_records(shift)).foam_volumes
+    assert left.volume_m3 == pytest.approx(0.12 * 0.21 * 0.20)
+    assert right.volume_m3 == pytest.approx(0.10 * 0.21 * 0.20)
+    assert left.diagonal_half_range_m3 == pytest.approx(0)
+    assert right.diagonal_half_range_m3 == pytest.approx(0)
+
+
+def _stacked_cubes() -> dict[int, tuple[float, float, float]]:
+    square = [(0, 0), (1, 0), (1, 1), (0, 1)]
+    return {4 * k + i: (x, y, k) for k in range(3) for i, (x, y) in enumerate(square)}
+
+
+def test_warped_foam_face_only_counts_on_the_exterior(camry: ModuleType) -> None:
+    nodes = _stacked_cubes()
+    nodes[6] = (1, 1, 1.5)
+    lower = tuple(range(8))
+    # The two splits put the raised corner on one or both half-square triangles.
+    # The extra half-metre contributes 1/12 or 1/6 m³ to the unit cube.
+    outer = camry._foam_volume([lower], nodes)
+    assert outer.volume_m3 == pytest.approx(1 + 1 / 8)
+    assert outer.diagonal_half_range_m3 == pytest.approx(1 / 24)
+
+    # Rotate the upper cell's node order so the local diagonals differ.
+    upper = (5, 6, 7, 4, 9, 10, 11, 8)
+    joined = camry._foam_volume([lower, upper], nodes)
+    assert joined.volume_m3 == pytest.approx(2)
+    assert joined.diagonal_half_range_m3 == pytest.approx(0)
+
+
+def test_collapsed_foam_wedge(camry: ModuleType) -> None:
+    nodes = _stacked_cubes()
+    # Collapse the top of a unit cube onto one edge to give a triangular prism.
+    wedge = (0, 1, 2, 3, 4, 4, 7, 7)
+    result = camry._foam_volume([wedge], nodes)
+    assert result.volume_m3 == pytest.approx(0.5)
+    assert result.diagonal_half_range_m3 == pytest.approx(0)
+
+    with pytest.raises(ValueError, match="wedge"):
+        camry._foam_volume([(0, 1, 2, 3, 4, 7, 4, 7)], nodes)
+    with pytest.raises(ValueError, match="opposite winding"):
+        camry._foam_volume([wedge, wedge], nodes)
+
+
+def test_invalid_foam_boundary_and_volume(camry: ModuleType) -> None:
+    nodes = _stacked_cubes()
+    with pytest.raises(ValueError, match="positive"):
+        camry._foam_volume([(0, 3, 2, 1, 4, 7, 6, 5)], nodes)
+
+    # Two positive bricks sharing only a vertical edge leave four faces on it.
+    for i in (1, 2, 3, 5, 6, 7):
+        x, y, z = nodes[i]
+        nodes[i + 12] = (-x, -y, z)
+    with pytest.raises(ValueError, match="boundary"):
+        camry._foam_volume([tuple(range(8)), (0, 13, 14, 15, 4, 17, 18, 19)], nodes)
 
 
 @pytest.mark.parametrize("shift", [0, 1200])

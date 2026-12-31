@@ -7,9 +7,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from cabinrir.geometry import CabinSpec, load_cabin_spec
+from cabinrir.geometry._seat_frame import BACK_DEPTH
 
 if TYPE_CHECKING:
-    from _camry import StructuralSection
+    from _camry import FoamVolume, Spans, StructuralSection
 
 VEHICLES = Path(__file__).resolve().parents[1] / "configs/vehicles"
 # GM U/X drawing ANB01673b, front and rear views, projected Y and Z spans in meters.
@@ -31,26 +32,39 @@ def compare(label: str, model: float, reference: float | None) -> str:
     return f"| {label} | {model:g} | {reference:g} | {abs(delta):g} | {delta / reference:+.2%} |"
 
 
-def headrest_table(left: tuple[float, float], right: tuple[float, float]) -> str:
-    """Compare the two lateral projections independently of the FE origin."""
+def headrest_table(spans: "Spans", foam: tuple["FoamVolume", "FoamVolume"]) -> str:
+    """Compare lateral projections and net solids independently of the FE origin."""
     interior = load_cabin_spec(VEHICLES / "sedan.json").interior
     if interior is None or interior.row_sizes[0] != 2:
         raise ValueError("the sedan comparison requires two front seats")
     y_left, y_right = interior.seat_rows_y[0]
     left_width, right_width = interior.headrest_widths[:2]
+    left, right = spans
     spacing = y_right - y_left
     gap = right[0] - left[1]
     centers = (sum(right) - sum(left)) / 2
-    return "\n".join(
-        [
-            "| Front headrests | Sedan | Camry v5a | Absolute difference | Relative difference |",
-            "| --- | ---: | ---: | ---: | ---: |",
-            compare("Left width (m)", left_width, left[1] - left[0]),
-            compare("Right width (m)", right_width, right[1] - right[0]),
-            compare("Midpoint spacing (m)", spacing, centers),
-            compare("Inner gap (m)", spacing - (left_width + right_width) / 2, gap),
-        ]
+    rows = [
+        "| Front headrests | Sedan | Camry v5a | Absolute difference | Relative difference |",
+        "| --- | ---: | ---: | ---: | ---: |",
+        compare("Left width (m)", left_width, left[1] - left[0]),
+        compare("Right width (m)", right_width, right[1] - right[0]),
+        compare("Midpoint spacing (m)", spacing, centers),
+        compare("Inner gap (m)", spacing - (left_width + right_width) / 2, gap),
+        "",
+        "| Front solid (m³) | Sedan box | Camry v5a foam | Absolute difference | Relative difference |",
+        "| --- | ---: | ---: | ---: | ---: |",
+    ]
+    area = BACK_DEPTH * interior.headrest_height
+    for side, width, (lo, hi), part in zip(
+        ("Left", "Right"), (left_width, right_width), spans, foam, strict=True
+    ):
+        rows.append(compare(f"{side} preset", area * width, part.volume_m3))
+        rows.append(compare(f"{side} at foam width", area * (hi - lo), part.volume_m3))
+    rows.append(
+        f"\nExterior diagonal half-range (m³) | Left {foam[0].diagonal_half_range_m3:g} | "
+        f"Right {foam[1].diagonal_half_range_m3:g}"
     )
+    return "\n".join(rows)
 
 
 def windshield_table(run_m: float, rise_m: float) -> str:
@@ -209,7 +223,7 @@ if __name__ == "__main__":
         "--camry",
         type=Path,
         metavar="ZIP",
-        help="check headrests, windshield, roof and front floor with a local CCSA v5a ZIP",
+        help="check headrest widths and volumes, glass, roof and floor with a local CCSA v5a ZIP",
     )
     parser.add_argument(
         "--glazing", action="store_true", help="check MPV glass projections with the geometry extra"
@@ -234,7 +248,7 @@ if __name__ == "__main__":
 
             model = camry_dimensions(args.camry)
             print("2012 Camry detailed v5a · CCSA at George Mason University and FHWA\n")
-            print(headrest_table(*model.headrests))
+            print(headrest_table(model.headrests, model.foam_volumes))
             print("\n" + windshield_table(model.run_m, model.rise_m))
             print(
                 f"\nLower glass edge to front floor along X (m) | "

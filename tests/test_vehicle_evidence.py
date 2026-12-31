@@ -22,14 +22,25 @@ def test_reference_difference() -> None:
         compare("width", 1.5, 0)
 
 
-def test_headrest_spacing_uses_both_widths_and_ignores_translation() -> None:
+def test_headrest_comparison_uses_both_widths_and_ignores_translation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    from _camry import FoamVolume
+
     table = SCRIPT["headrest_table"]
-    result = table((-0.625, -0.375), (0.25, 0.625))
-    assert table((0.375, 0.625), (1.25, 1.625)) == result
+    foam = (FoamVolume(0.004, 0.00001), FoamVolume(0.006, 0.00002))
+    result = table(((-0.625, -0.375), (0.25, 0.625)), foam)
+    assert table(((0.375, 0.625), (1.25, 1.625)), foam) == result
     assert "Left width (m) | 0.18 | 0.25 | 0.07 | -28.00%" in result
     assert "Right width (m) | 0.18 | 0.375 | 0.195 | -52.00%" in result
     assert "Midpoint spacing (m) | 0.76 | 0.9375 | 0.1775 | -18.93%" in result
     assert "Inner gap (m) | 0.58 | 0.625 | 0.045 | -7.20%" in result
+    assert "Left preset | 0.00432 | 0.004 | 0.00032 | +8.00%" in result
+    assert "Left at foam width | 0.006 | 0.004 | 0.002 | +50.00%" in result
+    assert "Right preset | 0.00432 | 0.006 | 0.00168 | -28.00%" in result
+    assert "Right at foam width | 0.009 | 0.006 | 0.003 | +50.00%" in result
+    assert "Exterior diagonal half-range (m³) | Left 1e-05 | Right 2e-05" in result
 
 
 def test_windshield_chord_uses_rake_from_horizontal() -> None:

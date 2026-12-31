@@ -1,4 +1,4 @@
-"""Projected dimensions in the CCSA 2012 Camry detailed v5a release only."""
+"""Structural dimensions and solid volumes in the CCSA 2012 Camry detailed v5a release."""
 
 from collections import Counter, defaultdict
 from collections.abc import Iterable
@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from hashlib import sha384
 from io import BufferedReader
 from itertools import pairwise
+from math import fsum, isfinite
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -26,6 +27,24 @@ Point = tuple[float, float, float]
 Edge = tuple[int, int]
 Faces = list[tuple[int, ...]]
 
+# Outward cycles on the eight slots of a positive SOLID brick, zero-based.
+_SIDES = (
+    (0, 3, 2, 1),
+    (4, 5, 6, 7),
+    (0, 1, 5, 4),
+    (1, 2, 6, 5),
+    (2, 3, 7, 6),
+    (3, 0, 4, 7),
+)
+
+
+@dataclass(frozen=True)
+class FoamVolume:
+    """Net solid volume and sensitivity to triangulating the exterior quadrilaterals."""
+
+    volume_m3: float
+    diagonal_half_range_m3: float
+
 
 @dataclass(frozen=True)
 class StructuralSection:
@@ -40,11 +59,71 @@ class StructuralSection:
 @dataclass(frozen=True)
 class CamryDimensions:
     headrests: Spans
+    foam_volumes: tuple[FoamVolume, FoamVolume]
     run_m: float
     rise_m: float
     floor_gap_m: float
     section_gap_m: float
     sections: tuple[StructuralSection, ...]
+
+
+def _foam_boundary(cells: list[tuple[int, ...]]) -> Faces:
+    """Cancel opposite internal faces before choosing any surface diagonals."""
+    sides: dict[tuple[int, ...], Faces] = defaultdict(list)
+    for cell in cells:
+        count = len(set(cell))
+        if len(cell) != 8 or not (
+            count == 8 or (count == 6 and cell[4] == cell[5] and cell[6] == cell[7])
+        ):
+            raise ValueError("expected a Camry foam brick or collapsed wedge")
+        for side in _SIDES:
+            # The wedge's top is an edge. Its two end faces reduce to triangles.
+            face = tuple(dict.fromkeys(cell[i] for i in side))
+            if len(face) < 3:
+                continue
+            start = face.index(min(face))
+            sides[tuple(sorted(face))].append(face[start:] + face[:start])
+
+    exterior = []
+    edges: Counter[Edge] = Counter()
+    for copies in sides.values():
+        face = copies[0]
+        if len(copies) == 1:
+            exterior.append(face)
+            edges.update(pairwise((*face, face[0])))
+        elif len(copies) != 2 or copies[1][1:] != face[:0:-1]:
+            raise ValueError("expected opposite winding on each shared Camry foam face")
+    if not edges or any(n != 1 or edges[b, a] != 1 for (a, b), n in edges.items()):
+        raise ValueError("expected a closed, consistently oriented Camry foam boundary")
+    return exterior
+
+
+def _foam_volume(cells: list[tuple[int, ...]], nodes: dict[int, Point]) -> FoamVolume:
+    """Integrate Z over oriented XY projections, retaining holes in the solid."""
+    boundary = _foam_boundary(cells)
+    z0 = nodes[boundary[0][0]][2]
+
+    def contribution(a: Point, b: Point, c: Point) -> float:
+        # Signed projected area times mean height above a nearby reference plane.
+        twice_area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+        return twice_area * ((a[2] - z0) + (b[2] - z0) + (c[2] - z0)) / 6
+
+    volumes, changes = [], []
+    for face in boundary:
+        a, b, c = (nodes[i] for i in face[:3])
+        first = contribution(a, b, c)
+        if len(face) == 3:
+            volumes.append(first)
+            continue
+        d = nodes[face[3]]
+        first += contribution(a, c, d)
+        second = contribution(a, b, d) + contribution(b, c, d)
+        volumes.append((first + second) / 2)
+        changes.append(abs(first - second) / 2)
+    volume = fsum(volumes)
+    if not isfinite(volume) or volume <= 0:
+        raise ValueError("expected positive finite Camry foam volume")
+    return FoamVolume(volume, fsum(changes))
 
 
 def _boundary(faces: Faces) -> list[Edge]:
@@ -162,7 +241,7 @@ def _structural_section(
 
 def _camry_dimensions(lines: Iterable[bytes]) -> CamryDimensions:
     # Element connectivity precedes the nodes in this release.
-    parts: dict[int, set[int]] = {LEFT: set(), RIGHT: set()}
+    parts: dict[int, list[tuple[int, ...]]] = {LEFT: [], RIGHT: []}
     shells: dict[int, Faces] = {pid: [] for pid in (*WINDSHIELD, FLOOR, ROOF, *MEMBERS)}
     wanted: set[int] = set()
     nodes: dict[int, Point] = {}
@@ -176,7 +255,7 @@ def _camry_dimensions(lines: Iterable[bytes]) -> CamryDimensions:
             part = int(row[8:16])
             if part in parts:
                 corners = tuple(int(row[i : i + 8]) for i in range(16, 80, 8))
-                parts[part].update(corners)
+                parts[part].append(corners)
                 wanted.update(corners)
         elif card == b"*ELEMENT_SHELL":
             part = int(row[8:16])
@@ -198,7 +277,7 @@ def _camry_dimensions(lines: Iterable[bytes]) -> CamryDimensions:
         raise ValueError("incomplete Camry parts or nodes")
 
     def span(part: int) -> tuple[float, float]:
-        values = [nodes[node][1] for node in parts[part]]
+        values = [nodes[node][1] for cell in parts[part] for node in cell]
         return min(values), max(values)
 
     glass = shells[WINDSHIELD[0]]
@@ -213,6 +292,7 @@ def _camry_dimensions(lines: Iterable[bytes]) -> CamryDimensions:
     section_start = min(x for x, _ in _section(_boundary(floor), nodes, y))
     return CamryDimensions(
         headrests=(span(LEFT), span(RIGHT)),
+        foam_volumes=(_foam_volume(parts[LEFT], nodes), _foam_volume(parts[RIGHT], nodes)),
         run_m=x1 - x0,
         rise_m=z1 - z0,
         floor_gap_m=floor_start - max(nodes[i][0] for i in lower),
