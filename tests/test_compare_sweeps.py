@@ -16,7 +16,8 @@ from cabinrir.materials._reflection import covering_radius, oblique_radius, plan
 
 
 def _run(monkeypatch: pytest.MonkeyPatch, paths: list[Path], *options: str) -> None:
-    args = ["cabinrir", "compare-sweeps", *map(str, paths), "--air", "1.2", "340", *options]
+    air = [] if "--absorption" in options else ["--air", "1.2", "340"]
+    args = ["cabinrir", "compare-sweeps", *map(str, paths), *air, *options]
     monkeypatch.setattr(sys, "argv", args)
     main()
 
@@ -28,6 +29,99 @@ def _csv(path: Path, values: list[complex]) -> Path:
 
 def _bound(report: str) -> float:
     return float(report.split("lower bound ")[1].split(".\n")[0])
+
+
+def _absorption(path: Path, rows: str) -> Path:
+    path.write_text(f"Hz,alpha_min,alpha_max\n{rows}\n")
+    return path
+
+
+def test_absorption_intervals_overlap_or_touch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    a = _absorption(tmp_path / "a.csv", "500,.8,.9\n1000,.64,1")
+    b = _absorption(tmp_path / "b.csv", "500,.85,1\n1000,.3,.64")
+    _run(monkeypatch, [a, b], "--absorption")
+    report = capsys.readouterr().out
+    assert _bound(report) == 0 and "Pair " not in report
+    assert "Phase unknown" in report and "Air " not in report
+
+
+def test_later_absorption_intervals_set_the_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # At 1000 Hz the allowed |R| intervals are [0, 1], [0.6, 1] and [0, 0.2].
+    paths = [
+        _absorption(tmp_path / f"{i}.csv", f"500,1,1\n1000,{row}")
+        for i, row in enumerate(("0,1", "0,.64", ".96,1"))
+    ]
+    options = ("--absorption", "--max-reflection-error")
+    _run(monkeypatch, paths, *options, "0.2")
+    report = capsys.readouterr().out
+    assert "not ruled out" in report and _bound(report) == pytest.approx(0.2)
+    assert "Pair 2-3" in report and "at 1000 Hz" in report
+    for path in paths:
+        assert hashlib.sha256(path.read_bytes()).hexdigest() in report
+    with pytest.raises(SystemExit) as exc:
+        _run(monkeypatch, paths, *options, "0.199")
+    result = capsys.readouterr()
+    assert exc.value.code == 2 and not result.out
+    assert "No common response" in result.err and _bound(result.err) == pytest.approx(0.2)
+
+
+def test_reject_invalid_absorption_repeats(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    a = _absorption(tmp_path / "a.csv", "500,0,1")
+    b = _absorption(tmp_path / "b.csv", "500,.5,.6")
+    copy = _absorption(tmp_path / "copy.csv", "500,0.50,0.60")
+    other = _absorption(tmp_path / "other.csv", "501,0,1")
+    invalid = _absorption(tmp_path / "bad.csv", "500,.8,.7")
+    for paths, reason in (
+        ([a], "at least two"),
+        ([a, b, copy], "identical"),
+        ([a, other], "same frequencies"),
+        ([a, invalid], "invalid absorption interval"),
+    ):
+        with pytest.raises(SystemExit) as exc:
+            _run(monkeypatch, paths, "--absorption")
+        result = capsys.readouterr()
+        assert exc.value.code == 2 and not result.out and reason in result.err
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "--air 1.2 340",
+        "--all-angles",
+        "--front-air-m 0",
+        "--normalized",
+        "--reflection",
+        "--pressure-velocity",
+        "--tube-transfer-m .05 .075",
+    ],
+)
+def test_absorption_rejects_impedance_options(
+    extra: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as exc:
+        _run(monkeypatch, [Path("a.csv"), Path("b.csv")], "--absorption", *extra.split())
+    result = capsys.readouterr()
+    assert exc.value.code == 2 and not result.out
+    error = result.err.splitlines()[-1]
+    assert "--absorption" in error and extra.split()[0] in error
+
+
+def test_phase_can_rule_out_a_common_response_despite_close_absorption(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # |R| changes by 0.1 while the complex pressure ratio changes by 0.9.
+    a = _absorption(tmp_path / "a.csv", "500,.75,.75")
+    b = _absorption(tmp_path / "b.csv", "500,.84,.84")
+    _run(monkeypatch, [a, b], "--absorption")
+    assert _bound(capsys.readouterr().out) == pytest.approx(0.05)
+    _run(monkeypatch, [_csv(a, [0.5j]), _csv(b, [-0.4j])], "--reflection")
+    assert _bound(capsys.readouterr().out) == pytest.approx(0.45)
 
 
 def test_only_later_pair_rules_out_budget(

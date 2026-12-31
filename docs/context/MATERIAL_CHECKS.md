@@ -527,6 +527,37 @@ K. Jagatheesan (2026), [*Development of Hemp/PLA based sustainable headliner for
 
 The ASTM E1050 / ISO 10534-2 tube results for HL1, HL2 and HL3 at 1 kHz were 0.30, 0.23 and 0.40 respectively. At 2 kHz they were 0.40, 0.70 and 0.80. These measurements describe different specimens from the single panel above. The study does not establish the installed roof gap, complex impedance or scattering. Its fabric air permeability measured under pressure cannot directly supply the static flow resistivity of the assembly. The example therefore remains illustrative.
 
+### Can three laminates share one response?
+
+**A match at 1 kHz can hide incompatible high-frequency behavior.** Koyama and Ueda's [US 2006/0013996 A1, paragraphs 0099–0102](https://patentimages.storage.googleapis.com/2b/61/5a/d5c0721205df7b/US20060013996A1.pdf#page=18) describe a headliner application with the decorative side facing the cabin and report ASTM E1050 normal-incidence absorption. The following comparison uses three separate specimens in this patent application. They are not repeated measurements of an installed roof.
+
+Examples 18, 19 and 21 in [Table 5](https://patentimages.storage.googleapis.com/2b/61/5a/d5c0721205df7b/US20060013996A1.pdf#page=24) have a 0.130 kg/m² decorative layer, a 30 µm polyethylene hot-melt film, a 0.150 kg/m² nonwoven layer and backing Y. The tube tests used zero rear cavity. Read [paragraphs 0141–0155](https://patentimages.storage.googleapis.com/2b/61/5a/d5c0721205df7b/US20060013996A1.pdf#page=23) alongside the tables.
+
+- 18 uses 5 mm holes and about 0.014 kg/m² of urethane adhesive across both film faces. 19 uses 3 mm holes and hot rollers. 21 uses 5 mm holes and moderate heat bonding. All three hole pitches are approximately 10 mm.
+- 21 also changes the decorative surface temperature during forming. Paragraph 0141 gives 2 mm and a fibre blend for the nonwoven used in these examples. Table 5 lists 2.5 mm and describes PET. Keep the thickness and composition unresolved. The comparison cannot isolate hole diameter, bonding or temperature.
+
+[Table 6](https://patentimages.storage.googleapis.com/2b/61/5a/d5c0721205df7b/US20060013996A1.pdf#page=25) gives 0.07 for all three at 1 kHz. At 5 kHz the entries are 0.72, 0.75 and 0.43. At 6.3 kHz they are 0.84, 0.78 and 0.52. For a sensitivity check treat these entries as point readings rounded to the nearest 0.01. The publication does not specify frequency averaging. If these are band averages, the calculation cannot establish a single-frequency reflection bound. The intervals below cover only rounding.
+
+```sh
+data=$(mktemp -d)
+printf 'Hz,alpha_min,alpha_max\n1000,.065,.075\n5000,.715,.725\n6300,.835,.845\n' > "$data/18.csv"
+printf 'Hz,alpha_min,alpha_max\n1000,.065,.075\n5000,.745,.755\n6300,.775,.785\n' > "$data/19.csv"
+printf 'Hz,alpha_min,alpha_max\n1000,.065,.075\n5000,.425,.435\n6300,.515,.525\n' > "$data/21.csv"
+python -m cabinrir compare-sweeps "$data/18.csv" "$data/19.csv" "$data/21.csv" --absorption
+```
+
+Under that assumption, the [minimum required error budget](../specs/material_impedance_spec.md#compare-absorption-intervals-before-fitting) is at least **0.14150** at 6.3 kHz for examples 18 and 21. At 5 kHz, 19 and 21 already require 0.12334. A shared prediction within 0.10 of every observation is ruled out even with free phase. Keep the complete construction with each measurement.
+
+For comparison, use the same files with the [illustrative rigid-backed polyester panel](../../configs/materials/illustrative_cabin.json) and default air.
+
+```sh
+python -m cabinrir check-materials configs/materials/illustrative_cabin.json \
+    --response headliner --air 1.204 343 --compare-absorption "$data/18.csv" \
+    --compare-absorption "$data/19.csv" --compare-absorption "$data/21.csv"
+```
+
+The three lower bounds on that model's peak error are 0.14036, 0.16070 and 0.38623. The panel has a different construction. Neither comparison supplies an installed air gap, manufacturing distribution, scattering fraction or complex impedance.
+
 ### Can an internal air space move to the wall?
 
 **At 4 kHz, moving 20 mm of air behind the second absorber changes predicted absorption by only 0.0052 but changes reflection phase by 17.4°.** Keep the order when a measured construction places an air space inside the lining.

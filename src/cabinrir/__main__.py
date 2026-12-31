@@ -376,7 +376,17 @@ def _compare_sweeps(args: argparse.Namespace) -> None:
             f'could not load materials ({exc}). Install with python -m pip install -e ".[materials]"'
         ) from exc
 
-    plane = _sweep_reference(args)
+    if args.absorption:
+        for flag, value in (
+            (f"--{args.sweep_format}", args.sweep_format),
+            ("--tube-transfer-m", args.tube_transfer_m),
+            ("--front-air-m", args.front_air_m),
+        ):
+            if value is not None:
+                raise ValueError(f"--absorption cannot be combined with {flag}")
+        plane = None
+    else:
+        plane = _sweep_reference(args)
     print(sweep_report(args.csv, plane, args.max_reflection_error, all_angles=args.all_angles))
 
 
@@ -607,7 +617,11 @@ def main() -> None:
         "sweeps at one mounting and reference plane. No profile or fitting required.",
     )
     sweeps.add_argument(
-        "csv", nargs="+", type=Path, metavar="CSV", help="Headerless Hz, Re Z, Im Z (Pa·s/m)"
+        "csv",
+        nargs="+",
+        type=Path,
+        metavar="CSV",
+        help="Default is headerless Hz, Re Z, Im Z (Pa·s/m)",
     )
     sweeps.add_argument(
         "--max-reflection-error", type=float, help="Rule out an incompatible common error limit"
@@ -617,12 +631,19 @@ def main() -> None:
         action="store_true",
         help="Also check all runs together at oblique angles assuming local reaction",
     )
-    for command in (fit, sweeps):
+    inputs = sweeps.add_mutually_exclusive_group(required=True)
+    inputs.add_argument(
+        "--absorption",
+        action="store_true",
+        help="Check normal absorption intervals with header Hz,alpha_min,alpha_max. "
+        "Use instead of --air. No phase, reference-plane correction or angular prediction.",
+    )
+    for command in (fit, inputs):
         command.add_argument(
             "--air",
             nargs=2,
             type=float,
-            required=True,
+            required=command is fit,
             metavar=("RHO0", "C0"),
             help="Measurement air density (kg/m³) and sound speed (m/s)",
         )

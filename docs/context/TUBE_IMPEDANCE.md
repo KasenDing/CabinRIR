@@ -465,6 +465,34 @@ Read both results on standard error. The peak for r2 is 0.100450 at 878 Hz, just
 
 Across the [21 eligible assemblies](#reproduce-the-repeat-check), 18 pass r2, 16 pass r3 and **15 pass both**. Both file orders give the same 15 as checking each file separately. [Multiple comparisons](../specs/material_impedance_spec.md#check-several-files-against-one-profile) keep the original profile and never refit r1.
 
+### Which repeat conflict needs phase?
+
+**At a limit of 0.10 the absorption intervals alone rule out A8-G. The complex readings also rule out A8-D.** This comparison uses all three measurements together before fitting. Use the [original archive and exclusions](#reproduce-the-repeat-check) with the same 631 frequencies per run. The released absorption column is rounded. Allow ±0.000005, clipped to [0, 1]. The fractions 1 − |*R*|² computed from the same 39,753 complex readings all lie within these intervals.
+
+```sh
+sample=A8-D
+for run in 1 2 3; do
+    unzip -p "$archive" "data/replicates/${sample}_r$run.csv" |
+        awk -F, 'BEGIN {print "Hz,alpha_min,alpha_max"}
+            NR > 1 && $1 >= 340 {
+                lo = $2 - 0.000005
+                hi = $2 + 0.000005
+                printf "%d,%.7f,%.7f\n", $1, (lo < 0 ? 0 : lo), (hi > 1 ? 1 : hi)
+            }' > "$data/$sample-a$run.csv"
+done
+python -m cabinrir compare-sweeps "$data/$sample-a1.csv" "$data/$sample-a2.csv" \
+    "$data/$sample-a3.csv" --absorption --max-reflection-error 0.10
+```
+
+Compare the [common error bounds](../specs/material_impedance_spec.md#compare-absorption-intervals-before-fitting) with the [complex comparison](#can-any-response-meet-the-limit) at normal incidence. To separate rounding from phase loss, also take half the range of the three original magnitudes at each frequency and keep the maximum.
+
+| Assembly | Published absorption intervals | Original magnitudes | Complex reflections |
+| --- | ---: | ---: | ---: |
+| A8-D | 0.079803 | 0.079806 | 0.107026 |
+| A8-G | 0.109748 | 0.109758 | 0.127215 |
+
+For A8-D the r1/r3 interval gap peaks at 920 Hz. Restoring the unrounded magnitudes still misses the conflict. The other 19 assemblies remain possible at 0.10 in all three checks. At 0.15 none of these bounds excludes any assembly. A particular fit can still fail.
+
 ### What can absorption alone rule out?
 
 **For A1-D r3 the absorption intervals leave a limit of 0.15 possible. The complex sweep rejects the saved model at the same frequency.** Keep the [21 eligible specimens](#reproduce-the-repeat-check) from Chen and Ren v2. Fit only r1 with the [export example](#check-the-export-decision) at 0.15, omitting both `--repeat` arguments. Test each of the 42 repeats separately. For A1-D set `sample=A1-D` before fitting, then run
