@@ -1,6 +1,6 @@
 # Specification: Automotive Acoustic Material Impedance & Calibration
 
-Start with the [seven-zone example](#2-seven-zone-reference-material-table), [profile format](#36-material-profiles), [seeded sampling](#4-sampling-material-profiles) or [held-out calibration check](#5-in-situ-calibration).
+Start with the [seven-zone example](#2-seven-zone-reference-material-table), [measurement guide](../../CONTRIBUTING.md#material-measurements), [profile format](#36-material-profiles), [seeded sampling](#4-sampling-material-profiles) or [held-out calibration check](#5-in-situ-calibration).
 
 ## 1. Acoustic Absorption Balance in Passenger Cabins
 
@@ -664,7 +664,7 @@ Add `--acquisition-log runs.csv` to [`compare-sweeps`](#compare-sweeps-before-fi
 
 Use UTF-8 CSV with the exact header `run,specimen,mounting,site,setup,sha256`. List exactly the files in the command, in input order. A fit starts with the primary file. A [check of two repeats](../context/TUBE_IMPEDANCE.md#check-both-repeats-in-one-command) needs just those two records. For each row supply five case-sensitive IDs using letters, digits, dots, underscores or hyphens, then the 64 hexadecimal digits from `sha256sum` on the **input CSV**. Each run and file digest must be unique. The four middle IDs must stay fixed.
 
-Use a specimen ID for the assembly on a particular vehicle or fixture. Change the mounting ID after removal or refitting. Mark the site and link the setup ID to the probe pose, calibration, air, reference plane and processing settings. Keep this record with the original sweeps. For absorption comparisons, hash the actual interval CSVs.
+Use a specimen ID for the assembly on a particular vehicle or fixture. Change the mounting ID after removal or refitting. Mark the site and link the setup ID to the probe pose, calibration, air, reference plane, processing settings and, in a car, [excitation and door state](../context/MATERIAL_CHECKS.md#what-varies-between-measurements-in-a-car). Keep the record with the original sweeps. For absorption comparisons, hash the actual interval CSVs.
 
 The commands check the bytes they read and report the declared IDs and log digest. A successful fit saves this information in the source conditions alongside the individual sweep digests. Moving a file preserves its digest. Editing or reformatting it changes the digest. The log cannot verify a physical installation, independent acquisition or the accuracy of the declarations. The numerical checks still apply.
 
@@ -1074,40 +1074,57 @@ Use `--pressure-velocity --air RHO0 C0` for headerless `Hz, Re p, Im p, Re u, Im
 
 The reader also checks for positive active intensity into the material, Re(*p* conj(*u*)) > 0. Division alone can round the real part of a purely reactive impedance above zero. Check channel alignment, probe orientation and signal quality near velocity nodes. In a car, nearby reflections or oblique incidence can change the ratio. Establish that it represents a normal-incidence boundary before fitting. A [reference sample in the footwell](../context/MATERIAL_CHECKS.md#what-varies-between-measurements-in-a-car) can help detect a setup problem.
 
-**Synthetic timing check.** With the `calibration` extra, check a free-field reference, then compare a matched load with a small resistance change. The carpet tag is only a slot for this control.
+**Synthetic timing check.** From the repository root in Bash with the `calibration` extra, compare two runs, fit the first with a [free-field reference](#check-a-free-field-reference), [replay the fit](#replay-a-fitted-profile) and check both runs against the saved profile. Only the two material runs go in the [acquisition log](#match-sweeps-to-acquisition-records). The carpet tag is a slot for this control.
 
 ```bash
 d=$(mktemp -d)
 python - "$d" <<'PY'
 import sys
+from hashlib import sha256
 from pathlib import Path
 import numpy as np
 
+folder = Path(sys.argv[1])
 f = np.arange(500, 4001, 500)
 p = np.exp(-2j * np.pi * f * 0.0003)
 kd = 2 * np.pi * f * 0.26 / 340
 u = p * (1 + 1 / (1j * kd)) / 408
 rows = np.column_stack((f, p.real, p.imag, u.real, u.imag))
-np.savetxt(Path(sys.argv[1]) / "free.csv", rows, delimiter=",")
+np.savetxt(folder / "free.csv", rows, delimiter=",")
 for name, resistance, lag in [("first", 408, 0), ("second", 410, 0), ("late", 408, 1/48000)]:
     u = p / resistance * np.exp(-2j * np.pi * f * lag)
     rows = np.column_stack((f, p.real, p.imag, u.real, u.imag))
-    np.savetxt(Path(sys.argv[1]) / f"{name}.csv", rows, delimiter=",")
+    np.savetxt(folder / f"{name}.csv", rows, delimiter=",")
+with (folder / "runs.csv").open("x", encoding="utf-8") as log:
+    print("run,specimen,mounting,site,setup,sha256", file=log)
+    for name in ("first", "second"):
+        digest = sha256((folder / f"{name}.csv").read_bytes()).hexdigest()
+        print(f"{name},control,fixed,center,probe1,{digest}", file=log)
 PY
+pair=(--pressure-velocity --air 1.2 340 --max-reflection-error 0.10)
 python -m cabinrir compare-sweeps "$d/first.csv" "$d/second.csv" \
-    --pressure-velocity --air 1.2 340 --max-reflection-error 0.10
-python -m cabinrir fit-impedance configs/materials/illustrative_cabin.json carpet \
-    "$d/first.csv" --repeat "$d/second.csv" --pressure-velocity --air 1.2 340 \
-    --probe-reference "$d/free.csv" 0.26 0.10 \
-    --source-id control --kind illustrative --reference "Synthetic paired channels" \
-    --conditions "Matched load at the face, normal incidence" \
-    --max-reflection-error 0.10 --output "$d/control.json"
+    "${pair[@]}" --acquisition-log "$d/runs.csv"
+fit=(configs/materials/illustrative_cabin.json carpet "$d/first.csv" --repeat "$d/second.csv"
+    "${pair[@]}" --acquisition-log "$d/runs.csv" --probe-reference "$d/free.csv" 0.26 0.10
+    --source-id control --kind illustrative --reference "Synthetic paired channels"
+    --conditions "Matched load at the face, normal incidence")
+python -m cabinrir fit-impedance "${fit[@]}" --output "$d/control.json"
+python -m cabinrir fit-impedance "${fit[@]}" --verify "$d/control.json"
 python -m cabinrir check-materials "$d/control.json" --response carpet \
-    --compare-impedance "$d/second.csv" --pressure-velocity --air 1.2 340 \
-    --max-reflection-error 0.10
+    --compare-impedance "$d/first.csv" --compare-impedance "$d/second.csv" \
+    "${pair[@]}" --acquisition-log "$d/runs.csv"
 ```
 
-The second file differs by 2 Pa·s/m, giving a peak reflection error of 2/818 ≈ 0.002445. Replace `second.csv` with `late.csv` in the **comparison before fitting**. This delays velocity alone by one sample at 48 kHz. The apparent reflection is *j* tan(π*f*/48000). At 4 kHz its magnitude reaches 0.26795. The lower bound of 0.13397 rules out a shared response within 0.10. Check timing before changing the material.
+Look for `Fit replay matched` and both comparisons. The second resistance differs by 2 Pa·s/m, giving a peak reflection error of 2/818 ≈ 0.002445. Two different failures give exit status 2.
+
+- **File mismatch.** Rerun only `compare-sweeps` with `late.csv` in place of `second.csv`. Expect `does not match acquisition second` before scoring. Keep the log intact.
+- **Timing error.** Compare these synthetic files separately in the same shell. Expect `No common response can meet the limit`.
+
+```bash
+python -m cabinrir compare-sweeps "$d/first.csv" "$d/late.csv" "${pair[@]}"
+```
+
+Only velocity is delayed, by one sample at 48 kHz. The apparent reflection is *j* tan(π*f*/48000). At 4 kHz its magnitude reaches 0.26795. The lower bound of 0.13397 rules out a shared response within 0.10. Check timing before changing the material.
 
 Changing the common drive can alter both channels without changing their ratio. The [repeat check](#check-a-second-measurement-before-export) compares that ratio before any front air correction. A shared timing error can pass this check. Give both `first` and `second` a velocity lag of `1/48000` in the example and run just the comparison. The lower bound is only 0.00131 even though the matched load still gives |*R*| = 0.26795 at 4 kHz.
 

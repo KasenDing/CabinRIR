@@ -1,40 +1,37 @@
 # Contributing to CabinRIR
 
-Thank you for your interest in contributing to **CabinRIR**. Our goal is to build an open, physically grounded, and community-driven automotive cabin acoustic simulation framework that speech researchers, audio engineers, and automotive developers can rely on.
-
 ## First contributions
 
-Small, focused pull requests are welcome without a prior issue. Check the [current milestone](docs/ROADMAP.md#current-milestone) and [open issues](https://github.com/KasenDing/CabinRIR/issues) for related work. Maintainers keep the milestone moving independently. If an issue asks you to claim it first, comment with your scope and verification plan before opening a draft PR.
+Small pull requests are welcome without a prior issue. Check the [milestone](docs/ROADMAP.md#current-milestone) and [open issues](https://github.com/KasenDing/CabinRIR/issues) for related work. If an issue asks you to claim it, comment with your scope and verification plan first. Maintainers continue work on the milestone.
 
-- **Geometry** — Start with the [minimal sedan](configs/examples/sedan_envelope.json). Pick an [envelope dimension](docs/specs/parametric_cabin_spec.md#21-cabin-envelope-9-parameters) and test its upper bound and a value just above it. Check [existing coverage](tests/test_cabin_spec.py) first. You can run these tests with just the `dev` extra. For [#15](https://github.com/KasenDing/CabinRIR/issues/15), [check the Camry front headrests](docs/context/VEHICLE_CHECKS.md#front-headrests-in-the-camry) or compare a [footwell with the center tunnel](docs/context/VEHICLE_CHECKS.md#does-the-front-floor-reach-the-windshield-base) at the same X. Share part IDs and measurements. Keep the original files outside Git.
-- **Materials** — Trace a surface in the [example profile](configs/materials/illustrative_cabin.json) or [contribute one zone](docs/specs/material_impedance_spec.md#replace-selected-zones). Try the [headliner peak](docs/context/MATERIAL_CHECKS.md#can-a-different-backing-recover-the-headliner-peak) without CAD or external datasets.
+Pick one offline check after [setting up Python](#local-checks).
+
+- **Geometry** — Use the [minimal sedan](configs/examples/sedan_envelope.json) to test one [envelope dimension](docs/specs/parametric_cabin_spec.md#21-cabin-envelope-9-parameters) at its upper bound and just above it. Check [existing tests](tests/test_cabin_spec.py) first. Only `dev` is needed.
+- **Materials** — Trace one source in the [example profile](configs/materials/illustrative_cabin.json). With `dev` and `materials`, try the leather seat.
 
 ```bash
 python -m pip install -e ".[dev,materials]"
 python -m cabinrir check-materials configs/materials/illustrative_cabin.json --frequencies 250 1000 4000
-python -m cabinrir check-materials configs/examples/layered_headliner.json --response headliner --frequencies 800
 python scripts/check_material_evidence.py --topic seats --topic textiles
 python -m pytest tests/test_material_evidence.py::test_facing_mass_sensitivity
-python -m pytest tests/test_material_evidence.py::test_seat_cutout_order_provenance_and_limits
 ```
 
-For example, the `seat_leather` row lists three sources. The [PVC study](docs/context/MATERIAL_CHECKS.md#automotive-synthetic-leather) gives the facing mass. The cushion is illustrative and the scattering value comes from a simulation assumption. An `unknown` band means the source record declares no limits. Passing the numerical check leaves those assumptions open.
+The `seat_leather` row lists three sources. The [PVC study](docs/context/MATERIAL_CHECKS.md#automotive-synthetic-leather) supports the facing mass. The cushion and scattering are assumptions. An `unknown` band means the source declares no limits. You can also [check a headliner](docs/context/MATERIAL_CHECKS.md#can-a-different-backing-recover-the-headliner-peak) or [contribute one zone](docs/specs/material_impedance_spec.md#replace-selected-zones).
 
-To check a material in a simulated array, try the [two reflection orders](docs/specs/early_reflections.md#which-paths-use-a-material) with the optional geometry and rendering extras. Keep the seed and layout fixed. Report which pairs have a path via the surface before comparing waveforms. A reproducible discrepancy for one preset is enough for a useful report on [#4](https://github.com/KasenDing/CabinRIR/issues/4).
+For [#15](https://github.com/KasenDing/CabinRIR/issues/15), check the [Camry headrests](docs/context/VEHICLE_CHECKS.md#front-headrests-in-the-camry) or compare the [footwell and tunnel](docs/context/VEHICLE_CHECKS.md#does-the-front-floor-reach-the-windshield-base) at the same X. Share part IDs and dimensions. For [#4](https://github.com/KasenDing/CabinRIR/issues/4), check [which array paths touch a surface](docs/specs/early_reflections.md#which-paths-use-a-material) with fixed seed and layout or use the table below.
 
-For a tube measurement, [compare a surface to a local CSV](docs/specs/material_impedance_spec.md#compare-a-profile-with-a-local-sweep). Include air conditions, reference plane, file hash and error summary in the PR. If you [fit a complete assembly](docs/specs/material_impedance_spec.md#save-a-fitted-profile-from-a-csv), separate training and withheld errors. For [repeats](docs/context/TUBE_IMPEDANCE.md#can-one-acquisition-predict-two-repeats), [identify the primary run and mounting](docs/specs/material_impedance_spec.md#match-sweeps-to-acquisition-records) and report every result, including failures. Keep raw measurements outside Git.
+### Material measurements
 
-For a pressure and velocity probe, [vary the source and probe heights](docs/context/MATERIAL_CHECKS.md#how-do-source-and-probe-heights-affect-reflection) on one example surface. Run `python -m pytest tests/test_surface_probe.py tests/test_surface_probe_cli.py` to check the calculation against an independent integral and the CSV reader.
+| What you have | Where to start | What to report |
+| --- | --- | --- |
+| Pressure and velocity | [Log, fit and replay two runs](docs/specs/material_impedance_spec.md#read-paired-pressure-and-velocity) with `calibration` | [Source and probe heights](docs/context/MATERIAL_CHECKS.md#how-do-source-and-probe-heights-affect-reflection), orientation and [free-field check](docs/specs/material_impedance_spec.md#check-a-free-field-reference) |
+| In-car repeats | [Identify the primary run and log the files](docs/specs/material_impedance_spec.md#match-sweeps-to-acquisition-records) | Vehicle, mounting, marked site, [setup changes](docs/context/MATERIAL_CHECKS.md#what-varies-between-measurements-in-a-car) and each result, including failures |
+| Complex impedance | [Compare a surface with a CSV](docs/specs/material_impedance_spec.md#compare-a-profile-with-a-local-sweep) | Air, reference plane, file digest, errors and [repeat results](docs/context/TUBE_IMPEDANCE.md#can-one-acquisition-predict-two-repeats). For a [fit](docs/specs/material_impedance_spec.md#save-a-fitted-profile-from-a-csv), separate training and withheld errors |
+| Two microphones in a tube | [Check the transfer convention](docs/specs/material_impedance_spec.md#read-a-two-microphone-tube-transfer) | Channel order, spacing, distance to specimen and calibration |
+| Normal absorption only | [Test the carpet](docs/specs/material_impedance_spec.md#check-normal-absorption-intervals) or [one rear gap](docs/specs/material_impedance_spec.md#can-one-rear-gap-explain-the-whole-sweep) | Plot reading allowance and model discrepancies. Phase remains unknown |
+| Paired random-incidence losses | [Check specular energy](docs/specs/material_impedance_spec.md#check-a-scattering-fraction-against-paired-losses) | Error limit, conflicting bands and support conditions |
 
-For [two-microphone tube exports](docs/specs/material_impedance_spec.md#read-a-two-microphone-tube-transfer), record the channel order, spacing, distance to the specimen and calibration method. Run `python -m pytest tests/test_tube_transfer.py` with the `materials` and `dev` extras to check the pressure convention offline.
-
-If only normal absorption is available, try the [four-point carpet check](docs/specs/material_impedance_spec.md#check-normal-absorption-intervals). Include the plot reading allowance. This can rule out a model without assuming a phase. If the rear cavity is uncertain, [check one depth across all four points](docs/specs/material_impedance_spec.md#can-one-rear-gap-explain-the-whole-sweep).
-
-For [in-car repeats](docs/context/MATERIAL_CHECKS.md#what-varies-between-measurements-in-a-car), include the vehicle, mounting, marked position and probe pose for each sweep. State which of these changed between runs.
-
-For scattering, [check the specular energy](docs/specs/material_impedance_spec.md#check-a-scattering-fraction-against-paired-losses) with paired random-incidence losses. Report the error limit, conflicting bands and support conditions. Run `python -m pytest tests/test_scattering.py` offline with the same extras as above.
-
-A useful PR can check just one of these inputs. Cite the table or figure, specimen, mounting, measurement method, SI conversion and applicable band where available. State what remains unknown. For a numerical change, include a small offline test or a reproducible comparison like the [carpet example](docs/context/MATERIAL_CHECKS.md#compressed-carpets-with-and-without-a-rear-cavity). The [profile notes](docs/specs/material_impedance_spec.md#36-material-profiles) explain how to cite model inputs separately from measured results. Use capability names for files, branches and issues. Keep phase numbers in the roadmap.
+Keep raw files outside Git. Cite the table or figure, specimen, mounting, method, SI conversion and applicable band. Separate [model inputs](docs/specs/material_impedance_spec.md#36-material-profiles) from results and state what remains unknown. Include an offline test or [reproducible comparison](docs/context/MATERIAL_CHECKS.md#compressed-carpets-with-and-without-a-rear-cavity) for numerical changes.
 
 ## Local checks
 
@@ -52,6 +49,11 @@ python -m ruff format --check .
 
 These checks run on a CPU without CAD software or external datasets. The [CI workflow](.github/workflows/checks.yml) also checks a non-editable installation. To work on validation alone, run `python -m pytest tests/test_cabin_spec.py`.
 
+Expand the checks for the part you changed. Each group lists its Python extras.
+
+<details>
+<summary>Layouts and YAML</summary>
+
 For layout or file-format changes, check all presets and the optional YAML reader.
 
 ```bash
@@ -60,6 +62,11 @@ python -m pytest tests/test_layouts.py tests/test_phone_poses.py tests/test_yaml
 for file in configs/vehicles/*.json; do python -m cabinrir validate "$file"; done
 ```
 
+</details>
+
+<details>
+<summary>RIR metrics</summary>
+
 For [RIR metrics](docs/specs/rir_metrics.md), run the synthetic tests offline.
 
 ```bash
@@ -67,11 +74,18 @@ python -m pip install -e ".[dev,calibration]"
 python -m pytest tests/test_calibration_metrics.py tests/test_spatial_fit.py tests/test_mcvampire.py tests/test_download_mcvampire.py tests/test_measured_peaks.py
 ```
 
+</details>
+
+<details>
+<summary>Material models and measurements</summary>
+
 For boundary models, install NumPy and run the [numerical reference checks](docs/specs/material_impedance_spec.md#34-independent-numerical-checks). These work without CAD or measurements.
 
 ```bash
 python -m pip install -e ".[dev,materials]"
 python -m cabinrir check-materials configs/materials/illustrative_cabin.json --frequencies 250 1000 4000
+python -m cabinrir check-materials configs/examples/layered_headliner.json --response headliner --frequencies 800
+python -m pytest tests/test_surface_probe.py tests/test_surface_probe_cli.py tests/test_tube_transfer.py tests/test_scattering.py
 python -m pytest tests/test_cli.py
 python -m pytest tests/test_materials.py tests/test_material_profile.py tests/test_energy_bands.py tests/test_specular_gain.py
 python -m pytest tests/test_material_evidence.py tests/test_pet_roof.py tests/test_apparel.py tests/test_material_randomizer.py tests/test_sample_materials.py tests/test_permeable_facing.py
@@ -83,12 +97,22 @@ Add [`--topic`](docs/context/MATERIAL_CHECKS.md) to the last command to focus on
 
 When proposing new materials, include the [profile check](docs/specs/material_impedance_spec.md#check-a-profile-before-simulation) for your intended frequencies. Record the specimen, mounting, measurement method and source limits. Leave unknown limits unspecified.
 
+</details>
+
+<details>
+<summary>RIR storage and crossover</summary>
+
 For [RIRTensor storage](docs/specs/rir_tensor.md) and [crossover alignment](docs/specs/crossover.md), run the offline checks without a solver.
 
 ```bash
 python -m pip install -e ".[dev,rir]"
 python -m pytest tests/test_rir_tensor.py tests/test_crossover.py
 ```
+
+</details>
+
+<details>
+<summary>Wave boundaries and grids</summary>
 
 For [passive wave boundaries](docs/specs/pffdtd_boundary.md), check the discrete response and HDF5 export without installing PFFDTD. The [wave-grid check](docs/specs/wave_grid.md) uses the same environment.
 
@@ -102,6 +126,11 @@ python -m pytest tests/test_rigid_box.py tests/test_floor_modes.py tests/test_ri
 python scripts/check_wave_grid.py
 ```
 
+</details>
+
+<details>
+<summary>Microphone rendering</summary>
+
 For [microphone rendering](docs/specs/rendering.md), run the synthetic multi-source checks.
 
 ```bash
@@ -110,6 +139,11 @@ python -m pytest tests/test_device_positions.py tests/test_direct_path.py tests/
 python -m pytest tests/test_sofa_rings.py tests/test_receiver_bearings.py
 python -m pytest tests/test_wave_patterns.py tests/test_floor_patterns.py
 ```
+
+</details>
+
+<details>
+<summary>Cabin shells and interiors</summary>
 
 For changes to the optional shell builder, run the geometry checks as well.
 
@@ -123,6 +157,11 @@ python -m cabinrir build-shell configs/vehicles/hatchback.json --occupants
 python -m cabinrir build-shell configs/vehicles/sedan.json --occupants
 ```
 
+</details>
+
+<details>
+<summary>Early reflections, hybrid rendering and PFFDTD</summary>
+
 The [roof fit](docs/context/HEADLINER_FIT.md) includes an offline recovery test for a known layer. The [early reflection checks](docs/specs/early_reflections.md) use the same cabin and placement checks as the wave solver. The [point adapter](docs/specs/pffdtd_scene.md#run-omnidirectional-point-batches) has offline tests for the handoff between environments. The [three-monitor comparison](docs/specs/early_reflections.md#compare-three-monitors-with-both-wave-grids) runs offline by default. Its optional `--wave` flag, the [grid update probe](docs/specs/wave_grid.md#verify-the-cpu-updates), the [rigid](docs/specs/wave_grid.md#isolate-one-rigid-reflection) and [resistive floor checks](docs/specs/wave_grid.md#check-a-resistive-floor), the [direct](docs/specs/crossover.md#cross-an-isolated-direct-path) and [reflected crossover checks](docs/specs/crossover.md#cross-a-direct-path-and-one-reflection), the [reference experiment](docs/specs/pffdtd_scene.md#run-the-cpu-reference), the [compiled CPU comparison](docs/specs/pffdtd_scene.md#compare-the-compiled-cpu-engine) and the [external tests](docs/specs/pffdtd_scene.md#reproduce-the-physical-checks) use PFFDTD.
 
 ```bash
@@ -131,6 +170,11 @@ python -m pytest tests/test_pffdtd_adapter.py tests/test_early_response.py tests
 python -m pytest tests/test_early_signal.py tests/test_early_band.py tests/test_hybrid_tensor.py tests/test_crossover_dip.py tests/test_array_cli.py tests/test_early_comparison.py tests/test_measured_early.py tests/test_headliner_fit.py tests/test_*_arrivals.py tests/test_sofa.py
 python scripts/compare_early_paths.py
 ```
+
+</details>
+
+<details>
+<summary>CPU ray tracing, echo and beamforming</summary>
 
 For the [CPU adapter](docs/specs/cpu_ray_tracing.md), test the synthetic rooms first. Add geometry and calibration to exercise the generated hatchback.
 
@@ -144,15 +188,15 @@ python -m pytest tests/test_cpu_cabin.py tests/test_beamforming.py tests/test_sh
 
 The [echo comparison](docs/context/ECHO_REPLAY.md) uses local speech files and measured impulse responses. Its tests use synthetic data only.
 
+</details>
+
 ## Ways to Contribute
 
-You do not need to write a wave solver to make a high-impact contribution. Welcome contribution areas include:
-
-- **Vehicle Presets & Parametric Geometry**: Adding or refining dimension presets for specific body classes (e.g., compact EV hatchback, 3-row minivan, pickup crew cab) or improving seat and occupant parametric geometry.
-- **Acoustic Material Data**: Contributing open-licensed, properly cited absorption or porous-layer parameters (Miki/JCA) for automotive glass, carpets, headliners, fabric/leather seats, and trims.
-- **Solver Backends & Adapters**: Proposing integrations with compatible solvers such as `PFFDTD` or `pyroomacoustics` after checking the [license survey](docs/context/ECOSYSTEM_SURVEY.md).
-- **Validation & Calibration**: Writing objective comparison scripts against public measured datasets (such as `In-Car McVAMPIRE` or `IR64-CAR`) and downstream AEC, beamforming, or KWS benchmarks.
-- **Documentation & Tutorials**: Improving specs, adding reproducible notebooks, or clarifying physical derivations.
+- Refine vehicle dimensions, seat geometry or occupant placement.
+- Cite open material data and [check one input](#material-measurements).
+- Check the [license survey](docs/context/ECOSYSTEM_SURVEY.md) before proposing a solver adapter.
+- Compare simulations with [measured vehicle responses](docs/context/IN_CAR_MCVAMPIRE.md) or speech benchmarks.
+- Improve a specification, reproduce an example or clarify a derivation.
 
 ## Before You Start
 
