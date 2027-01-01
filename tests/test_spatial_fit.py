@@ -5,7 +5,56 @@ import pytest
 pytest.importorskip("numpy")
 import numpy as np
 
-from cabinrir.calibration.spatial import fit_candidate, spatial_loss
+from cabinrir.calibration.spatial import fit_candidate, polarity_losses, spatial_loss
+
+
+def test_polarity_grid_matches_direct_complex_scoring() -> None:
+    rng = np.random.default_rng(19)
+    shape = (3, 5, 11)
+    a, b = (rng.normal(size=shape) + 1j * rng.normal(size=shape) for _ in range(2))
+    a[0, 2] = b[1, 3] = 0
+    a[1] *= 1e297
+    b[2] *= 1e-310
+    grid = 1 - 2 * ((np.arange(32)[:, None] >> np.arange(5)) & 1)
+    expected = np.stack([spatial_loss(a, b * row[:, None]) for row in grid])
+    saved = b.copy()
+    actual = polarity_losses(a, b, signs=grid)
+    assert actual.shape == (32, 3)
+    np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-14)
+    np.testing.assert_array_equal(actual, actual[::-1])  # A global reversal cancels.
+    np.testing.assert_array_equal(b, saved)
+
+
+def test_polarity_grid_keeps_one_sign_per_channel_across_frequencies() -> None:
+    a = np.ones((1, 2, 2))
+    b = np.array([[[1, 1], [1, -1]]])
+    losses = polarity_losses(a, b, signs=[[1, 1], [1, -1]])
+    np.testing.assert_allclose(losses, [[0.5], [0.5]])
+    for bad in (b[:0], -a[:, :1], np.zeros_like(b), np.repeat(b, 2, axis=0)):
+        with pytest.raises(ValueError):
+            polarity_losses(a, bad, signs=[[1, -1]])
+
+
+@pytest.mark.parametrize(
+    "signs",
+    [
+        [],
+        [1, -1],
+        [[1]],
+        [[1, -1, 1]],
+        [[[1, 1]]],
+        [[1, 0]],
+        [[1, 0.5]],
+        [[1, True]],
+        [[1, -1j]],
+        [[1, np.nan]],
+        np.ma.masked_all((2, 2)),
+    ],
+)
+def test_invalid_polarity_assignments(signs: object) -> None:
+    values = np.ones((1, 2, 1))
+    with pytest.raises(ValueError):
+        polarity_losses(values, values, signs=signs)
 
 
 def test_complex_angles_and_equal_frequency_weights() -> None:

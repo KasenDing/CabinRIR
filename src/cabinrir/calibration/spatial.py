@@ -35,6 +35,14 @@ def _unit_vectors(data: ArrayLike) -> NDArray[np.complex128]:
     return scaled / np.linalg.norm(scaled, axis=1, keepdims=True)
 
 
+def _products(predicted: ArrayLike, measured: ArrayLike) -> NDArray[np.complex128]:
+    a = _unit_vectors(predicted)
+    b = _unit_vectors(measured)
+    if a.shape != b.shape:
+        raise ValueError("predicted and measured transfer shapes must match")
+    return a.conj() * b
+
+
 def spatial_loss(predicted: ArrayLike, measured: ArrayLike) -> NDArray[np.float64]:
     """Return one mean loss per seat for matching [seat, microphone, frequency] arrays.
 
@@ -42,12 +50,30 @@ def spatial_loss(predicted: ArrayLike, measured: ArrayLike) -> NDArray[np.float6
     of the unit vectors. A common nonzero complex gain per seat and bin cancels.
     Individual channels may be silent, but a whole silent vector is undefined.
     """
-    a = _unit_vectors(predicted)
-    b = _unit_vectors(measured)
-    if a.shape != b.shape:
-        raise ValueError("predicted and measured transfer shapes must match")
-    alignment = np.sum(a.conj() * b, axis=1)
+    alignment = np.sum(_products(predicted, measured), axis=1)
     return np.clip(1 - np.abs(alignment) ** 2, 0, 1).mean(axis=1)
+
+
+def polarity_losses(
+    predicted: ArrayLike, measured: ArrayLike, *, signs: ArrayLike
+) -> NDArray[np.float64]:
+    """Score fixed microphone polarities. Return spatial loss by [assignment, seat].
+
+    Each row of signs contains one +1 or -1 per microphone, shared across
+    seats and frequencies. Neither input is modified.
+    """
+    products = _products(predicted, measured)
+    choices = _array(signs, "iuf", "polarity signs")
+    if choices.ndim != 2 or choices.shape[1] != products.shape[1]:
+        raise ValueError("expected polarity signs with shape [assignment, microphone]")
+    if not np.all((choices == 1) | (choices == -1)):
+        raise ValueError("polarity signs must be +1 or -1")
+    # Signs preserve both norms. Average the quadratic form over frequency
+    # before evaluating assignments to avoid a copy of the spectra per row.
+    gram = (products @ products.conj().swapaxes(1, 2)).real / products.shape[2]
+    vectors = choices.astype(np.float64, copy=False)
+    alignment = np.einsum("pm,smn,pn->ps", vectors, gram, vectors)
+    return np.clip(1 - alignment, 0, 1)
 
 
 def fit_candidate(losses: ArrayLike, *, training_seats: ArrayLike) -> int:

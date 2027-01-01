@@ -91,7 +91,14 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="add a third reflection and compare window errors and spatial loss",
     )
+    parser.add_argument(
+        "--polarity",
+        action="store_true",
+        help="add a held-out microphone sign check to --compare-trim or --compare-profiles",
+    )
     args = parser.parse_args(argv)
+    if args.polarity and not (args.compare_trim or args.compare_profiles):
+        parser.error("--polarity requires --compare-trim or --compare-profiles")
     if args.ray_turns:
         from _arrivals.rays import compare_turns
 
@@ -110,7 +117,7 @@ def main(argv: list[str] | None = None) -> None:
         if args.compare_profiles and len(args.compare_profiles) != 1:
             parser.error("supply --compare-profiles only once")
         paths = tuple(args.compare_profiles[0]) if args.compare_profiles else None
-        command = partial(compare_profiles, paths=paths)
+        command = partial(compare_profiles, paths=paths, polarity=args.polarity)
         description = "Fixed fabric MPV. Released microphone signs and native measurement clock."
     elif args.scattering_limit:
         from _arrivals.scattering import compare as command

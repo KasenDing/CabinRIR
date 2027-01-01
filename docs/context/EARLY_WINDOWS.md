@@ -101,6 +101,14 @@ How much depends on one site? Remove each of the six microphone pairs (M1–2 th
 
 These comparisons reuse the same recording set. A small change in the average cannot identify the installed materials. The three specimens come from different studies. Check the mounting and microphone registration independently before tuning reflections.
 
+### Can fixed microphone polarities explain the gap?
+
+**No fixed sign choice closes the gap to Direct in this comparison.** Run `python scripts/compare_measured_early.py --compare-trim --polarity` or add `--polarity` to the saved-profile command below. The extra table compares **Released**, reversing [M13](IN_CAR_MCVAMPIRE.md#does-m13-have-the-same-relative-polarity) alone and a **Frozen** choice on seats 2, 4, 6 and 8.
+
+Choose signs once using only Direct at 1.27 m on Common for [seats 1, 3, 5 and 7](HEADLINER_FIT.md#fixed-experiment). A global reversal cancels in the [loss](../specs/material_impedance_spec.md#5-in-situ-calibration). Fix M1 positive and enumerate 8,192 assignments, with reversal bits from M2 (lowest) to M14 (highest). Keep the smallest index within 10⁻¹² of the best mean. The released signs win uniquely at 0.535321. At 1.27 m on Common, Direct scores 0.471859 on the four evaluation seats. Reversing M13 raises it to 0.481485.
+
+**Minimum** searches again for each row using all four evaluation seats together, with one sign per microphone across frequencies. This gives an in-sample lower bound. Even that bound exceeds Direct with released signs by at least 0.164879 across the 24 reflected cases above (two profiles, two orders, three heights and two masks). The same car and recordings recur throughout. This test cannot establish wiring polarity or exclude relative channel delays.
+
 ### Compare two saved material profiles
 
 Pass a reference and a candidate in that order. For example, keep the [C4 carpet](../specs/material_impedance_spec.md#separate-the-backing-from-the-carpet) and its exposed surface fixed and add 30 mm of air behind it.
