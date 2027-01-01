@@ -818,7 +818,12 @@ def _compare_sweeps(args: argparse.Namespace) -> None:
     log = read_log(args.acquisition_log, len(args.csv))
     print(
         sweep_report(
-            args.csv, plane, args.max_reflection_error, all_angles=args.all_angles, log=log
+            args.csv,
+            plane,
+            args.max_reflection_error,
+            all_angles=args.all_angles,
+            log=log,
+            relative_plane_m=args.relative_plane_m,
         )
     )
 
@@ -1147,6 +1152,13 @@ def main() -> None:
         "--all-angles",
         action="store_true",
         help="Also check all runs together at oblique angles assuming local reaction",
+    )
+    sweeps.add_argument(
+        "--relative-plane-m",
+        type=float,
+        metavar="E",
+        help="Test one relative reference-plane shift within ±E metres across all frequencies "
+        "of each pair. Normal incidence only. The limit still applies at the reported planes.",
     )
     inputs = sweeps.add_mutually_exclusive_group(required=True)
     inputs.add_argument(

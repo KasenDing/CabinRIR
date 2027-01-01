@@ -298,6 +298,7 @@ def sweep_report(
     *,
     all_angles: bool,
     log: AcquisitionLog | None = None,
+    relative_plane_m: float | None = None,
 ) -> str:
     """Bound the common peak error. A missing complex reference selects absorption intervals."""
     if len(paths) < 2:
@@ -306,18 +307,26 @@ def sweep_report(
         budget = _positive("--max-reflection-error", budget)
     # Avoid ruling out equality due to roundoff in unit-scale pressure ratios.
     limit = float("inf") if budget is None else budget + 16 * np.finfo(float).eps
+    if relative_plane_m is not None:
+        if plane is None:
+            raise ValueError("--absorption cannot be combined with --relative-plane-m")
+        if all_angles:
+            raise ValueError("--relative-plane-m cannot be used with --all-angles")
+        relative_plane_m = _positive("--relative-plane-m", relative_plane_m, allow_zero=True)
     if plane is None:
         if all_angles:
             raise ValueError("--absorption cannot be combined with --all-angles")
         rows, bound = common_absorption_bound(paths, log)
     else:
-        rows, bound = _complex_sweep_bound(paths, plane, limit, all_angles, log)
+        rows, bound = _complex_sweep_bound(paths, plane, limit, all_angles, log, relative_plane_m)
     if log:
         rows.insert(0, log.description)
     rows.append(f"Common peak |ΔR| lower bound {bound}.")
     if budget is not None:
         if bound > limit:
-            raise ValueError("\n".join([*rows, f"No common response can meet the limit {budget}."]))
+            scope = " at nominal planes" if relative_plane_m else ""
+            message = f"No common response can meet the limit {budget}{scope}."
+            raise ValueError("\n".join([*rows, message]))
         rows.append(f"Limit {budget} not ruled out. A common fit still needs verification.")
     return "\n".join(rows)
 
@@ -328,6 +337,7 @@ def _complex_sweep_bound(
     limit: float,
     all_angles: bool,
     log: AcquisitionLog | None,
+    relative_plane_m: float | None,
 ) -> tuple[list[str], float]:
     first = plane.read_sweep(paths[0])
     if log:
@@ -344,17 +354,26 @@ def _complex_sweep_bound(
         repeat = _read_repeat(path, runs, plane, log, i)
         rows.append(f"Sweep {i} | {path} | SHA-256 {repeat.digest}")
 
+    if relative_plane_m:
+        rows.append(
+            f"Relative plane ±{relative_plane_m} m | Shift the second sweep of each pair. "
+            "The common bound and limit use nominal planes."
+        )
     bound = 0.0
     for (i, a), (j, b) in combinations(enumerate(runs, 1), 2):
         try:
             with np.errstate(over="raise", divide="raise", invalid="raise"):
                 error, peak = _peak(grid, a.impedance, b.impedance, plane.air.z0, all_angles)
+                conflict = " | incompatible" if error / 2 > limit else ""
+                rows.append(f"Pair {i}-{j} | Peak |ΔR| {peak}{conflict}")
+                if relative_plane_m:
+                    # One displacement per pair. Independently chosen shifts need
+                    # not describe consistent positions for three or more runs.
+                    rows.append(_relative_plane_report(a, b, plane.air, relative_plane_m))
         except ArithmeticError as exc:
             raise ValueError(f"pair {i}-{j}: reflection comparison failed ({exc})") from exc
         # A common prediction within B of both readings implies |Ra - Rb| <= 2B.
         bound = max(bound, error / 2)
-        conflict = " | incompatible" if error / 2 > limit else ""
-        rows.append(f"Pair {i}-{j} | Peak |ΔR| {peak}{conflict}")
 
     # A minimum enclosing disk is supported by a diameter or three points.
     if len(runs) >= 3:
@@ -392,6 +411,31 @@ def plane_tolerance(value: float | None, *, all_angles: bool) -> float:
     return tolerance
 
 
+def _plane_inputs(
+    grid: list[float],
+    moving: NDArray[np.complex128],
+    fixed: NDArray[np.complex128],
+    air: Air,
+    tolerance: float,
+) -> tuple[NDArray[np.complex128], NDArray[np.complex128], NDArray[np.float64]]:
+    """Return both face reflections and the maximum round-trip phase change."""
+    phase = 4 * np.pi * np.asarray(grid) * tolerance / air.c0
+    a = (moving - air.z0) / (moving + air.z0)
+    b = (fixed - air.z0) / (fixed + air.z0)
+    return a, b, phase
+
+
+def _relative_plane_report(first: _Sweep, second: _Sweep, air: Air, distance: float) -> str:
+    """Shift only the second sweep. A common shift preserves the normal distance."""
+    args = _plane_inputs(first.grid, second.impedance, first.impedance, air, distance)
+    lower, tested, fraction = shared_plane_bounds(*args)
+    _, worst = _describe_peak(first.grid, plane_errors(*args) / 2)
+    return (
+        f"  Best half-distance in [{lower / 2}, {tested / 2}] "
+        f"| Tested shift {fraction * distance} m | Worst half-distance {worst}"
+    )
+
+
 def _plane_report(
     grid: list[float],
     measured: NDArray[np.complex128],
@@ -401,14 +445,11 @@ def _plane_report(
     *,
     show_best: bool = False,
 ) -> tuple[float, str]:
-    """Vary the measured round-trip phase after any known front-air correction."""
-    phase = 4 * np.pi * np.asarray(grid) * tolerance / air.c0
-    reference = (measured - air.z0) / (measured + air.z0)
-    model = (predicted - air.z0) / (predicted + air.z0)
-    error, peak = _describe_peak(grid, plane_errors(reference, model, phase))
+    args = _plane_inputs(grid, measured, predicted, air, tolerance)
+    error, peak = _describe_peak(grid, plane_errors(*args))
     text = f"Plane tolerance ±{tolerance} m | Worst peak |ΔR| {peak}"
     if show_best:
-        lower, tested, fraction = shared_plane_bounds(reference, model, phase)
+        lower, tested, fraction = shared_plane_bounds(*args)
         text += (
             f"\nOne shared shift | Peak |ΔR| lower bound {lower} "
             f"| At {fraction * tolerance} m | Peak |ΔR| {tested}"
