@@ -675,16 +675,18 @@ An error identifies the surface, source, offending frequency and supported inter
 
 #### Check a profile before simulation
 
-Run these checks with only the `materials` extra. The first command checks the schema and lists the source IDs for each surface, including any separate backing. Match those IDs to the source kinds and declared bands in the second table. The next command also checks the six listed frequencies.
+With the `materials` extra, inspect the sources and frequency limits first. Then test the frequencies you need.
 
 ```bash
 python -m cabinrir check-materials configs/materials/illustrative_cabin.json
 python -m cabinrir check-materials configs/materials/illustrative_cabin.json --frequencies 250 500 1000 2000 4000 8000
 ```
 
-For `check-materials` (including `--response`) and `sample-materials`, repeating `--frequencies` appends points in order. For example, `--frequencies 1000 --frequencies 2000` checks the same points as `--frequencies 1000 2000`. Both forms reject the [comparison profile](#run-the-trim-comparison) at 1000 Hz. **Recheck older runs** that repeated this option. Before [#398](https://github.com/KasenDing/CabinRIR/issues/398) only the final group was checked, even when writing a draw.
+Without a grid, read **All surfaces** for the intersection across nine tags. The first column of limits combines strict Miki bounds (`open_band_hz`) and closed fits, including backings and terminations. The second also applies declared model, backing and scattering bands. Parentheses exclude endpoints and brackets include them. `unspecified` means no explicit limits. `none` means [no shared frequency](../context/MATERIAL_CHECKS.md#can-a-whole-headliner-supply-one-miki-input). A single shared point appears as `[f, f]`.
 
-All nine illustrative surfaces pass at the six frequencies above in default air. All six sources show `unknown` because none declares a continuous frequency range. Read each source’s `conditions` before using the construction. A successful calculation alone cannot establish that an installed panel matches a specimen.
+The example gives `(160, 12000)` Hz in both columns. All six sources have unknown bands. In the [trim comparison](#run-the-trim-comparison), the model limits are `(1320, 12000)` Hz and the declared bands narrow them to `[1500, 4000]` Hz. This inspection only checks structure and reports limits. Use an explicit grid to test the equations and read the source conditions before transferring a construction.
+
+For `check-materials` (including `--response`) and `sample-materials`, repeating `--frequencies` appends points in order. For example, `--frequencies 1000 --frequencies 2000` checks the same points as `--frequencies 1000 2000`. Both forms reject the [comparison profile](#run-the-trim-comparison) at 1000 Hz. **Recheck older runs** that repeated this option. Before [#398](https://github.com/KasenDing/CabinRIR/issues/398) only the final group was checked, even when writing a draw.
 
 Add `--coefficients` with either `--frequencies` or `--ray-rate` for the [per-zone table](#2-seven-zone-reference-material-table). Each tag retains the requested frequency order. The table appears only if all model, backing and scattering checks pass. Use `--air RHO0 C0` to change density and sound speed from 1.204 kg/m³ and 343 m/s. A ray grid selects center frequencies only. The [CPU adapter](cpu_ray_tracing.md#using-a-material-profile) uses normal absorption. For complex pressure or a measured sweep, use `--response TAG` separately. A front air correction, even zero, requires a complex sweep and explicit air.
 

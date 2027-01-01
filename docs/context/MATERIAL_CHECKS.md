@@ -780,6 +780,12 @@ for d in (0.010, 0.020, 0.030):
 
 For the 20 mm case, change only the headliner model and its source in the [occupied hatchback comparison](../specs/early_reflections.md#compare-local-and-extended-reaction). Keep scattering at 0.1 and include direct sound through third-order reflections. Compare the complex pressure spectra of the two layer orders over all eight channels from 1700 to 3800 Hz. Divide the norm of the difference by the norm with the air inside. The result is **13.333%** using local reaction and **6.461%** with `--extended-reaction headliner` on both profiles. Both sample rates give these values to the precision shown. The second case assumes continuous layers. Check for partitions before choosing either model.
 
+### Can a whole headliner supply one Miki input?
+
+**Check what the flow test covered.** [C. J. Cameron (KTH, 2011), pp. 21–25, Figs. 9 and 11](https://www.diva-portal.org/smash/get/diva2%3A402692/FULLTEXT02.pdf#page=33) reports static flow resistivity of 6.12–6.24 × 10⁶ Pa·s/m² for samples from the center of a production Saab 9-3 Sport Wagon headliner. The section includes reinforced skins and foam. The author describes the assembly as effectively impervious. The 6 mm nominal thickness was a structural modeling choice. Do not use it to convert these readings to sheet resistance.
+
+Even the lowest reading would require *f* > 61,200 Hz as a single Miki input. That exceeds Nyquist at both 16 and 48 kHz. The [CLI test](../../tests/test_cli.py) deliberately substitutes that value in a synthetic profile. [Checking the limits](../specs/material_impedance_spec.md#check-a-profile-before-simulation) gives `none` across surfaces. Measure the exposed layers separately or obtain the mounted complex response. The flow test alone cannot establish the reflection phase or the permeability of the exposed foam.
+
 ### Can one layer represent a two-layer PET headliner?
 
 **Matching total thickness and static flow resistance changes the predicted reflection.** At 4 kHz the two-layer calculation gives normal absorption 0.468. A single layer with both totals preserved gives 0.547. Reversing the original layers gives 0.587.
