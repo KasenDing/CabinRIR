@@ -1,4 +1,4 @@
-"""Signed distances from candidate points to the verified cabin air boundary."""
+"""Nearest and overhead distances to the verified cabin air boundary."""
 
 from dataclasses import dataclass
 
@@ -19,6 +19,14 @@ class PointGap:
     gap_m: float
     closest_m: Point
     tag: str
+
+
+@dataclass(frozen=True)
+class OverheadGap:
+    """Vertical distance in meters and the surface tags at the first contact."""
+
+    gap_m: float
+    tags: tuple[str, ...]
 
 
 def _recheck_shell(shell: CabinShell, spec: CabinSpec, c0: float) -> None:
@@ -84,4 +92,47 @@ def inspect_points(
     for point in xyz_rows(positions, "positions"):
         gap, closest, face = _closest(shell.mesh, point)
         results.append(PointGap(gap, closest, shell.tags[face]))
+    return tuple(results)
+
+
+def inspect_overhead(
+    shell: CabinShell, *, spec: CabinSpec, positions: ArrayLike, c0: float = 343.0
+) -> tuple[OverheadGap | None, ...]:
+    """Follow +Z from each XYZ row to the first boundary, in input order.
+
+    A point outside the air or within 1 nm of a surface returns None. At an
+    edge or vertex include all tags within 1 nm of the contact, in sorted order.
+    """
+    points = xyz_rows(positions, "positions")
+    nearest = inspect_points(shell, spec=spec, positions=points, c0=c0)
+    triangles = shell.mesh.triangles
+    a, b, c = triangles.transpose(1, 0, 2)
+    normals = np.cross(b - a, c - a)
+    # A vertical face can only be reached along its edge from inside the air.
+    # Intersect the other faces first, then include vertical neighbors at ties.
+    usable = np.abs(normals[:, 2]) > 1e-12 * np.linalg.norm(normals, axis=1)
+    faces = triangles[usable]
+    # For a vertex a and normal n, the vertical gap to the plane is
+    # dot(a - point, n) / n.z. Only keep contacts within the triangle.
+    scaled_normals = normals[usable] / normals[usable, 2, None]
+    results: list[OverheadGap | None] = []
+    for point, gap in zip(points, nearest, strict=True):
+        if gap.gap_m <= 0:
+            results.append(None)
+            continue
+        distances = np.einsum("ij,ij->i", faces[:, 0] - point, scaled_normals)
+        hits = np.tile(point, (len(faces), 1))
+        hits[:, 2] += distances
+        weights = trimesh.triangles.points_to_barycentric(faces, hits)
+        above = (distances > 0) & (weights >= -1e-12).all(axis=1)
+        if not above.any():
+            raise ValueError("could not resolve the surface above an interior point")
+        height = float(distances[above].min())
+        contact = np.broadcast_to(point + [0, 0, height], (len(triangles), 3))
+        closest = trimesh.triangles.closest_point(triangles, contact)
+        touched = np.flatnonzero(np.linalg.norm(closest - contact, axis=1) <= 1e-9)
+        tags = tuple(sorted({shell.tags[i] for i in touched}))
+        if not tags:
+            raise ValueError("could not resolve the overhead contact tags")
+        results.append(OverheadGap(height, tags))
     return tuple(results)

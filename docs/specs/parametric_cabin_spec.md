@@ -292,7 +292,7 @@ Use the `geometry` extra to check every physical point against the trimmed mesh 
 
 ```python
 from cabinrir.geometry import load_cabin_spec, resolve_transducers
-from cabinrir.geometry.clearance import inspect_points
+from cabinrir.geometry.clearance import inspect_overhead, inspect_points
 from cabinrir.geometry.interior import build_cabin
 
 spec = load_cabin_spec("configs/vehicles/hatchback.json")
@@ -304,6 +304,8 @@ for item in inspect_points(shell, spec=spec, positions=points):
 ```
 
 Both points are 0.102759 m from the headliner. Pass a nonempty array of XYZ rows in meters and the same sound speed as the build (default 343 m/s). The [diagnostic](../../src/cabinrir/geometry/clearance.py) checks the shell report and frame bounds and returns one result per row, keeping duplicates. A positive gap means air, zero means within 1 nm of the boundary and a negative gap means outside the air, including inside an occupant. At a tie it reports one nearest face's tag and closest point.
+
+For a vertical mount, `inspect_overhead(shell, spec=spec, positions=points)` follows +Z to the first surface, including any intervening trim. Each result gives `gap_m` (0.104238 m here) and sorted `tags` for all surfaces within 1 nm of the contact. Points on or outside the air boundary return `None`.
 
 The [measured speaker comparison](../context/VEHICLE_CHECKS.md#locate-the-built-in-speakers-and-microphones) shows why a full report helps. It leaves all points in place. The solver still requires strict interior placement, and a positive gap alone does not guarantee enough room for a wave stencil.
 

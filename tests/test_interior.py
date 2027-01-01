@@ -16,7 +16,7 @@ pytest.importorskip("trimesh")
 import cadquery as cq
 import numpy as np
 
-from cabinrir.geometry.clearance import PointGap, inspect_points
+from cabinrir.geometry.clearance import OverheadGap, PointGap, inspect_overhead, inspect_points
 from cabinrir.geometry.interior import build_cabin
 from cabinrir.geometry.shell import _panels, build_shell
 from cabinrir.geometry.verify import SHELL_TAGS, verify_shell
@@ -58,7 +58,43 @@ def test_inspect_points_surface_tolerance() -> None:
         assert g.closest_m == pytest.approx((1, 0, 0))
 
 
-def test_inspect_points_rechecks_coordinates_and_shell() -> None:
+def test_overhead_glass_seam_and_roof() -> None:
+    spec = load_cabin_spec(MINIMAL)
+    shell = build_shell(spec)
+    env = spec.envelope
+    eave = env.cabin_height - env.roof_arch_height
+    rise = eave - env.sill_height
+    front = rise / np.tan(np.deg2rad(env.windshield_rake_deg))
+    rear = env.cabin_length - rise / np.tan(np.deg2rad(env.rear_glass_rake_deg))
+    z = 0.5
+    points = [[x, 0, z] for x in (front / 2, front, (front + rear) / 2, front / 2)]
+    hits = inspect_overhead(shell, spec=spec, positions=points + [[1, 0, h] for h in (-1, 0, 1e-9)])
+    glass, seam, roof, repeat = hits[:4]
+    assert isinstance(glass, OverheadGap) and glass == repeat
+    assert glass.tags == ("glass_windshield",)
+    assert glass.gap_m == pytest.approx(env.sill_height + rise / 2 - z)
+    assert glass.gap_m > inspect_points(shell, spec=spec, positions=points[:1])[0].gap_m
+    assert seam is not None and seam.tags == ("glass_windshield", "headliner")
+    assert seam.gap_m == pytest.approx(eave - z)
+    assert roof is not None and roof.tags == ("headliner",)
+    assert roof.gap_m == pytest.approx(env.cabin_height - z)
+    assert hits[4:] == (None, None, None)
+
+
+def test_overhead_stops_at_the_first_seat_surface() -> None:
+    spec = load_cabin_spec(VEHICLES / "hatchback.json")
+    shell = build_cabin(spec, seats=True, c0=343.2)
+    points = [[0.64, -0.365, z] for z in (0.02, 0.21, 0.4)]
+    under, inside, above = inspect_overhead(shell, spec=spec, positions=points, c0=343.2)
+    # 20 mm behind the cushion front, the 80 mm taper meets the ray at 3/4 height.
+    assert under is not None and under.tags == ("seat_fabric",)
+    assert under.gap_m == pytest.approx(0.75 * (0.22 * spec.envelope.cabin_height - 0.11) - 0.02)
+    assert inside is None
+    assert above is not None and above.tags == ("glass_windshield",)
+
+
+@pytest.mark.parametrize("inspect", [inspect_points, inspect_overhead])
+def test_inspect_points_rechecks_coordinates_and_shell(inspect) -> None:
     spec = load_cabin_spec(MINIMAL)
     shell = build_shell(spec)
     valid = [[1, 0, 0.5]]
@@ -73,15 +109,15 @@ def test_inspect_points_rechecks_coordinates_and_shell() -> None:
         np.ma.array(valid, mask=True),
     ):
         with pytest.raises(ValueError):
-            inspect_points(shell, spec=spec, positions=points)
+            inspect(shell, spec=spec, positions=points)
     with pytest.raises(ValueError):
-        inspect_points(shell, spec=spec, positions=valid, c0=0)
+        inspect(shell, spec=spec, positions=valid, c0=0)
     with pytest.raises(ValueError, match="tag"):
-        inspect_points(replace(shell, tags=shell.tags[:-1]), spec=spec, positions=valid)
+        inspect(replace(shell, tags=shell.tags[:-1]), spec=spec, positions=valid)
     shell.mesh.apply_translation([0, 0, 0.1])
     report = verify_shell(shell.mesh, shell.tags, spec)
     with pytest.raises(ValueError, match="bounds"):
-        inspect_points(replace(shell, report=report), spec=spec, positions=valid)
+        inspect(replace(shell, report=report), spec=spec, positions=valid)
 
 
 @pytest.mark.parametrize("preset", PRESETS)

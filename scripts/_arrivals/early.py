@@ -17,7 +17,7 @@ from cabinrir.calibration.mcvampire import (
 )
 from cabinrir.calibration.spatial import spatial_loss
 from cabinrir.geometry import CabinSpec, load_cabin_spec, resolve_transducers
-from cabinrir.geometry.clearance import inspect_points
+from cabinrir.geometry.clearance import inspect_overhead, inspect_points
 from cabinrir.geometry.interior import build_cabin
 from cabinrir.geometry.shell import CabinShell
 from cabinrir.materials import Air, MaterialProfile, load_material_profile
@@ -311,7 +311,7 @@ def clearance(responses: Iterable[MeasuredResponse]) -> str:
 
 
 def speaker_gaps(responses: Iterable[MeasuredResponse]) -> str:
-    """Inspect all built-in speakers and microphones under two shared translations."""
+    """Check nearest surfaces and vertical microphone clearances at two placements."""
     records = [r for r in responses if r.mouth_angle_deg in (None, 0)]
     speakers, mouths = records[:6], records[6:]
     if [r.member for r in speakers] != [f"ir/ir_ls{i}.wav" for i in range(1, 7)] or any(
@@ -342,6 +342,20 @@ def speaker_gaps(responses: Iterable[MeasuredResponse]) -> str:
         rows.append(
             f"| {label} | {a.gap_m * 1000:+.2f} | {a.tag} | {b.gap_m * 1000:+.2f} | {b.tag} |"
         )
+    overhead = [inspect_overhead(shell, spec=spec, positions=mics + s, c0=C0) for s in shifts]
+    rows.extend(
+        [
+            "",
+            "First contact straight up (+Z). A dash means the microphone is not in air.",
+            "",
+            f"| Mic | Up at M1 Z {shifts[0][2]:.2f} m (mm) | Tags "
+            f"| Up at M1 Z {shifts[1][2]:.2f} m (mm) | Tags |",
+            "| --- | ---: | --- | ---: | --- |",
+        ]
+    )
+    for i, pair in enumerate(zip(*overhead, strict=True), 1):
+        cells = [f"{g.gap_m * 1000:.2f} | {', '.join(g.tags)}" if g else "— | —" for g in pair]
+        rows.append(f"| M{i} | {cells[0]} | {cells[1]} |")
     return "\n".join(rows)
 
 

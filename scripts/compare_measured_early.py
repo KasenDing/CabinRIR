@@ -23,7 +23,8 @@ def main(argv: list[str] | None = None) -> None:
     modes.add_argument(
         "--speaker-gaps",
         action="store_true",
-        help="report signed gaps for all six built-in speakers and 14 mics without rendering",
+        help="check nearest surfaces for six built-in speakers and 14 mics, and what lies "
+        "directly above the mics, without rendering",
     )
     modes.add_argument(
         "--side-arrivals",
