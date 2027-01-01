@@ -1,6 +1,7 @@
 """End-to-end tests on closed synthetic meshes, without CAD or measured assets."""
 
 from dataclasses import replace
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,7 @@ pytest.importorskip("trimesh")
 pytest.importorskip("h5py")
 import numpy as np
 import pyroomacoustics as pra
+from sofa_fixture import ray_file, write_sofa
 
 from cabinrir.materials import Air, load_material_profile
 from cabinrir.solvers.pra_adapter import simulate_rir
@@ -182,7 +184,8 @@ def test_fractional_delay_replay_and_restore(tmp_path: Path, rate: int) -> None:
         pra.constants.set(key, previous)
 
 
-def test_occluded_and_visible_receivers() -> None:
+@pytest.mark.parametrize("sofa", [False, True])
+def test_occluded_and_visible_receivers(tmp_path: Path, sofa: bool) -> None:
     # A single reflex corner blocks the path between the two arms of this L.
     ring = [(0, 0), (2, 0), (2, 1), (1, 1), (1, 2), (0, 2)]
     vertices = [[x, y, z] for z in (0, 1.2) for x, y in ring]
@@ -200,6 +203,13 @@ def test_occluded_and_visible_receivers() -> None:
         source_positions=[[0.45, 1.75, 0.7]],
         receiver_positions=[[1.75, 0.45, 0.72], [0.45, 0.55, 0.7]],
     )
+    if sofa:
+        args.update(
+            source_sofa=[ray_file(tmp_path, unity=True)],
+            source_orientations_deg=[(0, 0, 0)],
+            sofa_max_angle_deg=65,
+            n_rays=256,
+        )
     blocked, visible = simulate_rir(**args).rirs[0]
     assert not blocked.any() and visible.any()
     args["materials"]["door_panel"]["absorption"] = [0.3] * 7
@@ -396,3 +406,135 @@ def test_scattering_groups_match_independent_traces(
     replay = simulate_rir(**{**args, "materials": restored})
     assert saved.metadata == replay.metadata
     np.testing.assert_array_equal(saved.rirs, replay.rirs)
+
+
+@pytest.mark.parametrize("rate", [16000, 48000])
+def test_sofa_energy_at_every_launch_and_direct_pressure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rate: int
+) -> None:
+    args = _box(rate, absorption=1)
+    path = ray_file(tmp_path)
+    args.update(
+        source_positions=[[1, 0, 0.6]] * 3,
+        receiver_positions=[[1, 0.343, 0.6], [1, -0.343, 0.6], [1.343, 0, 0.6]],
+        source_orientations_deg=[(-90, 0, 0), (0, 0, 0), (0, 0, 90)],
+        source_sofa=[path, None, None],
+        source_alpha=[None, None, 0.0],
+        sofa_max_angle_deg=65,
+        source_normalization="green",
+        n_rays=256,
+    )
+    bands = np.array([125 * 2**k for k in range(7 if rate == 16000 else 8)])
+    args["materials"]["carpet"]["scattering"] = np.where(bands < 500, 0.2, 0.5)
+    trace = pra.Room.ray_tracing
+    passes = 0
+
+    def check(room: pra.Room) -> None:
+        nonlocal passes
+        passes += 1
+        pattern = room.sources[0].directivity
+        rays, energy = pattern.sample_rays(256)
+        np.testing.assert_array_equal(rays, pra.doa.fibonacci_spherical_sampling(256).T)
+        # Roll -90 maps local +Z to cabin +Y. Interpolate pressure before squaring.
+        z = np.arcsin(rays[:, 1, None]) / (np.pi / 2)
+        expected = 1 - abs(z) - 0.5 * np.maximum(z, 0) * np.exp(-2j * np.pi * bands * 0.00025)
+        np.testing.assert_allclose(energy, abs(expected) ** 2, atol=1e-14)
+        np.testing.assert_array_equal(room.sources[1].directivity.sample_rays(256)[1], 1)
+        trace(room)
+
+    monkeypatch.setattr(pra.Room, "ray_tracing", check)
+    result = simulate_rir(**args)
+    assert passes == 2
+    assert result.metadata["direction"] == "forward"
+    assert result.metadata["source_sofa_sha256"] == [
+        sha256(path.read_bytes()).hexdigest(),
+        None,
+        None,
+    ]
+    assert result.metadata["source_alpha"] == [None, None, 0.0]
+    assert result.metadata["directivity"] == "sofa_local_+X"
+    assert (
+        result.metadata["ray_tracing"]["source_energy"]
+        == "squared_pressure_ratio_at_octave_centers"
+    )
+    assert result.metadata["sofa_interpolation"]["max_angle_deg"] == 65
+    assert result.metadata["latency_samples"] == round(0.015 * rate)
+    assert result.metadata["passband_hz"] == [400, 6000]
+    measured, omni, dipole = result.rirs
+    assert not measured[1].any()
+    np.testing.assert_array_equal(measured[2], omni[2])
+    np.testing.assert_allclose(dipole[1], -omni[1], atol=1e-7)
+    # An independent complex reference checks sign, delay and absolute pressure.
+    f = np.arange(400, 6001)
+    reference = -0.5 * np.exp(-2j * np.pi * f * 0.01625)
+    observed = np.fft.rfft(measured[0].astype(float), rate)[f] * (4 * np.pi * 0.343)
+    np.testing.assert_allclose(observed, reference, atol=1e-4, rtol=0)
+    output = tmp_path / "rays.h5"
+    save_hdf5(output, result)
+    saved = load_hdf5(output)
+    assert saved.metadata == result.metadata
+    np.testing.assert_array_equal(saved.rirs, simulate_rir(**args).rirs)
+
+
+@pytest.mark.parametrize("rate", [16000, 48000])
+def test_sofa_null_can_receive_a_reflection(tmp_path: Path, rate: int) -> None:
+    args = _box(rate, absorption=1.0)
+    args.update(
+        source_positions=[[1, -0.1, 0.6]],
+        receiver_positions=[[0.314, -0.1, 0.6]],
+        source_orientations_deg=[(0, 90, 0)],
+        source_sofa=[ray_file(tmp_path)],
+        sofa_max_angle_deg=65,
+        n_rays=1024,
+    )
+    assert not simulate_rir(**args).rirs.any()
+    args["tags"] = ["door_panel"] * 12
+    args["tags"][6:8] = ["carpet", "carpet"]
+    wall = args["materials"]["carpet"]
+    wall["absorption"] = [0.1] * len(wall["absorption"])
+    response = simulate_rir(**args).rirs
+    assert response[..., rate // 50 :].any()
+    np.testing.assert_array_equal(response, simulate_rir(**args).rirs)
+
+
+def test_sofa_launch_and_visible_path_require_coverage(tmp_path: Path) -> None:
+    args = _box()
+    args.update(source_orientations_deg=[(0, 0, 0)] * 2, n_rays=32, sofa_max_angle_deg=65)
+    for omit, match in [(125, "source 0: ray 0"), (501, "source 0, receiver 0")]:
+        with pytest.raises(ValueError, match=match + rf".*frequency.*{omit}\.0 Hz"):
+            simulate_rir(**args, source_sofa=[ray_file(tmp_path, omit=omit), None])
+    args.update(source_sofa=[ray_file(tmp_path), None])
+    for override, match in [
+        ({"source_orientations_deg": None}, "requires source_orientations_deg"),
+        ({"source_alpha": [1, None]}, "both SOFA and alpha"),
+        ({"duration_s": 0.05}, "80 ms"),
+        ({"sofa_max_angle_deg": 1}, "ray 0.*max_angle_deg"),
+        ({"sofa_max_angle_deg": None}, "ray 0.*measured direction"),
+        ({"source_sofa": [None, None]}, "at least one SOFA"),
+    ]:
+        with pytest.raises(ValueError, match=match):
+            simulate_rir(**{**args, **override})
+
+
+@pytest.mark.parametrize("rate", [16000, 48000])
+def test_exact_sofa_rays_match_omni_and_half_pressure(rate: int, tmp_path: Path) -> None:
+    from cabinrir.geometry import DeviceSpec
+    from cabinrir.rendering import load_sofa_directivity
+    from cabinrir.solvers._sofa_rays import RayLaunch
+    from cabinrir.solvers.energy_bands import octave_centers
+
+    grid = np.array(octave_centers(rate), dtype=float)
+    rays = pra.doa.fibonacci_spherical_sampling(128).T
+    az, co, _ = pra.doa.cart2spher(rays.T)
+    points = np.vstack(
+        ([0, 0, 1], np.column_stack((np.rad2deg(az), 90 - np.rad2deg(co), np.ones(128))))
+    )
+    source = DeviceSpec(position_m=(1, 0, 0.6), orientation_deg=(0, 0, 0))
+    for gain in (1.0, -0.5):
+        data = np.full((len(points), len(grid)), gain)
+        data[0] = 1
+        path = write_sofa(tmp_path, "source", grid, points, data)
+        launch = RayLaunch(source, load_sofa_directivity(path, role="source"), rate, len(rays))
+        actual, energy = launch.sample_rays(len(rays))
+        np.testing.assert_array_equal(actual, rays)
+        np.testing.assert_array_equal(energy, gain**2)

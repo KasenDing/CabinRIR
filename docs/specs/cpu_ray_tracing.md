@@ -2,11 +2,11 @@
 
 The [adapter](../../src/cabinrir/solvers/pra_adapter.py) runs a **forward**
 simulation from point sources to omnidirectional receivers. Sources are
-omnidirectional by default and can use [first-order patterns](#rotate-a-ray-source).
+omnidirectional by default and can use [first-order](#rotate-a-ray-source) or
+[SOFA](#trace-a-sofa-source) patterns.
 It returns an [RIRTensor](rir_tensor.md) ordered by source, receiver and sample.
 This is a geometric acoustics baseline. It models direct sound, reflections
-and scattering. It omits diffraction, low-frequency cabin modes, measured
-directivity and the wave-solver crossover.
+and scattering. It omits diffraction, low-frequency cabin modes and the wave-solver crossover.
 
 ## Run a synthetic example
 
@@ -69,6 +69,26 @@ The [first-order gain](early_reflections.md#rotate-ideal-early-patterns) is `g =
 Each [launched ray](https://github.com/LCAV/pyroomacoustics/blob/v0.11.1/pyroomacoustics/directivities/analytic.py#L233-L244) carries *g²* times its omnidirectional energy in every scattering pass. This keeps on-axis gain fixed. The spherical mean of *g²* is `alpha² + (1 - alpha)² / 3`, so a cardioid emits one third of the omnidirectional power at the same drive. The stochastic tail loses individual reflection phases.
 
 **A microphone in the rear null can still receive reflections.** In the [box test](../../tests/test_pra_adapter.py), making only the wall in front of the cardioid reflective restores energy behind it at both sample rates. Scaling a finished response by the direct gain would silence that return.
+
+### Trace a SOFA source
+
+On Python 3.12, use the [example writer](../../scripts/make_example_patterns.py) to generate a synthetic source on 62 bearings. Skip the writer and `sofar` for your own [FreeFieldDirectivityTF file](rendering.md#use-sofa-directivity-on-a-visible-path).
+
+```sh
+python -m pip install -e ".[geometry,solvers-cpu]" sofar==1.3.1
+d=$(mktemp -d)
+python scripts/make_example_patterns.py "$d/patterns" --ray-source
+python -m cabinrir simulate-rays configs/vehicles/hatchback.json \
+    --materials configs/materials/synthetic_jca.json --occupants --seed 19 \
+    --source-sofa 0 "$d/patterns/source.sofa" --sofa-max-angle-deg 45 \
+    --output "$d/rays.h5"
+```
+
+Repeat `--source-sofa INDEX FILE` for other zero-based speakers. The CLI's `--source-alpha` applies to every speaker and conflicts with a file. In Python, pass one path or `None` per source in `source_sofa`, a pose per source in `source_orientations_deg` and optionally `source_alpha` with `None` at file indices.
+
+Each launch needs all [native octave centers](#inputs-and-conventions). Each visible direct path needs every integer Hz from 200 through 7000. Frequencies must match exactly. Directions default to exact lookup. The example permits [ring interpolation](rendering.md#interpolate-between-measured-bearings) up to 45° for this synthetic grid. Use `--source-phase-center INDEX DX DY DZ C0` only with a [known local offset](rendering.md#align-a-known-phase-center) and angular limit. Check coverage again when changing the pose or ray count.
+
+**Timing changes for the entire array.** Direct pressure retains phase and uses the [early drive filter](early_reflections.md#render-finite-early-impulses). Reflections use squared pressure ratios at launch, then the same filter on the stochastic response. All channels retain 15 ms of latency (240 or 720 samples) and a 400–6000 Hz passband. The capture includes this delay. Allow at least 80 ms in Python. Keep the [file digests and timing](rir_tensor.md#cpu-ray-scattering) for replay. See [ADR-0034](../adr/0034-sofa-ray-sources.md) for the unity check and phase limits.
 
 ## Compare two hatchback configurations
 
@@ -198,7 +218,7 @@ uses vertical coordinates `(2i + 1) / N − 1` for *i* from 0 to *N* − 1.
 Increasing the ray count *N* changes the grid. The [measured minivan check](../context/EARLY_WINDOWS.md#should-we-split-a-fixed-ray-count-across-seeds)
 compares repeated runs with one larger trace at equal total ray counts.
 
-The output starts at emission time. The adapter disables the backend's
+For arrays without SOFA, the output starts at emission time. The adapter disables the backend's
 zero-phase high-pass filter, removes its 40-sample fractional-delay latency
 and zeros samples before `floor(distance * sample_rate_hz / c0)` to discard
 filter pre-ringing. Cropping the fractional-delay filter can change direct

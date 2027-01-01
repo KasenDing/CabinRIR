@@ -1,11 +1,11 @@
-"""Forward CPU ray tracing with optional first-order source directivity."""
+"""Forward CPU ray tracing with first-order or SOFA source directivity."""
 
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict
 from sys import float_info
 from threading import Lock
-from typing import Literal
+from typing import Literal, cast
 
 import numpy as np
 import pyroomacoustics as pra
@@ -15,9 +15,12 @@ from pyroomacoustics.directivities import CardioidFamily, DirectionVector
 
 from ..geometry import DeviceSpec
 from ..materials import Air, MaterialProfile
+from ..rendering import _early_signal as signal
+from ..rendering._patterns import PatternFiles, PhaseCenters, load_patterns, pattern_metadata
 from ..surfaces import SURFACE_TAGS
 from ._arrays import finite_numbers, xyz_rows
-from ._directivity import first_order_patterns, pattern_weights
+from ._directivity import FirstOrderDirectivity, pattern_weights
+from ._sofa_rays import RayLaunch
 from .energy_bands import octave_centers, resolve_profile_bands
 from .rir_tensor import RIRTensor
 
@@ -109,10 +112,19 @@ def _source_patterns(
     sources: NDArray[np.float64],
     orientations_deg: ArrayLike | None,
     alpha: Sequence[float | None] | None,
-) -> tuple[list[CardioidFamily | None], dict[str, object]]:
+    sofa: PatternFiles | None,
+    max_angle_deg: float | None,
+    phase_centers: PhaseCenters | None,
+    rate: int,
+    n_rays: int,
+) -> tuple[list[CardioidFamily | RayLaunch | None], dict[str, object]]:
     """Resolve the physical axes once for every scattering pass."""
-    patterns = first_order_patterns(alpha, len(sources), "source")
+    patterns, ids = load_patterns(sofa, alpha, len(sources), "source", max_angle_deg, phase_centers)
+    if max_angle_deg is not None and not any(ids):
+        raise ValueError("sofa_max_angle_deg requires at least one SOFA file")
     if orientations_deg is None:
+        if any(ids):
+            raise ValueError("source_sofa requires source_orientations_deg")
         if alpha is not None:
             raise ValueError("source_alpha requires source_orientations_deg")
         return [None] * len(sources), {}
@@ -125,13 +137,34 @@ def _source_patterns(
         "source_orientations_deg": poses,
         "directivity": "omnidirectional",
     }
-    weights = pattern_weights(patterns)
+    devices = [
+        DeviceSpec(position_m=tuple(point), orientation_deg=tuple(pose))
+        for point, pose in zip(sources.tolist(), poses, strict=True)
+    ]
+    gains: list[CardioidFamily | RayLaunch | None] = []
+    if any(ids):
+        metadata.update(
+            directivity="sofa_local_+X",
+            source_sofa_sha256=ids,
+            time_origin="digital_drive_start",
+            latency_samples=round(signal.LATENCY_S * rate),
+            design_band_hz=list(signal.DESIGN_BAND_HZ),
+            passband_hz=list(signal.passband_hz(signal.DESIGN_BAND_HZ)),
+            **pattern_metadata(patterns, max_angle_deg),
+        )
+        for i, device in enumerate(devices):
+            try:
+                gains.append(RayLaunch(device, patterns[i], rate, n_rays))
+            except ValueError as exc:
+                raise ValueError(f"source {i}: {exc}") from exc
+        return gains, metadata
+
+    # With no file digests, load_patterns returned only ideal or omni sources.
+    weights = pattern_weights(cast(list[FirstOrderDirectivity | None], patterns))
     if weights is not None:
         metadata.update(directivity="first_order_local_+X", source_alpha=weights.tolist())
 
-    gains: list[CardioidFamily | None] = []
-    for i, (point, pose) in enumerate(zip(sources.tolist(), poses, strict=True)):
-        device = DeviceSpec(position_m=tuple(point), orientation_deg=tuple(pose))
+    for i, device in enumerate(devices):
         if weights is None or weights[i] == 1:
             gains.append(None)
         else:
@@ -184,6 +217,9 @@ def simulate_rir(
     source_normalization: Literal["pra", "green"] = "pra",
     source_orientations_deg: ArrayLike | None = None,
     source_alpha: Sequence[float | None] | None = None,
+    source_sofa: PatternFiles | None = None,
+    sofa_max_angle_deg: float | None = None,
+    source_phase_centers: PhaseCenters | None = None,
 ) -> RIRTensor:
     """Trace from source to receiver using inward triangles and native octave energy bands.
 
@@ -195,6 +231,8 @@ def simulate_rir(
     For directional sources supply roll, pitch, yaw rows in degrees and one
     alpha per source (0 dipole, 0.5 cardioid, 1 or None omni). The local +X
     pattern weights direct pressure and its square weights ray energy.
+    Supplying a SOFA file on any source selects the 400–6000 Hz response
+    with 15 ms of common filter latency for the entire physical array.
     See docs/specs/cpu_ray_tracing.md for timing, random state and limitations.
     """
     if not isinstance(source_normalization, str) or source_normalization not in ("pra", "green"):
@@ -230,12 +268,23 @@ def simulate_rir(
     material_spec["surfaces"] = table
     sources = xyz_rows(source_positions, "source_positions")
     receivers = xyz_rows(receiver_positions, "receiver_positions")
-    patterns, directivity = _source_patterns(sources, source_orientations_deg, source_alpha)
+    patterns, directivity = _source_patterns(
+        sources,
+        source_orientations_deg,
+        source_alpha,
+        source_sofa,
+        sofa_max_angle_deg,
+        source_phase_centers,
+        sample_rate_hz,
+        n_rays,
+    )
     distances = np.linalg.norm(sources[:, None, :] - receivers[None, :, :], axis=2)
     if np.any(distances <= receiver_radius_m):
         raise ValueError("sources must lie outside every receiver sphere")
     arrivals = distances * sample_rate_hz / c0
     samples = round(duration_s * sample_rate_hz)
+    if "source_sofa_sha256" in directivity and samples < round(signal.OUTPUT_S * sample_rate_hz):
+        raise ValueError("SOFA ray arrays require at least 80 ms for the filtered direct response")
     if duration_s < _HIST_BIN_S or samples <= np.ceil(arrivals.max()):
         raise ValueError("duration_s must cover a histogram bin and all direct arrivals")
 
@@ -272,7 +321,8 @@ def simulate_rir(
         # libroom represents image sources in float32. Match this precision at
         # both endpoints so exchanging them preserves the direct-path distance.
         for source, pattern in zip(sources.astype(np.float32), patterns, strict=True):
-            room.add_source(source, directivity=pattern)
+            # add_source accepts just the built-in directivity classes.
+            room.add(pra.SoundSource(source, directivity=pattern))
         room.add_microphone_array(receivers.astype(np.float32).T)
         return room
 
@@ -303,6 +353,17 @@ def simulate_rir(
         channel = room.rir[j][i][delay : delay + samples]
         start = int(arrivals[i, j])
         rirs[i, j, start : len(channel)] = channel[start:]
+        launch = patterns[i]
+        if isinstance(launch, RayLaunch):
+            receiver = DeviceSpec(
+                position_m=tuple(receivers[j].tolist()), orientation_deg=(0, 0, 0)
+            )
+            try:
+                rirs[i, j] = launch.render(
+                    rirs[i, j], receiver, bool(room.visibility[i][j].any()), c0
+                )
+            except ValueError as exc:
+                raise ValueError(f"source {i}, receiver {j}: {exc}") from exc
 
     # Keep the direct-to-reverberant ratio and interchannel levels intact.
     if source_normalization == "green":
@@ -314,6 +375,8 @@ def simulate_rir(
         "max_order": 0,
         "removed_delay_samples": delay,
     }
+    if "source_sofa_sha256" in directivity:
+        tracing["source_energy"] = "squared_pressure_ratio_at_octave_centers"
     if len(groups) > 1:
         tracing["scattering_groups_hz"] = [[centers[b] for b in group] for group in groups]
     return RIRTensor(
