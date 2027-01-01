@@ -1074,7 +1074,7 @@ Use `--pressure-velocity --air RHO0 C0` for headerless `Hz, Re p, Im p, Re u, Im
 
 The reader also checks for positive active intensity into the material, Re(*p* conj(*u*)) > 0. Division alone can round the real part of a purely reactive impedance above zero. Check channel alignment, probe orientation and signal quality near velocity nodes. In a car, nearby reflections or oblique incidence can change the ratio. Establish that it represents a normal-incidence boundary before fitting. A [reference sample in the footwell](../context/MATERIAL_CHECKS.md#what-varies-between-measurements-in-a-car) can help detect a setup problem.
 
-**Synthetic timing check.** With the `calibration` extra, compare a matched load with a small resistance change. Save the primary fit and check the second file again. The carpet tag is only a slot for this control.
+**Synthetic timing check.** With the `calibration` extra, check a free-field reference, then compare a matched load with a small resistance change. The carpet tag is only a slot for this control.
 
 ```bash
 d=$(mktemp -d)
@@ -1085,6 +1085,10 @@ import numpy as np
 
 f = np.arange(500, 4001, 500)
 p = np.exp(-2j * np.pi * f * 0.0003)
+kd = 2 * np.pi * f * 0.26 / 340
+u = p * (1 + 1 / (1j * kd)) / 408
+rows = np.column_stack((f, p.real, p.imag, u.real, u.imag))
+np.savetxt(Path(sys.argv[1]) / "free.csv", rows, delimiter=",")
 for name, resistance, lag in [("first", 408, 0), ("second", 410, 0), ("late", 408, 1/48000)]:
     u = p / resistance * np.exp(-2j * np.pi * f * lag)
     rows = np.column_stack((f, p.real, p.imag, u.real, u.imag))
@@ -1094,6 +1098,7 @@ python -m cabinrir compare-sweeps "$d/first.csv" "$d/second.csv" \
     --pressure-velocity --air 1.2 340 --max-reflection-error 0.10
 python -m cabinrir fit-impedance configs/materials/illustrative_cabin.json carpet \
     "$d/first.csv" --repeat "$d/second.csv" --pressure-velocity --air 1.2 340 \
+    --probe-reference "$d/free.csv" 0.26 0.10 \
     --source-id control --kind illustrative --reference "Synthetic paired channels" \
     --conditions "Matched load at the face, normal incidence" \
     --max-reflection-error 0.10 --output "$d/control.json"
@@ -1130,6 +1135,12 @@ python -m cabinrir check-probe "$d/reference.csv" --distance-m 0.26 --air 1.2 34
 For exp(+*jωt*) and *k* = 2π*f*/*c*, [Meng and Fernandez, Eq. 3](https://www.microflown.com/assets/uploads/Publications/Euronoise_2021_Round-robin-study-of-a-reference-sample-pu-insitu-absorption.pdf#page=2) give the reference ratio `C = (p/u) (1 + 1/(jkd)) / (ρc)`. Ideal channels give 1. The report shows the input SHA-256, complex *C*, gain 20 log₁₀|*C*|, phase and deviation |*C* − 1|. At 4 kHz the lag gives 0 dB, +30° and a deviation of 0.517638. Reversed polarity gives a deviation of 2 for otherwise ideal channels.
 
 Add `--max-deviation 0.10` to reject this example. Above the supplied limit the report goes to standard error and the command exits with status 2. Choose a limit for your setup. Reflections, alignment and spacing errors can also shift *C*. The check leaves the channels and fits unchanged. Test the [same reference sample near the site](../context/MATERIAL_CHECKS.md#what-varies-between-measurements-in-a-car) separately.
+
+**Check the reference during export.** In the [paired-channel example](#read-paired-pressure-and-velocity), `--probe-reference CSV DISTANCE_M MAX_DEVIATION` runs the same test before fitting. The reference must include every sweep frequency exactly. All its rows must pass, including any extra frequencies. Use the same air and probe settings. The source-to-probe distance is independent of `--front-air-m`. This option never rescales the measurements.
+
+List only material runs in the [acquisition log](#match-sweeps-to-acquisition-records). The reader rejects a sweep that reproduces the reference *p/u* at every point within the [repeat tolerance](#check-a-second-measurement-before-export), even after a common drive change. The fitted source stores the reference digest, distance, limit and peak with its frequency. Supply the same option and file for [replay](#replay-a-fitted-profile).
+
+To see why the two limits differ, halve *u* in both the free-field and material files. The apparent loads become 816 and 820 Pa·s/m. The repeat still fits within 0.0022 in reflection, but the reference gives |*C* − 1| = 1 and blocks export at 0.10. These example limits do not establish instrument accuracy.
 
 ##### Check a nearby source before fitting
 
