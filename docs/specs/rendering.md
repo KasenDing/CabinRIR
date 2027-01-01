@@ -341,11 +341,11 @@ For example, a horizontal ring with samples at 0° and 10° gives the mean of th
 
 ### Front-pole loudspeaker measurements
 
-Check which axis the measurement rig used. For horizontal rings keep `ring_axis="z"`. For rings about local +X pass `ring_axis="x"` and a `max_angle_deg` to `load_sofa_directivity`. The lookup uses azimuth `atan2(y, z)` and elevation `asin(x)` for a local unit vector. Keep ordinary SOFA coordinates, device pose, on-axis reference and phase-center offsets unchanged.
+Check which axis defines the rings in the file. BRAS measured on a top-pole grid and published front-pole rings. For horizontal rings keep `ring_axis="z"`. For rings about local +X pass `ring_axis="x"` and a `max_angle_deg` to `load_sofa_directivity`. The lookup uses azimuth `atan2(y, z)` and elevation `asin(x)` for a local unit vector. Keep ordinary SOFA coordinates, device pose, on-axis reference and phase-center offsets unchanged.
 
 For a file on speaker 0 use `--source-ring-axis 0 x` with `--sofa-max-angle-deg` in `simulate-early` or `simulate-rays`. In Python use `source_ring_axes=["x", None]` for a two-speaker array with the second channel on its default. Early rendering also accepts `--receiver-ring-axis` and `receiver_ring_axes`.
 
-**Grid density matters.** On the [BRAS Genelec 8020c](https://doi.org/10.14279/depositonce-6726.3) release (Aspöck et al., CC BY-SA 4.0), hold out the same 648 cell centers. At 8 kHz the relative L2 error of squared pressure ratios was 44.87% on 10° rings and 4.55% on 2° rings. At 16 kHz even the finer grid gave 19.92%. The publisher interpolated the release and substituted low-frequency magnitudes. See [#502 for the split, code and limits](https://github.com/KasenDing/CabinRIR/issues/502). A visible 90° direct path failed the finite-response check even at a sampled bearing. Verify that check separately from launch energy.
+**Grid density matters.** On the [BRAS Genelec 8020c](https://doi.org/10.14279/depositonce-6726.3) release (Aspöck et al., CC BY-SA 4.0), compare the same 648 withheld cell centers after dividing each spectrum by its on-axis response. At 8 kHz the relative L2 error of squared pressure ratios was 44.87% on 10° rings and 4.55% on 2° rings. At 16 kHz even the finer grid gave 19.92%. The publisher interpolated the release and substituted low-frequency magnitudes. See [#502 for the split, code and limits](https://github.com/KasenDing/CabinRIR/issues/502). A visible 90° direct path failed the finite-response check even at a sampled bearing. Verify that check separately from launch energy.
 
 ### Hold out measured receiver bearings
 
