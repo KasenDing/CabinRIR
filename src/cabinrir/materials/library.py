@@ -260,16 +260,6 @@ class _MaterialRecords:
         object.__setattr__(self, "sources", MappingProxyType(dict(self.sources)))
         object.__setattr__(self, "surfaces", MappingProxyType(dict(self.surfaces)))
 
-
-@dataclass(frozen=True, kw_only=True)
-class MaterialProfile(_MaterialRecords):
-    """One material for each surface tag, including both seat trim choices."""
-
-    def __post_init__(self) -> None:
-        super().__post_init__()
-        if missing := SURFACE_TAGS - self.surfaces.keys():
-            raise ValueError(f"missing surface tags: {', '.join(sorted(missing))}")
-
     def exposed_tags(self, tags: Iterable[str]) -> list[str]:
         """Check the surface names and return one entry per exposed material."""
         if isinstance(tags, str) or not isinstance(tags, Iterable):
@@ -386,6 +376,16 @@ class MaterialProfile(_MaterialRecords):
         except (ArithmeticError, ValueError) as exc:
             raise ValueError(f"{tag} {width} at {_hz(center)} Hz ({exc})") from exc
         return grid, alpha
+
+
+@dataclass(frozen=True, kw_only=True)
+class MaterialProfile(_MaterialRecords):
+    """One material for each surface tag, including both seat trim choices."""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if missing := SURFACE_TAGS - self.surfaces.keys():
+            raise ValueError(f"missing surface tags: {', '.join(sorted(missing))}")
 
     def _extended_tags(self, tags: Sequence[str]) -> tuple[str, ...]:
         """Check the same continuous-layer selection for area estimates and early paths."""
@@ -606,16 +606,13 @@ def _parse_records(payload: bytes, cls: type[_Records]) -> _Records:
 
 def _load_donor(path: str | Path, selected: set[str]) -> _MaterialRecords:
     """A smaller file must supply exactly the requested tags, with no implicit inheritance."""
-    try:
-        records = _parse_records(Path(path).read_bytes(), _MaterialRecords)
-    except (ValueError, ArithmeticError) as exc:
-        raise ValueError(f"{path}: {exc}") from exc
+    records = _parse_records(Path(path).read_bytes(), _MaterialRecords)
     tags = records.surfaces.keys()
     if tags != SURFACE_TAGS:
         if missing := selected - tags:
-            raise ValueError(f"{path}: missing selected surface tags: {', '.join(sorted(missing))}")
+            raise ValueError(f"missing selected surface tags: {', '.join(sorted(missing))}")
         if extra := tags - selected:
-            raise ValueError(f"{path}: unselected surface tags: {', '.join(sorted(extra))}")
+            raise ValueError(f"unselected surface tags: {', '.join(sorted(extra))}")
     return records
 
 

@@ -14,9 +14,10 @@ from cabinrir.materials import (
     PorousStack,
     load_material_profile,
 )
+from cabinrir.materials._backing import absorption_limits
+from cabinrir.materials.randomizer import _load_for_surface
 
 from . import EXAMPLE
-from .laminate import headliner_comparison
 from .pet_roof import roof_comparison
 
 # Schulz & Andrä, CFA/DAGA 2004, Table 1. Assume the decoration faces the cabin.
@@ -111,6 +112,25 @@ def polyester_comparison() -> str:
             f"{delta[0]:.3f} | {angle[0]:+.1f} | [{delta[1:].min():.3f}, {delta[1:].max():.3f}] | "
             f"[{angle[1:].min():+.1f}, {angle[1:].max():+.1f}] |"
         )
+    return "\n".join(rows)
+
+
+def headliner_comparison() -> str:
+    """Andrä et al. (2009), Table 2. Vary the load after the screen or after both foams."""
+    grid = [500, 700, 800, 1000, 2000]
+    donor = EXAMPLE.parents[1] / "examples/layered_headliner.json"
+    checked = _load_for_surface(donor, "headliner")
+    checked.check_source_bands("headliner", grid, include_scattering=False)
+    stack = checked.surfaces["headliner"].model
+    assert isinstance(stack, PorousStack)
+    front = absorption_limits(stack.layers[:2], grid, air=Air(), incidence="normal")
+    full = absorption_limits(stack.layers, grid, air=Air(), incidence="normal")
+    rows = [
+        "| Hz | α, rigid wall | α range, load after screen | α range, load after both foams |",
+        "| ---: | ---: | ---: | ---: |",
+    ]
+    for hz, rigid, (a, b), (c, d) in zip(grid, stack.absorption(grid), front, full, strict=True):
+        rows.append(f"| {hz} | {rigid:.4f} | {a:.4f}–{b:.4f} | {c:.4f}–{d:.4f} |")
     return "\n".join(rows)
 
 

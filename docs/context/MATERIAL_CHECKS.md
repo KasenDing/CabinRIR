@@ -730,12 +730,10 @@ Run with the `materials` extra. The second file uses the [retracted roof cover](
 ```sh
 out=$(mktemp -d)
 base=configs/materials/illustrative_cabin.json
-python -m cabinrir compose-materials "$base" configs/examples/dash_insulator.json \
-    --zones dashboard_trim --design-band 500 5000 --output "$out/liner.json"
 printf 'Hz,alpha_min,alpha_max\n1000,.25,.29\n2000,.14,.18\n4000,.11,.15\n' > "$out/dash.csv"
 printf 'Hz,alpha_min,alpha_max\n1000,.34,.38\n2000,.23,.27\n4000,.26,.32\n8000,.33,.41\n' > "$out/roof.csv"
 for mode in diffuse extended-diffuse; do
-    python -m cabinrir check-materials "$out/liner.json" --response dashboard_trim \
+    python -m cabinrir check-materials configs/examples/dash_insulator.json --response dashboard_trim \
         --absorption-band third-octave "$mode" --compare-absorption "$out/dash.csv"
     python -m cabinrir check-materials "$base" --response headliner --fixed-layers 1 \
         --absorption-band third-octave "$mode" --compare-absorption "$out/roof.csv"
@@ -924,7 +922,7 @@ H. Andrä, M. Kabel, M. Spies and H. Rieder (2009), [*Optimization of multilayer
 | Polyurethane foam | 5 | 0.97 | 87,000 | 2.52 | 37 | 119 |
 | Polycarbodiimide foam | 16 | 0.99 | 65,000 | 1.98 | 37 | 121 |
 
-Read the rotated screen column carefully. Its static flow resistance per unit area is 3,200,000 × 0.0008 = 2,560 Pa·s/m, about 6.2 times the characteristic impedance of air. The [calculation](../../scripts/_material_checks/laminate.py) retains its full thickness and frequency dependence. With the `materials` extra, run `python scripts/check_material_evidence.py --topic roof`. Use default `Air()`, continuity of pressure and total-area velocity, and no fitted parameters.
+The screen's specific flow resistance is 3,200,000 × 0.0008 = 2,560 Pa·s/m, about 6.2 times the characteristic impedance of air. The [four-layer zone](../../configs/examples/layered_headliner.json) retains its thickness and frequency dependence. Run `python scripts/check_material_evidence.py --topic roof` with the `materials` extra to reproduce the table using default air, continuity of pressure and total-area velocity, and no fitted parameters.
 
 | Hz | α, rigid wall | α range, load after screen | α range, load after both foams |
 | ---: | ---: | ---: | ---: |
@@ -948,6 +946,15 @@ The first prediction uses the four layers against a rigid wall. The next two col
 | Measurement | 0.21 | 0.72 | 0.97 | 0.69 | 0.39 |
 | Allard & Johnson | 0.41 | 0.46 | 0.48 | 0.50 | 0.54 |
 | Biot | 0.18 | 0.98 | 0.86 | 0.65 | 0.49 |
+
+Check the zone directly at the 800 Hz peak. Allowing ±0.01 for reading the plot, the [lower bound on pressure reflection error](../specs/material_impedance_spec.md#check-normal-absorption-intervals) is about 0.581 for the saved model and 0.526 for any passive load behind the screen. Phase remains unknown.
+
+```sh
+out=$(mktemp -d)
+printf 'Hz,alpha_min,alpha_max\n800,0.96,0.98\n' > "$out/peak.csv"
+python -m cabinrir check-materials configs/examples/layered_headliner.json \
+    --response headliner --compare-absorption "$out/peak.csv" --air 1.204 343 --fixed-layers 2
+```
 
 The measured points at 700, 800 and 1000 Hz exceed even the bounds with both foams free to change. The paper's Allard & Johnson curve also differs from our four-layer JCA prediction. The reason for that difference remains open. The authors discuss frame motion below 1 kHz. Their Biot curve peaks near 700 Hz. Check the front layers, their mechanical coupling and the actual mounting before fitting a cavity. The plotted absorption alone cannot identify a cause or supply reflection phase.
 

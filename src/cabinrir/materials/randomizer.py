@@ -32,6 +32,11 @@ _ZONES = {
 _ZONE_FOR = {tag: zone for zone, tags in _ZONES.items() for tag in tags}
 
 
+def _load_for_surface(path: Path, tag: str) -> _MaterialRecords:
+    """Read a full profile or exactly the inspected surface's complete zone."""
+    return _load_donor(path, set(_ZONES[_ZONE_FOR[tag]]))
+
+
 def _linked_zones(groups: Sequence[Sequence[str]]) -> tuple[tuple[str, ...], ...]:
     """Validate disjoint groups and put their members in the fixed draw order."""
     if not isinstance(groups, Sequence) or isinstance(groups, (str, bytes, bytearray)):
@@ -298,7 +303,10 @@ def compose_material_profile(
             raise ValueError(f"repeated zone {zone!r}")
         indices[zone] = 1
     selected = {tag for tag, zone in _ZONE_FOR.items() if indices[zone]}
-    records = donor if isinstance(donor, MaterialProfile) else _load_donor(donor, selected)
+    try:
+        records = donor if isinstance(donor, MaterialProfile) else _load_donor(donor, selected)
+    except (ValueError, ArithmeticError) as exc:
+        raise ValueError(f"{donor}: {exc}") from exc
     result = _assemble_profile((base, records), indices)
     _check_profile_grid(result, _frequency_grid(frequencies_hz), air)
     return result

@@ -58,6 +58,27 @@ def test_partition_and_source_band(
     assert "car_simulation" in capsys.readouterr().err
 
 
+def test_scattering_checks_both_seat_records_but_only_the_selected_source_band(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    data = json.loads(BASE.read_text())
+    data["surfaces"] = {k: v for k, v in data["surfaces"].items() if k.startswith("seat_")}
+    data["sources"]["trim"]["frequency_range_hz"] = [500, 2000]
+    data["sources"]["car_simulation"]["frequency_range_hz"] = [125, 4000]
+    zone = tmp_path / "seats.json"
+    zone.write_text(json.dumps(data))
+    _check(tmp_path, monkeypatch, "125,0.5,0.55\n", "0", zone)
+    assert "Peak error 0 at 125 Hz" in capsys.readouterr().out
+    with pytest.raises(SystemExit, match="2"):
+        _check(tmp_path, monkeypatch, "4001,0.5,0.55\n", "0", zone)
+    assert "outside [125, 4000]" in capsys.readouterr().err
+    del data["surfaces"]["seat_leather"]
+    zone.write_text(json.dumps(data))
+    with pytest.raises(SystemExit, match="2"):
+        _check(tmp_path, monkeypatch, "125,0.5,0.55\n", "0", zone)
+    assert "seat_leather" in capsys.readouterr().err
+
+
 def test_miss_with_and_without_a_feasible_constant(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

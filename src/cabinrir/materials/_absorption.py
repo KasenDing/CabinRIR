@@ -13,7 +13,7 @@ from numpy.typing import NDArray
 
 from ._acquisitions import AcquisitionLog
 from ._backing import ROUND_OFF, Layers, absorption_limits, reflection_disk, shared_gap_report
-from .library import MaterialProfile, _hz
+from .library import _hz, _MaterialRecords
 from .models import Air
 
 
@@ -81,7 +81,7 @@ def _area_summary(label: str, limits: list[tuple[float, float]]) -> str:
 
 
 def band_report(
-    profile: MaterialProfile,
+    profile: _MaterialRecords,
     tag: str,
     air: Air,
     layers: Layers | None,
@@ -183,7 +183,7 @@ def common_absorption_bound(
 
 
 def absorption_bounds(
-    profile: MaterialProfile,
+    profile: _MaterialRecords,
     tag: str,
     path: Path,
     air: Air,
