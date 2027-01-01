@@ -2,7 +2,7 @@
 
 from collections import Counter, defaultdict
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hashlib import sha384
 from io import BufferedReader
 from itertools import pairwise
@@ -46,10 +46,11 @@ _SIDES = (
 
 @dataclass(frozen=True)
 class FoamVolume:
-    """Net solid volume and sensitivity to triangulating the exterior quadrilaterals."""
+    """Net solid volume and its undeformed exterior, before choosing quad diagonals."""
 
     volume_m3: float
     diagonal_half_range_m3: float
+    faces_m: tuple[tuple[Point, ...], ...] = field(default=(), repr=False)
 
 
 @dataclass(frozen=True)
@@ -154,7 +155,8 @@ def _foam_volume(cells: list[tuple[int, ...]], nodes: dict[int, Point]) -> FoamV
     volume = fsum(volumes)
     if not isfinite(volume) or volume <= 0:
         raise ValueError("expected positive finite Camry foam volume")
-    return FoamVolume(volume, fsum(changes))
+    faces = tuple(tuple(nodes[i] for i in face) for face in boundary)
+    return FoamVolume(volume, fsum(changes), faces)
 
 
 def _boundary(faces: Faces) -> list[Edge]:

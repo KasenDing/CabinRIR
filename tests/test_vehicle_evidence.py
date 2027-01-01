@@ -43,6 +43,54 @@ def test_headrest_comparison_uses_both_widths_and_ignores_translation(
     assert "Exterior diagonal half-range (m³) | Left 1e-05 | Right 2e-05" in result
 
 
+def test_foam_contacts_use_the_exterior_and_both_diagonals(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("trimesh")
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    from _camry import _foam_volume
+
+    # One raised corner puts the top at z = 1.5 or 1 at the center.
+    # Centering the bounding box at (0, 0, 0) makes the two heights 0.5 and 0.
+    square = [(8, -4), (9, -4), (9, -3), (8, -3)]
+    nodes = {i + 4 * k: (x, y, k + 1) for k in (0, 1) for i, (x, y) in enumerate(square)}
+    nodes[6] = (9, -3, 3)
+    foam = _foam_volume([tuple(range(8))], nodes)
+    hits = SCRIPT["_headrest_contacts"]
+    # The first segment cuts across the raised diagonal. The second stops
+    # short of the box even though its infinite extension intersects it.
+    sources = [(-1, 1, 0.25)]
+    receivers = [(1, -1, 0.25), (-0.6, 0.6, 0.25)]
+    for split, expected in ((0, {(1, 1)}), (1, set())):
+        mesh = SCRIPT["_foam_mesh"](foam, split)
+        assert hits(mesh, (0, 0, 0), sources, receivers) == expected
+        assert hits(mesh, (0, 0, 0), receivers, sources) == expected
+        assert not hits(mesh, (0, 0, -2), sources, receivers)
+
+
+def test_headrest_contacts_match_the_sedan_boxes(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("trimesh")
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    from _camry import FoamVolume, _foam_volume
+
+    # Two synthetic 0.253 m boxes placed far from the target. The table
+    # must recenter the foams and leave the six speakers and four mics fixed.
+    def block(y: float) -> FoamVolume:
+        ring = [(0, y), (0.12, y), (0.12, y + 0.253), (0, y + 0.253)]
+        nodes = {
+            i + 4 * k: (x + 4, b, 2 + 0.2 * k) for k in range(2) for i, (x, b) in enumerate(ring)
+        }
+        return _foam_volume([tuple(range(8))], nodes)
+
+    table = SCRIPT["headrest_paths"]((block(-0.4), block(0.4)))
+    assert "Front headrests only" in table
+    for spacing in ("0.760000", "0.800000"):
+        assert f"| {spacing} | Sedan boxes | S1-M3 S2-M4 S3-M1 S4-M2 |" in table
+        for label in ("Wider boxes", "Foam 1–3", "Foam 2–4"):
+            assert (
+                f"| {spacing} | {label} | S1-M3 S1-M4 S2-M3 S2-M4 S3-M1 S3-M2 S4-M1 S4-M2 |"
+                in table
+            )
+
+
 def test_windshield_chord_uses_rake_from_horizontal() -> None:
     table = SCRIPT["windshield_table"](0.8, 0.4)
     assert "Rearward run (m) | 0.737595 | 0.8 |" in table
