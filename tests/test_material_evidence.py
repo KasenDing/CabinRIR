@@ -237,6 +237,72 @@ def test_sheet_motion_over_an_air_space() -> None:
             assert f"| {name} | {label} | {energy[0]:.4f} | {energy[1]:.4f} |" in table
 
 
+def test_corduroy_mean_and_peak_use_different_checks() -> None:
+    table = textiles.corduroy_comparison(load_material_profile(EXAMPLE))
+    assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
+    # C-5, Eqs. 6–10. Use the sheet admittance and a finer midpoint grid.
+    air = Air()
+    hz = np.arange(100.25, 6300, 0.5)
+    omega = 2 * np.pi * hz
+    sheet = 1 / (1 / 472 + 1 / (1j * omega * 0.2797))
+    row = table.splitlines()[-1].strip("| ").split(" | ")
+    for gap, measured, delta in zip(
+        (0.010, 0.020, 0.030), (0.718, 0.773, 0.639), row[3:6], strict=True
+    ):
+        z = sheet / air.z0 - 1j / np.tan(omega * gap / air.c0)
+        alpha = 4 * z.real / abs(1 + z) ** 2
+        assert float(delta) == pytest.approx(alpha.mean() - measured, abs=0.0005)
+        if gap == 0.020:
+            assert abs(hz[alpha.argmax()] - 4081) < 0.5
+            assert row[-1] == "4081 / 2626"
+
+
+@pytest.mark.parametrize("gap_m", [0.010, 0.020, 0.030])
+def test_corduroy_draws_keep_mass_resistance_and_mounting(gap_m: float) -> None:
+    base = load_material_profile(EXAMPLE)
+    base = replace(base, sources={**base.sources, "corduroy": base.sources["trim"]})
+    bounds = report.corduroy_bounds(base, gap_m)
+    pairs = [(0.2787, 1986), (0.2703, 2038), (0.2856, 1681), (0.2663, 625), (0.2797, 472)]
+    for i, (profile, pair) in enumerate(zip(bounds.profiles, pairs, strict=True), start=1):
+        assert profile.sources["corduroy"] == base.sources["trim"]
+        assert all(profile.surfaces[k] == v for k, v in base.surfaces.items() if k != "occupant")
+        spec = profile.surfaces["occupant"]
+        assert (spec.model.surface_mass, spec.model.specific_resistance) == pair
+        assert spec.model.backing.depth == gap_m
+        source = profile.sources[spec.model_source]
+        assert f"C-{i}" in source.reference and "10.1177/1528083717725912" in source.reference
+        assert f"{gap_m:.3f} m" in source.conditions
+        assert source.frequency_range_hz == (100, 6300)
+    seen = set()
+    for seed in range(100):
+        draw = sample_material_profile(seed, bounds=bounds)
+        assert draw.to_dict() == sample_material_profile(seed, bounds=bounds).to_dict()
+        spec = draw.surfaces["occupant"]
+        assert spec.scattering == base.surfaces["occupant"].scattering
+        i = pairs.index((spec.model.surface_mass, spec.model.specific_resistance))
+        assert f"C-{i + 1}" in draw.sources[spec.model_source].reference
+        seen.add(i)
+    assert len(seen) == len(pairs)
+
+
+def test_corduroy_rejects_untested_inputs() -> None:
+    base = load_material_profile(EXAMPLE)
+    for gap in (0.0, 0.015, 20, True):
+        with pytest.raises(ValueError, match="gap_m"):
+            report.corduroy_bounds(base, gap)
+    with pytest.raises(ValueError, match="occupant.*6301 Hz"):
+        report.corduroy_bounds(base, 0.020, frequencies_hz=[6301])
+    bounds = report.corduroy_bounds(base, 0.020)
+    a, b = bounds.profiles[:2]
+    spec = a.surfaces["occupant"]
+    mixed = replace(
+        spec.model, specific_resistance=b.surfaces["occupant"].model.specific_resistance
+    )
+    bad = replace(a, surfaces={**a.surfaces, "occupant": replace(spec, model=mixed)})
+    with pytest.raises(ValueError, match="not an allowed combination"):
+        replace(bounds, profiles=[a, bad])
+
+
 def test_panel_predictions() -> None:
     table = roof.panel_comparison()
     assert "0.2210 | 0.3804 | 0.6795" in table
