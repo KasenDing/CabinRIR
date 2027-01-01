@@ -12,7 +12,7 @@ from .geometry import CabinSpec, DeviceSpec, load_cabin_spec, resolve_transducer
 from .surfaces import SURFACE_TAGS
 
 if TYPE_CHECKING:
-    from .materials import Air, MaterialProfile
+    from .materials import Air, MaterialBounds, MaterialProfile
     from .materials._report import SweepReference
     from .solvers.rir_tensor import RIRTensor
 
@@ -327,7 +327,7 @@ def _read_combination_tables(paths: list[Path]) -> dict[tuple[str, ...], list[tu
 def _comparison_batch(
     paths: list[Path],
     report: Callable[[int, Path], str],
-    candidates: list[Path] | None = None,
+    labels: Sequence[str] | None = None,
     *,
     heading: str | None = None,
 ) -> str:
@@ -335,9 +335,7 @@ def _comparison_batch(
     rows = [heading] if heading else []
     failed = 0
     for i, path in enumerate(paths):
-        label = f"Comparison {i + 1}/{len(paths)}"
-        if candidates is not None:
-            label = f"profiles[{i}] {candidates[i]}"
+        label = labels[i] if labels is not None else f"Comparison {i + 1}/{len(paths)}"
         rows.append(f"{label} | {path}")
         try:
             rows.append(report(i, path))
@@ -350,8 +348,8 @@ def _comparison_batch(
     return "\n".join(rows)
 
 
-def _candidate_checks(args: argparse.Namespace, profiles: Sequence["MaterialProfile"]) -> str:
-    """Pair one measurement with each candidate, independent of the requested draw."""
+def _candidate_checks(args: argparse.Namespace, bounds: "MaterialBounds") -> str:
+    """Pair one measurement with each eligible construction in original input order."""
     paths = args.compare_impedance or args.compare_absorption
     _check_sweep_options(args)
     if not paths:
@@ -360,9 +358,11 @@ def _candidate_checks(args: argparse.Namespace, profiles: Sequence["MaterialProf
         return ""
     if not args.response or not args.air or args.max_reflection_error is None:
         raise ValueError("candidate checks require --response, --air and --max-reflection-error")
-    if len(paths) != len(profiles):
+    indices = bounds.profile_indices(args.response)
+    if len(paths) != len(indices):
         raise ValueError(
-            f"expected one CSV per profile in order, got {len(paths)} for {len(profiles)}"
+            f"expected one CSV per profile in order, got {len(paths)} for {len(indices)} "
+            f"eligible profiles for {args.response}"
         )
     from .materials._report import response_report
 
@@ -370,7 +370,7 @@ def _candidate_checks(args: argparse.Namespace, profiles: Sequence["MaterialProf
 
     def report(i: int, path: Path) -> str:
         return response_report(
-            profiles[i],
+            bounds.profiles[indices[i]],
             args.response,
             plane,
             frequencies=None,
@@ -379,7 +379,8 @@ def _candidate_checks(args: argparse.Namespace, profiles: Sequence["MaterialProf
             budget=args.max_reflection_error,
         )
 
-    return _comparison_batch(paths, report, args.profiles)
+    labels = [f"profiles[{i}] {args.profiles[i]}" for i in indices]
+    return _comparison_batch(paths, report, labels)
 
 
 def _sample_materials(args: argparse.Namespace) -> None:
@@ -416,14 +417,23 @@ def _sample_materials(args: argparse.Namespace) -> None:
             limits[field] = (float(low), float(high))
         except ValueError as exc:
             raise ValueError(f"expected numeric limits for {field}") from exc
+    selections = {}
+    for zone, *indices in args.zone_candidates:
+        if zone in selections:
+            raise ValueError(f"duplicate --zone-candidates for {zone}")
+        try:
+            selections[zone] = tuple(map(int, indices))
+        except ValueError as exc:
+            raise ValueError(f"expected integer profile indices for {zone}") from exc
     bounds = MaterialBounds(
         profiles=profiles,
         frequencies_hz=grid,
         limits=limits,
         linked_zones=args.link_zones,
+        zone_candidates=selections,
         allowed_combinations=_read_combination_tables(args.allowed_combinations),
     )
-    checks = _candidate_checks(args, bounds.profiles)
+    checks = _candidate_checks(args, bounds)
     draw = sample_material_profile(args.seed, bounds=bounds)
     _write_profile(args.output, draw.to_dict())
     if checks:
@@ -986,12 +996,21 @@ def main() -> None:
         "headliner, carpet, dashboard_trim, door_panel and occupant. Repeat for disjoint groups.",
     )
     sample.add_argument(
+        "--zone-candidates",
+        nargs="+",
+        action="append",
+        default=[],
+        metavar="ITEM",
+        help="Restrict a zone or linked group to zero-based input indices, e.g. "
+        "--zone-candidates carpet 0 2. Repeat for other zones. Input order is preserved.",
+    )
+    sample.add_argument(
         "--limit",
         nargs=3,
         action="append",
         default=[],
         metavar=("FIELD", "LOW", "HIGH"),
-        help="Inclusive SI limits for every candidate, e.g. seat_fabric.model.thickness 0.04 0.08. "
+        help="SI limits for every eligible candidate, e.g. seat_fabric.model.thickness 0.04 0.08. "
         "Repeat for other fields.",
     )
     sample.add_argument(
@@ -1000,14 +1019,14 @@ def main() -> None:
         action="append",
         default=[],
         metavar="CSV",
-        help="Require every candidate to match an exact SI row. Header names two or more "
+        help="Require every eligible candidate to match an exact SI row. Header names two or more "
         "fields drawn together, using --limit paths. Repeat for other field groups.",
     )
     sample.add_argument(
         "--response",
         choices=sorted(SURFACE_TAGS),
         metavar="TAG",
-        help="Check this surface against one normal-incidence CSV per profile before sampling",
+        help="Check one normal-incidence CSV per eligible profile for this surface in input order",
     )
     _air_options(sample, "candidate measurements only")
     sample.add_argument(
@@ -1027,7 +1046,7 @@ def main() -> None:
             type=Path,
             action="append",
             metavar="CSV",
-            help=f"{description} Repeat once per profile in input order. "
+            help=f"{description} Repeat once per eligible profile in input order. "
             "Requires --response, --air and --max-reflection-error.",
         )
     sample_grid = sample.add_mutually_exclusive_group(required=True)

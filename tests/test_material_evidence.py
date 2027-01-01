@@ -285,6 +285,28 @@ def test_corduroy_draws_keep_mass_resistance_and_mounting(gap_m: float) -> None:
     assert len(seen) == len(pairs)
 
 
+def test_carpet_and_clothing_draws_exclude_the_other_sets_base_materials() -> None:
+    base = load_material_profile(EXAMPLE)
+    floor = report.carpet_bounds(base, 0.0)
+    clothes = report.corduroy_bounds(base, 0.020, frequencies_hz=floor.frequencies_hz)
+    bounds = MaterialBounds(
+        profiles=(*floor.profiles, *clothes.profiles),
+        frequencies_hz=floor.frequencies_hz,
+        zone_candidates={"carpet": range(3), "occupant": range(3, 8)},
+        limits={**floor.limits, **clothes.limits},
+        allowed_combinations=clothes.allowed_combinations,
+    )
+    seen = set()
+    for seed in range(100):
+        sample = sample_material_profile(seed, bounds=bounds)
+        carpet = sample.surfaces["carpet"].model
+        sheet = sample.surfaces["occupant"].model
+        assert carpet.air_gap == 0.0 and sheet.backing.depth == 0.020
+        seen.add((carpet.layers[0].flow_resistivity, sheet.surface_mass, sheet.specific_resistance))
+    pairs = next(iter(clothes.allowed_combinations.values()))
+    assert seen == {(sigma, *pair) for sigma in (75_000, 99_000, 121_000) for pair in pairs}
+
+
 def test_corduroy_rejects_untested_inputs() -> None:
     base = load_material_profile(EXAMPLE)
     for gap in (0.0, 0.015, 20, True):

@@ -21,6 +21,7 @@ _ZONES = {
     "door_panel": ("door_panel",),
     "occupant": ("occupant",),
 }
+_ZONE_FOR = {tag: zone for zone, tags in _ZONES.items() for tag in tags}
 
 
 def _linked_zones(groups: Sequence[Sequence[str]]) -> tuple[tuple[str, ...], ...]:
@@ -46,6 +47,32 @@ def _linked_zones(groups: Sequence[Sequence[str]]) -> tuple[tuple[str, ...], ...
             seen.add(zone)
         result.append(tuple(zone for zone in _ZONES if zone in group))
     return tuple(result)
+
+
+def _zone_candidates(
+    selections: Mapping[str, Sequence[int]], count: int, groups: tuple[tuple[str, ...], ...]
+) -> Mapping[str, tuple[int, ...]]:
+    """Keep original profile indices in input order, with one choice set per draw."""
+    if not isinstance(selections, Mapping):
+        raise ValueError("zone_candidates must map zones to profile indices")
+    result = {}
+    for zone, indices in selections.items():
+        if zone not in _ZONES:
+            raise ValueError(f"unknown zone {zone!r}. Choose from {', '.join(_ZONES)}")
+        if (
+            not isinstance(indices, Sequence)
+            or isinstance(indices, (str, bytes, bytearray))
+            or not indices
+            or any(type(i) is not int or not 0 <= i < count for i in indices)
+        ):
+            raise ValueError(f"{zone} requires profile indices from 0 to {count - 1}")
+        if len(set(indices)) != len(indices):
+            raise ValueError(f"{zone} has repeated profile indices")
+        result[zone] = tuple(sorted(indices))
+    for group in groups:
+        if len({result[zone] for zone in group if zone in result}) > 1:
+            raise ValueError(f"linked zones {group} require the same candidate indices")
+    return MappingProxyType(result)
 
 
 def _numeric_fields(value: object, path: str = "") -> Iterator[tuple[str, float]]:
@@ -88,7 +115,7 @@ def _allowed_combinations(tables: _Tables, groups: tuple[tuple[str, ...], ...]) 
     if not isinstance(tables, Mapping):
         raise ValueError("allowed_combinations must map tuples of fields to rows")
     leaders = {zone: group[0] for group in groups for zone in group}
-    draw = {tag: leaders.get(zone, zone) for zone, tags in _ZONES.items() for tag in tags}
+    draw = {tag: leaders.get(zone, zone) for tag, zone in _ZONE_FOR.items()}
     seen: set[frozenset[str]] = set()
     result = {}
     for fields, rows in tables.items():
@@ -134,13 +161,14 @@ def _allowed_combinations(tables: _Tables, groups: tuple[tuple[str, ...], ...]) 
 class MaterialBounds:
     """Ordered candidate profiles and the frequency grid required of every construction.
 
-    Optional inclusive SI limits apply to every candidate. Use dot-separated
+    Optional inclusive SI limits apply to every eligible candidate. Use dot-separated
     fields below "surfaces", e.g. "carpet.model.layers.0.thickness".
     allowed_combinations maps tuples of such fields to exact SI rows.
     Fields in a row must share a draw. Rows never set sampling weights.
     Each group in linked_zones shares the candidate drawn for its earliest
     zone in the fixed order, e.g. (("seats", "headliner", "carpet"),).
-    A zone can take exactly the values in these profiles. The caller is responsible
+    zone_candidates restricts a zone or its whole linked group to zero-based
+    profile indices. Unrestricted zones use all profiles. The caller is responsible
     for selecting compatible assemblies and checking the underlying evidence.
     """
 
@@ -150,6 +178,18 @@ class MaterialBounds:
     limits: Mapping[str, Sequence[float]] = field(default_factory=dict)
     linked_zones: Sequence[Sequence[str]] = ()
     allowed_combinations: _Tables = field(default_factory=dict)
+    zone_candidates: Mapping[str, Sequence[int]] = field(default_factory=dict)
+
+    def profile_indices(self, tag: str) -> Sequence[int]:
+        """Eligible input rows for a surface, including any linked zone's restriction."""
+        if not isinstance(tag, str) or tag not in _ZONE_FOR:
+            raise ValueError(f"unknown surface tag {tag!r}")
+        zone = _ZONE_FOR[tag]
+        group = next((g for g in self.linked_zones if zone in g), (zone,))
+        for member in group:
+            if member in self.zone_candidates:
+                return self.zone_candidates[member]
+        return range(len(self.profiles))
 
     def __post_init__(self) -> None:
         if not isinstance(self.profiles, Sequence) or not self.profiles:
@@ -163,24 +203,37 @@ class MaterialBounds:
         limits = _limits(self.limits)
         groups = _linked_zones(self.linked_zones)
         tables = _allowed_combinations(self.allowed_combinations, groups)
+        selections = _zone_candidates(self.zone_candidates, len(profiles), groups)
+        object.__setattr__(self, "linked_zones", groups)
+        object.__setattr__(self, "zone_candidates", selections)
         required = dict.fromkeys(limits)
         for fields in tables:
             required.update(dict.fromkeys(fields))
+        eligible = {
+            path: frozenset(self.profile_indices(path.partition(".")[0])) for path in required
+        }
 
         # Reject invalid candidates once, before any seed can select a partial profile.
         for index, profile in enumerate(profiles):
             if required:
                 values = dict(_numeric_fields(profile.to_dict()["surfaces"]))
-                for path in required:
+                for path, candidates in eligible.items():
+                    if index not in candidates:
+                        continue
                     if path not in values:
                         raise ValueError(f"profiles[{index}].{path}: expected a numeric field")
                 for path, (low, high) in limits.items():
+                    if index not in eligible[path]:
+                        continue
                     value = values[path]
                     if not low <= value <= high:
                         raise ValueError(
                             f"profiles[{index}].{path}: {value} outside [{low}, {high}]"
                         )
                 for fields, allowed in tables.items():
+                    # The table validator requires every column to share one draw.
+                    if index not in eligible[fields[0]]:
+                        continue
                     row = tuple(values[path] for path in fields)
                     if row not in allowed:
                         raise ValueError(
@@ -199,7 +252,6 @@ class MaterialBounds:
                     raise ValueError(f"profiles[{index}].{tag}: {exc}") from exc
         object.__setattr__(self, "limits", MappingProxyType(limits))
         object.__setattr__(self, "allowed_combinations", tables)
-        object.__setattr__(self, "linked_zones", groups)
         object.__setattr__(self, "profiles", profiles)
         object.__setattr__(self, "frequencies_hz", tuple(grid.tolist()))
 
@@ -211,8 +263,15 @@ def sample_material_profile(seed: int, *, bounds: MaterialBounds) -> MaterialPro
     if not isinstance(bounds, MaterialBounds):
         raise ValueError("bounds must be a MaterialBounds instance")
     rng = Random(seed)
-    # Draw all seven first so linking trim never changes the other zones for this seed.
+    # Preserve all seven original draws. Redraw only excluded indices. Give
+    # each zone its own stream so changing a subset cannot shift later choices.
     indices = {zone: rng.randrange(len(bounds.profiles)) for zone in _ZONES}
+    if bounds.zone_candidates:
+        for zone, tags in _ZONES.items():
+            redraw_seed = rng.getrandbits(128)
+            choices = bounds.profile_indices(tags[0])
+            if indices[zone] not in choices:
+                indices[zone] = Random(redraw_seed).choice(choices)
     for group in bounds.linked_zones:
         for zone in group[1:]:
             indices[zone] = indices[group[0]]

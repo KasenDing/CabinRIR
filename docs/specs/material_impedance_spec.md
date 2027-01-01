@@ -1207,7 +1207,7 @@ An absorption check can accept 80 m where a seat description meant 80 mm. To gua
 
 - Start at the surface tag under `surfaces` in the [profile format](#36-material-profiles). Use dots for nested objects and zero-based indices for arrays. Examples include `seat_leather.model.backing.thickness` in m, `carpet.model.layers.0.flow_resistivity` in Pa·s/m² and dimensionless `occupant.scattering`.
 - Supply a pair of finite, nonnegative numbers in the field's units. Endpoints are inclusive. Equal endpoints require an exact value. Declare each field once.
-- Every candidate must have a numeric value at that path within the interval. A missing layer, a different model without the field or an out-of-range value stops the draw. The error identifies the zero-based profile index and field.
+- Every [eligible candidate](#reproduce-a-controlled-draw) must have a numeric value at that path within the interval. A missing layer, a different model without the field or an out-of-range value stops the draw. The error identifies the zero-based profile index and field.
 
 Limits leave the ordered candidate list, sampling weights and saved profile unchanged. Keep them with the experimental settings. Unlisted fields retain their usual model checks. To exclude untested values between the limits, supply exact combinations as in the [carpet example](#save-a-draw-for-an-array).
 
@@ -1291,7 +1291,7 @@ python -m cabinrir sample-materials "$chosen/C3.json" "$chosen/C4.json" "$chosen
 
 All three pass the SI table. The [absorption intervals](#check-normal-absorption-intervals) give peak lower bounds on |ΔR| of 0.0344, 0.0659 and 0.1110 respectively. All peak at the 4 kHz design edge, outside the flat passband. The first two leave the limit possible. Their reflection phase remains unknown. With `chosen="$d/carpets/gap-30mm"`, all three exceed the limit.
 
-For one surface, supply one CSV **per profile in the same order**. Use either absorption intervals or [complex sweeps](#compare-a-profile-with-a-local-sweep) with repeated `--compare-impedance`. Use one input convention and one positive error limit. The explicit `--air` applies to the measurements only. Each file uses its own frequency grid. Check the printed pairs and digests against your specimen and mounting records.
+For one surface, supply one CSV **per eligible profile in original input order**. With [zone restrictions](#reproduce-a-controlled-draw), `bounds.profile_indices("carpet")` lists the floor indices. Use either absorption intervals or [complex sweeps](#compare-a-profile-with-a-local-sweep) with repeated `--compare-impedance`. Use one input convention and one positive error limit. The explicit `--air` applies to the measurements only. Each file uses its own frequency grid. Check the printed pairs and digests against your specimen and mounting records.
 
 Checking only the selected carpet would miss the flush C5 failure in **62 of 100 draws** (seeds 0–99). Any failed comparison blocks the entire draw and sends all results to standard error. A passing set preserves the candidate order, weights and seeded output. Keep [repeat sweeps](#check-a-second-measurement-before-export) with the same specimen and test them separately.
 
@@ -1322,22 +1322,31 @@ The [tube comparison](../context/MATERIAL_CHECKS.md#how-much-does-a-rear-cavity-
 
 ### Reproduce a controlled draw
 
-From the repository root, try five [cotton corduroy specimens](../context/MATERIAL_CHECKS.md#can-the-mean-hide-a-misplaced-peak) on the `occupant` tag. Hold the air gap fixed. The draw keeps each mass and specific resistance together. Other surfaces and the assumed scattering stay unchanged.
+Use three [carpets](#save-a-draw-for-an-array) and five [cotton corduroys](../context/MATERIAL_CHECKS.md#can-the-mean-hide-a-misplaced-peak) without repeating any specimen. Each carpet profile still contains the illustrative occupant, and each clothing profile the illustrative floor. Restrict both zones to exclude those placeholders. Run from the repository root.
 
 ```python
 import json
 
-from cabinrir.materials import load_material_profile, sample_material_profile
-from scripts.check_material_evidence import EXAMPLE, corduroy_bounds
+from cabinrir.materials import MaterialBounds, load_material_profile, sample_material_profile
+from scripts.check_material_evidence import EXAMPLE, carpet_bounds, corduroy_bounds
 
-bounds = corduroy_bounds(load_material_profile(EXAMPLE), gap_m=0.020)
-sample = sample_material_profile(seed=37, bounds=bounds)
-sheet = sample.surfaces["occupant"].model
-print(sheet.surface_mass, sheet.specific_resistance)  # C-4, 0.2663 kg/m² and 625 Pa·s/m
+base = load_material_profile(EXAMPLE)
+floor = carpet_bounds(base, gap_m=0.0)
+clothes = corduroy_bounds(base, gap_m=0.020, frequencies_hz=floor.frequencies_hz)
+bounds = MaterialBounds(
+    profiles=(*floor.profiles, *clothes.profiles),
+    frequencies_hz=floor.frequencies_hz,
+    zone_candidates={"carpet": range(3), "occupant": range(3, 8)},
+    limits={**floor.limits, **clothes.limits},
+    allowed_combinations=clothes.allowed_combinations,
+)
+sample = sample_material_profile(seed=19, bounds=bounds)
 payload = json.dumps(sample.to_dict(), allow_nan=False)
 ```
 
-Choose 0.010, 0.020 or 0.030 m. The default grid checks 250, 500, 1000, 2000 and 4000 Hz across all tags. Supply `frequencies_hz` for another grid within the [common limits](#check-a-profile-before-simulation). The 100–6300 Hz source band describes the tube test. Equal draws have no implied prevalence among passengers.
+For the same eight files in this order use `--zone-candidates carpet 0 1 2 --zone-candidates occupant 3 4 5 6 7` on `sample-materials`. Seed 19 gives carpet C4 (`p1.lupescu`) and cloth C-2 (`p4.corduroy`, 0.2703 kg/m² and 2038 Pa·s/m). Seeds 0–99 cover all 15 combinations. To vary only the clothing, use `bounds=clothes` with a 0.010, 0.020 or 0.030 m gap. The tube tests and equal draws cannot establish what passengers wear.
+
+Each zone accepts distinct zero-based indices in the original profile list. Restricting one member of a [linked group](#keep-matched-trim-together) restricts the whole group. Conflicting lists fail. Limits, parameter rows and CSV checks apply to every eligible construction even if the seed skips it. All nine surfaces of **every input** must still pass the grid checks.
 
 ### What stays together
 
@@ -1347,7 +1356,7 @@ For each zone a local `random.Random(seed)` draws one uniform profile index with
 
 Only supplied values can appear. The [sampler counts each list entry](../../tests/test_material_randomizer.py), including duplicates. For example, listing C3, C3, C4 and C5 gives C3 a probability of 1/2 instead of 1/3. Keep [repeat sweeps](#check-a-second-measurement-before-export) with the construction they check. Adding a candidate per sweep would give frequently measured assemblies more weight.
 
-By default different zones are sampled independently. Supply candidates whose zones can be combined or [link the zones that must match](#keep-matched-trim-together). Keep the ordered inputs, grouping, nonnegative integer seed, air, frequencies and software versions with the experiment. The saved result allows replay without drawing again.
+By default different zones are sampled independently. After the seven draws, each excluded index is redrawn uniformly from that zone's eligible rows using a separate stream per zone. Restricting one zone leaves unrelated choices unchanged for the same seed and inputs. Keep the ordered inputs, restrictions, grouping, nonnegative integer seed, air, frequencies and software versions with the experiment.
 
 ### Keep matched trim together
 
