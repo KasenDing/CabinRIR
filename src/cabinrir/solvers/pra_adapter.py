@@ -230,7 +230,7 @@ def simulate_rir(
     sofa_max_angle_deg: float | None = None,
     source_phase_centers: PhaseCenters | None = None,
     source_ring_axes: RingAxes | None = None,
-    path_duration_s: float = signal.DEFAULT_PATH_DURATION_S,
+    path_duration_s: float = signal.OUTPUT_S,
 ) -> RIRTensor:
     """Trace from source to receiver using inward triangles and native octave energy bands.
 
@@ -304,9 +304,9 @@ def simulate_rir(
             raise ValueError(
                 f"duration_s must cover path_duration_s ({1000 * direct_samples / sample_rate_hz:g} ms)"
             )
-        if path_duration_s != signal.DEFAULT_PATH_DURATION_S:
+        if path_duration_s != signal.OUTPUT_S:
             directivity["path_duration_s"] = path_duration_s
-    elif path_duration_s != signal.DEFAULT_PATH_DURATION_S:
+    elif path_duration_s != signal.OUTPUT_S:
         raise ValueError("extended path_duration_s requires a SOFA source for ray tracing")
     if duration_s < _HIST_BIN_S or samples <= np.ceil(arrivals.max()):
         raise ValueError("duration_s must cover a histogram bin and all direct arrivals")

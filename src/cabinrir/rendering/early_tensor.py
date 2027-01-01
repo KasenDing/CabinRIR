@@ -38,7 +38,7 @@ def early_rir_tensor(
     material_patch: MaterialPatch | None = None,
     air: Air = Air(),
     design_band_hz: tuple[int, int] = signal.DESIGN_BAND_HZ,
-    path_duration_s: float = signal.DEFAULT_PATH_DURATION_S,
+    path_duration_s: float = signal.OUTPUT_S,
 ) -> RIRTensor:
     """Build a trimmed cabin and return its forward, early-only digital responses.
 
@@ -125,7 +125,7 @@ def early_rir_tensor(
         "design_band_hz": list(response.design_band_hz),
     }
     metadata.update(pattern_metadata(src, sofa_max_angle_deg, mic))
-    if path_duration_s != signal.DEFAULT_PATH_DURATION_S:
+    if path_duration_s != signal.OUTPUT_S:
         metadata["path_duration_s"] = path_duration_s
     if tags:
         metadata["extended_reaction_tags"] = list(tags)

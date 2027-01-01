@@ -8,15 +8,12 @@ from numpy.typing import NDArray
 from ..solvers.early_frequencies import DESIGN_BAND_HZ, frequencies_hz, passband_hz
 
 LATENCY_S = 0.015
-DEFAULT_PATH_DURATION_S = 0.080
+OUTPUT_S = 0.080
 
 
 def path_samples(path_duration_s: float, sample_rate_hz: int) -> int:
     """Extend the 80 ms record without reaching the 2 Hz grid's 500 ms period."""
-    if (
-        type(path_duration_s) not in (int, float)
-        or not DEFAULT_PATH_DURATION_S <= path_duration_s < 0.5
-    ):
+    if type(path_duration_s) not in (int, float) or not OUTPUT_S <= path_duration_s < 0.5:
         raise ValueError("path_duration_s must be at least 0.08 and below 0.5 seconds")
     samples = round(path_duration_s * sample_rate_hz)
     if samples >= sample_rate_hz // 2:
@@ -45,7 +42,7 @@ def synthesize(
     sample_rate_hz: int,
     design_band_hz: tuple[int, int] = DESIGN_BAND_HZ,
     *,
-    path_duration_s: float = DEFAULT_PATH_DURATION_S,
+    path_duration_s: float = OUTPUT_S,
 ) -> NDArray[np.float64]:
     """Retain the complex gain and flight time already present in the path transfer."""
     f = frequencies_hz(design_band_hz)

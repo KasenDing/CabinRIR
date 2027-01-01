@@ -78,7 +78,7 @@ def early_impulses(
     extended_reaction_tags: Sequence[str] = (),
     material_patch: MaterialPatch | None = None,
     design_band_hz: tuple[int, int] = signal.DESIGN_BAND_HZ,
-    path_duration_s: float = signal.DEFAULT_PATH_DURATION_S,
+    path_duration_s: float = signal.OUTPUT_S,
 ) -> EarlyBandResponse:
     """Render early sound for omnidirectional points at 16 or 48 kHz (default 80 ms).
 
@@ -163,13 +163,13 @@ def directional_impulses(
     extended_reaction_tags: Sequence[str] = (),
     material_patch: MaterialPatch | None = None,
     design_band_hz: tuple[int, int] = signal.DESIGN_BAND_HZ,
-    path_duration_s: float = signal.DEFAULT_PATH_DURATION_S,
+    path_duration_s: float = signal.OUTPUT_S,
 ) -> EarlyBandResponse:
     """Render early sound forward from ordered source poses to receiver poses.
 
     Supply FirstOrderDirectivity or a role-matched SOFA pattern per device in
     physical channel order. None selects omnidirectional gain for a channel or
-    a whole group. SOFA needs exact bearings and every integer Hz in design_band_hz.
+    a whole group. SOFA requires every integer Hz in design_band_hz and defaults to exact bearings.
     The record starts at the digital drive and includes 15 ms of latency.
     Increase path_duration_s from 0.08 for longer filters. The passband starts 200 Hz
     above the lower edge and ends 200 Hz below the upper edge or at 6000 Hz,
