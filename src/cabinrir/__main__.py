@@ -805,14 +805,14 @@ def _compare_sweeps(args: argparse.Namespace) -> None:
 
 def _check_scattering(args: argparse.Namespace) -> None:
     try:
-        from .materials import load_material_profile
         from .materials._scattering import scattering_report
+        from .materials.randomizer import _load_for_surface
     except ImportError as exc:
         raise ValueError(
             f'could not load materials ({exc}). Install with python -m pip install -e ".[materials]"'
         ) from exc
 
-    profile = load_material_profile(args.path)
+    profile = _load_for_surface(args.path, args.tag)
     print(scattering_report(profile, args.tag, args.csv, args.max_specular_error))
 
 
@@ -885,22 +885,23 @@ def _check_materials(args: argparse.Namespace) -> None:
         from .materials._acquisitions import read_log
         from .materials._report import frequency_limits_report, response_report
         from .materials.library import _frequency_grid, _hz
+        from .materials.randomizer import _load_for_surface
         from .solvers.energy_bands import octave_centers
     except ImportError as exc:
         raise ValueError(
             f'could not load materials ({exc}). Install with python -m pip install -e ".[materials]"'
         ) from exc
 
-    profile = load_material_profile(args.path)
     _check_response_options(args)
     plane = _sweep_reference(args)
     if args.response is not None:
+        records = _load_for_surface(args.path, args.response)
         paths = args.compare_impedance or args.compare_absorption or []
         log = read_log(args.acquisition_log, len(paths))
 
         def report(index: int, path: Path | None) -> str:
             return response_report(
-                profile,
+                records,
                 args.response,
                 plane,
                 args.frequencies,
@@ -922,6 +923,7 @@ def _check_materials(args: argparse.Namespace) -> None:
         heading = f"Comparison inputs | {log.description}" if log else None
         print(_comparison_batch(paths, report, heading=heading))
         return
+    profile = load_material_profile(args.path)
     requested = octave_centers(args.ray_rate) if args.ray_rate else args.frequencies
     grid = [] if requested is None else _frequency_grid(requested).tolist()
     air = plane.air
@@ -1040,7 +1042,9 @@ def main() -> None:
     materials = commands.add_parser(
         "check-materials", help="Inspect material sources and frequency coverage (materials extra)"
     )
-    materials.add_argument("path", type=Path, help="JSON material profile")
+    materials.add_argument(
+        "path", type=Path, help="JSON material profile or, with --response, one complete zone"
+    )
     view = materials.add_mutually_exclusive_group()
     view.add_argument(
         "--response",
@@ -1069,7 +1073,9 @@ def main() -> None:
         description="Check one scattering fraction across random-incidence loss tables "
         "for the same specimen and mounting. Use measured absorption in each row.",
     )
-    scattering.add_argument("path", type=Path, metavar="PROFILE", help="JSON material profile")
+    scattering.add_argument(
+        "path", type=Path, metavar="PROFILE", help="JSON material profile or one complete zone"
+    )
     scattering.add_argument("tag", choices=sorted(SURFACE_TAGS), metavar="TAG")
     scattering.add_argument(
         "csv",

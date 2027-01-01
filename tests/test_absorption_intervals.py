@@ -92,6 +92,8 @@ def test_dashboard_area_uses_the_tightest_band(
     args = ("--absorption-band", "third-octave", incidence)
     _run(monkeypatch, saved, tag, reading, *args)
     text = capsys.readouterr().out
+    _run(monkeypatch, CONFIG.parent / "examples/dash_insulator.json", tag, reading, *args)
+    assert capsys.readouterr().out == text.replace("p1.liner", "liner")
     line = next(s for s in text.splitlines() if s.startswith("Saved area fraction"))
     assert line.endswith(" at 4000 Hz") and "Fixed-layer area" not in text
     share = float(line.split("≤ ")[1].split()[0])

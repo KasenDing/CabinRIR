@@ -7,11 +7,12 @@ Thank you for your interest in contributing to **CabinRIR**. Our goal is to buil
 Small, focused pull requests are welcome without a prior issue. Check the [current milestone](docs/ROADMAP.md#current-milestone) and [open issues](https://github.com/KasenDing/CabinRIR/issues) for related work. Maintainers keep the milestone moving independently. If an issue asks you to claim it first, comment with your scope and verification plan before opening a draft PR.
 
 - **Geometry** — Start with the [minimal sedan](configs/examples/sedan_envelope.json). Pick an [envelope dimension](docs/specs/parametric_cabin_spec.md#21-cabin-envelope-9-parameters) and test its upper bound and a value just above it. Check [existing coverage](tests/test_cabin_spec.py) first. You can run these tests with just the `dev` extra. For [#15](https://github.com/KasenDing/CabinRIR/issues/15), [check the Camry front headrests](docs/context/VEHICLE_CHECKS.md#front-headrests-in-the-camry) or compare a [footwell with the center tunnel](docs/context/VEHICLE_CHECKS.md#does-the-front-floor-reach-the-windshield-base) at the same X. Share part IDs and measurements. Keep the original files outside Git.
-- **Materials** — Trace one surface in the [example profile](configs/materials/illustrative_cabin.json) or [contribute one zone](docs/specs/material_impedance_spec.md#replace-selected-zones) like the [dash insulator](configs/examples/dash_insulator.json). These checks need no CAD or external datasets.
+- **Materials** — Trace a surface in the [example profile](configs/materials/illustrative_cabin.json) or [contribute one zone](docs/specs/material_impedance_spec.md#replace-selected-zones). Try the [headliner peak](docs/context/MATERIAL_CHECKS.md#can-a-different-backing-recover-the-headliner-peak) without CAD or external datasets.
 
 ```bash
 python -m pip install -e ".[dev,materials]"
 python -m cabinrir check-materials configs/materials/illustrative_cabin.json --frequencies 250 1000 4000
+python -m cabinrir check-materials configs/examples/layered_headliner.json --response headliner --frequencies 800
 python scripts/check_material_evidence.py --topic seats --topic textiles
 python -m pytest tests/test_material_evidence.py::test_facing_mass_sensitivity
 python -m pytest tests/test_material_evidence.py::test_seat_cutout_order_provenance_and_limits

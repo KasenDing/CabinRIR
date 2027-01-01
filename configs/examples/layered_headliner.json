@@ -1,0 +1,64 @@
+{
+  "sources": {
+    "headliner": {
+      "kind": "literature",
+      "reference": "H. Andrä, M. Kabel, M. Spies and H. Rieder (2009). Optimization of multilayered porous acoustic absorbers. NAG/DAGA, Table 2 and Fig. 6. https://pub.dega-akustik.de/NAG_DAGA_2009/data/articles/000089.pdf#page=3",
+      "conditions": "Blanket, screen, polyurethane foam and polycarbodiimide foam towards a hard wall as in Fraunhofer ITWM, Jahresbericht 2008, p. 29. Rigid-frame JCA comparison over the plotted interval only. Omits frame motion and misses the absorption peak near 800 Hz. No installed reflection phase. https://publica-rest.fraunhofer.de/server/api/core/bitstreams/d993d2a5-1f3c-42e8-b365-28830ae73613/content#page=29",
+      "frequency_range_hz": [500, 2000]
+    },
+    "car_simulation": {
+      "kind": "literature",
+      "reference": "D. Pinardi et al. (2021). Geometrical Acoustics Simulations for Ambisonics Auralization of a Car Sound System at High Frequency. Section VI.A. https://doi.org/10.1109/I3DA48870.2021.9610977",
+      "conditions": "Uniform scattering of 0.10 assumed in a simulation. No scattering measurement for this assembly."
+    }
+  },
+  "surfaces": {
+    "headliner": {
+      "model": {
+        "type": "porous_stack",
+        "layers": [
+          {
+            "type": "jca",
+            "thickness": 0.004,
+            "porosity": 0.98,
+            "flow_resistivity": 34000,
+            "tortuosity": 1.18,
+            "viscous_length": 0.000060,
+            "thermal_length": 0.000087
+          },
+          {
+            "type": "jca",
+            "thickness": 0.0008,
+            "porosity": 0.80,
+            "flow_resistivity": 3200000,
+            "tortuosity": 2.56,
+            "viscous_length": 0.000006,
+            "thermal_length": 0.000024
+          },
+          {
+            "type": "jca",
+            "thickness": 0.005,
+            "porosity": 0.97,
+            "flow_resistivity": 87000,
+            "tortuosity": 2.52,
+            "viscous_length": 0.000037,
+            "thermal_length": 0.000119
+          },
+          {
+            "type": "jca",
+            "thickness": 0.016,
+            "porosity": 0.99,
+            "flow_resistivity": 65000,
+            "tortuosity": 1.98,
+            "viscous_length": 0.000037,
+            "thermal_length": 0.000121
+          }
+        ],
+        "air_gap": 0
+      },
+      "model_source": "headliner",
+      "scattering": 0.1,
+      "scattering_source": "car_simulation"
+    }
+  }
+}

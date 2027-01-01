@@ -23,7 +23,7 @@ from ._reflection import (
     reflection_errors,
     shared_plane_bounds,
 )
-from .library import Boundary, Facing, MaterialProfile, _hz, _model_kind
+from .library import Boundary, Facing, MaterialProfile, _hz, _MaterialRecords, _model_kind
 from .models import Air, MikiModel, PassiveImpedance, PorousLayer, PorousStack, _positive
 
 
@@ -582,7 +582,7 @@ def _backing_report(
 
 
 def response_report(
-    profile: MaterialProfile,
+    profile: _MaterialRecords,
     tag: str,
     plane: SweepReference,
     frequencies: list[float] | None,

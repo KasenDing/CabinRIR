@@ -298,6 +298,42 @@ def _check_materials(monkeypatch: pytest.MonkeyPatch, path: Path, *args: str) ->
     main()
 
 
+@pytest.mark.parametrize(
+    "tag,partner", [("seat_leather", "seat_fabric"), ("glass_side_rear", "glass_windshield")]
+)
+def test_response_accepts_one_complete_zone(
+    materials: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tag: str,
+    partner: str,
+) -> None:
+    data = json.loads(materials.read_text())
+    args = ("--response", tag, "--frequencies", "1000")
+    _check_materials(monkeypatch, materials, *args)
+    full = capsys.readouterr().out
+    rows = data["surfaces"]
+    data["surfaces"] = {key: rows[key] for key in (tag, partner)}
+    materials.write_text(json.dumps(data))
+    _check_materials(monkeypatch, materials, *args)
+    assert capsys.readouterr().out == full
+    for check in ((), ("--coefficients", "--frequencies", "1000")):
+        with pytest.raises(SystemExit, match="2"):
+            _check_materials(monkeypatch, materials, *check)
+        assert "missing surface" in capsys.readouterr().err
+
+    for invalid, reason in (
+        ({tag: rows[tag]}, partner),
+        ({**data["surfaces"], "occupant": rows["occupant"]}, "unselected"),
+        ({tag: rows[tag], partner: dict(rows[partner], model_source="missing")}, "unknown source"),
+    ):
+        materials.write_text(json.dumps(dict(data, surfaces=invalid)))
+        with pytest.raises(SystemExit, match="2"):
+            _check_materials(monkeypatch, materials, *args)
+        result = capsys.readouterr()
+        assert not result.out and reason in result.err and result.err.count(str(materials)) == 1
+
+
 def test_profile_limits_before_selecting_frequencies(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

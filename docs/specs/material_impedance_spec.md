@@ -735,9 +735,9 @@ For a working [CPU array control](cpu_ray_tracing.md#trace-the-configured-array)
 
 #### Replace selected zones
 
-Start with a complete base profile. The donor may be a complete profile or a JSON file containing exactly the selected [zones](#2-seven-zone-reference-material-table). Include the `surfaces` records and their own `sources` for the models, backing and scattering. Include both trims for `seats` and both glass tags for `glass`.
+To contribute one [zone](#2-seven-zone-reference-material-table), supply its `surfaces` and their own `sources` for models, backing and scattering. Include both trims for `seats` and both glass tags for `glass`. Check the file directly with `check-materials --response TAG` or [`check-scattering`](#check-a-scattering-fraction-against-paired-losses). Each accepts a complete profile or exactly the requested zone. Try the [four-layer headliner at 800 Hz](../context/MATERIAL_CHECKS.md#can-a-different-backing-recover-the-headliner-peak).
 
-With the `materials` extra, try the [single-zone dash insulator](../../configs/examples/dash_insulator.json) and the [seat cutouts](../context/MATERIAL_CHECKS.md#how-seat-cutouts-change-the-early-response) separately. The dash is a [sensitivity test](../context/MATERIAL_CHECKS.md#dashboard-transmission-and-reflection).
+To use the zone in a cabin, start with a complete base profile. The donor can be a complete profile or exactly the selected zones. With the `materials` extra, try the [dash insulator](../../configs/examples/dash_insulator.json) and [seat cutouts](../context/MATERIAL_CHECKS.md#how-seat-cutouts-change-the-early-response) separately. The dash is a [sensitivity test](../context/MATERIAL_CHECKS.md#dashboard-transmission-and-reflection).
 
 ```bash
 out=$(mktemp -d)
@@ -750,7 +750,7 @@ python -m cabinrir compose-materials configs/materials/illustrative_cabin.json \
 python -m cabinrir check-materials "$out/seats.json"
 ```
 
-The command keeps base (`p0.`) and donor (`p1.`) source IDs distinct and checks all nine output tags on the chosen [grid](#save-a-draw-for-an-array) before writing. Use the complete output for simulation or `sample-materials`. A partial file works only as the donor.
+The command keeps base (`p0.`) and donor (`p1.`) source IDs distinct and checks all nine output tags on the chosen [grid](#save-a-draw-for-an-array) before writing. Whole-profile checks, sampling and simulation require a complete profile.
 
 The seats give a common interval of [500, 4000] Hz. Adding `carpet` fails at 500 Hz because the C4 source starts at 1500 Hz. Use the [Python API](../context/MATERIAL_CHECKS.md#can-we-add-the-effects-of-changing-three-surfaces) for other air conditions.
 

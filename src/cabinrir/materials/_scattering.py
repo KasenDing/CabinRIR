@@ -9,7 +9,7 @@ from io import StringIO
 from math import isfinite
 from pathlib import Path
 
-from .library import MaterialProfile, _hz
+from .library import _hz, _MaterialRecords
 
 _MINIMUM = Fraction(1, 10)
 
@@ -82,7 +82,7 @@ def _minimum_peak(energies: list[tuple[Fraction, Fraction]]) -> tuple[Fraction, 
 
 
 def scattering_report(
-    profile: MaterialProfile, tag: str, paths: Sequence[Path], max_specular_error: str
+    profile: _MaterialRecords, tag: str, paths: Sequence[Path], max_specular_error: str
 ) -> str:
     """Test the selected fraction and intersect all feasible bands without fitting impedance."""
     try:
