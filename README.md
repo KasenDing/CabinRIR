@@ -105,11 +105,11 @@ python -m cabinrir build-shell configs/vehicles/sedan.json --occupants
 
 ### Evaluate a porous boundary
 
-Inspect sources and valid frequency bands without a CAD installation.
+Compare [normal and diffuse absorption](docs/specs/material_impedance_spec.md#2-seven-zone-reference-material-table) at 1 kHz and inspect the sources without CAD.
 
 ```bash
 python -m pip install -e ".[materials]"
-python -m cabinrir check-materials configs/materials/illustrative_cabin.json --frequencies 250 1000 4000
+python -m cabinrir check-materials configs/materials/illustrative_cabin.json --coefficients --frequencies 1000
 ```
 
 Use the [material guide](docs/specs/material_impedance_spec.md#31-reproduce-the-fabric-seat-example) to evaluate a seat layer, [compare measured sweeps](docs/specs/material_impedance_spec.md#compare-sweeps-before-fitting) or [check parameter combinations before sampling](docs/specs/material_impedance_spec.md#check-parameters-from-the-same-specimen).

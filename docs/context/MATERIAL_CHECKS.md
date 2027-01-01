@@ -542,7 +542,7 @@ Run `python scripts/check_material_evidence.py` with the `materials` extra. For 
 
 Read the solid mean curves at 500, 1000 and 2000 Hz in order. The blue headliner gives approximately **0.43, 0.36, 0.27**, the green door panel **0.46, 0.34, 0.12** and the red dashboard **0.34, 0.27, 0.16**. Allow about 0.02 for reading the plot. The surrounding curves give the authors' standard errors.
 
-Run `python scripts/check_material_evidence.py` with the `materials` extra. The second table uses the [diffuse model](../specs/material_impedance_spec.md#diffuse-absorption-area) with default air. Sample 129 log-spaced frequencies from *f* × 2^(−1/6) to *f* × 2^(1/6), including the center. The range shows how much the prediction changes within an ideal third octave. It does not recover the chamber's band weighting.
+Run the [coefficient table](../specs/material_impedance_spec.md#2-seven-zone-reference-material-table) with `--frequencies 500 1000 2000` and read **Diffuse α**. At 2 kHz the door gives 0.116 under diffuse incidence and 0.064 at normal incidence. For the ranges, `python scripts/check_material_evidence.py` samples 129 log-spaced frequencies from *f* × 2^(−1/6) to *f* × 2^(1/6), including the center. This tests variation within an ideal third octave. The chamber's band weighting is unknown.
 
 | Example | Center (Hz) | Diffuse α at center | Sampled minimum | Sampled maximum |
 | --- | ---: | ---: | ---: | ---: |
