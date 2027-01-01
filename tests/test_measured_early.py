@@ -153,6 +153,35 @@ def test_trim_uses_signed_orders_and_omits_whole_sites(cli: ModuleType) -> None:
     assert same.count("| +0.000000 | +0.000000 | 1 |") == 2
 
 
+def test_trim_polarity_selection_uses_only_common_odd_seats(cli: ModuleType) -> None:
+    from _arrivals import trim
+
+    direct = np.ones((8, 14, 2), dtype=complex)
+    measured = direct.copy()
+    measured[::2, 1] = -1
+    measured[::2, 13] = -1
+    measured[1::2, 12] = -1
+    common = np.ones((8, 14), dtype=bool)
+    common[::2, 13] = False  # Training cannot determine M14. Keep the first tied choice.
+    candidate = direct.copy()
+    candidate[:, 1] = -1
+    fields = [(1.27, "Direct", direct), (1.24, "Candidate", candidate)]
+    report = trim._polarity_report(measured, common, fields)
+    assert "Reverse M2. Training loss 0.000000 (2 within 1e-12 of best)" in report
+    # On even seats a single wrong sign costs 1 - (12/14)², two cost 1 - (10/14)².
+    assert "| 1.27 | All | Direct | 0.265306 | 0.000000 | 0.489796 | 0.000000 |" in report
+    assert "| 1.24 | Common | Candidate | 0.489796 | 0.265306 | 0.265306 | 0.000000 |" in report
+
+    # Two evaluation seats now disagree with the other two. Optimizing a
+    # separate polarity per seat would incorrectly give a zero minimum.
+    measured[1:4:2, 12] = 1
+    other = trim._polarity_report(measured, common, fields)
+    assert other.splitlines()[0] == report.splitlines()[0]
+    assert "| Direct | 0.132653 | 0.132653 | 0.377551 | 0.132653 |" in other
+    with pytest.raises(ValueError, match="eight seats"):
+        trim._polarity_report(measured[:-1], common, fields)
+
+
 def test_trim_requires_matching_direct_paths_and_enough_mics(cli: ModuleType) -> None:
     from _arrivals import trim
 
@@ -279,6 +308,12 @@ def test_trim_cli_compares_native_records_on_the_shared_band(
     assert cli.CREDIT in report and "1700–3800 Hz" in report
     assert "| Direct | Illustrative | Trim |" in report
     assert report.count("| 0.000000 | 0.000000 | 0.000000 | 0 |") == 12
+    assert "Frozen" not in report
+    cli.main([str(archive), "--compare-trim", "--polarity"])
+    checked = capsys.readouterr().out
+    assert checked.startswith(report)
+    assert "Reverse none" in checked
+    assert "| 1.27 | All | Trim ≤3 | 0.000000 | 0.265306 | 0.000000 | 0.000000 |" in checked
 
 
 def test_trim_cli_counts_pairs_once_per_changed_surface(
@@ -299,12 +334,13 @@ def test_trim_cli_counts_pairs_once_per_changed_surface(
     surfaces["occupant"]["scattering"] = 0.35
     surfaces["door_panel"]["scattering_source"] = "scattering"
     second.write_text(json.dumps(data))
-    cli.main([str(archive), "--compare-profiles", str(first), str(second)])
+    cli.main([str(archive), "--compare-profiles", str(first), str(second), "--polarity"])
     report = capsys.readouterr().out
     assert calls == ["nonwoven"] * 3 + ["other"] * 3
     assert f"Reference | {first} | Profile SHA-256" in report
     assert f"Candidate | {second} | Profile SHA-256" in report
     assert "| Direct | Reference | Candidate |" in report
+    assert "| 1.21 | Common | Candidate ≤2 |" in report
     assert "door_panel" not in report
     for z in ("1.27", "1.24", "1.21"):
         assert f"| headliner | model, scattering | {z} | 1 | 2 |" in report
@@ -326,6 +362,8 @@ def test_trim_cli_rejects_ambiguous_or_invalid_inputs(
         str(bad),
     ]
     for args, error in [
+        (["--polarity"], "requires --compare-trim"),
+        (["--polarity", "--third-order"], "requires --compare-trim"),
         (pair, f"Candidate {bad}"),
         (pair * 2, "only once"),
         (pair + ["--compare-trim"], "not allowed"),

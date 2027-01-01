@@ -1442,6 +1442,8 @@ error = 1 − |aᴴ m|² / (‖a‖₂² ‖m‖₂²)
 
 Parallel vectors give zero error and orthogonal vectors give one. A common nonzero complex factor across microphones cancels at each frequency, including a common measurement delay. This retains relative channel phase and level. It cannot assess absolute gain, latency or decay. Silent bins across the entire array are undefined.
 
+For [fixed microphone polarities](../context/EARLY_WINDOWS.md#can-fixed-microphone-polarities-explain-the-gap), `polarity_losses` accepts signs ±1 of shape `[assignment, microphone]` and returns losses of shape `[assignment, seat]`. Let *q* be the elementwise product of the conjugated unit prediction and the unit measurement at each frequency. Signs preserve both norms. For each seat average the real part of *q qᴴ* over frequency to obtain *G*. A sign vector *s* then gives the same mean loss as direct scoring via `1 − sᵀ G s`.
+
 ```python
 import numpy as np
 

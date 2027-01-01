@@ -12,7 +12,7 @@ from compare_beamforming import FREQUENCIES, Complex, spectrum
 from numpy.typing import NDArray
 
 from cabinrir.calibration.mcvampire import SAMPLE_RATE_HZ, MeasuredResponse
-from cabinrir.calibration.spatial import spatial_loss
+from cabinrir.calibration.spatial import polarity_losses, spatial_loss
 from cabinrir.materials import MaterialProfile, load_material_profile
 from cabinrir.rendering import EarlyBandResponse
 from cabinrir.solvers.early_frequencies import passband_hz
@@ -48,8 +48,52 @@ def _scores(
     )
 
 
+def _polarity_report(
+    measured: Complex, common: NDArray[np.bool_], fields: list[tuple[float, str, Complex]]
+) -> str:
+    """Train once on visible direct sound, then freeze signs across all comparisons."""
+    if measured.shape[:2] != (8, 14):
+        raise ValueError("expected eight seats and fourteen microphones in archive order")
+    # A global reversal cancels. Keep M1 positive and number the bits M2 through M14.
+    signs = np.ones((2**13, 14))
+    signs[:, 1:] = 1 - 2 * ((np.arange(len(signs))[:, None] >> np.arange(13)) & 1)
+    m13 = 1 << 11
+    height, _, direct = fields[0]
+    keep = common[::2, :, None]
+    training = polarity_losses(direct[::2] * keep, measured[::2] * keep, signs=signs).mean(axis=1)
+    ties = np.flatnonzero(training <= training.min() + 1e-12)
+    frozen = ties[0]
+    flipped = ", ".join(f"M{i + 1}" for i in np.flatnonzero(signs[frozen] < 0)) or "none"
+    rows = [
+        f"Relative polarities with M1 fixed. Direct at {height:.2f} m, Common, seats 1, 3, 5, 7. "
+        f"Reverse {flipped}. Training loss {training[frozen]:.6f} "
+        f"({len(ties)} within 1e-12 of best).",
+        "Mean spatial loss on seats 2, 4, 6, 8. M13 reverses only M13. Frozen uses the training "
+        "choice. Minimum searches all 8192 assignments on these evaluation seats together "
+        "for each row and is an in-sample bound.",
+        "",
+        "| Z (m) | Mics | Model | Released | M13 | Frozen | Minimum |",
+        "| ---: | --- | --- | ---: | ---: | ---: | ---: |",
+    ]
+    for z, model, pressure in fields:
+        for label, mask in (("Common", common), ("All", np.ones_like(common))):
+            keep = mask[1::2, :, None]
+            losses = polarity_losses(
+                pressure[1::2] * keep, measured[1::2] * keep, signs=signs
+            ).mean(axis=1)
+            rows.append(
+                f"| {z:.2f} | {label} | {model} | {losses[0]:.6f} | {losses[m13]:.6f} | "
+                f"{losses[frozen]:.6f} | {losses.min():.6f} |"
+            )
+    return "\n".join(rows)
+
+
 def summarize(
-    measured: Complex, runs: list[Run], *, labels: tuple[str, str] = ("Illustrative", "Trim")
+    measured: Complex,
+    runs: list[Run],
+    *,
+    labels: tuple[str, str] = ("Illustrative", "Trim"),
+    polarity: bool = False,
 ) -> str:
     """Use the same direct visibility intersection across both profiles and all heights."""
     reference, candidate = labels
@@ -64,20 +108,28 @@ def summarize(
         f"| Z (m) | Mics | Order | Direct | {reference} | {candidate} | Improved | Min Δ | Max Δ | Direct wins |",
         "| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
+    fields = []
     for z, a, b in runs:
         if not np.array_equal(a.path_counts, b.path_counts) or not np.array_equal(
             a.by_order[..., 0, :], b.by_order[..., 0, :]
         ):
             raise ValueError("expected identical path counts and direct sound for both profiles")
         direct = spectrum(a.by_order[..., 0, :], a.sample_rate_hz)[..., BAND]
+        if polarity:
+            fields.append((z, "Direct", direct))
         for order in (2, 3):
             original, trim = (
                 spectrum(r.by_order[..., : order + 1, :].sum(axis=2), r.sample_rate_hz)[..., BAND]
                 for r in (a, b)
             )
+            if polarity:
+                fields.append((z, f"{reference} ≤{order}", original))
+                fields.append((z, f"{candidate} ≤{order}", trim))
             for label, mask in (("Common", common), ("All", np.ones_like(common))):
                 scores = _scores(measured, direct, original, trim, mask)
                 rows.append(f"| {z:.2f} | {label} | {order} | {scores} |")
+    if polarity:
+        rows.extend(["", _polarity_report(measured, common, fields)])
     return "\n".join(rows)
 
 
@@ -108,7 +160,10 @@ def _coverage(reference: MaterialProfile, candidate: MaterialProfile, runs: list
 
 
 def compare(
-    responses: Iterable[MeasuredResponse], *, paths: tuple[Path, Path] | None = None
+    responses: Iterable[MeasuredResponse],
+    *,
+    paths: tuple[Path, Path] | None = None,
+    polarity: bool = False,
 ) -> str:
     labels = ("Reference", "Candidate") if paths else ("Illustrative", "Trim")
     files = paths or (
@@ -143,7 +198,7 @@ def compare(
         if not np.array_equal(shift, other):
             raise ValueError("expected matching MPV placements")
         runs.append((shift[2], a, b))
-    scores = summarize(measured, runs, labels=labels)
+    scores = summarize(measured, runs, labels=labels, polarity=polarity)
     if paths is None:
         return scores
     return "\n".join(inputs) + "\n\n" + _coverage(*profiles, runs) + "\n\n" + scores
