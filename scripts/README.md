@@ -16,7 +16,7 @@ Omit `--topic` for the full [material report](_material_checks/). The [arrival c
 
 ## Reproduce a published experiment
 
-For these four scripts, replace `scripts/` with `scripts/archive/` in older commands. Arguments are unchanged. Each script verifies the local files against the pinned dataset version. Keep external data outside Git.
+For older commands below, replace `scripts/` with `scripts/archive/`. Arguments are unchanged. The four dataset replays verify local files against a pinned version. Keep external data outside Git. The synthetic hatchback replay uses the separate PFFDTD environment. Use `--help` to inspect it without starting the solver.
 
 | Experiment and setup | Script |
 | --- | --- |
@@ -24,3 +24,4 @@ For these four scripts, replace `scripts/` with `scripts/archive/` in older comm
 | [Repeated tube measurements](../docs/context/TUBE_IMPEDANCE.md#reproduce-the-repeat-check) | [`check_tube_repeats.py`](archive/check_tube_repeats.py) |
 | [Screens over measured backings](../docs/context/TUBE_IMPEDANCE.md#reproduce-the-screen-comparison) | [`check_screen_backings.py`](archive/check_screen_backings.py) |
 | [Held-out KEMAR bearings](../docs/specs/rendering.md#hold-out-measured-receiver-bearings) | [`check_receiver_bearings.py`](archive/check_receiver_bearings.py) |
+| [Occupied hatchback crossover](../docs/specs/crossover.md#resolve-the-s4m1-dip-by-reflection-order) | [`check_crossover_dip.py`](archive/check_crossover_dip.py) |

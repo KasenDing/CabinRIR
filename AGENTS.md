@@ -66,7 +66,7 @@ src/cabinrir/
 tests/              # Unit, manifold, reciprocity, and physics tests
 configs/            # YAML/JSON vehicle presets and material libraries
 scripts/            # Active checks, examples and external dataset downloaders
-scripts/archive/    # Independent replays tied to specific reference datasets
+scripts/archive/    # Standalone replays of fixed experiments and reference datasets
 ```
 
 ### Coding Standards
