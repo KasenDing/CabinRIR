@@ -1320,27 +1320,22 @@ The [tube comparison](../context/MATERIAL_CHECKS.md#how-much-does-a-rear-cavity-
 
 ### Reproduce a controlled draw
 
-This example changes only the thickness of the synthetic clothing layer. It keeps the other constructions fixed and evaluates frequencies inside the [illustrative profile's](../../configs/materials/illustrative_cabin.json) common Miki interval. The two thicknesses illustrate the interface and carry no claim about seasonal clothing.
+From the repository root, try five [cotton corduroy specimens](../context/MATERIAL_CHECKS.md#can-the-mean-hide-a-misplaced-peak) on the `occupant` tag. Hold the air gap fixed. The draw keeps each mass and specific resistance together. Other surfaces and the assumed scattering stay unchanged.
 
 ```python
 import json
-from dataclasses import replace
 
-from cabinrir.materials import (
-    MaterialBounds,
-    MikiModel,
-    load_material_profile,
-    sample_material_profile,
-)
+from cabinrir.materials import load_material_profile, sample_material_profile
+from scripts.check_material_evidence import EXAMPLE, corduroy_bounds
 
-base = load_material_profile("configs/materials/illustrative_cabin.json")
-thin = replace(base.surfaces["occupant"], model=MikiModel(12_000, 0.015))
-variant = replace(base, surfaces={**base.surfaces, "occupant": thin})
-bounds = MaterialBounds(profiles=(base, variant), frequencies_hz=(250, 500, 1000, 2000, 4000, 8000))
+bounds = corduroy_bounds(load_material_profile(EXAMPLE), gap_m=0.020)
 sample = sample_material_profile(seed=37, bounds=bounds)
-print(sample.surfaces["occupant"].model.thickness)  # 0.015 m
+sheet = sample.surfaces["occupant"].model
+print(sheet.surface_mass, sheet.specific_resistance)  # C-4, 0.2663 kg/m² and 625 Pa·s/m
 payload = json.dumps(sample.to_dict(), allow_nan=False)
 ```
+
+Choose 0.010, 0.020 or 0.030 m. The default grid checks 250, 500, 1000, 2000 and 4000 Hz across all tags. Supply `frequencies_hz` for another grid within the [common limits](#check-a-profile-before-simulation). The 100–6300 Hz source band describes the tube test. Equal draws have no implied prevalence among passengers.
 
 ### What stays together
 

@@ -9,9 +9,17 @@ else:
     from _material_checks import EXAMPLE, carpets, installed, pads, roof, seats, textiles
 
 # Preserve the imports used by the array examples and carpet comparisons.
-__all__ = ["CARPETS", "EXAMPLE", "carpet_bounds", "export_carpets", "seat_cutouts"]
+__all__ = [
+    "CARPETS",
+    "EXAMPLE",
+    "carpet_bounds",
+    "corduroy_bounds",
+    "export_carpets",
+    "seat_cutouts",
+]
 CARPETS = carpets.CARPETS
 carpet_bounds = carpets.carpet_bounds
+corduroy_bounds = textiles.corduroy_bounds
 export_carpets = carpets.export_carpets
 seat_cutouts = seats.seat_cutouts
 

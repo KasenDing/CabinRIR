@@ -1253,6 +1253,24 @@ H. Braren, M. Kohnen, M. Vorländer and J. Fels (2022), [*On the Influence of Kn
 
 Run `python -m cabinrir check-materials configs/materials/illustrative_cabin.json --response occupant --frequencies 500 1000 1600`. Taking the magnitude of the complex pressure reflection before scattering gives 0.918, 0.785 and 0.600. These are predictions for the illustrative 25 mm porous layer. The paper gives no lower frequency limit, pointwise phase or air spacing for the trousers. The reported bound cautions against applying that porous layer to every body region. It cannot set a gap depth or identify a sheet impedance.
 
+### Can the mean hide a misplaced peak?
+
+**Yes.** With a 20 mm air gap, C-5 gives a predicted mean absorption of 0.790 against 0.773 in the tube. Its predicted maximum is 1455 Hz above the reported peak. At the reported 2626 Hz, the model gives 0.927 against 0.997.
+
+[X. Tang et al. (2018), *Acoustical analysis of corduroy fabric for sound absorption*](https://doi.org/10.1177/1528083717725912), Tables 1, 2 and 4. Pair each cotton fabric's measured mass per area (g/m² divided by 1000) with its **indirectly estimated** specific airflow resistance. The authors averaged three ASTM E1050 tube runs and used 80 and 35 mm specimens for the lower and upper frequencies.
+
+Run `python scripts/check_material_evidence.py --topic textiles`. Use the [moving sheet over air](../specs/material_impedance_spec.md#textile-over-a-rigid-air-gap) with a rigid wall, default air and no fitting. For each gap, Δ mean is prediction minus the reported mean. Integrate normal absorption over 100–6300 Hz on a linear 1 Hz grid by the trapezoidal rule and divide by 6200 Hz (Eq. 10). Locate the model maximum on that grid.
+
+| Cotton | kg/m² | Pa·s/m | Δ mean 10 mm | Δ mean 20 mm | Δ mean 30 mm | 20 mm peak, model / tube (Hz) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| C-1 | 0.2787 | 1986 | +0.021 | +0.120 | +0.035 | 935 / 1636 |
+| C-2 | 0.2703 | 2038 | +0.073 | +0.103 | +0.064 | 937 / 1066 |
+| C-3 | 0.2856 | 1681 | -0.039 | -0.017 | -0.023 | 999 / 1108 |
+| C-4 | 0.2663 | 625 | -0.091 | +0.026 | -0.008 | 3872 / 2566 |
+| C-5 | 0.2797 | 472 | -0.123 | +0.017 | +0.005 | 4081 / 2626 |
+
+The model favors 20 mm for all five fabrics. The measured C-1 mean is highest at 10 mm. [Draw one specimen at a fixed gap](../specs/material_impedance_spec.md#reproduce-a-controlled-draw) for a sensitivity test. Exclude direct contact, where this sheet model has no air space to drive flow. These fixtures give no worn gap distribution, complex reflection data or occupant scattering.
+
 ### Does the sheet move in the tube?
 
 S. Sakamoto, R. Iizuka, T. Nozawa and M. Vašina (2022), [*Effect of Sheet Vibration on the Theoretical Analysis and Experimentation of Nonwoven Fabric Sheet with Back Air Space*](https://doi.org/10.3390/ma15113840), Sections 2.1–2.2, Table 1 and Fig. 6b,f ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). These **nonwovens** are separate from both garment studies. Select the lightest and heaviest sheets. The 0.19 mm polyester 3501BD has mass 0.050 kg/m² and resistance 202.1 Pa·s/m. The 0.82 mm polypropylene RW2250 has mass 0.250 kg/m² and resistance 1350 Pa·s/m. Resistance was measured at 0.040 m/s.

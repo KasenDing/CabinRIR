@@ -1,5 +1,7 @@
 """Seat facings, clothing, and moving sheets over air."""
 
+from collections.abc import Sequence
+from dataclasses import replace
 from itertools import product
 
 import numpy as np
@@ -8,13 +10,16 @@ from cabinrir.materials import (
     Air,
     JCAModel,
     LimpMembrane,
+    MaterialBounds,
+    MaterialProfile,
+    MaterialSource,
     PermeableFacing,
     ResistiveFacing,
     RigidAirGap,
     load_material_profile,
 )
 
-from . import EXAMPLE
+from . import EXAMPLE, _unused_source_id
 from .apparel import knit_comparison
 
 
@@ -88,6 +93,89 @@ def sheet_comparison() -> str:
     return "\n".join(rows)
 
 
+# Tang et al., doi:10.1177/1528083717725912, Tables 1, 2 and 4.
+# kg/m², Pa·s/m, mean normal absorption in gap order, peak Hz at 20 mm.
+_GAPS_M = (0.010, 0.020, 0.030)
+_CORDUROY = {
+    "C-1": (0.2787, 1986, (0.519, 0.454, 0.468), 1636),
+    "C-2": (0.2703, 2038, (0.464, 0.465, 0.433), 1066),
+    "C-3": (0.2856, 1681, (0.607, 0.636, 0.562), 1108),
+    "C-4": (0.2663, 625, (0.717, 0.767, 0.665), 2566),
+    "C-5": (0.2797, 472, (0.718, 0.773, 0.639), 2626),
+}
+
+
+def corduroy_bounds(
+    base: MaterialProfile,
+    gap_m: float,
+    *,
+    frequencies_hz: Sequence[float] = (250, 500, 1000, 2000, 4000),
+) -> MaterialBounds:
+    """Try the five tube specimens on the occupant tag at one fixed mounting."""
+    if type(gap_m) not in (int, float) or gap_m not in _GAPS_M:
+        raise ValueError("gap_m must be 0.010, 0.020 or 0.030 m")
+    source_id = _unused_source_id(base, "corduroy")
+    profiles = []
+    for label, (mass, resistance, _, _) in _CORDUROY.items():
+        source = MaterialSource(
+            kind="literature",
+            reference=(
+                "X. Tang et al. (2018). Acoustical analysis of corduroy fabric for sound "
+                f"absorption: Experiments and simulations. Tables 1–2, specimen {label}. "
+                "https://doi.org/10.1177/1528083717725912"
+            ),
+            conditions=(
+                f"Cotton corduroy over a {gap_m:.3f} m rigid-backed air gap. Measured mass "
+                "and indirectly estimated airflow resistance. Moving sheet model for a "
+                "normal-incidence tube comparison. No worn clothing or phase validation."
+            ),
+            frequency_range_hz=(100, 6300),
+        )
+        occupant = replace(
+            base.surfaces["occupant"],
+            model=PermeableFacing(mass, resistance, RigidAirGap(gap_m)),
+            model_source=source_id,
+            backing_source=None,
+        )
+        profiles.append(
+            replace(
+                base,
+                surfaces={**base.surfaces, "occupant": occupant},
+                sources={**base.sources, source_id: source},
+            )
+        )
+    return MaterialBounds(
+        profiles=profiles,
+        frequencies_hz=frequencies_hz,
+        limits={"occupant.model.backing.depth": (gap_m, gap_m)},
+        allowed_combinations={
+            ("occupant.model.surface_mass", "occupant.model.specific_resistance"): [
+                (mass, resistance) for mass, resistance, _, _ in _CORDUROY.values()
+            ]
+        },
+    )
+
+
+def corduroy_comparison(base: MaterialProfile) -> str:
+    """Compare the linear-frequency mean (Eq. 10) and the peak location separately."""
+    rows = [
+        "| Cotton | kg/m² | Pa·s/m | Δ mean 10 mm | Δ mean 20 mm | Δ mean 30 mm "
+        "| 20 mm peak, model / tube (Hz) |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    hz = np.arange(100, 6301)
+    mountings = [corduroy_bounds(base, gap).profiles for gap in _GAPS_M]
+    for i, (label, (mass, resistance, means, peak)) in enumerate(_CORDUROY.items()):
+        alpha = np.stack(
+            [profiles[i].surfaces["occupant"].model.absorption(hz) for profiles in mountings]
+        )
+        errors = (0.5 * (alpha[:, :-1] + alpha[:, 1:])).mean(axis=1) - means
+        predicted = hz[alpha[_GAPS_M.index(0.020)].argmax()]
+        cells = " | ".join(f"{error:+.3f}" for error in errors)
+        rows.append(f"| {label} | {mass:.4f} | {resistance} | {cells} | {predicted} / {peak} |")
+    return "\n".join(rows)
+
+
 def scarf_comparison() -> str:
     """Compare Guha et al.'s single-velocity scarf test with the synthetic occupant layer."""
     occupant = load_material_profile(EXAMPLE).surfaces["occupant"].model
@@ -115,4 +203,5 @@ def tables() -> tuple[str, ...]:
         scarf_comparison(),
         knit_comparison(example),
         sheet_comparison(),
+        corduroy_comparison(example),
     )
