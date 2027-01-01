@@ -1,4 +1,4 @@
-"""Normal-incidence reflection from fixed front layers with an unknown passive backing."""
+"""Reflection from fixed front layers with an unknown passive backing."""
 
 from heapq import heappop, heappush
 
@@ -13,6 +13,8 @@ from .models import (
     PorousLayer,
     StackLayer,
     _frequencies,
+    _incidence_cosine,
+    _integrate_diffuse,
     _positive,
 )
 
@@ -21,12 +23,15 @@ ROUND_OFF = 1e-12
 GAP_TOLERANCE = 1e-7
 
 
-def _transfer(layers: Layers, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
+def _transfer(
+    layers: Layers, f: NDArray[np.float64], air: Air, *, cosine: float = 1.0, extended: bool = False
+) -> NDArray[np.complex128]:
     if not layers or not isinstance(layers[0], PorousLayer):
         raise ValueError("expected a porous first layer")
     # The rows convert (p, Z0 u) at the exposed face to reflected and incident
-    # pressure up to a common factor. Append each layer on the right.
-    transfer = np.broadcast_to(np.array([[1, -1], [1, 1]], complex), (len(f), 2, 2))
+    # pressure up to a common factor. Only extended reaction changes propagation.
+    transfer = np.broadcast_to(np.array([[cosine, -1], [cosine, 1]], complex), (len(f), 2, 2))
+    internal = cosine if extended else 1.0
     with np.errstate(over="raise", divide="raise", invalid="raise", under="ignore"):
         for layer in layers:
             matrix = np.empty_like(transfer)
@@ -35,12 +40,12 @@ def _transfer(layers: Layers, f: NDArray[np.float64], air: Air) -> NDArray[np.co
                 matrix[:, 0, 1] = layer._normalized_jump(f, air)
                 matrix[:, 1, 0] = 0
             elif isinstance(layer, AirLayer):
-                c, upper, lower = layer._transfer(f, air, 1.0)
+                c, upper, lower = layer._transfer(f, air, internal)
                 matrix[:, 0, 0] = matrix[:, 1, 1] = c
                 matrix[:, 0, 1] = upper
                 matrix[:, 1, 0] = lower
             else:
-                zc, k = layer._waves(f, air)
+                zc, k = layer._normal_waves(f, air, internal)
                 z = zc / air.z0
                 # Scale by exp(−jkh) as in PorousStack to avoid growing exponentials.
                 js = -0.5 * np.expm1(-2j * k * layer.thickness)
@@ -53,7 +58,7 @@ def _transfer(layers: Layers, f: NDArray[np.float64], air: Air) -> NDArray[np.co
 
 
 def reflection_disk(
-    layers: Layers, f_hz: ArrayLike, *, air: Air
+    layers: Layers, f_hz: ArrayLike, *, air: Air, cosine: float = 1.0, extended: bool = False
 ) -> tuple[NDArray[np.complex128], NDArray[np.float64]]:
     """Map passive rear loads to a disk of front pressure reflections at each frequency."""
     # A mass shifts reactance and air rotates reflection at the free load.
@@ -61,7 +66,7 @@ def reflection_disk(
     while layers and isinstance(layers[-1], (LimpSheet, AirLayer)):
         layers = layers[:-1]
     f = _frequencies(f_hz)
-    transfer = _transfer(layers, f, air)
+    transfer = _transfer(layers, f, air, cosine=_incidence_cosine(cosine), extended=extended)
     with np.errstate(over="raise", divide="raise", invalid="raise", under="ignore"):
         # R = (a L + b)/(c L + d) with Re(L) >= 0, including the rigid limit.
         a, b, c, d = transfer.reshape(-1, 4).T
@@ -73,6 +78,29 @@ def reflection_disk(
         if not np.all(np.abs(center) + radius <= 1 + ROUND_OFF):
             raise ValueError("fixed layers do not map passive loads to passive reflections")
     return center, radius
+
+
+def absorption_limits(
+    layers: Layers, f_hz: ArrayLike, *, air: Air, incidence: str
+) -> NDArray[np.float64]:
+    """Bound absorbed power per frequency, allowing a separate passive load at every angle."""
+    if incidence not in ("normal", "diffuse", "extended-diffuse"):
+        raise ValueError("expected normal, diffuse or extended-diffuse incidence")
+    f = _frequencies(f_hz)
+
+    def limits(grid: NDArray[np.float64], cosine: float) -> NDArray[np.float64]:
+        center, radius = reflection_disk(
+            layers, grid, air=air, cosine=cosine, extended=incidence == "extended-diffuse"
+        )
+        far = np.minimum(1, np.abs(center) + radius)
+        near = np.maximum(0, np.abs(center) - radius)
+        return np.column_stack((1 - far**2, 1 - near**2))
+
+    if incidence == "normal":
+        return limits(f, 1.0)
+
+    # |center| can turn sharply near a zero even for a smooth saved response.
+    return _integrate_diffuse(f, limits, columns=2, max_panels=256)
 
 
 def backing_errors(

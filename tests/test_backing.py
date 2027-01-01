@@ -1,4 +1,4 @@
-"""Normal-incidence reflection limits for a fixed lining over an unknown passive load."""
+"""Reflection and absorption limits for a fixed lining over an unknown passive load."""
 
 import pytest
 
@@ -9,18 +9,79 @@ from cabinrir.materials import (
     Air,
     AirLayer,
     JCALModel,
+    JCAModel,
     LimpSheet,
     MikiModel,
     PorousStack,
     ResistiveSheet,
 )
-from cabinrir.materials._backing import backing_errors, reflection_disk, shared_gap_bounds
+from cabinrir.materials._backing import (
+    absorption_limits,
+    backing_errors,
+    reflection_disk,
+    shared_gap_bounds,
+)
 
 AIR = Air(c0=350, rho0=1.13, viscosity=1.92e-5, prandtl=0.69, gamma=1.37)
 F = np.array([1900.0, 480.0, 1000.0])
 FACE = MikiModel(16_000, 0.017)
 PAD = JCALModel(0.92, 23_000, 1.1, 120e-6, 190e-6, 0.021, 1.8e-9)
 SHEET = LimpSheet(0.178)
+
+
+@pytest.mark.parametrize("extended", [False, True])
+def test_oblique_disk_matches_reactive_terminations(extended: bool) -> None:
+    layers = (FACE, AirLayer(0.02), SHEET, PAD, ResistiveSheet(350))
+    for u in (0.03, 0.5, 1.0):
+        center, radius = reflection_disk(layers, F, air=AIR, cosine=u, extended=extended)
+        for gap in (0.006, 0.032, 0.073):
+            stack = PorousStack(layers, air_gap=gap)
+            if extended:
+                r = stack.plane_wave_reflection(F, air=AIR, incidence_cosine=u)
+            else:
+                z = u * stack.surface_impedance(F, air=AIR) / AIR.z0
+                r = (z - 1) / (z + 1)
+            np.testing.assert_allclose(abs(r - center), radius, atol=2e-13, rtol=0)
+
+
+@pytest.mark.parametrize("incidence", ["normal", "diffuse", "extended-diffuse"])
+def test_absorption_limits_against_independent_rear_phase_sweep(incidence: str) -> None:
+    # Sweep one half wavelength of reactive terminations at each angle.
+    # A matched input can also lie inside the circle, at a dissipative load.
+    f = 4000.0
+    x, w = np.polynomial.legendre.leggauss(96)
+    u = ((x + 1) / 2)[:, None]
+    weights = w * u[:, 0]
+    if incidence == "normal":
+        u, weights = np.ones((1, 1)), np.ones(1)
+    zc, k = FACE._waves(np.array([f]), AIR)
+    q = k
+    if incidence == "extended-diffuse":
+        q = np.sqrt(k**2 - (2 * np.pi * f / AIR.c0) ** 2 * (1 - u**2))
+    z = zc * k / (AIR.z0 * q)
+    t = 1j * np.tan(q * FACE.thickness)
+    phase = np.linspace(0, np.pi, 2049)
+    p, v = np.cos(phase), 1j * np.sin(phase)
+    front = u * (p + z * t * v) / (v + t * p / z)
+    alpha = 4 * front.real / abs(1 + front) ** 2
+    matched_load = (1 - u * z * t) / (u - t / z)
+    peak = np.where(matched_load[:, 0].real >= 0, 1, alpha.max(axis=1))
+    expected = [weights @ alpha.min(axis=1), weights @ peak]
+    actual = absorption_limits((FACE,), [f], air=AIR, incidence=incidence)
+    np.testing.assert_allclose(actual[0], expected, atol=3e-6, rtol=0)
+
+
+def test_extended_limits_refine_near_a_reflection_disk_center_zero() -> None:
+    # At 64 panels the lower limit still changes by 1.25e-8. Cross-check
+    # the converged pair against a separate integral in incidence cosine.
+    layers = (
+        MikiModel(14989, 0.01427),
+        AirLayer(0.012),
+        ResistiveSheet(360),
+        JCAModel(0.98, 15000, 1.2, 150e-6, 300e-6, 0.03),
+    )
+    limits = absorption_limits(layers, [3858.1698752691473], air=AIR, incidence="extended-diffuse")
+    np.testing.assert_allclose(limits[0], [0.932078795, 0.960788493], atol=1e-8, rtol=0)
 
 
 def test_reactive_loads_trace_the_boundary_in_each_layer_order() -> None:
