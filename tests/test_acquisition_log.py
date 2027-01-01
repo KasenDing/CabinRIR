@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 pytest.importorskip("numpy")
+import numpy as np
 
 from cabinrir.__main__ import main
 from cabinrir.materials import load_material_profile
@@ -172,6 +173,139 @@ def test_replay_checks_the_whole_profile_without_writing(
         assert record in error
     saved.write_bytes(b"{}")
     assert "invalid saved profile" in reject("--verify", saved)
+
+
+def _probe_files(directory: Path, gain: float = 1.0) -> tuple[Path, list[Path]]:
+    f = np.arange(500, 4001, 100)
+    p = np.exp(-2j * np.pi * f * 0.0003)
+
+    def write(name: str, u: np.ndarray) -> Path:
+        path = directory / f"{name}.csv"
+        u = gain * u
+        np.savetxt(path, np.column_stack((f, p.real, p.imag, u.real, u.imag)), delimiter=",")
+        return path
+
+    kd = 2 * np.pi * f * 0.26 / 340
+    free = write("free", p * (1 + 1 / (1j * kd)) / 408)
+    return free, [write("first", p / 408), write("repeat", p / 410)]
+
+
+def test_probe_reference_survives_relocation_and_replay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    free, paths = _probe_files(tmp_path)
+    log = _log(tmp_path, paths)
+    plain, saved = tmp_path / "plain.json", tmp_path / "checked.json"
+    options = ("--pressure-velocity", "--probe-reference", free, "0.26", "0.1")
+    _fit(monkeypatch, paths, log, "--pressure-velocity", "--output", plain)
+    capsys.readouterr()
+    _fit(monkeypatch, paths, log, *options, "--output", saved)
+    checked = load_material_profile(saved)
+    assert checked.surfaces == load_material_profile(plain).surfaces
+    conditions = checked.sources["panel"].conditions
+    for text in (conditions, capsys.readouterr().out):
+        for detail in (sha256(free.read_bytes()).hexdigest(), "0.26 m", "0.1", "Peak |C - 1|"):
+            assert detail in text
+    assert free.name not in conditions and "Input order r1, r2." in conditions
+
+    free = free.rename(tmp_path / "relocated.csv")
+    verify = ("--verify", saved, "--pressure-velocity")
+    probe = ("--probe-reference", free, "0.26")
+    before = saved.read_bytes()
+    _fit(monkeypatch, paths, log, *verify, *probe, "0.1")
+    assert "Fit replay matched" in capsys.readouterr().out
+
+    def reject(*extra: str | Path) -> None:
+        with pytest.raises(SystemExit, match="2"):
+            _fit(monkeypatch, paths, log, *verify, *extra)
+        result = capsys.readouterr()
+        assert not result.out and "sources.panel" in result.err and saved.read_bytes() == before
+
+    reject()
+    reject(*probe, "0.2")
+    reject("--probe-reference", free, "0.261", "0.1")
+    free.write_bytes(free.read_bytes().replace(b"\n", b"\r\n"))
+    reject(*probe, "0.1")
+
+
+def test_reference_rejects_a_shared_gain_error_before_export(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    free, paths = _probe_files(tmp_path, gain=0.5)
+    log = _log(tmp_path, paths)
+    plain, saved = tmp_path / "plain.json", tmp_path / "checked.json"
+    _fit(monkeypatch, paths, log, "--pressure-velocity", "--output", plain)
+    capsys.readouterr()
+    model = load_material_profile(plain).surfaces["headliner"].model
+    np.testing.assert_allclose(model.branches, [(0, 816, 0)])
+    options = ("--pressure-velocity", "--probe-reference", free, "0.26", "0.1")
+    with pytest.raises(SystemExit, match="2"):
+        _fit(monkeypatch, paths, log, *options, "--output", saved)
+    result = capsys.readouterr()
+    assert "Peak |C - 1| 1" in result.err and "exceeds" in result.err
+    assert not result.out and not saved.exists()
+
+
+def test_probe_checks_every_frequency_and_requires_paired_input(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    free, paths = _probe_files(tmp_path)
+    log = _log(tmp_path, paths)
+    saved = tmp_path / "checked.json"
+    probe = ("--probe-reference", free, "0.26", "0.1")
+    paired = ("--pressure-velocity", *probe)
+
+    def reject(*options: str | Path) -> str:
+        with pytest.raises(SystemExit, match="2"):
+            _fit(monkeypatch, paths, log, *options, "--output", saved)
+        result = capsys.readouterr()
+        assert not result.out and not saved.exists()
+        return result.err
+
+    assert "--pressure-velocity" in reject(*probe)
+    assert "only once" in reject(*paired, *probe)
+    assert "finite" in reject(*paired[:-1], "nan")
+    assert "positive" in reject(*paired[:-2], "0", "0.1")
+    rows = np.loadtxt(free, delimiter=",")
+    np.savetxt(free, np.delete(rows, 1, axis=0), delimiter=",")
+    assert "missing 600 Hz" in reject(*paired)
+
+    # Even a reference point outside the fitted band must pass the standalone limit.
+    kd = 2 * np.pi * 4100 * 0.26 / 340
+    u = (1 + 1 / (1j * kd)) * np.exp(-2j * np.pi * 4100 / 48000)
+    extended = np.vstack([rows, [4100, 408, 0, u.real, u.imag]])
+    np.savetxt(free, extended, delimiter=",")
+    assert "at 4100 Hz" in reject(*paired)
+    extended[-1, 3:] = [1, -1 / kd]
+    np.savetxt(free, extended, delimiter=",")
+    _fit(monkeypatch, paths, log, *paired, "--output", saved)
+    assert saved.exists()
+
+
+@pytest.mark.parametrize("slot", [0, 1])
+def test_probe_cannot_double_as_a_material_sweep(
+    slot: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    free, paths = _probe_files(tmp_path)
+    rows = np.loadtxt(free, delimiter=",")
+    rows[:, 1:] *= 3.0
+    np.savetxt(paths[slot], rows, delimiter=",")
+    saved = tmp_path / "checked.json"
+    options = ("--pressure-velocity", "--probe-reference", free, "0.26", "0.1")
+    with pytest.raises(SystemExit, match="2"):
+        _fit(
+            monkeypatch,
+            paths,
+            _log(tmp_path, paths),
+            *options,
+            "--front-air-m",
+            "0.01",
+            "--output",
+            saved,
+        )
+    result = capsys.readouterr()
+    assert "repeats the free-field probe" in result.err
+    assert not result.out and not saved.exists()
 
 
 @pytest.mark.parametrize(

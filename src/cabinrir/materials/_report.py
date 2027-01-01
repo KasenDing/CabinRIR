@@ -13,7 +13,13 @@ from numpy.typing import NDArray
 from ._absorption import absorption_bounds, band_report, common_absorption_bound
 from ._acquisitions import AcquisitionLog
 from ._backing import ROUND_OFF, Layers, backing_errors, shared_gap_report
-from ._measurements import PROBE_COLUMNS, pressure_velocity, read_complex_csv
+from ._measurements import (
+    PROBE_COLUMNS,
+    RATIO_RTOL,
+    ProbeReference,
+    pressure_velocity,
+    read_complex_csv,
+)
 from ._reflection import (
     covering_radius,
     oblique_radius,
@@ -107,9 +113,8 @@ class _Sweep:
             return np.array_equal(self.impedance, other.impedance)
         # A common gain preserves p/u or p_near/p_far. Propagating to a
         # highly reflecting face can amplify roundoff in that ratio.
-        tol = 8 * np.finfo(float).eps
-        return np.allclose(self.ratio, other.ratio, rtol=tol, atol=0) or np.allclose(
-            self.impedance, other.impedance, rtol=tol, atol=0
+        return np.allclose(self.ratio, other.ratio, rtol=RATIO_RTOL, atol=0) or np.allclose(
+            self.impedance, other.impedance, rtol=RATIO_RTOL, atol=0
         )
 
 
@@ -121,6 +126,7 @@ class SweepReference:
     sweep_format: Literal["normalized", "reflection", "pressure-velocity", "tube-transfer"] | None
     front_air_m: float = 0.0
     tube_spacing_m: float | None = None
+    probe: ProbeReference | None = None
 
     def __post_init__(self) -> None:
         if self.sweep_format == "tube-transfer":
@@ -215,6 +221,8 @@ class SweepReference:
             return hz, z
 
         frequencies, z, digest = read_complex_csv(path, columns, impedance)
+        if self.probe is not None:
+            self.probe.check_sweep(frequencies, z)
         ratio = z if self.sweep_format == "pressure-velocity" else None
         if transfers:
             ratio = np.asarray(transfers)

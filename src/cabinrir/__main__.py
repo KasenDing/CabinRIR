@@ -683,6 +683,7 @@ def _fit_impedance(args: argparse.Namespace) -> None:
         from .calibration.impedance import fit_impedance
         from .materials import MaterialSource, load_material_profile
         from .materials._acquisitions import read_log
+        from .materials._measurements import read_probe
         from .materials._report import fit_check_report, plane_tolerance
     except ImportError as exc:
         raise ValueError(f'{exc}. Install with python -m pip install -e ".[calibration]"') from exc
@@ -694,6 +695,17 @@ def _fit_impedance(args: argparse.Namespace) -> None:
         raise ValueError(f"source ID {args.source_id!r} already exists")
     source = MaterialSource(kind=args.kind, reference=args.reference, conditions=args.conditions)
     plane = _sweep_reference(args)
+    probe_record = ""
+    if args.probe_reference is not None:
+        if plane.sweep_format != "pressure-velocity":
+            raise ValueError("--probe-reference requires --pressure-velocity")
+        path, distance, limit = args.probe_reference
+        try:
+            probe = read_probe(Path(path), plane.air, float(distance))
+            probe_record = probe.fit_record(float(limit))
+        except ValueError as exc:
+            raise ValueError(f"--probe-reference: {exc}") from exc
+        plane = replace(plane, probe=probe)
     tolerance = plane_tolerance(args.plane_tolerance_m, all_angles=args.all_angles)
     log = read_log(args.acquisition_log, 1 + len(args.repeat or []))
     primary = plane.read_sweep(args.csv)
@@ -737,6 +749,7 @@ def _fit_impedance(args: argparse.Namespace) -> None:
                 f"{stage} validation failed. Primary CSV SHA-256 {digest}. "
                 f"{scope}Peak limit {args.max_reflection_error}.\n{exc}"
             ) from exc
+    records = [text for text in (probe_record, log.description if log else "", checks) if text]
     source = replace(
         source,
         frequency_range_hz=fit.model.frequency_range_hz,
@@ -746,8 +759,7 @@ def _fit_impedance(args: argparse.Namespace) -> None:
             f"Air {plane.air.rho0} kg/m³, {plane.air.c0} m/s. "
             f"max_branches={args.max_branches}, max_reflection_error={args.max_reflection_error}. "
             f"Fit error {fit.fit_error}, validation error {fit.validation_error}."
-            + ("\n" + log.description if log else "")
-            + ("\n" + checks if checks else "")
+            + "".join(f"\n{record}" for record in records)
         ),
     )
     surface = replace(
@@ -773,10 +785,8 @@ def _fit_impedance(args: argparse.Namespace) -> None:
     print(f"Fit error {fit.fit_error:.9g} | Validation error {fit.validation_error:.9g}")
     print(units)
     print(f"SHA-256 | {digest}")
-    if log:
-        print(log.description)
-    if checks:
-        print(checks)
+    for record in records:
+        print(record)
 
 
 def _compare_sweeps(args: argparse.Namespace) -> None:
@@ -1241,6 +1251,14 @@ def main() -> None:
     fit.add_argument("tag", choices=sorted(SURFACE_TAGS), metavar="TAG", help="Surface to replace")
     fit.add_argument(
         "csv", type=Path, metavar="CSV", help="Headerless Hz, Re Z, Im Z (default Pa·s/m)"
+    )
+    fit.add_argument(
+        "--probe-reference",
+        nargs=3,
+        metavar=("CSV", "DISTANCE_M", "MAX_DEVIATION"),
+        help="With --pressure-velocity, require an independent free-field CSV covering all "
+        "sweep frequencies. Give source-to-probe distance in meters and a limit on |C - 1|. "
+        "Check the reference without correcting the channels.",
     )
     fit.add_argument(
         "--repeat",
