@@ -379,7 +379,7 @@ Aleksandra Pyzik (2016), [*High frequency modelling of a car audio system*](http
 
 Allow roughly 0.01 for reading the plots. Measurement uncertainty is separate. The author reports nearby reflections in the footwell and diffraction at the headliner. Exclude the converted random-incidence curves and edited ray-model inputs, including the extrapolation above 4 kHz.
 
-Run `python scripts/check_material_evidence.py` with the `materials` extra. The first table uses default air and the rigid-backed [example](../../configs/materials/illustrative_cabin.json). Evaluate normal incidence at 257 log-spaced frequencies from *f* / √2 to *f* √2 per octave, including both edges. The sampled range shows sensitivity to frequency within an ideal band. The measurement's exact weighting is unknown.
+Run `python scripts/check_material_evidence.py` with the `materials` extra or [check another profile](../specs/material_impedance_spec.md#check-an-octave-or-third-octave) with `--absorption-band octave normal`. The first table uses default air and the rigid-backed [example](../../configs/materials/illustrative_cabin.json). The measurement's exact weighting is unknown.
 
 | Example | Center (Hz) | α at center | Sampled minimum | Sampled maximum |
 | --- | ---: | ---: | ---: | ---: |
@@ -593,7 +593,7 @@ Run `python scripts/check_material_evidence.py` with the `materials` extra. For 
 
 Read the solid mean curves at 500, 1000 and 2000 Hz in order. The blue headliner gives approximately **0.43, 0.36, 0.27**, the green door panel **0.46, 0.34, 0.12** and the red dashboard **0.34, 0.27, 0.16**. Allow about 0.02 for reading the plot. The surrounding curves give the authors' standard errors.
 
-Run the [coefficient table](../specs/material_impedance_spec.md#2-seven-zone-reference-material-table) with `--frequencies 500 1000 2000` and read **Diffuse α**. At 2 kHz the door gives 0.116 under diffuse incidence and 0.064 at normal incidence. For the ranges, `python scripts/check_material_evidence.py` samples 129 log-spaced frequencies from *f* × 2^(−1/6) to *f* × 2^(1/6), including the center. This tests variation within an ideal third octave. The chamber's band weighting is unknown.
+Run the [coefficient table](../specs/material_impedance_spec.md#2-seven-zone-reference-material-table) with `--frequencies 500 1000 2000` and read **Diffuse α**. At 2 kHz the door gives 0.116 under diffuse incidence and 0.064 at normal incidence. For the ranges, use [`--absorption-band third-octave diffuse`](../specs/material_impedance_spec.md#check-an-octave-or-third-octave) or `python scripts/check_material_evidence.py`. The chamber's band weighting is unknown.
 
 | Example | Center (Hz) | Diffuse α at center | Sampled minimum | Sampled maximum |
 | --- | ---: | ---: | ---: | ---: |
@@ -827,6 +827,21 @@ Run `python scripts/check_material_evidence.py` with the `materials` extra. Mode
 | C17 | 35000 | 0.027 | 0.897 | 0.7526 | 0.7792 |
 
 Allowing propagation along the layer brings both means closer to the chamber averages. Both remain low even in a [sensitivity check on input rounding and frequency](https://github.com/KasenDing/CabinRIR/issues/4#issuecomment-8263624598). The chamber procedure includes a size correction and finite edges can diffract sound. These two pads come from opposite performance tails. Their means cannot establish sampling weights, reflection phase or installed behavior.
+
+### Do the same mats match both tube and chamber readings?
+
+Egab, Wang, Fard and Jazar ([ISMA 2012, Table 1 and §2](https://past.isma-isaac.be/downloads/isma2012/papers/isma2012_0102.pdf#page=3)) report two nonwoven trims. Both have porosity 0.99 and viscous and thermal lengths of 109 and 218 µm. Keep the other inputs together. SM200L has σ = 36,000 Pa·s/m², tortuosity 1.1 and thickness 13 mm. SM300L has 31,288 Pa·s/m², 1.5 and 21 mm.
+
+Read the markers in [Figs. 5 and 6](https://past.isma-isaac.be/downloads/isma2012/papers/isma2012_0102.pdf#page=7) to roughly ±0.03 in α. This allowance covers plot reading only. The tube measures normal incidence. The Alpha Cabin uses decay times with and without a 1 m² sample and a 0.92 correction. [Reproduce the predictions](https://github.com/KasenDing/CabinRIR/issues/476) with each row in a rigid-backed JCA layer, default air and no gap. Sample an [ideal third octave](../specs/material_impedance_spec.md#check-an-octave-or-third-octave) around each marker to test sensitivity to frequency.
+
+| Mat | Hz | Tube | Normal range | Chamber | Diffuse local range | Diffuse extended range |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| SM200L | 2000 | 0.40 | 0.357–0.454 | 0.58 | 0.393–0.461 | 0.529–0.607 |
+| SM200L | 4000 | 0.80 | 0.698–0.821 | 0.91 | 0.611–0.686 | 0.750–0.808 |
+| SM300L | 2000 | 0.75 | 0.735–0.868 | 0.87 | 0.688–0.772 | 0.757–0.829 |
+| SM300L | 4000 | 0.94 | 0.950–0.997 | 0.96 | 0.898–0.930 | 0.919–0.926 |
+
+At 2 kHz the SM200L tube reading falls inside the normal range. Only the extended model reaches the chamber reading. At 4 kHz even its sampled maximum falls about 0.10 short. Finite edges, mounting and angular weighting remain open. Neither test establishes installed reflection phase.
 
 ## Two commercial automotive trims
 

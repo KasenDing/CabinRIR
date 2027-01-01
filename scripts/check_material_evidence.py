@@ -50,21 +50,22 @@ CARPET_TUBE = {
 
 
 def _trim_bands(
-    profile: MaterialProfile, tags: tuple[str, ...], centers: tuple[int, ...], *, diffuse: bool
+    profile: MaterialProfile,
+    tags: tuple[str, ...],
+    centers: tuple[int, ...],
+    *,
+    width: str,
+    incidence: str,
 ) -> str:
     """Check complete ideal bands, keeping center values distinct from band averages."""
-    column = "Diffuse α" if diffuse else "α"
-    offsets = np.linspace(-1 / 6, 1 / 6, 129) if diffuse else np.linspace(-0.5, 0.5, 257)
+    column = "Diffuse α" if incidence == "diffuse" else "α"
     rows = [
         f"| Example | Center (Hz) | {column} at center | Sampled minimum | Sampled maximum |",
         "| --- | ---: | ---: | ---: | ---: |",
     ]
     for tag in tags:
-        model = profile.surfaces[tag].model
         for center in centers:
-            f = center * np.exp2(offsets)
-            profile.check_source_bands(tag, f, include_scattering=False)
-            alpha = model.diffuse_absorption(f) if diffuse else model.absorption(f)
+            f, alpha = profile.sample_absorption_band(tag, center, width=width, incidence=incidence)
             rows.append(
                 f"| {tag} | {center} | {alpha[len(f) // 2]:.3f} | "
                 f"{alpha.min():.3f} | {alpha.max():.3f} |"
@@ -74,7 +75,13 @@ def _trim_bands(
 
 def cabin_trim_bands(profile: MaterialProfile) -> str:
     """Compare octave bands at normal incidence with the in-car measurements."""
-    return _trim_bands(profile, ("carpet", "headliner"), (500, 1000, 2000, 4000), diffuse=False)
+    return _trim_bands(
+        profile,
+        ("carpet", "headliner"),
+        (500, 1000, 2000, 4000),
+        width="octave",
+        incidence="normal",
+    )
 
 
 def _reading_disk(
@@ -175,7 +182,11 @@ def installed_carpet_comparison() -> str:
 def assembly_comparison(profile: MaterialProfile) -> str:
     """Compare diffuse third octaves with assemblies in the reverberation chamber."""
     return _trim_bands(
-        profile, ("headliner", "door_panel", "dashboard_trim"), (500, 1000, 2000), diffuse=True
+        profile,
+        ("headliner", "door_panel", "dashboard_trim"),
+        (500, 1000, 2000),
+        width="third-octave",
+        incidence="diffuse",
     )
 
 

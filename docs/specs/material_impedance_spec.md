@@ -782,6 +782,24 @@ Here $Z$ is the dimensional surface impedance, $R=(Z-Z_0)/(Z+Z_0)$ is the pressu
 
 Try `--response dashboard_trim` on the same grid. The [dashboard measurement](../context/MATERIAL_CHECKS.md#dashboard-transmission-and-reflection) illustrates why a transmission loss curve alone cannot calibrate this result.
 
+#### Check an octave or third octave
+
+Use `--absorption-band WIDTH INCIDENCE` when a study reports a band or leaves the frequency weighting uncertain. Supply the centers in Hz. For example, reproduce the [in-car carpet comparison](../context/MATERIAL_CHECKS.md#check-the-octave-bands) and the [door chamber comparison](../context/MATERIAL_CHECKS.md#assembled-roof-doors-and-dashboard).
+
+```bash
+profile=configs/materials/illustrative_cabin.json
+python -m cabinrir check-materials "$profile" --response carpet \
+    --frequencies 500 1000 2000 4000 --absorption-band octave normal
+python -m cabinrir check-materials "$profile" --response door_panel \
+    --frequencies 500 1000 2000 --absorption-band third-octave diffuse
+```
+
+Choose `normal` for a tube, `diffuse` for isotropic incidence with local reaction or `extended-diffuse` for [supported oblique models](#diffuse-absorption-area). Each row gives α before scattering at the center and its sampled minimum and maximum. At 2 kHz the example door gives 0.116 across the third octave. The carpet varies from 0.667 to 0.956 across the octave.
+
+In Python, `f, alpha = profile.sample_absorption_band("carpet", 2000, width="octave", incidence="normal")` returns all samples. The ideal base-two bands use 257 log-spaced points per octave or 129 per third octave, including the center and both edges at *f* × 2^(±1/2) or *f* × 2^(±1/6). [Air overrides](#replay-the-air-conditions) apply. An unsupported model or backing frequency rejects the report.
+
+Narrow resonances can fall between samples. These ranges show sensitivity to frequency. A measured average also depends on the filter and incident spectrum. Keep band readings out of the [pointwise interval check](#check-normal-absorption-intervals). See [two nonwoven mats](../context/MATERIAL_CHECKS.md#do-the-same-mats-match-both-tube-and-chamber-readings) for an example.
+
 #### Check normal absorption intervals
 
 **Use absorption to rule out a model when phase is missing.** For example, compare the saved C4 carpet to the [direct mounting in Figure 7e](../context/MATERIAL_CHECKS.md#compressed-carpets-with-and-without-a-rear-cavity). These intervals allow ±0.02 for reading the plot. The example uses illustrative air. Install the `materials` extra and run from the repository root.

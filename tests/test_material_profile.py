@@ -26,6 +26,58 @@ from cabinrir.surfaces import SURFACE_TAGS
 EXAMPLE = Path(__file__).resolve().parents[1] / "configs/materials/illustrative_cabin.json"
 
 
+def test_sample_absorption_band_checks_backing_edges_before_scattering() -> None:
+    profile = load_material_profile(EXAMPLE)
+    tag = "seat_leather"
+    surface = profile.surfaces[tag]
+    sources = dict(profile.sources)
+    sources[surface.scattering_source] = replace(
+        sources[surface.scattering_source], frequency_range_hz=(950, 1050)
+    )
+    key = surface.backing_source
+    assert key
+    sources[key] = replace(sources[key], frequency_range_hz=(850, 1150))
+    profile = replace(profile, sources=sources)
+    air = Air(rho0=1.16, c0=351)
+    f, alpha = profile.sample_absorption_band(
+        tag, 1000, width="third-octave", incidence="extended-diffuse", air=air
+    )
+    np.testing.assert_allclose(f, np.geomspace(1000 / 2 ** (1 / 6), 1000 * 2 ** (1 / 6), 129))
+    assert f[64] == 1000
+    # Integrate projected power directly at the two edges and the center.
+    assert isinstance(surface.model, LimpMembrane)
+    stack = PorousStack((surface.model.backing,))
+    grid = f[::64]
+    sheet = 2j * np.pi * grid * surface.model.surface_mass
+    expected = np.zeros(3)
+    u, w = np.polynomial.legendre.leggauss(80)
+    for cosine, weight in zip((u + 1) / 2, w, strict=True):
+        r = stack.plane_wave_reflection(grid, incidence_cosine=cosine, air=air)
+        z = (1 + r) / (1 - r) + cosine * sheet / air.z0
+        expected += weight * cosine * (1 - abs((z - 1) / (z + 1)) ** 2)
+    np.testing.assert_allclose(alpha[::64], expected, atol=1e-9, rtol=0)
+    with pytest.raises(ValueError, match="seat_leather source 'trim'"):
+        profile.sample_absorption_band(tag, 1000, width="octave", incidence="normal")
+
+
+@pytest.mark.parametrize(
+    "center, width, incidence, message",
+    [
+        (True, "octave", "normal", "center_hz"),
+        (np.inf, "octave", "diffuse", "center_hz"),
+        (0, "octave", "normal", "center_hz"),
+        (500, "half", "normal", "width"),
+        (500, "octave", "unknown", "incidence"),
+        (200, "octave", "normal", "Miki"),
+    ],
+)
+def test_invalid_absorption_band(center: float, width: str, incidence: str, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        load_material_profile(EXAMPLE).sample_absorption_band(
+            "headliner", center, width=width, incidence=incidence
+        )
+
+
 def test_example_and_round_trip(tmp_path: Path) -> None:
     profile = load_material_profile(EXAMPLE)
     assert profile.surfaces.keys() == SURFACE_TAGS
