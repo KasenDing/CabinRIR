@@ -512,7 +512,7 @@ def _fit_impedance(args: argparse.Namespace) -> None:
         from .calibration.impedance import fit_impedance
         from .materials import MaterialSource, load_material_profile
         from .materials._acquisitions import read_log
-        from .materials._report import repeat_report
+        from .materials._report import fit_check_report, plane_tolerance
     except ImportError as exc:
         raise ValueError(f'{exc}. Install with python -m pip install -e ".[calibration]"') from exc
 
@@ -523,6 +523,7 @@ def _fit_impedance(args: argparse.Namespace) -> None:
         raise ValueError(f"source ID {args.source_id!r} already exists")
     source = MaterialSource(kind=args.kind, reference=args.reference, conditions=args.conditions)
     plane = _sweep_reference(args)
+    tolerance = plane_tolerance(args.plane_tolerance_m, all_angles=args.all_angles)
     log = read_log(args.acquisition_log, 1 + len(args.repeat or []))
     primary = plane.read_sweep(args.csv)
     f, digest = primary.grid, primary.digest
@@ -546,21 +547,23 @@ def _fit_impedance(args: argparse.Namespace) -> None:
     except (ArithmeticError, RuntimeError, ValueError) as exc:
         raise ValueError(f"{args.csv}: {scope}{exc}") from exc
 
-    repeat = ""
-    if args.repeat is not None:
+    checks = ""
+    if args.repeat or tolerance:
         try:
-            repeat = repeat_report(
-                args.repeat,
+            checks = fit_check_report(
+                args.repeat or [],
                 primary,
                 fit.model,
                 plane,
                 args.max_reflection_error,
                 all_angles=fit.all_angles,
+                tolerance=tolerance,
                 log=log,
             )
         except ValueError as exc:
+            stage = "Fit" if tolerance else "Repeat"
             raise ValueError(
-                f"Repeat validation failed. Primary CSV SHA-256 {digest}. "
+                f"{stage} validation failed. Primary CSV SHA-256 {digest}. "
                 f"{scope}Peak limit {args.max_reflection_error}.\n{exc}"
             ) from exc
     source = replace(
@@ -573,7 +576,7 @@ def _fit_impedance(args: argparse.Namespace) -> None:
             f"max_branches={args.max_branches}, max_reflection_error={args.max_reflection_error}. "
             f"Fit error {fit.fit_error}, validation error {fit.validation_error}."
             + ("\n" + log.description if log else "")
-            + ("\n" + repeat if repeat else "")
+            + ("\n" + checks if checks else "")
         ),
     )
     surface = replace(
@@ -596,8 +599,8 @@ def _fit_impedance(args: argparse.Namespace) -> None:
     print(f"SHA-256 | {digest}")
     if log:
         print(log.description)
-    if repeat:
-        print(repeat)
+    if checks:
+        print(checks)
 
 
 def _compare_sweeps(args: argparse.Namespace) -> None:
@@ -1019,6 +1022,13 @@ def main() -> None:
         action="store_true",
         help="Check the fit, withheld rows and every repeat over all incidence angles "
         "assuming local reaction. Input sweeps remain at normal incidence.",
+    )
+    fit.add_argument(
+        "--plane-tolerance-m",
+        type=float,
+        metavar="E",
+        help="Before export, check the frozen fit over ±E metres of residual reference-plane "
+        "error on every primary and repeat row. Normal incidence only.",
     )
     fit.add_argument("--max-branches", type=int, default=8, help="Branch limit, 1–12 (default 8)")
     fit.add_argument("--output", type=Path, required=True, help="New JSON material profile")

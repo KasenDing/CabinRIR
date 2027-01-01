@@ -563,6 +563,8 @@ python -m cabinrir check-materials "$data/A7-G.json" --response headliner \
 
 The command exits with status 2. The nominal peak is 0.060883 at 1436 Hz. One shift near +0.117 mm gives 0.058311, but the worst peak reaches 0.101347 at 1466 Hz. Halve the tolerance and the worst peak drops to 0.078483 at 1466 Hz. Absorption stays unchanged.
 
+**Check before export.** Repeat the [fit command](#check-the-export-decision) for A7-G with both repeats, a fresh output path and `--max-reflection-error 0.10 --plane-tolerance-m 0.001`. The primary and r2 peaks over ±1 mm are 0.077699 and 0.093522. The r3 peak above blocks export. At `--plane-tolerance-m 0.0005` all three pass. The [fit check](../specs/material_impedance_spec.md#check-a-second-measurement-before-export) keeps the nominal branches fixed while varying the plane.
+
 **Why use one shift for all frequencies?** Fit A8-G on r1 alone and check r2 at ±1 mm with a test limit of 0.05. Allowing each frequency its own shift gives a peak of 0.048708. The allowed intervals at 832 and 880 Hz are disjoint, roughly [+0.654, +1] and [−1, −0.361] mm. The best shared peak is about 0.058435. [Reproduce the interval check](https://github.com/KasenDing/CabinRIR/issues/442).
 
 To check all [21 eligible assemblies](#reproduce-the-repeat-check), export each fit using **r1 only** at 0.15. Omit both `--repeat` arguments so all 21 profiles are available for evaluation. Run the command above on r2 and r3 separately, varying the sample, tolerance and check limit. Count an assembly only when both repeats meet the limit over all 631 frequencies.
@@ -573,7 +575,7 @@ To check all [21 eligible assemblies](#reproduce-the-repeat-check), export each 
 | ±0.5 mm | 32/42 | 13/21 | 38/42 | 18/21 |
 | ±1 mm | 30/42 | 12/21 | 38/42 | 18/21 |
 
-At 0.10 the additional failures at ±0.5 mm are A3-G and A4-D on r3. At ±1 mm A7-G also fails r3, and A6-G fails r2 as well as r3. At 0.15 A8-D loses r2 but already fails r3. These are sensitivity checks on fixed tube mountings. They cannot establish actual plane errors or a tolerance for installed trim.
+At 0.10 the additional failures at ±0.5 mm are A3-G and A4-D on r3. At ±1 mm A7-G also fails r3, and A6-G fails r2 as well as r3. At 0.15 A8-D loses r2 but already fails r3. Refitting r1 at each budget with both repeats and the same plane check gives the same counts as the **Both** columns. All 21 primary runs pass at both limits and all three tolerances. These are sensitivity checks on fixed tube mountings. They cannot establish actual plane errors or a tolerance for installed trim.
 
 ## Can a bare backing predict a covered surface?
 
