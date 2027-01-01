@@ -12,7 +12,7 @@ from .early import (
 )
 from .early_band import EarlyBandResponse, directional_impulses, early_impulses
 from .early_tensor import early_rir_tensor
-from .hybrid_tensor import hybrid_rir_tensor, hybrid_rir_tensors
+from .hybrid_tensor import hybrid_rir_tensor, hybrid_rir_tensors, hybrid_scattering_sweep
 from .linear import render_microphones
 from .replay import verify_early_rir_tensor
 from .sofa import SofaDirectivity, SofaPhaseCenter, load_sofa_directivity
@@ -39,6 +39,7 @@ __all__ = [
     "first_order_wave_pair",
     "hybrid_rir_tensor",
     "hybrid_rir_tensors",
+    "hybrid_scattering_sweep",
     "load_sofa_directivity",
     "render_microphones",
     "verify_early_rir_tensor",

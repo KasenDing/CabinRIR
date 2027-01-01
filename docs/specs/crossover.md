@@ -133,7 +133,7 @@ The default output rate is 16000 Hz. Seats are always installed. Add `--occupant
 
 Add `--show-surfaces` to see which materials the early reflections reach. Through order two, **5 of 8 pairs** have a path via the carpet and all eight have one via the headliner. Use the [same query as for early arrays](early_reflections.md#which-paths-use-a-material) on either output file to list the pairs. The [counts](rir_tensor.md#experimental-hybrid-responses) are saved even without the flag.
 
-To check the distinction between branches, change only `surfaces.carpet.scattering` from 0.30 to 0.35 in a copy of the illustrative profile and rerun with fresh output paths. At both rates only those five pairs change. Scattering affects the specular amplitude here. Changing the carpet impedance can also affect the wave response on the other three pairs.
+The [carpet comparison](#compare-scattering-with-one-wave-solve) changes scattering from 0.30 to 0.35. At both rates only those five pairs change. Changing the carpet impedance can also affect the wave response on the other three pairs.
 
 The Cartesian grid accepts `--ppw 8`, `10` (default) or `12`. The hatchback door sources have 50 mm wall clearance, which rules out 8 PPW. Check [positions](pffdtd_scene.md#check-point-clearance-offline) before a long run.
 
@@ -341,17 +341,16 @@ from cabinrir.solvers.rir_tensor import load_hdf5, save_hdf5
 trial = Path(os.environ["CABINRIR_PFFDTD_TRIAL"])
 spec = load_cabin_spec("configs/vehicles/hatchback.json")
 devices = resolve_transducers(spec)
-tensor = hybrid_rir_tensor(
-    spec,
-    profile=load_material_profile("configs/materials/illustrative_cabin.json"),
+profile = load_material_profile("configs/materials/illustrative_cabin.json")
+settings = dict(
     sources=devices.speaker_layout,
     receivers=devices.mic_array_layout,
-    sample_rate_hz=48000,
     seed=19,
     occupants=True,
     python_executable=trial / "env/bin/python",
     pffdtd_root=trial / "pffdtd",
 )
+tensor = hybrid_rir_tensor(spec, profile=profile, sample_rate_hz=48000, **settings)
 save_hdf5("hybrid.h5", tensor)
 loaded = load_hdf5("hybrid.h5")
 meta = loaded.metadata
@@ -374,6 +373,28 @@ The [renderer](../../src/cabinrir/rendering/hybrid_tensor.py) builds one occupie
 | 48 kHz | 3840 | 720 | 384 | 4608 | 1104 |
 
 Both branches use digital impulse weights with the same positive free-space pressure convention. Use the [wave adapter](pffdtd_scene.md#run-a-band-limited-impulse) at the selected rate and the [early impulses](early_reflections.md#render-finite-early-impulses) directly. Each includes 15 ms latency from drive start. Keep their **relative delay at zero**. The 1500 Hz complementary filters contribute another 8 ms. Add in binary64, then store the entire 96 ms result in binary32. Subtract 23 ms only when reporting physical arrival times. The extra FIR samples preserve the convolution tail. Neither solver models more than 80 ms of output.
+
+### Compare scattering with one wave solve
+
+Run the [Python setup](#use-the-python-renderer) through the definition of `settings`, then use this block. The two profiles share one reciprocal batch of two microphone drives for all four outputs. Separate two-rate calls would require four drives.
+
+```python
+from cabinrir.materials import MaterialProfile
+from cabinrir.rendering import hybrid_scattering_sweep
+
+control = profile.to_dict()
+control["surfaces"]["carpet"]["scattering"] = 0.35
+base, changed = hybrid_scattering_sweep(
+    spec, profiles=[profile, MaterialProfile.from_dict(control)], **settings
+)
+for rate in base:
+    different = np.any(base[rate].rirs != changed[rate].rirs, axis=-1)
+    print(rate, different.sum())  # 5 pairs at each rate
+```
+
+The wave solver uses impedance alone. Keep every tag's model, model source and backing source identical, including source IDs and records. Scattering fractions and their own sources may differ. All early paths must pass their frequency checks before the wave batch starts. Use separate calls for changes to impedance, geometry, poses or directivity.
+
+Results follow profile order. Each dictionary holds independent tensors for both rates by default. Pass `sample_rates_hz=(16000,)` for one rate. The call holds all early responses in memory and recomputes the crossover and overlap for each result. Each [saved tensor](rir_tensor.md#experimental-hybrid-responses) carries its own profile.
 
 ### Inspect cancellation before replay
 
