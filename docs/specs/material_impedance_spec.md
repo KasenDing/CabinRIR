@@ -1381,12 +1381,13 @@ Following the [seat comparison](../context/MATERIAL_CHECKS.md#how-seat-cutouts-c
 
 #### Check each candidate against its own measurement
 
-**Seed 19 selects C3, but C5 rules out the full set at a 0.10 reflection error limit.** After [exporting the carpets](#save-a-draw-for-an-array), run this example expecting exit status 2 and no output file.
+**Seed 19 selects C3, but C5 rules out the full set at a 0.10 reflection error limit.** [Export the carpets](#save-a-draw-for-an-array) to get a `pairs.csv` for each mounting. Expect exit status 2 and no output file.
 
 ```bash
 chosen="$d/carpets/flush"
 python -m cabinrir sample-materials "$chosen/C3.json" "$chosen/C4.json" "$chosen/C5.json" \
     --allowed-combinations "$chosen/allowed.csv" --design-band 1500 4000 \
+    --candidate-pairs "$chosen/pairs.csv" \
     --response carpet --air 1.204 343 --max-reflection-error 0.10 \
     --compare-absorption "$chosen/C3.csv" --compare-absorption "$chosen/C4.csv" \
     --compare-absorption "$chosen/C5.csv" --seed 19 --output "$d/checked.json"
@@ -1397,6 +1398,12 @@ All three pass the SI table. The [absorption intervals](#check-normal-absorption
 For one surface, supply one CSV **per eligible profile in original input order**. With [zone restrictions](#reproduce-a-controlled-draw), `bounds.profile_indices("carpet")` lists the floor indices. Use either absorption intervals or [complex sweeps](#compare-a-profile-with-a-local-sweep) with repeated `--compare-impedance`. Use one input convention and one positive error limit. The explicit `--air` applies to the measurements only. Each file uses its own frequency grid. Check the printed pairs and digests against your specimen and mounting records.
 
 Checking only the selected carpet would miss the flush C5 failure in **62 of 100 draws** (seeds 0–99). Any failed comparison blocks the entire draw and sends all results to standard error. A passing set preserves the candidate order, weights and seeded output. Keep [repeat sweeps](#check-a-second-measurement-before-export) with the same specimen and test them separately.
+
+**Why record the pairs?** Try the flush command with `C4.csv` in the last slot as well. The check rejects the third sweep. Without `--candidate-pairs`, the CLI trusts the supplied order. Comparing C5 against C4's readings lowers its bound from 0.1110 to 0.0427 and allows the draw. Even three distinct files can give a false pass. With the 30 mm gap, exchanging C4 and C5 readings lowers the largest bound from 0.1292 to 0.1273. A limit of 0.128 separates the two results.
+
+For your own data, save a UTF-8 CSV with header `tag,profile_sha256,sweep_sha256`. Use one row per eligible profile in input order, including intentional repetitions. Enter the `--response` tag and the two 64-digit hexadecimal SHA-256 digests of the complete JSON and measurement CSV. Renaming files is safe. Reformatting or changing line endings changes the digest.
+
+Review the pairs against the original records before sampling. Keep the table and its printed digest with the command. This checks file identity only. Verify air, measurement convention, specimen and mounting separately.
 
 #### Separate the backing from the carpet
 
