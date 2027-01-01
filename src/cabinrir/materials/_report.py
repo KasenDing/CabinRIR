@@ -86,6 +86,13 @@ class SweepReference:
             _positive("--front-air-m", self.front_air_m, allow_zero=True)
         _positive("air.z0", self.air.z0)
 
+    def air_description(self) -> str:
+        air = self.air
+        text = f"{air.rho0} kg/m³ | {air.c0} m/s"
+        if air != Air(rho0=air.rho0, c0=air.c0):
+            text += f" | viscosity {air.viscosity} Pa·s | Prandtl {air.prandtl} | gamma {air.gamma}"
+        return text
+
     def describe(self) -> str:
         units = "CSV input Z in Pa·s/m."
         if self.sweep_format == "normalized":
@@ -500,7 +507,7 @@ def response_report(
     surface = profile.surfaces[tag]
     rows = [
         f"{tag} | {_model_kind(surface.model)} | Normal incidence before scattering | exp(+jωt)",
-        f"Air | {air.rho0} kg/m³ | {air.c0} m/s | Z0 = {str(z0).removesuffix('.0')} Pa·s/m",
+        f"Air | {plane.air_description()} | Z0 = {str(z0).removesuffix('.0')} Pa·s/m",
     ]
     for role, key in (("Model", surface.model_source), ("Backing", surface.backing_source)):
         if key is None:

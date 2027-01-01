@@ -9,7 +9,7 @@ import pytest
 
 pytest.importorskip("numpy")
 from cabinrir.__main__ import main
-from cabinrir.materials import MaterialBounds, load_material_profile, sample_material_profile
+from cabinrir.materials import Air, MaterialBounds, load_material_profile, sample_material_profile
 from cabinrir.solvers.energy_bands import octave_centers
 from cabinrir.surfaces import SURFACE_TAGS
 
@@ -99,6 +99,27 @@ def test_linked_draw_matches_api(
     assert saved == sample_material_profile(4, bounds=bounds)
     assert saved.surfaces["headliner"].model_source == "p1.base"
     assert saved.surfaces["dashboard_trim"].model_source == "p0.base"
+
+
+def test_jca_candidate_uses_measurement_air(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    profile = Path(__file__).resolve().parents[1] / "configs/materials/illustrative_cabin.json"
+    model = load_material_profile(profile).surfaces["carpet"].model
+    air = Air(rho0=1.225, c0=343, viscosity=1.82e-5)
+    z = model.surface_impedance([1000], air=air)[0]
+    sweep = tmp_path / "synthetic.csv"
+    sweep.write_text(f"1000,{z.real},{z.imag}\n", encoding="utf-8")
+    args = "--seed 19 --frequencies 500 --response carpet --air 1.225 343".split()
+    args.extend(["--compare-impedance", str(sweep), "--max-reflection-error", "1e-8"])
+    out = tmp_path / "checked.json"
+    with pytest.raises(SystemExit) as exc:
+        _draw(monkeypatch, (profile,), out, *args)
+    assert exc.value.code == 2 and "1 of 1 comparisons failed" in capsys.readouterr().err
+    assert not out.exists()
+    _draw(monkeypatch, (profile,), out, *args, "--air-transport", "1.82e-5", "0.71", "1.4")
+    assert "viscosity 1.82e-05 Pa·s" in capsys.readouterr().out
+    assert load_material_profile(out).surfaces["carpet"].model == model
 
 
 @pytest.mark.parametrize("option", ["--compare-impedance", "--compare-absorption"])

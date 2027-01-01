@@ -247,6 +247,37 @@ def test_direct_occupied_array(
     np.testing.assert_array_equal(tensor.rirs.any(axis=-1), direct)
 
 
+def test_early_air_controls_delay_and_survives_export(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "air.h5"
+    for args, message in (
+        ("--air-transport 1.82e-5 0.71 1.4", "requires --air"),
+        ("--air 1.225 343 --air-transport 1.82e-5 1.402 0.71", "gamma must exceed 1"),
+        ("--air 1.225 343 --air-transport nan 0.71 1.4", "viscosity"),
+        ("--air 1.225 343 --air-transport 1.82e-5 0 1.4", "prandtl"),
+    ):
+        with pytest.raises(SystemExit) as exc:
+            _simulate(monkeypatch, path, *args.split())
+        assert exc.value.code == 2 and message in capsys.readouterr().err
+        assert not path.exists()
+
+    _simulate(
+        monkeypatch, path, *"--max-order 0 --air 1.22 330 --air-transport 1.95e-5 0.72 1.39".split()
+    )
+    tensor = load_hdf5(path)
+    info = tensor.metadata
+    assert info["air"] == dict(rho0=1.22, c0=330, viscosity=1.95e-5, prandtl=0.72, gamma=1.39)
+    assert info["c0"] == 330
+    distances = np.linalg.norm(
+        np.asarray(info["source_positions"])[:, None] - info["receiver_positions"], axis=-1
+    )
+    visible = tensor.rirs.any(axis=-1)
+    assert visible.any()
+    arrival = info["latency_samples"] + distances[visible] * tensor.sample_rate_hz / 330
+    np.testing.assert_allclose(np.abs(tensor.rirs[visible]).argmax(axis=-1), arrival, atol=0.5)
+
+
 def test_first_order_patterns_include_device_mics(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
