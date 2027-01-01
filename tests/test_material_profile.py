@@ -20,6 +20,7 @@ from cabinrir.materials import (
     ResistiveFacing,
     ResistiveMaterial,
     RigidAirGap,
+    ThinPlate,
     load_material_profile,
 )
 from cabinrir.materials.library import _model_dict
@@ -445,6 +446,48 @@ def test_panel_radiation_and_profile_replay(tmp_path: Path) -> None:
         path.write_text(json.dumps(data), encoding="utf-8")
         with pytest.raises(ValueError, match=tag):
             load_material_profile(path)
+
+
+def test_thin_plate_replay_and_diffuse_coincidence(tmp_path: Path) -> None:
+    tag = "glass_side_rear"
+    data = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    rigidity = 72e9 * 0.004**3 / (12 * (1 - 0.22**2))
+    data["surfaces"][tag]["model"] = {
+        "type": "thin_plate",
+        "surface_mass": 10,
+        "flexural_rigidity": rigidity,
+    }
+    path = tmp_path / "plate.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    profile = load_material_profile(path)
+    surface = profile.surfaces[tag]
+    plate = ThinPlate(10, rigidity)
+    assert surface.model == plate and profile.to_dict() == data
+    f = plate.critical_frequency_hz() * np.array([2, 0.5, 1, 8, 2])
+    # Independent adaptive integration of 2 μ |T|² dμ, with the dimensional
+    # plate pressure jump and breakpoints at grazing and bending coincidence.
+    expected = np.array(
+        [0.00248306320327, 0.00114487767428, 0.02088273254549, 0.00011701304031, 0.00248306320327]
+    )
+    areas = profile.absorption_areas({tag: 2.5}, f, extended_reaction_tags=[tag])
+    np.testing.assert_allclose(areas[tag], 2.5 * expected, rtol=0, atol=1e-10)
+    np.testing.assert_allclose(
+        surface.diffuse_absorption(f), MassLawPanel(10).diffuse_absorption(f)
+    )
+    mu = np.sqrt(0.5)
+    gain = surface.specular_gain(f, incidence_cosine=mu, extended_reaction=True)
+    assert abs(gain[0]) < 1e-11
+    assert abs(surface.specular_gain(f, incidence_cosine=mu)[0]) > 0.9
+    np.testing.assert_allclose(
+        gain, np.sqrt(0.9) * plate.plane_wave_reflection(f, incidence_cosine=mu)
+    )
+    # In the transparent limit, rounding at the interval splits must not
+    # make the profile fail its passive area check.
+    clear = replace(surface, model=ThinPlate(1e-15, 1e-15))
+    transparent = replace(profile, surfaces={**profile.surfaces, tag: clear})
+    grid = np.geomspace(20000, 100000, 128)
+    area = transparent.absorption_areas({tag: 1}, grid, extended_reaction_tags=[tag])
+    np.testing.assert_allclose(area[tag], 1, atol=1e-14, rtol=0)
 
 
 def test_extended_reaction_uses_the_porous_stack_before_scattering() -> None:

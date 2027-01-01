@@ -635,6 +635,29 @@ The 1 kHz *difference* is close despite an error of about 6 dB for each pane. Th
 
 For a [hatchback sensitivity check](../specs/early_reflections.md#compare-local-and-extended-reaction), change only the illustrative `glass_windshield` model and its source. Use each mass with `--extended-reaction glass_windshield --design-band 500 2500`. Keep seed 19, occupants and third-order reflections. Over 700–2300 Hz, ‖C-LG7 − C-LG5‖ / ‖C-LG5‖ for the eight complex spectra is 0.453% at both sample rates. Seven pairs have windshield paths. S3→M2 has none and stays identical. These are simulated early responses.
 
+### Where does a single pane lose insulation?
+
+Tadeu and Mateus (2001), [§§3–4, Figs. 2–3](https://doi.org/10.1016/S0003-682X(00)00032-3), tested 4 and 8 mm glass between rooms. They report a dip above the critical frequency, more pronounced for the thinner pane. Use their single-pane properties with default air to check the [thin plate](../specs/material_impedance_spec.md#thin-plate). The two laminates above have different constructions.
+
+```python
+import numpy as np
+from cabinrir.materials import MaterialSpec, ThinPlate
+
+for h in (0.004, 0.008):
+    plate = ThinPlate(2500 * h, 72e9 * h**3 / (12 * (1 - 0.22**2)))
+    surface = MaterialSpec(
+        model=plate, scattering=0.1, model_source="glass", scattering_source="example"
+    )
+    fc = plate.critical_frequency_hz()
+    f = np.arange(int(0.93 * fc), int(1.15 * fc) + 1)
+    loss = -10 * np.log10(surface.diffuse_absorption(f, extended_reaction=True))
+    print(fc, f[loss.argmin()], loss.min())
+```
+
+**Predicted diffuse transmission loss.** At 4 mm the critical frequency is 2947.6 Hz and the local minimum on this 1 Hz grid is at 3035 Hz. At 8 mm the corresponding values are 1473.8 and 1517 Hz. Both minima are 14.58 dB. Doubling thickness doubles surface mass and multiplies rigidity by eight, so the ideal curves coincide when plotted against *f* / *f*<sub>c</sub>. The model reproduces the higher frequency of each minimum relative to onset but misses the difference in dip strength. The tests used finite, sealed panes and tenth-octave bands. No installed vehicle properties follow from this comparison.
+
+For an [early response](../specs/early_reflections.md#compare-local-and-extended-reaction), repeat the hatchback check above with the 4 mm plate and a mass-law control of 10 kg/m². Over 700–2300 Hz the relative spectral difference is 0.059% at both rates. Extending the design band to 500–6000 Hz fails the [finite path check](../specs/early_reflections.md#locate-a-failed-finite-path) on S1→M1 near 5695 Hz. Use the frequency-domain response to inspect the coincidence peak.
+
 ## How much does installing carpet change the level?
 
 **The same carpet set lowered the driver's outer-ear level by 2.7 to 6.4 dB at 250–1250 Hz, depending on the other trim.** This is one vehicle and one receiver. The comparison changes an installed assembly, including a damping layer under the rear seat.

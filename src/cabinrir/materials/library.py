@@ -32,6 +32,7 @@ from .models import (
     ResistiveSheet,
     RigidAirGap,
     StackLayer,
+    ThinPlate,
     _frequency_band,
     _incidence_cosine,
     _local_absorption,
@@ -42,8 +43,8 @@ Facing = LimpMembrane | PermeableFacing | ResistiveFacing
 Boundary = FacingBacking | Facing | ResistiveMaterial | MassLawPanel
 _ExtendedModel = MassLawPanel | tuple[PorousStack, Facing | None]
 _EXTENDED_ERROR = (
-    "extended reaction requires a porous layer or stack with a rigid termination "
-    "or a mass-law panel"
+    "extended reaction requires a porous layer or stack with a rigid termination, "
+    "a mass-law panel or a thin plate"
 )
 _INTERNAL = {"air_layer": AirLayer, "limp_sheet": LimpSheet, "resistive_sheet": ResistiveSheet}
 _MODELS = {
@@ -53,6 +54,7 @@ _MODELS = {
     "porous_stack": PorousStack,
     "resistive": ResistiveMaterial,
     "mass_law_panel": MassLawPanel,
+    "thin_plate": ThinPlate,
     "passive_impedance": PassiveImpedance,
     "limp_membrane": LimpMembrane,
     "permeable_facing": PermeableFacing,

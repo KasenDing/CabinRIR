@@ -642,6 +642,60 @@ class MassLawPanel(_Boundary):
 
 
 @dataclass(frozen=True)
+class ThinPlate(MassLawPanel):
+    """Infinite lossless plate. At normal incidence the mass law is unchanged."""
+
+    flexural_rigidity: float  # N·m
+
+    def critical_frequency_hz(self, *, air: Air = Air()) -> float:
+        """Grazing coincidence of the free bending wave and the incident sound."""
+        if not isinstance(air, Air):
+            raise ValueError("air must be an Air instance")
+        ratio = self.surface_mass**0.5 / self.flexural_rigidity**0.5
+        return _positive("critical frequency", air.c0 * air.c0 * ratio / (2 * np.pi))
+
+    def _scaled_reactance(
+        self, f: NDArray[np.float64], mu: float | NDArray[np.float64], air: Air, critical: float
+    ) -> NDArray[np.float64]:
+        # Plate pressure jump per velocity divided by twice the exterior load.
+        # D k_parallel^4 / (m' omega²) = (f sin²(theta) / f_critical)².
+        ratio = f * (1 - mu**2) / critical
+        x = np.pi * f * self.surface_mass / _positive("air.z0", air.z0)
+        q = x * mu * (1 - ratio) * (1 + ratio)
+        if not np.all(np.isfinite(q)):
+            raise ValueError("plate reactance must be finite")
+        return q
+
+    def plane_wave_reflection(
+        self, f_hz: ArrayLike, *, incidence_cosine: float, air: Air = Air()
+    ) -> NDArray[np.complex128]:
+        """Pressure reflection including bending and radiation into identical air."""
+        mu = _incidence_cosine(incidence_cosine)
+        critical = self.critical_frequency_hz(air=air)
+        jump = 1j * self._scaled_reactance(_frequencies(f_hz), mu, air, critical)
+        return jump / (1 + jump)
+
+    def _extended_diffuse(self, f_hz: ArrayLike, air: Air) -> NDArray[np.float64]:
+        critical = self.critical_frequency_hz(air=air)
+
+        def transmitted(f: NDArray[np.float64], u: float) -> NDArray[np.float64]:
+            # Resolve both transmission peaks. Split the cosine interval at
+            # coincidence and halfway back to grazing. Start each piece at a
+            # peak, substituting mu = start ± width * u² in the 2 mu dmu integral.
+            peak = np.sqrt(np.maximum(0, 1 - critical / f))
+            half = peak / 2
+            mu = np.stack((half * u**2, peak - half * u**2, peak + (1 - peak) * u**2))
+            width = np.stack((half, half, 1 - peak))
+            q = self._scaled_reactance(f, mu, air, critical)
+            # The shared quadrature supplies 2 u du.
+            return (2 * width * mu * (1 / np.hypot(1, q)) ** 2).sum(axis=0)[:, None]
+
+        loss = _integrate_diffuse(_frequencies(f_hz), transmitted, columns=1)[:, 0]
+        # At full transmission the three quadrature weights can sum to 1 + a few ulps.
+        return np.minimum(loss, 1.0)
+
+
+@dataclass(frozen=True)
 class ResistiveMaterial(_Boundary):
     """Frequency-independent, purely real specific resistance in Pa·s/m."""
 

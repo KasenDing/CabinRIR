@@ -118,6 +118,14 @@ With `panel.plane_wave_reflection(f_hz, incidence_cosine=μ)`, the outgoing wave
 
 Select [extended reaction](early_reflections.md#compare-local-and-extended-reaction) to use that angular response. The hemispherical mean transmission integrates 2μ / (1 + *x*²μ²) from 0 to 1, giving ln(1 + *x*²) / *x*². See the [laminate comparison](../context/MATERIAL_CHECKS.md#when-does-the-heavier-pane-transmit-more-sound) and [limits](../adr/0031-mass-law-panel.md) before using a pane mass.
 
+#### Thin plate
+
+Use `ThinPlate(surface_mass=10, flexural_rigidity=403.53)` for an infinite uniform pane radiating into identical air. The [single-pane comparison](../context/MATERIAL_CHECKS.md#where-does-a-single-pane-lose-insulation) derives both inputs. The plate has no damping. As for the mass-law panel, cabin loss is transmitted power.
+
+At tangential wavenumber $k_\parallel = (\omega/c_0) \sin\theta$ the pressure jump per normal velocity is $j(\omega m' - D k_\parallel^4/\omega)$. At normal incidence the bending term vanishes. `plate.critical_frequency_hz(air=air)` returns $f_c = c_0^2 \sqrt{m'/D}/(2\pi)$. In the mass-law reflection formula replace $x$ by $x[1 - (f \sin^2\theta / f_c)^2]$. Above $f_c$, reflection vanishes at $\sin^2\theta = f_c / f$. See [Anderson et al. (2015), Eq. 1](https://doi.org/10.1121/1.4904522).
+
+Use `plate.plane_wave_reflection(f_hz, incidence_cosine=μ)` for 0 < μ ≤ 1. Select [extended reaction](early_reflections.md#compare-local-and-extended-reaction) on the tag for early paths and diffuse areas. Local reaction retains the mass-law result. See [ADR-0038](../adr/0038-thin-plate.md) for the wave and finite impulse limits.
+
 ### 3.3 Equivalent fluids
 
 **Miki.** With *X* = 1000 *f* / σ, the [APMR transcription](https://apmr.matelys.com/PropagationModels/MotionlessSkeleton/DelanyBazleyMikiModel.html) of Y. Miki (1990), [Acoustical properties of porous materials – Modifications of Delany-Bazley models](https://doi.org/10.1250/ast.11.19), gives
@@ -352,7 +360,7 @@ The [carpet comparison](../context/MATERIAL_CHECKS.md#does-the-incidence-angle-m
 
 For a **contact sheet**, calculate the pressure jump at the same normal velocity as the porous backing. Add the sheet impedance to the angle-dependent backing impedance, then apply μ to the sum once. The sheet law remains local. This applies to a limp membrane, a stationary resistive facing or a mobile permeable facing. It excludes tension, bending and propagation along the sheet. Internal limp sheets also keep normal velocity continuous.
 
-To retain the scattering split, call `MaterialSpec.specular_gain(..., extended_reaction=True)`. Check `surface.supports_extended_reaction` for a [mass-law panel](#mass-law-panel) or a Miki, JCA, JCAL or porous stack body, bare or covered. A single layer uses a one-layer stack. A standalone resistor or a fitted load, even behind a facing, supplies no internal propagation model. The [early renderer](early_reflections.md#compare-local-and-extended-reaction) and [diffuse area estimate](#diffuse-absorption-area) accept selected tags. Wave boundary export retains its local model.
+To retain the scattering split, call `MaterialSpec.specular_gain(..., extended_reaction=True)`. Check `surface.supports_extended_reaction` for a [mass-law panel](#mass-law-panel), [thin plate](#thin-plate) or a Miki, JCA, JCAL or porous stack body, bare or covered. A single layer uses a one-layer stack. A standalone resistor or a fitted load, even behind a facing, supplies no internal propagation model. The [early renderer](early_reflections.md#compare-local-and-extended-reaction) and [diffuse area estimate](#diffuse-absorption-area) accept selected tags. Wave boundary export retains its local model.
 
 #### Fit a complex impedance sweep
 
@@ -441,6 +449,7 @@ A `limp_membrane`, `permeable_facing` or `resistive_facing` surface can also inc
 | :--- | :--- |
 | `resistive` | `resistance` (Pa·s/m) |
 | [`mass_law_panel`](#mass-law-panel) | `surface_mass` (kg/m²). Standalone panel radiating into identical air. |
+| [`thin_plate`](#thin-plate) | `surface_mass` (kg/m²) and `flexural_rigidity` (N·m). Standalone elastic plate. |
 | `passive_impedance` | [Continuous SI triples](#fit-a-complex-impedance-sweep) in `branches` and two inclusive limits in `frequency_range_hz`. Represents the whole boundary, the load behind a facing or the termination of a stack. |
 | `miki` | `flow_resistivity` (Pa·s/m²), `thickness` (m) |
 | `jca` | The Miki input names plus `porosity`, `tortuosity`, `viscous_length` (m) and `thermal_length` (m) |

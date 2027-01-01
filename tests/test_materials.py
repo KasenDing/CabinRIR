@@ -15,6 +15,7 @@ from cabinrir.materials import (
     MassLawPanel,
     MikiModel,
     ResistiveMaterial,
+    ThinPlate,
 )
 from cabinrir.materials.models import PorousLayer
 
@@ -189,6 +190,45 @@ def test_mass_panel_inputs(bad: float) -> None:
         MassLawPanel(bad)
     with pytest.raises(ValueError, match="incidence_cosine"):
         MassLawPanel(1).plane_wave_reflection([500], incidence_cosine=bad)
+    with pytest.raises(ValueError, match="flexural_rigidity"):
+        ThinPlate(10, bad)
+    with pytest.raises(ValueError, match="surface_mass"):
+        ThinPlate(bad, 400)
+
+
+@pytest.mark.parametrize("mu", [1, 0.8, 0.1, 1e-10])
+def test_thin_plate_pressure_jump_and_power(mu: float) -> None:
+    air = Air(c0=330, rho0=1.1)
+    panel = ThinPlate(10, 400)
+    f = np.array([4000, 100, 8000, 4000])
+    r = panel.plane_wave_reflection(f, incidence_cosine=mu, air=air)
+    t = 1 - r
+    np.testing.assert_allclose(abs(r) ** 2 + abs(t) ** 2, 1, rtol=0, atol=1e-14)
+    # D ∇⁴w + m' ∂²w/∂t² equals the pressure jump. w is the displacement.
+    omega = 2 * np.pi * f
+    parallel = omega / air.c0 * np.sqrt(1 - mu**2)
+    displacement = t * mu / (air.z0 * 1j * omega)
+    force = (400 * parallel**4 - 10 * omega**2) * displacement
+    np.testing.assert_allclose(force, 1 + r - t, atol=1e-11, rtol=0)
+    if mu == 1:
+        np.testing.assert_allclose(panel.absorption(f, air=air), abs(t) ** 2)
+
+
+def test_thin_plate_coincidence_tracks_sound_speed() -> None:
+    panel = ThinPlate(10, 400)
+    for speed in (330, 349):
+        air = Air(c0=speed)
+        critical = speed**2 / (2 * np.pi) * np.sqrt(10 / 400)
+        assert panel.critical_frequency_hz(air=air) == pytest.approx(critical)
+        # At twice the critical frequency the bending wave matches a 45° ray.
+        f = np.array([1.99, 2, 2.01]) * critical
+        r = panel.plane_wave_reflection(f, incidence_cosine=np.sqrt(0.5), air=air)
+        assert abs(r[1]) < 1e-11 and r[0].imag > 0 > r[2].imag
+    with pytest.raises(ValueError, match="air"):
+        panel.critical_frequency_hz(air=1)
+    for bad in (0, False, 1.1):
+        with pytest.raises(ValueError, match="incidence_cosine"):
+            panel.plane_wave_reflection([100], incidence_cosine=bad)
 
 
 def test_resistance_and_air_properties() -> None:
