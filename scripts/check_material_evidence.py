@@ -1,6 +1,7 @@
-"""Regenerate docs/context/MATERIAL_CHECKS.md using NumPy and an optional local S1 CSV."""
+"""Reproduce material checks or export carpet profiles and tube readings with NumPy."""
 
 import argparse
+import json
 from dataclasses import replace
 from itertools import combinations, product
 from pathlib import Path
@@ -37,6 +38,7 @@ PET_HEADLINER = (
 # Fig. 9a resistivity (Pa·s/m²), Table 1 thickness SD (m), approximate Fig. 7d–f
 # absorption readings (direct, cavity). See docs/context/MATERIAL_CHECKS.md.
 CARPETS = (("C3", 75_000), ("C4", 99_000), ("C5", 121_000))
+CARPET_THICKNESS_M = 0.00865  # Table 1 mean for all three compressed carpets.
 CARPET_GRID = (1500, 2000, 3000, 4000)
 CARPET_TUBE = {
     "C3": (0.00046, (0.25, 0.37, 0.60, 0.79), (0.93, 0.97, 0.90, 0.80)),
@@ -542,8 +544,8 @@ def stack_comparison() -> str:
 
 
 def _carpet(sigma: float, gap_m: float, thickness_shift_m: float = 0.0) -> PorousStack:
-    # Table 1 gives the same mean thickness for all three compressed carpets.
-    return PorousStack((MikiModel(sigma, 0.00865 + thickness_shift_m),), air_gap=gap_m)
+    layer = MikiModel(sigma, CARPET_THICKNESS_M + thickness_shift_m)
+    return PorousStack((layer,), air_gap=gap_m)
 
 
 def carpet_bounds(base: MaterialProfile, gap_m: float) -> MaterialBounds:
@@ -586,9 +588,58 @@ def carpet_bounds(base: MaterialProfile, gap_m: float) -> MaterialBounds:
         frequencies_hz=CARPET_GRID,
         limits={
             "carpet.model.air_gap": (gap_m, gap_m),
-            "carpet.model.layers.0.thickness": (0.00865, 0.00865),
+            "carpet.model.layers.0.thickness": (CARPET_THICKNESS_M, CARPET_THICKNESS_M),
             "carpet.model.layers.0.flow_resistivity": (75_000, 121_000),
         },
+    )
+
+
+def export_carpets(output: Path) -> None:
+    """Write each mounting separately for check-materials and sample-materials."""
+    base = seat_cutouts(load_material_profile(EXAMPLE))
+    output.mkdir()
+    for name, gap_m in (("flush", 0.0), ("gap-30mm", 0.030)):
+        folder = output / name
+        folder.mkdir()
+        bounds = carpet_bounds(base, gap_m)
+        rows = [
+            "carpet.model.air_gap,carpet.model.layers.0.thickness,"
+            "carpet.model.layers.0.flow_resistivity"
+        ]
+        for (label, sigma), profile in zip(CARPETS, bounds.profiles, strict=True):
+            rows.append(f"{gap_m:.3f},{CARPET_THICKNESS_M},{sigma}")
+            payload = json.dumps(profile.to_dict(), allow_nan=False, sort_keys=True, indent=2)
+            (folder / f"{label}.json").write_text(payload + "\n", encoding="utf-8", newline="\n")
+            _, direct, cavity = CARPET_TUBE[label]
+            points = zip(CARPET_GRID, cavity if gap_m else direct, strict=True)
+            intervals = ["Hz,alpha_min,alpha_max"]
+            intervals.extend(f"{hz},{a - 0.02:.2f},{a + 0.02:.2f}" for hz, a in points)
+            (folder / f"{label}.csv").write_text(
+                "\n".join(intervals) + "\n", encoding="utf-8", newline="\n"
+            )
+        (folder / "allowed.csv").write_text("\n".join(rows) + "\n", encoding="utf-8", newline="\n")
+    (output / "README.txt").write_text(
+        """CabinRIR carpet comparisons
+
+Pair each C3, C4 or C5 JSON with its CSV in the same directory. Use allowed.csv
+for draws at that mounting only (gap and thickness in m, resistivity in Pa·s/m²).
+The table checks combinations. It gives no population weights.
+
+Deborah Lupescu, Mathieu Robert and Said Elkoun (2025), Development of Acoustic
+Insulating Carpets from Milkweed Fibers Using Air-Laid Spike Process.
+https://doi.org/10.3390/fib13010004
+CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+
+We used Table 1 mean thickness and rounded the resistivity bars in Fig. 9a.
+We read normal absorption from Fig. 7d–f (red flush, green gap-30mm) and
+allowed ±0.02 for reading the plots. Measurement uncertainty is unknown.
+The profiles assume one effective Miki layer against a rigid backing with
+the indicated rear gap. Use 1500–4000 Hz for comparison. Other surfaces
+stay fixed, including the seat cutouts. Scattering remains illustrative.
+These controls cannot establish reflection phase or installed vehicle defaults.
+""",
+        encoding="utf-8",
+        newline="\n",
     )
 
 
@@ -800,19 +851,35 @@ def jute_comparison(path: Path) -> str:
     return "\n".join(rows)
 
 
-if __name__ == "__main__":
-    from _apparel import knit_comparison
-    from _headliner import headliner_comparison
-    from _pet_roof import roof_comparison
-
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--export-carpets",
+        type=Path,
+        action="append",
+        metavar="DIR",
+        help="write C3–C5 profiles and comparison CSVs to a new directory instead of the report",
+    )
     parser.add_argument("--jute-csv", type=Path, help="numeric S1 Data cells A3:D2878, no headers")
     parser.add_argument(
         "--cabin",
         action="store_true",
         help="include hatchback and sedan comparisons (geometry extra)",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.export_carpets:
+        if len(args.export_carpets) != 1 or args.cabin or args.jute_csv:
+            parser.error("use --export-carpets once, without --cabin or --jute-csv")
+        try:
+            export_carpets(args.export_carpets[0])
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
+        return
+
+    from _apparel import knit_comparison
+    from _headliner import headliner_comparison
+    from _pet_roof import roof_comparison
+
     example = load_material_profile(EXAMPLE)
     print(cabin_trim_bands(example))
     print("\n" + installed_gap_comparison(example))
@@ -849,3 +916,7 @@ if __name__ == "__main__":
             print("\n" + jute_comparison(args.jute_csv))
         except (OSError, ValueError) as exc:
             parser.error(str(exc))
+
+
+if __name__ == "__main__":
+    main()
