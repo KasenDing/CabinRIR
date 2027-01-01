@@ -23,6 +23,7 @@ from cabinrir.materials import (
     PassiveImpedance,
     PermeableFacing,
     PorousStack,
+    ResistiveSheet,
     load_material_profile,
     sample_material_profile,
 )
@@ -119,29 +120,47 @@ def test_internal_air_keeps_its_position_and_limits(
         MaterialBounds(profiles=[profile], frequencies_hz=[8001])
 
 
-def test_buried_sheet_keeps_position_source_and_limit(tmp_path: Path, data: dict[str, Any]) -> None:
+@pytest.mark.parametrize(
+    "kind, sheet, field, limits",
+    [
+        ("limp_sheet", LimpSheet(0.075), "surface_mass", (0.07, 0.08)),
+        ("resistive_sheet", ResistiveSheet(420), "specific_resistance", (400, 450)),
+    ],
+)
+def test_buried_sheet_keeps_position_source_and_limit(
+    tmp_path: Path,
+    data: dict[str, Any],
+    kind: str,
+    sheet: LimpSheet | ResistiveSheet,
+    field: str,
+    limits: tuple[float, float],
+) -> None:
     panel = data["surfaces"]["headliner"]
-    panel["model"]["layers"].append({"type": "limp_sheet", "surface_mass": 0.075})
+    panel["model"]["layers"].append({"type": kind, **asdict(sheet)})
     profile = _load(tmp_path, data)
     assert profile.to_dict() == data
-    path = "headliner.model.layers.3.surface_mass"
+    path = f"headliner.model.layers.3.{field}"
     bounds = MaterialBounds(
-        profiles=[profile], frequencies_hz=[250, 1000, 4000], limits={path: (0.07, 0.08)}
+        profiles=[profile], frequencies_hz=[250, 1000, 4000], limits={path: limits}
     )
     draw = sample_material_profile(seed=37, bounds=bounds)
     assert _load(tmp_path, draw.to_dict()) == draw
     spec = draw.surfaces["headliner"]
-    assert spec.model == PorousStack((*LAYERS, LimpSheet(0.075)), air_gap=0.012)
+    assert spec.model == PorousStack((*LAYERS, sheet), air_gap=0.012)
     assert draw.sources[spec.model_source] == profile.sources["panel"]
     bands = resolve_profile_bands(draw, ["headliner"], 16000)["headliner"]
     np.testing.assert_allclose(bands["absorption"], spec.model.absorption(octave_centers(16000)))
-    with pytest.raises(ValueError, match="surface_mass"):
-        MaterialBounds(profiles=[profile], frequencies_hz=[1000], limits={path: (0, 0.07)})
+    with pytest.raises(ValueError, match=field):
+        MaterialBounds(profiles=[profile], frequencies_hz=[1000], limits={path: (0, limits[0])})
 
 
 @pytest.mark.parametrize(
     "element",
-    [{"type": "limp_sheet", "surface_mass": 0.075}, {"type": "air_layer", "thickness": 0.02}],
+    [
+        {"type": "limp_sheet", "surface_mass": 0.075},
+        {"type": "air_layer", "thickness": 0.02},
+        {"type": "resistive_sheet", "specific_resistance": 420},
+    ],
 )
 def test_internal_element_needs_a_stack(
     tmp_path: Path, data: dict[str, Any], element: dict[str, Any]

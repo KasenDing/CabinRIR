@@ -619,6 +619,34 @@ python -m cabinrir check-materials configs/materials/illustrative_cabin.json \
 
 The three lower bounds on that model's peak error are 0.14036, 0.16070 and 0.38623. The panel has a different construction. Neither comparison supplies an installed air gap, manufacturing distribution, scattering fraction or complex impedance.
 
+### Which side of the foam holds the screen?
+
+**Keep the layer order.** In a modified SUV headliner, absorption was higher with the screen just under the facing than with it under the foam at all 16 tabulated frequencies. At 3150 Hz the values were 0.69 and 0.545.
+
+D. R. Thompson, Jr. and X. Liu (2008), [US 7,320,739 B2, Example 1](https://patentimages.storage.googleapis.com/c9/0e/54/0f969347395acc/US7320739.pdf#page=15) and [Example 3, Table 1](https://patentimages.storage.googleapis.com/c9/0e/54/0f969347395acc/US7320739.pdf#page=16). The ASTM E1050 tube faced the fabric toward the source with no rear gap. The reported 10.8 mm cavity lies within the 11.7 mm assembly. From the cabin, Example 1 used 0.6 mm fabric, a 0.6 mm screen (ASTM C522, 1327 Pa·s/m), 3.9 mm foam, 0.3 mm scrim, a 6 mm core and a 0.3 mm impervious film. Example 3 swapped screen and foam and used spray adhesive to reassemble the sample. The in-car test in Example 4 used a different part with the fabric removed.
+
+**Synthetic control.** Keep the measured resistance and collapse the [screen](../specs/material_impedance_spec.md#place-a-resistive-screen-inside-the-lining) to a stationary interface. Use the same [illustrative JCA properties](../specs/material_impedance_spec.md#ordered-porous-layers-and-rear-air-gap) for the face, foam and combined scrim and core. Put a rigid wall at the front of the film. Use default air and evaluate at the listed frequencies without band averaging or fitting.
+
+```python
+from cabinrir.materials import JCAModel, PorousStack, ResistiveSheet
+
+
+def layer(depth: float) -> JCAModel:
+    return JCAModel(0.96, 9000, 1.1, 100e-6, 200e-6, depth)
+
+
+face, foam, rear = layer(0.0006), layer(0.0039), layer(0.0063)
+screen = ResistiveSheet(1327)
+front = PorousStack((face, screen, foam, rear))
+deep = PorousStack((face, foam, screen, rear))
+hz = [100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150]
+print((front.absorption(hz) - deep.absorption(hz)).round(4))
+```
+
+The calculated difference has the observed sign at every point. At 1 kHz it is 0.1066 against 0.020 in the table (0.35 − 0.33). At 3150 Hz it is 0.0458 against 0.145. Layer order alone leaves substantial errors. Check the porous properties, screen motion and bonding before transferring this construction to a roof. The table supplies neither phase nor scattering.
+
+For an [occupied hatchback](../specs/early_reflections.md#compare-local-and-extended-reaction), replace only the example headliner and its model source. Run each order with `--design-band 1500 3150`. Compare the eight complex spectra over 1700–2950 Hz using ‖deep − front‖ / ‖front‖. At both sample rates the difference is 15.49% with local reaction and 11.39% with `--extended-reaction headliner`. These are simulated early paths through order three.
+
 ### Can an internal air space move to the wall?
 
 **At 4 kHz, moving 20 mm of air behind the second absorber changes predicted absorption by only 0.0052 but changes reflection phase by 17.4°.** Keep the order when a measured construction places an air space inside the lining.

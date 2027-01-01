@@ -244,6 +244,19 @@ class LimpSheet(_PositiveParameters):
 
     surface_mass: float  # kg/m²
 
+    def _normalized_jump(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
+        return 2j * np.pi * f * (self.surface_mass / air.z0)
+
+
+@dataclass(frozen=True)
+class ResistiveSheet(_PositiveParameters):
+    """Stationary thin screen inside a stack, with flow through its pores."""
+
+    specific_resistance: float  # Pa·s/m
+
+    def _normalized_jump(self, f: NDArray[np.float64], air: Air) -> float:
+        return self.specific_resistance / air.z0
+
 
 @dataclass(frozen=True)
 class AirLayer(_PositiveParameters):
@@ -260,7 +273,8 @@ class AirLayer(_PositiveParameters):
         return np.cos(phase), 1j * (s / cosine), 1j * (s * cosine)
 
 
-StackLayer = PorousLayer | LimpSheet | AirLayer
+InternalSheet = LimpSheet | ResistiveSheet
+StackLayer = PorousLayer | InternalSheet | AirLayer
 
 
 @dataclass(frozen=True)
@@ -287,13 +301,13 @@ class PorousStack(_Boundary):
                     raise ValueError("use air_gap for air behind the last layer")
                 if isinstance(self.layers[i - 1], AirLayer):
                     raise ValueError("combine adjacent air layers into one thickness")
-            elif type(layer) is LimpSheet:
-                if isinstance(self.layers[i - 1], LimpSheet):
-                    raise ValueError("combine adjacent sheets into a single surface mass")
+            elif type(layer) in (LimpSheet, ResistiveSheet):
+                if isinstance(self.layers[i - 1], InternalSheet):
+                    raise ValueError("separate internal sheets with a porous or air layer")
                 if i == len(self.layers) - 1 and not self.air_gap and self.termination is None:
-                    raise ValueError("a sheet against the rigid wall cannot move")
+                    raise ValueError("a sheet against the rigid wall has zero normal velocity")
             elif not isinstance(layer, PorousLayer):
-                raise ValueError("expected porous layers, internal air layers or limp sheets")
+                raise ValueError("expected porous layers, internal air layers or sheets")
 
     def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
         return self._normal_impedance(f, air, 1.0)
@@ -380,9 +394,9 @@ class PorousStack(_Boundary):
         if cosine != 1:
             tangent = (2 * np.pi * f / air.c0) * np.sqrt((1 - cosine) * (1 + cosine))
         for layer in reversed(self.layers):
-            if isinstance(layer, LimpSheet):
-                # v_n is continuous. p_front - p_rear = j omega m' v_n.
-                p = p + (2j * np.pi * f * (layer.surface_mass / air.z0)) * u
+            if isinstance(layer, InternalSheet):
+                # The pressure jump uses the continuous normal velocity here.
+                p = p + layer._normalized_jump(f, air) * u
                 continue
             if isinstance(layer, AirLayer):
                 c, upper, lower = layer._transfer(f, air, cosine)
