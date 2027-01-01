@@ -291,6 +291,32 @@ def _check_materials(monkeypatch: pytest.MonkeyPatch, path: Path, *args: str) ->
     main()
 
 
+def test_jca_air_in_response_and_coefficients(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pytest.importorskip("numpy")
+    from cabinrir.materials import Air, load_material_profile
+
+    path = SEDAN.parents[1] / "materials/illustrative_cabin.json"
+    carpet = load_material_profile(path).surfaces["carpet"]
+    air = Air(rho0=1.22, c0=339, viscosity=1.95e-5, prandtl=0.72, gamma=1.39)
+    args = "--air 1.22 339 --air-transport 1.95e-5 0.72 1.39 --frequencies 1000".split()
+    description = "1.22 kg/m³ | 339.0 m/s | viscosity 1.95e-05 Pa·s | Prandtl 0.72 | gamma 1.39"
+    _check_materials(monkeypatch, path, "--response", "carpet", *args)
+    out = capsys.readouterr().out
+    assert description in out
+    z = carpet.model.surface_impedance([1000], air=air)[0]
+    assert complex(*map(float, out.splitlines()[-1].split(" | ")[1:3])) == pytest.approx(z)
+
+    _check_materials(monkeypatch, path, "--coefficients", *args)
+    out = capsys.readouterr().out
+    assert description in out
+    row = next(line for line in out.splitlines() if line.startswith("carpet | carpet |"))
+    assert list(map(float, row.split(" | ")[3:5])) == pytest.approx(
+        [carpet.model.absorption([1000], air=air)[0], carpet.diffuse_absorption([1000], air=air)[0]]
+    )
+
+
 def test_response_matched_resistance_isolated_from_other_bands(
     materials: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

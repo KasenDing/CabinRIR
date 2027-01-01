@@ -12,7 +12,7 @@ from .geometry import CabinSpec, DeviceSpec, load_cabin_spec, resolve_transducer
 from .surfaces import SURFACE_TAGS
 
 if TYPE_CHECKING:
-    from .materials import MaterialProfile
+    from .materials import Air, MaterialProfile
     from .materials._report import SweepReference
     from .solvers.rir_tensor import RIRTensor
 
@@ -169,6 +169,7 @@ def _array_response(
     return early_rir_tensor(
         spec,
         **settings,
+        air=_air(args),
         extended_reaction_tags=args.extended_reaction or (),
     )
 
@@ -340,7 +341,7 @@ def _candidate_checks(args: argparse.Namespace, profiles: Sequence["MaterialProf
     paths = args.compare_impedance or args.compare_absorption
     _check_sweep_options(args)
     if not paths:
-        if args.response or args.air or args.max_reflection_error is not None:
+        if args.response or args.air or args.air_transport or args.max_reflection_error is not None:
             raise ValueError("candidate checks require --compare-impedance or --compare-absorption")
         return ""
     if not args.response or not args.air or args.max_reflection_error is None:
@@ -416,12 +417,27 @@ def _sample_materials(args: argparse.Namespace) -> None:
     print(f"Seed {args.seed} | {len(profiles)} profiles | {len(grid)} frequencies | {args.output}")
 
 
+def _air(args: argparse.Namespace) -> "Air":
+    """Share the ambient conditions between material checks and early rendering."""
+    from .materials import Air
+
+    transport = getattr(args, "air_transport", None)
+    if args.air is None:
+        if transport is not None:
+            raise ValueError("--air-transport requires --air RHO0 C0")
+        return Air()
+    rho0, c0 = args.air
+    if transport is None:
+        return Air(rho0=rho0, c0=c0)
+    viscosity, prandtl, gamma = transport
+    return Air(rho0=rho0, c0=c0, viscosity=viscosity, prandtl=prandtl, gamma=gamma)
+
+
 def _sweep_reference(args: argparse.Namespace) -> "SweepReference":
     """Use one input convention and one front air path for all files."""
-    from .materials import Air
     from .materials._report import SweepReference
 
-    air = Air() if args.air is None else Air(rho0=args.air[0], c0=args.air[1])
+    air = _air(args)
     if args.tube_transfer_m is not None:
         if args.front_air_m is not None:
             raise ValueError("--tube-transfer-m already specifies the --front-air-m distance")
@@ -701,7 +717,7 @@ def _check_materials(args: argparse.Namespace) -> None:
     if args.coefficients:
         from .materials.randomizer import _ZONES
 
-        print(f"\nLocal reaction | {air.rho0} kg/m³ | {air.c0} m/s | Absorption before scattering")
+        print(f"\nLocal reaction | {plane.air_description()} | Absorption before scattering")
         print("Zone | Surface | Hz | Normal α | Diffuse α | Scattering s")
         for zone, tags in _ZONES.items():
             for tag in tags:
@@ -741,6 +757,24 @@ class _Command(argparse.ArgumentParser):
         self.register("action", None, _StoreOnce)
 
 
+def _air_options(command: argparse.ArgumentParser, scope: str) -> None:
+    command.add_argument(
+        "--air",
+        nargs=2,
+        type=float,
+        metavar=("RHO0", "C0"),
+        help=f"Density (kg/m³) and sound speed (m/s) for {scope}",
+    )
+    command.add_argument(
+        "--air-transport",
+        nargs=3,
+        type=float,
+        metavar=("VISCOSITY", "PRANDTL", "GAMMA"),
+        help="Dynamic viscosity (Pa·s), Prandtl number and heat capacity ratio for JCA and "
+        "JCAL (default 1.81e-5 0.71 1.4). Requires --air.",
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="python -m cabinrir",
@@ -766,14 +800,7 @@ def main() -> None:
         help="Show normal and diffuse absorption and scattering for every surface by sampling "
         "zone. Requires --frequencies or --ray-rate.",
     )
-    materials.add_argument(
-        "--air",
-        nargs=2,
-        type=float,
-        metavar=("RHO0", "C0"),
-        help="Density (kg/m³) and sound speed (m/s) for --response or --coefficients "
-        "(default 1.204 343)",
-    )
+    _air_options(materials, "--response or --coefficients (default 1.204 343)")
     scattering = commands.add_parser(
         "check-scattering",
         help="Test one scattering fraction against paired energy measurements (materials extra)",
@@ -950,13 +977,7 @@ def main() -> None:
         metavar="TAG",
         help="Check this surface against one normal-incidence CSV per profile before sampling",
     )
-    sample.add_argument(
-        "--air",
-        nargs=2,
-        type=float,
-        metavar=("RHO0", "C0"),
-        help="Density (kg/m³) and sound speed (m/s) for candidate measurements only",
-    )
+    _air_options(sample, "candidate measurements only")
     sample.add_argument(
         "--max-reflection-error",
         type=float,
@@ -1082,6 +1103,7 @@ def main() -> None:
         "All points are omnidirectional by default. "
         "Early sound only, without low-frequency modes or a diffuse tail.",
     )
+    _air_options(early, "the cabin and early paths (default 1.204 343)")
     hybrid = commands.add_parser(
         "simulate-hybrid",
         help="Write experimental hybrid responses with an external CPU trial",

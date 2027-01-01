@@ -76,6 +76,23 @@ R  = (Zₙ − Z₀) / (Zₙ + Z₀)
 
 Both methods accept `air=Air(...)`. The illustrative room-air assumptions are density ρ₀ = 1.204 kg/m³, sound speed c₀ = 343 m/s, dynamic viscosity η = 1.81 × 10⁻⁵ Pa·s, Prandtl number Pr = 0.71 and heat capacity ratio γ = 1.4. For a purely resistive surface, `ResistiveMaterial(resistance=...)` takes a positive real *Z*ₙ in Pa·s/m and uses the same reflection law.
 
+#### Replay the air conditions
+
+For `check-materials --response` or `--coefficients` and [`simulate-early`](rendering.md#render-a-configured-array), use the same `--air RHO0 C0` when the conditions match. JCA and JCAL also depend on viscosity, Pr and γ. To override them together, add `--air-transport VISCOSITY PRANDTL GAMMA`. All five values must be finite and positive with γ > 1.
+
+For example, apply the [air assumptions from the floor comparison](../context/MATERIAL_CHECKS.md#which-foam-properties-belong-to-the-floor-model) to the **illustrative** carpet. The profile stays unchanged.
+
+```bash
+profile=configs/materials/illustrative_cabin.json
+python -m cabinrir check-materials "$profile" --response carpet --frequencies 500 1000 \
+    --air 1.225 343 --air-transport 1.82e-5 0.71 1.4
+python -m cabinrir simulate-early configs/vehicles/hatchback.json --materials "$profile" \
+    --occupants --max-order 2 --seed 19 --output air.h5 \
+    --air 1.225 343 --air-transport 1.82e-5 0.71 1.4
+```
+
+The reports show the three additional values when they differ from the defaults. The [early HDF5 file](rir_tensor.md#filtered-early-responses) stores all five under `air`. For [candidate checks](#check-each-candidate-against-its-own-measurement), both options apply only to measurement comparisons. Use `MaterialBounds(..., air=...)` in Python to change the air for the sampling grid.
+
 #### Specular pressure gain at oblique incidence
 
 `MaterialSpec.specular_gain(f_hz, incidence_cosine=μ, air=Air())` returns one complex pressure gain per frequency for a single reflection. For an incoming unit propagation direction **d** and the unit mesh normal **n** pointing into the cabin, μ = −**d** · **n** = cos θ. Normal incidence gives μ = 1. The method requires 0 < μ ≤ 1 and rejects exact grazing. The model's frequency and passivity checks still apply.
@@ -804,7 +821,7 @@ python -m cabinrir check-materials configs/materials/illustrative_cabin.json \
 
 The example compares a constant 375 Pa·s/m with the illustrative dashboard resistance of 30,000 Pa·s/m. The peak impedance difference is 29,625 Pa·s/m. The first tied frequency is 500 Hz. Supply at least one point, positive and strictly increasing frequencies, finite values and strictly positive resistance. A [passive fit](#fit-a-complex-impedance-sweep) requires at least three points.
 
-Use the measured air density and sound speed for `--air` (kg/m³ and m/s). They set the reference impedance for both curves and the air supplied to the model. Other [air properties](../../src/cabinrir/materials/models.py) retain their defaults. The same option works with `--response` and explicit frequencies. Check the [input units](#read-an-air-normalized-sweep), phase convention and reference plane [above](#fit-a-complex-impedance-sweep). Check that the measured specimen, exposed face and backing match the selected model. Keep the measurement notes with the original file.
+Use the measured air density and sound speed for `--air` (kg/m³ and m/s). They set the reference impedance for both curves and the air supplied to the model. Other [air properties](#replay-the-air-conditions) retain their defaults unless you add `--air-transport`. Check the [input units](#read-an-air-normalized-sweep), phase convention and reference plane [above](#fit-a-complex-impedance-sweep). Check that the measured specimen, exposed face and backing match the selected model. Keep the measurement notes with the original file.
 
 The [report](../../src/cabinrir/materials/_report.py) fingerprints the exact input bytes with SHA-256 and evaluates every supplied frequency without interpolation. The source and backing checks still apply. Each row has equal weight even on an irregular grid. Read the RMS, peak and first peak frequency of three pointwise absolute differences.
 
@@ -818,7 +835,7 @@ By default the command reports differences without a pass criterion. The [tube c
 
 Choose the limit before inspecting the sweep. Add `--max-reflection-error B` to the comparison above to require a peak $|\Delta R| \le B$ at normal incidence. Use a finite positive number. The limit applies to the complete saved model before scattering, even when the report also analyzes a facing or an alternative backing.
 
-**Supply `--air RHO0 C0` whenever using a limit**, including for dimensional impedance. For scripts that previously relied on the default, add `--air 1.204 343` to reproduce that assumption. Inspecting dimensional data without a limit still uses those defaults when omitted. Use the full density and speed printed in the report to replay a decision near the threshold.
+**Supply `--air RHO0 C0` whenever using a limit**, including for dimensional impedance. For scripts that previously relied on the default, add `--air 1.204 343` to reproduce that assumption. Inspecting dimensional data without a limit still uses those defaults when omitted. Use all air properties printed in the report to replay a decision near the threshold.
 
 Add `--all-angles` to check the peak over $0 < \cos\theta \le 1$ at every measured frequency. Both predictions use [local reaction](#check-a-fit-at-oblique-incidence) with the normal impedance at the specimen face. The three error rows remain at normal incidence. The extra line reports the angular peak, frequency and incidence cosine. Omit the limit to inspect this peak without rejecting the model.
 

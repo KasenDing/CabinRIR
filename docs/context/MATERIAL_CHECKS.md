@@ -917,6 +917,25 @@ Run `python scripts/check_material_evidence.py`. The [stack example](../specs/ma
 
 At 2 kHz the same mass in the two positions gives a phase difference of about 31°. The [in-car floor and roof study](#check-the-mounting-before-transferring-impedance) also reports buried airtight backings but supplies no matching mass for this calculation. These predictions test layer order. The cited dimensions alone cannot establish reflection phase, foam frame motion or installed absorption.
 
+### Which foam properties belong to the floor model?
+
+Karim and Brindhag (2021), [Lund TVSM-5251, §4.2, Fig. 4.2 and Tables 4.2–4.3](https://lup.lub.lu.se/student-papers/record/9061508/file/9061509.pdf#page=32), model a 400 mm square assembly supplied by Volvo Cars. A 2 mm rubber layer bonds to 23 mm of foam resting loose on 0.6 mm steel. The rubber density implies **2.2–5.6 kg/m²**. The foam's 3.48 × 10⁻⁸ N·s/mm⁴ gives **34,800 Pa·s/m²**, or 800.4 Pa·s/m through the foam alone.
+
+The authors withhold exact values for porosity (0.86–0.98), tortuosity (1.68–3.21) and viscous and thermal lengths (10–45 and 230–380 µm). The ranges give no joint samples. [Table 4.3](https://lup.lub.lu.se/student-papers/record/9061508/file/9061509.pdf#page=34) lists Pr = 1.402 and γ = 0.71. CabinRIR requires γ > 1. Keep the reported density, sound speed and viscosity and **assume** the [default Pr and γ](../specs/material_impedance_spec.md#replay-the-air-conditions).
+
+Use interval midpoints to isolate the exposed sheet at normal incidence. This control replaces the elastic frame and moving steel with a rigid-frame fluid and rigid wall.
+
+```python
+from cabinrir.materials import Air, JCAModel, LimpMembrane
+
+air = Air(rho0=1.225, c0=343, viscosity=1.82e-5)
+foam = JCAModel(0.92, 34800, 2.445, 27.5e-6, 305e-6, 0.023)
+for face in (foam, LimpMembrane(3.9, foam)):
+    print(face.absorption([250, 500, 1000], air=air))
+```
+
+Adding the sheet raises predicted α at 250 Hz (0.103 to 0.136) and lowers it at 1 kHz (0.789 to 0.0018). [The shaker test in §7.1](https://lup.lub.lu.se/student-papers/record/9061508/file/9061509.pdf#page=63) used a different 390 mm square assembly with 1 mm of rubber, 25 mm of foam and 0.73 mm steel. It cannot validate air-side reflection for this model.
+
 ### Is the carpet a fixed distance above the floor?
 
 In the 2008 Accord, [Noguchi et al. (2007), §3.2, Figs. 2–6, pp. 73–74](https://global.honda/en/technical-review/PDF/019-2/Vol.19-2e.pdf#page=78) show a face, a porous layer, a heavy layer and a second porous layer. Moving frame members inside the cabin increased **average** carpet thickness by about 30% relative to the previous model. Fig. 6 shows an expanded polypropylene pad under only part of the section. Fig. 5 gives area fractions along a thin-to-thick axis without a millimetre scale.

@@ -429,6 +429,7 @@ Run the [command-line example](../../README.md#simulate-the-configured-array) wi
 - Supply a complete interior, `--materials` profile, integer `--seed` and new `--output` file. The dashboard, console and seats are always present. Add `--occupants` to apply the configured mask.
 - Set `--max-order` to 0 for direct paths, 1 (default) for up to one reflection, 2 for up to two or [3 for up to three](early_reflections.md#include-third-order-reflections). By default each reflecting material must support 200–7000 Hz for a usable band of 400–6000 Hz.
 - Set [`--design-band LOW HIGH`](early_reflections.md#choose-a-smaller-design-interval) in integer Hz to restrict the filter to the available data. Both transitions must fit inside those limits.
+- [Match the material check](material_impedance_spec.md#replay-the-air-conditions) with `--air RHO0 C0` and optional `--air-transport VISCOSITY PRANDTL GAMMA`. The sound speed also sets the minimum feature size and path delays. Replay the values from the early tensor's `air` metadata.
 - Set `--sample-rate` to 16000 (default) or 48000. The 80 ms response includes a [15 ms filter delay](rir_tensor.md#filtered-early-responses). Keep that delay when rendering.
 - `Direct paths` counts pairs with line of sight. `No path` counts pairs with neither a direct nor any reflected path through the selected order. These pairs retain their channel indices and contain zeros. A real cabin may still carry sound along other paths.
 
