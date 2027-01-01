@@ -13,7 +13,7 @@ from cabinrir.geometry import DeviceSpec, load_cabin_spec
 from cabinrir.geometry.interior import build_cabin
 from cabinrir.geometry.shell import build_shell
 from cabinrir.materials import Air, load_material_profile
-from cabinrir.rendering import DirectPath, early_response
+from cabinrir.rendering import DirectPath, MaterialPatch, Reflection, early_response
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILE = load_material_profile(ROOT / "configs/materials/illustrative_cabin.json")
@@ -62,6 +62,67 @@ def test_floor_image_and_local_directional_null() -> None:
     np.testing.assert_allclose(reverse.total, expected, atol=1e-14)
 
 
+def test_material_patch_bounds_and_tags() -> None:
+    lo = [0, -1, 1]
+    patch = MaterialPatch("headliner", "glass_side_rear", lo, (2, 1, 1.4))
+    lo[0] = 5
+    hit = Reflection((0, 1, 1.4), "headliner", 1)
+    assert patch.covers(hit)
+    assert patch.covers(replace(hit, point_m=(-5e-10, 1, 1.4)))
+    assert not patch.covers(replace(hit, point_m=(-2e-9, 1, 1.4)))
+    assert not patch.covers(replace(hit, tag="carpet"))
+    for bad in (
+        {"surface_tag": "roof"},
+        {"material_tag": "glass"},
+        {"material_tag": "headliner"},
+        {"lower_m": (0, False, 1)},
+        {"upper_m": (2, 1)},
+        {"lower_m": (np.nan, 0, 0)},
+        {"upper_m": (2, 1, np.inf)},
+        {"upper_m": (2, 1, 1)},
+        {"lower_m": (0, 2, 1)},
+    ):
+        with pytest.raises(ValueError, match="patch"):
+            replace(patch, **bad)
+
+
+def test_material_patch_resolves_each_hit_between_opposite_windows() -> None:
+    spec = load_cabin_spec(ROOT / "configs/vehicles/sedan.json")
+    shell = build_shell(spec)
+    glass = "glass_side_rear"
+    patch = MaterialPatch(glass, "headliner", (0, 0.5, 0), (2, 1, 1))
+    args = dict(
+        spec=spec,
+        profile=PROFILE,
+        frequencies_hz=F,
+        max_order=2,
+        extended_reaction_tags=["headliner"],
+    )
+    before = early_response(shell, source=SOURCE, receiver=MIC, **args)
+    result = early_response(shell, source=SOURCE, receiver=MIC, material_patch=patch, **args)
+    reverse = early_response(shell, source=MIC, receiver=SOURCE, material_patch=patch, **args)
+    np.testing.assert_allclose(result.total, reverse.total, rtol=0, atol=1e-13)
+    windows = set()
+    for old, new in zip(before.paths, result.paths, strict=True):
+        assert old.reflections == new.reflections
+        assert old.distance_m == new.distance_m and old.delay_s == new.delay_s
+        assert old.material_tags == tuple(hit.tag for hit in old.reflections)
+        if old.material_tags == new.material_tags:
+            np.testing.assert_array_equal(old.transfer, new.transfer)
+        if old.material_tags != (glass, glass):
+            continue
+        windows.add(new.material_tags)
+        expected = np.exp(-2j * np.pi * F * old.delay_s) / (4 * np.pi * old.distance_m)
+        for hit, tag in zip(new.reflections, new.material_tags, strict=True):
+            right = hit.point_m[1] > 0
+            assert tag == ("headliner" if right else glass)
+            expected *= PROFILE.surfaces[tag].specular_gain(
+                F, incidence_cosine=hit.incidence_cosine, extended_reaction=right
+            )
+        np.testing.assert_allclose(new.transfer, expected, rtol=0, atol=1e-14)
+    assert windows == {(glass, "headliner"), ("headliner", glass)}
+
+
 def test_occupied_hatchback_visibility_and_complex_sum() -> None:
     spec = load_cabin_spec(ROOT / "configs/vehicles/hatchback.json")
     source = replace(SOURCE, position_m=(0.785, -0.55, 0.90))
@@ -108,6 +169,7 @@ def test_rejects_invalid_inputs_and_stale_geometry() -> None:
         {"source_gain": lambda d, f: [1, 2]},
         {"receiver_gain": lambda d, f: np.nan},
         {"profile": None},
+        {"material_patch": {}},
     ):
         with pytest.raises(ValueError):
             early_response(shell, **{**args, **bad})

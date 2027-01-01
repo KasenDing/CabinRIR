@@ -12,7 +12,7 @@ from ..materials import Air, MaterialProfile
 from ..solvers._directivity import first_order_patterns
 from ..solvers.rir_tensor import RIRTensor
 from . import _early_signal as signal
-from .early import FirstOrderDirectivity, _check_settings
+from .early import FirstOrderDirectivity, MaterialPatch, _check_settings
 from .early_band import Pattern, directional_impulses
 from .sofa import Role, SofaDirectivity, SofaPhaseCenter, load_sofa_directivity
 
@@ -93,6 +93,7 @@ def early_rir_tensor(
     occupants: bool = False,
     max_order: int = 1,
     extended_reaction_tags: Sequence[str] = (),
+    material_patch: MaterialPatch | None = None,
     air: Air = Air(),
     design_band_hz: tuple[int, int] = signal.DESIGN_BAND_HZ,
 ) -> RIRTensor:
@@ -109,7 +110,7 @@ def early_rir_tensor(
 
     if not isinstance(spec, CabinSpec):
         raise ValueError("expected a CabinSpec")
-    tags = _check_settings(profile, air, max_order, extended_reaction_tags)
+    tags = _check_settings(profile, air, max_order, extended_reaction_tags, material_patch)
     signal.passband_hz(design_band_hz)
     if not isinstance(sources, Sequence) or not isinstance(receivers, Sequence):
         raise ValueError("sources and receivers must be sequences of DeviceSpec poses")
@@ -139,6 +140,7 @@ def early_rir_tensor(
         air=air,
         max_order=max_order,
         extended_reaction_tags=tags,
+        material_patch=material_patch,
         design_band_hz=design_band_hz,
     )
     metadata = {
@@ -189,4 +191,13 @@ def early_rir_tensor(
         metadata["sofa_interpolation"] = policy
     if tags:
         metadata["extended_reaction_tags"] = list(tags)
+    if material_patch is not None:
+        assert response.patch_path_counts is not None
+        metadata["material_patch"] = {
+            "surface_tag": material_patch.surface_tag,
+            "material_tag": material_patch.material_tag,
+            "lower_m": list(material_patch.lower_m),
+            "upper_m": list(material_patch.upper_m),
+        }
+        metadata["patch_path_counts"] = response.patch_path_counts.tolist()
     return RIRTensor(response.samples.astype(np.float32), sample_rate_hz, metadata)

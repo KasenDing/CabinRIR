@@ -14,7 +14,8 @@ from ..geometry import CabinSpec, DeviceSpec
 from ..materials import Air, MaterialProfile
 from ..solvers._arrays import finite_numbers
 from ..solvers._directivity import FirstOrderDirectivity as FirstOrderDirectivity
-from ..solvers._specular import Reflection, trace, trace_pairs, trace_triples
+from ..solvers._specular import _DISTANCE_M, Reflection, trace, trace_pairs, trace_triples
+from ..surfaces import SURFACE_TAGS
 from .devices import _rotation
 from .direct import DirectPath, _transfer
 
@@ -25,9 +26,40 @@ Vector = tuple[float, float, float]
 Gain = Callable[[Vector, NDArray[np.float64]], ArrayLike]
 
 
+@dataclass(frozen=True)
+class MaterialPatch:
+    """Use another profile entry on one surface within a closed cabin-frame box."""
+
+    surface_tag: str
+    material_tag: str
+    lower_m: Vector
+    upper_m: Vector
+
+    def __post_init__(self) -> None:
+        for tag in (self.surface_tag, self.material_tag):
+            if not isinstance(tag, str) or tag not in SURFACE_TAGS:
+                raise ValueError(f"unknown material patch tag {tag!r}")
+        if self.surface_tag == self.material_tag:
+            raise ValueError("material patch requires two different tags")
+        for name in ("lower_m", "upper_m"):
+            point = finite_numbers(getattr(self, name), f"material patch {name}")
+            if point.shape != (3,) or not np.isfinite(point).all():
+                raise ValueError(f"material patch {name} must be a finite XYZ triple in meters")
+            object.__setattr__(self, name, tuple(point.tolist()))
+        if any(lo >= hi for lo, hi in zip(self.lower_m, self.upper_m, strict=True)):
+            raise ValueError("material patch requires lower_m < upper_m on every axis")
+
+    def covers(self, hit: Reflection) -> bool:
+        """Include points on the box boundary within the trace tolerance."""
+        return hit.tag == self.surface_tag and all(
+            lo - _DISTANCE_M <= x <= hi + _DISTANCE_M
+            for x, lo, hi in zip(hit.point_m, self.lower_m, self.upper_m, strict=True)
+        )
+
+
 @dataclass(frozen=True, eq=False)
 class PathContribution:
-    """The direct path has no reflection. Each transfer includes both pressure gains."""
+    """Pressure transfer with material_tags in the same order as the geometric reflections."""
 
     reflection: Reflection | None
     distance_m: float
@@ -37,6 +69,7 @@ class PathContribution:
     transfer: NDArray[np.complex128]
     second_reflection: Reflection | None = None
     third_reflection: Reflection | None = None
+    material_tags: tuple[str, ...] = ()
 
     @property
     def reflections(self) -> tuple[Reflection, ...]:
@@ -60,7 +93,11 @@ class EarlyResponse:
 
 
 def _check_settings(
-    profile: MaterialProfile, air: Air, max_order: int, extended_reaction_tags: Sequence[str]
+    profile: MaterialProfile,
+    air: Air,
+    max_order: int,
+    extended_reaction_tags: Sequence[str],
+    material_patch: MaterialPatch | None = None,
 ) -> tuple[str, ...]:
     if type(max_order) is not int or max_order not in (0, 1, 2, 3):
         raise ValueError("max_order must be 0, 1, 2 or 3")
@@ -69,6 +106,11 @@ def _check_settings(
     tags = profile._extended_tags(extended_reaction_tags)
     if tags and max_order == 0:
         raise ValueError("extended reaction requires at least one reflection order")
+    if material_patch is not None:
+        if not isinstance(material_patch, MaterialPatch):
+            raise ValueError("expected a MaterialPatch")
+        if max_order == 0:
+            raise ValueError("material patch requires at least one reflection order")
     return tags
 
 
@@ -83,6 +125,7 @@ def early_response(
     air: Air = Air(),
     max_order: int = 1,
     extended_reaction_tags: Sequence[str] = (),
+    material_patch: MaterialPatch | None = None,
     source_gain: Gain | None = None,
     receiver_gain: Gain | None = None,
 ) -> EarlyResponse:
@@ -91,11 +134,12 @@ def early_response(
     Each gain function receives a local unit bearing and a frequency vector
     in Hz. It returns one pressure ratio or a vector in frequency order.
     The default is omnidirectional. Only tags in extended_reaction_tags use
-    lateral propagation in porous layers. Requires the geometry extra at call time.
+    lateral propagation in porous layers. A patch selects the material before
+    this check and leaves the geometric hit intact. Requires the geometry extra.
     """
     from ..solvers._cavity import verify_points
 
-    tags = _check_settings(profile, air, max_order, extended_reaction_tags)
+    tags = _check_settings(profile, air, max_order, extended_reaction_tags, material_patch)
     if any(g is not None and not callable(g) for g in (source_gain, receiver_gain)):
         raise ValueError("directional gains must be callable")
     f = finite_numbers(frequencies_hz, "frequencies_hz").copy()
@@ -114,6 +158,7 @@ def early_response(
         source_gain,
         receiver_gain,
         extended_reaction_tags=tags,
+        material_patch=material_patch,
     )
 
 
@@ -128,6 +173,7 @@ def _evaluate_pair(
     receiver_gain: Gain | None = None,
     *,
     extended_reaction_tags: tuple[str, ...] = (),
+    material_patch: MaterialPatch | None = None,
 ) -> EarlyResponse:
     """Evaluate one pair after checking the mesh and all endpoints in the batch."""
     source, receiver = pair.source, pair.receiver
@@ -148,15 +194,20 @@ def _evaluate_pair(
             1 if source_gain is None else source_gain(departure, f),
             1 if receiver_gain is None else receiver_gain(arrival, f),
         )
+        materials = []
         for reflection in hits:
-            if reflection.tag not in checked_tags:
-                profile.check_source_bands(reflection.tag, f)
-                checked_tags.add(reflection.tag)
-            transfer *= profile.surfaces[reflection.tag].specular_gain(
+            tag = reflection.tag
+            if material_patch is not None and material_patch.covers(reflection):
+                tag = material_patch.material_tag
+            materials.append(tag)
+            if tag not in checked_tags:
+                profile.check_source_bands(tag, f)
+                checked_tags.add(tag)
+            transfer *= profile.surfaces[tag].specular_gain(
                 f,
                 incidence_cosine=reflection.incidence_cosine,
                 air=air,
-                extended_reaction=reflection.tag in extended_reaction_tags,
+                extended_reaction=tag in extended_reaction_tags,
             )
         transfer.flags.writeable = False
         paths.append(
@@ -169,6 +220,7 @@ def _evaluate_pair(
                 transfer,
                 hits[1] if len(hits) >= 2 else None,
                 hits[2] if len(hits) == 3 else None,
+                material_tags=tuple(materials),
             )
         )
 

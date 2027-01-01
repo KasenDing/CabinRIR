@@ -164,8 +164,15 @@ def _array_response(
             all_angles=args.all_angles,
         )
 
-    from .rendering import early_rir_tensor
+    from .rendering import MaterialPatch, early_rir_tensor
 
+    if args.material_patch:
+        surface, material, *bounds = args.material_patch
+        try:
+            x0, y0, z0, x1, y1, z1 = map(float, bounds)
+        except ValueError as exc:
+            raise ValueError("--material-patch requires two numeric XYZ triples in meters") from exc
+        settings["material_patch"] = MaterialPatch(surface, material, (x0, y0, z0), (x1, y1, z1))
     return early_rir_tensor(
         spec,
         **settings,
@@ -230,6 +237,13 @@ def _simulate_array(spec: CabinSpec, args: argparse.Namespace) -> None:
         for tag in tags:
             touched = sum(any(counts) for row in surfaces[tag] for counts in row)
             print(f"Visible reflections on {tag} | {touched}/{len(pairs)} pairs")
+        if "material_patch" in meta:
+            patch = meta["material_patch"]
+            touched = sum(any(counts) for row in meta["patch_path_counts"] for counts in row)
+            print(
+                f"Patch on {patch['surface_tag']} using {patch['material_tag']} | "
+                f"{touched}/{len(pairs)} pairs"
+            )
         return
 
     print(
@@ -1224,6 +1238,12 @@ def main() -> None:
         default="auto",
         help="Excitation order (default auto uses the smaller group after counting "
         "seven probes per device on each side with directivity)",
+    )
+    early.add_argument(
+        "--material-patch",
+        nargs=8,
+        metavar=("SURFACE", "MATERIAL", "XMIN", "YMIN", "ZMIN", "XMAX", "YMAX", "ZMAX"),
+        help="Use another profile entry at hits on SURFACE inside one cabin-frame box in meters",
     )
     early.add_argument(
         "--show-surfaces",

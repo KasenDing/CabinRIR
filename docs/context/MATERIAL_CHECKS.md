@@ -654,6 +654,8 @@ done
 
 At 1 kHz both means fall inside both sampled ranges. At 2 kHz the choice of reaction matters. At 4 kHz even the higher dashed curve plus 0.01 is below 0.34. Standard errors do not cover all measurement uncertainty. The finite assembly includes fittings and the sliding roof. Its facing, uniformity and chamber field remain uncertain. Record the cover position with the [setup](../specs/material_impedance_spec.md#match-sweeps-to-acquisition-records) before comparing runs. Neither curve supplies reflection phase.
 
+For a separate [front-seat glass example](../specs/early_reflections.md#treat-part-of-a-surface), compare which early paths reach a local treatment and which reach the rest of the lining. The dimensions come from a different car and cannot establish the coverage in this chamber test.
+
 ## What changes in a headliner assembly
 
 K. Jagatheesan (2026), [*Development of Hemp/PLA based sustainable headliner for automotive interiors*](https://doi.org/10.56042/ijftr.v51i3.20383), [Sections 2.6, 2.7.8 and 3.7, Tables 3, 4 and 6](https://or.niscpr.res.in/index.php/IJFTR/article/download/20383/6561). From roof to cabin, the three bonded prototypes used a nominal 4 mm hemp/PLA board, 3 mm recycled PET and low-melt polyester nonwoven (70:30, 300 g/m²) and 2 mm knitted polyester facing (150 g/m²). Board serrations varied from one to three per 2 cm.

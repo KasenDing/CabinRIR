@@ -1,6 +1,6 @@
 # Direct sound and early cabin reflections
 
-Use [`early_response`](../../src/cabinrir/rendering/early.py) to inspect the paths between two point devices before summing them. It predicts complex pressure transfer at specified frequencies in Hz on a verified cabin. Each visible path has a distance, travel time, two local directions and a complex transfer. Each reflection has a position, material tag and incidence cosine. Choose `max_order=0` for direct sound only, `1` (default) for up to one reflection, `2` for up to two or `3` for up to three. The calculation is deterministic and draws no random rays.
+Use [`early_response`](../../src/cabinrir/rendering/early.py) to inspect the paths between two point devices before summing them. It predicts complex pressure transfer at specified frequencies in Hz on a verified cabin. Each visible path has a distance, travel time, two local directions and a complex transfer. Each reflection has a position, surface tag and incidence cosine. Choose `max_order=0` for direct sound only, `1` (default) for up to one reflection, `2` for up to two or `3` for up to three. The calculation is deterministic and draws no random rays.
 
 ## Compare an empty seat with a seated driver
 
@@ -116,11 +116,40 @@ PY
 
 With `--extended-reaction TAG`, the CLI reports the selected surfaces even without `--show-surfaces`. A zero count is a valid result.
 
+### Treat part of a surface
+
+[Kaplanis et al. (2017), Fig. 1 and Table I](https://users.aalto.fi/~ktlokki/Publs/JASMAN_vol_141_iss_3_1459_1.pdf#page=3) added a 1.0 × 0.6 × 0.05 m glass tile above the front seats of an Audi A8. Which paths would a treatment of that footprint reach in our [synthetic sedan](../../configs/vehicles/sedan.json)?
+
+Assume 1.0 m across Y and 0.6 m along X, centered on the first row at (0.84, 0) m. Use the illustrative side glass entry where this projection intersects the headliner. Compare with covering the whole lining.
+
+```bash
+out=$(mktemp -d)
+for area in front whole; do
+    box=(0.54 -0.50 1.0 1.14 0.50 1.4)
+    if [ "$area" = whole ]; then box=(0 -1 0.9 3 1 1.4); fi
+    python -m cabinrir simulate-early configs/vehicles/sedan.json \
+        --materials configs/materials/illustrative_cabin.json --occupants --seed 19 \
+        --max-order 2 --show-surfaces --output "$out/$area.h5" \
+        --material-patch headliner glass_side_rear "${box[@]}"
+done
+```
+
+| Coverage | First-order paths in patch | Second-order paths in patch | Pairs reached |
+| --- | ---: | ---: | ---: |
+| Above front row | 12 | 29 | 14/24 |
+| Whole lining | 16 | 50 | 20/24 |
+
+Three pairs have paths both inside and outside the front patch. Use [`patch_path_counts`](rir_tensor.md#filtered-early-responses) to count the affected paths by pair and order. Counts for `glass_side_rear` also include the original windows.
+
+Give one surface tag, a different material tag from the profile, then lower and upper XYZ corners in meters. Each lower coordinate must be smaller than its upper counterpart. The [box](../adr/0033-early-material-patch.md) includes its faces within 10⁻⁹ m. In Python, import `MaterialPatch` from `cabinrir.rendering` and pass `material_patch=MaterialPatch(surface_tag, material_tag, lower_m, upper_m)` to the early renderer at orders 1–3. Each hit in `path.reflections` retains its surface tag. The corresponding entry in `path.material_tags` selects the frequency limits, reflection, scattering and reaction model.
+
+This early reflection comparison keeps the original planes and travel times. It omits panel thickness and edge diffraction. The array, placement and glass impedance are assumptions for this example. The results do not predict the measured A8 response.
+
 ### Compare local and extended reaction
 
 By default each surface uses its normal-incidence impedance at every angle. A continuous porous layer or air cavity can also support propagation parallel to the panel. Use [extended reaction](material_impedance_spec.md#plane-waves-in-continuous-porous-layers) on selected surfaces to test this assumption. The path geometry, direct sound, spreading, endpoint gains and scattering fractions stay fixed.
 
-Pass `extended_reaction_tags=("carpet", "headliner")` to `early_response`, `early_impulses`, `directional_impulses` or `early_rir_tensor`. Use unique tags and a nonzero reflection order. A [mass-law panel](material_impedance_spec.md#mass-law-panel) models a wave leaving the far side at the same angle as the incident wave. A Miki, JCA, JCAL or porous stack body can include one thin facing, as in the [seat comparison](../context/MATERIAL_CHECKS.md#does-propagation-inside-the-seat-change-the-array). Fitted terminal loads are unsupported. The selection applies only when a ray hits that surface. Each hit uses its own incidence cosine. Other tags keep local reaction. The [decision](../adr/0011-extended-reaction.md) leaves wave and hybrid calculations unchanged.
+Pass `extended_reaction_tags=("carpet", "headliner")` to `early_response`, `early_impulses`, `directional_impulses` or `early_rir_tensor`. Use unique tags and a nonzero reflection order. A [mass-law panel](material_impedance_spec.md#mass-law-panel) models a wave leaving the far side at the same angle as the incident wave. A Miki, JCA, JCAL or porous stack body can include one thin facing, as in the [seat comparison](../context/MATERIAL_CHECKS.md#does-propagation-inside-the-seat-change-the-array). Fitted terminal loads are unsupported. The selection applies only where a hit uses that material. Each hit uses its own incidence cosine. Other tags keep local reaction. The [decision](../adr/0011-extended-reaction.md) leaves wave and hybrid calculations unchanged.
 
 Use the [C4 profile](material_impedance_spec.md#save-a-draw-for-an-array) with a 30 mm rear gap. The CLI accepts one `--extended-reaction TAG` per surface.
 

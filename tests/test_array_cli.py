@@ -22,7 +22,7 @@ from cabinrir.geometry import (
     resolve_transducers,
 )
 from cabinrir.materials import load_material_profile
-from cabinrir.rendering import DirectPath, device_positions
+from cabinrir.rendering import DirectPath, MaterialPatch, device_positions, early_rir_tensor
 from cabinrir.solvers.rir_tensor import RIRTensor, load_hdf5
 
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
@@ -605,6 +605,54 @@ def test_pickup_phone_array(
     silent = ~counts.any(axis=-1)
     np.testing.assert_array_equal(silent.sum(axis=0), missing)
     np.testing.assert_array_equal(~tensor.rirs.any(axis=-1), silent)
+
+
+def test_material_patch_selection_and_replay(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "patched.h5"
+    args = "--material-patch headliner carpet 0.5 -0.5 1 1.1 0 1.4".split()
+    for bad, message in (
+        (args * 2, "only once"),
+        (args[:-1] + ["high"], "numeric XYZ"),
+        (args + ["--max-order", "0"], "reflection order"),
+    ):
+        with pytest.raises(SystemExit) as exc:
+            _simulate(monkeypatch, path, *bad)
+        assert exc.value.code == 2 and message in capsys.readouterr().err
+        assert not path.exists()
+    _simulate(monkeypatch, path, *args)
+    assert "Patch on headliner using carpet | 2/8 pairs" in capsys.readouterr().out
+    saved = load_hdf5(path)
+    patch = MaterialPatch(**saved.metadata["material_patch"])
+    assert patch == MaterialPatch("headliner", "carpet", (0.5, -0.5, 1), (1.1, 0, 1.4))
+    spec = load_cabin_spec(CABIN)
+    devices = resolve_transducers(spec)
+    settings = dict(
+        profile=load_material_profile(PROFILE),
+        sources=devices.speaker_layout,
+        receivers=devices.mic_array_layout,
+        seed=19,
+        seats=True,
+        sample_rate_hz=16000,
+    )
+    replay = early_rir_tensor(spec, material_patch=patch, **settings)
+    assert replay.metadata == saved.metadata
+    np.testing.assert_array_equal(replay.rirs, saved.rirs)
+    baseline = early_rir_tensor(spec, **settings)
+    assert (
+        "material_patch" not in baseline.metadata and "patch_path_counts" not in baseline.metadata
+    )
+    assert saved.metadata["path_counts"] == baseline.metadata["path_counts"]
+    counts = np.asarray(saved.metadata["patch_path_counts"])
+    assert not counts[..., 0].any()
+    np.testing.assert_array_equal(counts[..., 1], [[1, 1], [0, 0], [0, 0], [0, 0]])
+    np.testing.assert_array_equal((saved.rirs != baseline.rirs).any(axis=-1), counts.any(axis=-1))
+    by_tag = saved.metadata["surface_path_counts"]
+    np.testing.assert_array_equal(by_tag["carpet"], counts)
+    np.testing.assert_array_equal(
+        by_tag["headliner"] + counts, baseline.metadata["surface_path_counts"]["headliner"]
+    )
 
 
 def test_extended_reaction_selection_and_replay(
