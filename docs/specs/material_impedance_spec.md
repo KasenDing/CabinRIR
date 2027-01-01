@@ -594,11 +594,11 @@ A different frequency grid or a numerically identical copy of **any** earlier sw
 
 ##### Match sweeps to acquisition records
 
-Add `--acquisition-log runs.csv` to [`compare-sweeps`](#compare-sweeps-before-fitting) and reuse the same log with `fit-impedance`. A [different tube core can pass the numerical limit](../context/TUBE_IMPEDANCE.md#can-another-core-pass-as-a-repeat). The optional log ties the selected files to one declared setup before export.
+Add `--acquisition-log runs.csv` to [`compare-sweeps`](#compare-sweeps-before-fitting), `fit-impedance` or [`check-materials --response`](#check-several-files-against-one-profile). A [different tube core can pass the numerical limit](../context/TUBE_IMPEDANCE.md#can-another-core-pass-as-a-repeat). The optional log ties the selected files to one declared setup.
 
-Use UTF-8 CSV with the exact header `run,specimen,mounting,site,setup,sha256`. List all files in argument order, primary first. For each row supply five case-sensitive IDs using letters, digits, dots, underscores or hyphens, then the 64 hexadecimal digits from `sha256sum` on the **input CSV**. Each run and file digest must be unique. The four middle IDs must stay fixed.
+Use UTF-8 CSV with the exact header `run,specimen,mounting,site,setup,sha256`. List exactly the files in the command, in input order. A fit starts with the primary file. A [check of two repeats](../context/TUBE_IMPEDANCE.md#check-both-repeats-in-one-command) needs just those two records. For each row supply five case-sensitive IDs using letters, digits, dots, underscores or hyphens, then the 64 hexadecimal digits from `sha256sum` on the **input CSV**. Each run and file digest must be unique. The four middle IDs must stay fixed.
 
-Use a specimen ID for the assembly on a particular vehicle or fixture. Change the mounting ID after removal or refitting. Mark the site and link the setup ID to the probe pose, calibration, air, reference plane and processing settings. Keep this record with the original sweeps. For `compare-sweeps --absorption`, hash the actual interval CSVs.
+Use a specimen ID for the assembly on a particular vehicle or fixture. Change the mounting ID after removal or refitting. Mark the site and link the setup ID to the probe pose, calibration, air, reference plane and processing settings. Keep this record with the original sweeps. For absorption comparisons, hash the actual interval CSVs.
 
 The commands check the bytes they read and report the declared IDs and log digest. A successful fit saves this information in the source conditions alongside the individual sweep digests. Moving a file preserves its digest. Editing or reformatting it changes the digest. The log cannot verify a physical installation, independent acquisition or the accuracy of the declarations. The numerical checks still apply.
 
@@ -813,7 +813,9 @@ If the peak exceeds the limit, the command sends the full report to standard err
 
 Repeat `--compare-impedance CSV` for each [complex sweep](../context/TUBE_IMPEDANCE.md#check-both-repeats-in-one-command), or repeat `--compare-absorption CSV` for [absorption intervals](#check-normal-absorption-intervals). Use only one input format and one set of air, plane and limit options per command. Each file uses its own frequency grid within the model and source bands.
 
-The command checks every file in order against the same saved surface. Each scored file has its own path, digest and result. If any file is missing, invalid or over the limit, the whole batch report goes to standard error with exit status 2. Otherwise the report goes to standard output. With absorption alone, a small lower bound still leaves the phase unknown.
+Use an [acquisition log](#match-sweeps-to-acquisition-records) to verify the comparison inputs. The log can cover new measurements. Check their setup against the model source separately. A malformed log or incorrect row count stops the batch before scoring. A mismatched file gets a diagnostic and no score. Other files still run.
+
+The command checks every file in order against the same saved surface. Each scored file has its own path, digest and result. If any file is missing, invalid, mismatched or over the limit, the whole batch report goes to standard error with exit status 2. Otherwise the report goes to standard output. With absorption alone, a small lower bound still leaves the phase unknown.
 
 **Recheck older results** if a command before [#393](https://github.com/KasenDing/CabinRIR/issues/393) repeated either option. It checked only the last file. Single-file checks are unaffected. To compare the observations with each other on a common grid and reject identical copies, use [`compare-sweeps`](#compare-sweeps-before-fitting).
 

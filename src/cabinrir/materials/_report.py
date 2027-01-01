@@ -1,6 +1,7 @@
 """CLI reports for normal-incidence sweeps and local reflection before ray scattering."""
 
 import csv
+from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import sha256
 from io import StringIO
@@ -485,6 +486,7 @@ def response_report(
     all_angles: bool = False,
     plane_tolerance_m: float | None = None,
     budget: float | None = None,
+    check_digest: Callable[[str], None] | None = None,
 ) -> str:
     """Validate the full selected grid before returning any output."""
     if budget is not None:
@@ -521,7 +523,7 @@ def response_report(
         try:
             with np.errstate(over="raise", divide="raise", invalid="raise"):
                 report, bound = absorption_bounds(
-                    profile, tag, absorption, air, layers, gap_range_m
+                    profile, tag, absorption, air, layers, gap_range_m, check_digest=check_digest
                 )
         except ArithmeticError as exc:
             raise ValueError(f"{tag} absorption comparison failed ({exc})") from exc
@@ -534,6 +536,8 @@ def response_report(
 
     if sweep is not None:
         grid, measured, digest = plane.read(sweep)
+        if check_digest:
+            check_digest(digest)
         rows.extend(
             [
                 f"Sweep | {len(grid)} points | [{_hz(grid[0])}, {_hz(grid[-1])}] Hz | No fit",

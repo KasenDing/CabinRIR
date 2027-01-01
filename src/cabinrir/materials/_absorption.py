@@ -1,6 +1,7 @@
 """Compare pointwise normal-incidence absorption intervals with a boundary or each other."""
 
 import csv
+from collections.abc import Callable
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 from io import StringIO
@@ -87,9 +88,13 @@ def absorption_bounds(
     air: Air,
     layers: Layers | None,
     gap_range_m: tuple[float, float] | None,
+    *,
+    check_digest: Callable[[str], None] | None = None,
 ) -> tuple[list[str], float]:
     """Report the distance to each allowed reflection magnitude interval, never a phase."""
     grid, intervals, digest = _read(path)
+    if check_digest:
+        check_digest(digest)
     profile.check_source_bands(tag, grid, include_scattering=False)
     model = profile.surfaces[tag].model
     # Use pressure and velocity directly, including a velocity node behind a textile.

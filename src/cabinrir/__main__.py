@@ -4,6 +4,7 @@ import argparse
 import os
 from collections.abc import Callable, Sequence
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -312,9 +313,11 @@ def _comparison_batch(
     paths: list[Path],
     report: Callable[[int, Path], str],
     candidates: list[Path] | None = None,
+    *,
+    heading: str | None = None,
 ) -> str:
     """Buffer all results so a later failure never leaves a partial success on stdout."""
-    rows = []
+    rows = [heading] if heading else []
     failed = 0
     for i, path in enumerate(paths):
         label = f"Comparison {i + 1}/{len(paths)}"
@@ -586,6 +589,7 @@ def _check_response_options(args: argparse.Namespace) -> None:
         raise ValueError("--air requires --response TAG or --coefficients")
     if not comparing:
         for flag, value in (
+            ("--acquisition-log", args.acquisition_log),
             ("--fixed-layers", args.fixed_layers),
             ("--max-reflection-error", args.max_reflection_error),
         ):
@@ -610,6 +614,7 @@ def _check_materials(args: argparse.Namespace) -> None:
     """Check the complete library or inspect the response of a single surface."""
     try:
         from .materials import load_material_profile
+        from .materials._acquisitions import read_log
         from .materials._report import response_report
         from .materials.library import _frequency_grid, _hz
         from .solvers.energy_bands import octave_centers
@@ -622,8 +627,10 @@ def _check_materials(args: argparse.Namespace) -> None:
     _check_response_options(args)
     plane = _sweep_reference(args)
     if args.response is not None:
+        paths = args.compare_impedance or args.compare_absorption or []
+        log = read_log(args.acquisition_log, len(paths))
 
-        def report(path: Path | None) -> str:
+        def report(index: int, path: Path | None) -> str:
             return response_report(
                 profile,
                 args.response,
@@ -636,14 +643,15 @@ def _check_materials(args: argparse.Namespace) -> None:
                 all_angles=args.all_angles,
                 plane_tolerance_m=args.plane_tolerance_m,
                 budget=args.max_reflection_error,
+                check_digest=partial(log.check, index + 1) if log else None,
             )
 
-        paths = args.compare_impedance or args.compare_absorption
-        if not paths or len(paths) == 1:
-            print(report(paths[0] if paths else None))
+        if not log and len(paths) <= 1:
+            print(report(0, paths[0] if paths else None))
             return
 
-        print(_comparison_batch(paths, lambda _, path: report(path)))
+        heading = f"Comparison inputs | {log.description}" if log else None
+        print(_comparison_batch(paths, report, heading=heading))
         return
     requested = octave_centers(args.ray_rate) if args.ray_rate else args.frequencies
     grid = [] if requested is None else _frequency_grid(requested).tolist()
@@ -826,13 +834,13 @@ def main() -> None:
             metavar=("RHO0", "C0"),
             help="Measurement air density (kg/m³) and sound speed (m/s)",
         )
-    for command in (fit, sweeps):
+    for command in (fit, sweeps, materials):
         command.add_argument(
             "--acquisition-log",
             type=Path,
             metavar="CSV",
             help="Check run,specimen,mounting,site,setup,sha256 against every sweep in input "
-            "order. Use one row per run after the header, primary first.",
+            "order. Use one row per input file after the header.",
         )
     sample = commands.add_parser(
         "sample-materials", help="Draw one profile from supplied candidates (materials extra)"
