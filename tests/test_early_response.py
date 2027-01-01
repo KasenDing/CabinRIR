@@ -71,10 +71,14 @@ def test_material_patch_bounds_and_tags() -> None:
     assert patch.covers(replace(hit, point_m=(-5e-10, 1, 1.4)))
     assert not patch.covers(replace(hit, point_m=(-2e-9, 1, 1.4)))
     assert not patch.covers(replace(hit, tag="carpet"))
+    for invalid in (None, {}, {"extra": 1}, {"profile": None}, {"profile": {}}):
+        with pytest.raises(ValueError):
+            MaterialPatch.from_dict(invalid)
     for bad in (
         {"surface_tag": "roof"},
         {"material_tag": "glass"},
         {"material_tag": "headliner"},
+        {"profile": PROFILE.to_dict()},
         {"lower_m": (0, False, 1)},
         {"upper_m": (2, 1)},
         {"lower_m": (np.nan, 0, 0)},
@@ -121,6 +125,46 @@ def test_material_patch_resolves_each_hit_between_opposite_windows() -> None:
             )
         np.testing.assert_allclose(new.transfer, expected, rtol=0, atol=1e-14)
     assert windows == {(glass, "headliner"), ("headliner", glass)}
+
+
+def test_same_tag_on_opposite_windows_uses_each_profile_once() -> None:
+    spec = load_cabin_spec(ROOT / "configs/vehicles/sedan.json")
+    shell = build_shell(spec)
+    glass = "glass_side_rear"
+    window = replace(PROFILE.surfaces["headliner"], scattering=0.6)
+    second = replace(PROFILE, surfaces={**PROFILE.surfaces, glass: window})
+    patch = MaterialPatch(glass, glass, (0, 0.5, 0), (2, 1, 1), profile=second)
+    args = dict(spec=spec, profile=PROFILE, frequencies_hz=F, max_order=2)
+    base = early_response(shell, source=SOURCE, receiver=MIC, **args)
+    result = early_response(shell, source=SOURCE, receiver=MIC, material_patch=patch, **args)
+    reverse = early_response(shell, source=MIC, receiver=SOURCE, material_patch=patch, **args)
+    np.testing.assert_allclose(result.total, reverse.total, rtol=0, atol=1e-13)
+    orders = set()
+    for old, new in zip(base.paths, result.paths, strict=True):
+        assert new.reflections == old.reflections and new.material_tags == old.material_tags
+        assert new.delay_s == old.delay_s and new.distance_m == old.distance_m
+        if not new.patch_hits:
+            np.testing.assert_array_equal(old.transfer, new.transfer)
+        if new.material_tags == (glass, glass):
+            orders.add(new.patch_hits)
+            expected = np.exp(-2j * np.pi * F * old.delay_s) / (4 * np.pi * old.distance_m)
+            for hit in new.reflections:
+                surface = window if hit.point_m[1] > 0 else PROFILE.surfaces[glass]
+                expected *= surface.specular_gain(F, incidence_cosine=hit.incidence_cosine)
+            np.testing.assert_allclose(new.transfer, expected, rtol=0, atol=1e-14)
+    assert orders == {(0,), (1,)}
+
+    # A previous hit with the same tag must not suppress the other profile's band check.
+    narrow = replace(PROFILE.sources["nonwoven"], frequency_range_hz=(700, 4000))
+    restricted = replace(second, sources={**second.sources, "nonwoven": narrow})
+    with pytest.raises(ValueError, match="glass_side_rear.*nonwoven.*600 Hz"):
+        early_response(
+            shell,
+            source=SOURCE,
+            receiver=MIC,
+            material_patch=replace(patch, profile=restricted),
+            **args,
+        )
 
 
 def test_occupied_hatchback_visibility_and_complex_sum() -> None:

@@ -420,6 +420,11 @@ class MaterialProfile:
             contributions[tag] = area * alpha
         return contributions
 
+    @staticmethod
+    def from_dict(data: dict[str, Any]) -> "MaterialProfile":
+        """Validate a decoded JSON profile, including one saved in RIR metadata."""
+        return _read_profile(_object(data, "profile"))
+
     def to_dict(self) -> dict[str, Any]:
         """Return a fresh JSON-compatible profile, including the backing model type."""
         sources = {}
@@ -576,7 +581,11 @@ def _read_model(data: object, *, backing: bool = False) -> Boundary:
 def load_material_profile(path: str | Path) -> MaterialProfile:
     """Read a UTF-8 JSON material profile and validate every tag and source reference."""
     raw = json.loads(Path(path).read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
-    if _object(raw, "profile").keys() != {"sources", "surfaces"}:
+    return MaterialProfile.from_dict(raw)
+
+
+def _read_profile(raw: dict[str, Any]) -> MaterialProfile:
+    if raw.keys() != {"sources", "surfaces"}:
         raise ValueError("profile must contain exactly sources and surfaces")
 
     sources = {}
