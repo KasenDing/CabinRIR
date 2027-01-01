@@ -744,18 +744,13 @@ Try `--response dashboard_trim` on the same grid. The [dashboard measurement](..
 
 ```sh
 data=$(mktemp -d)
-cat > "$data/carpet.csv" <<'CSV'
-Hz,alpha_min,alpha_max
-1500,0.26,0.30
-2000,0.46,0.50
-3000,0.69,0.73
-4000,0.84,0.88
-CSV
-python -m cabinrir check-materials configs/materials/trim_comparison.json \
-    --response carpet --compare-absorption "$data/carpet.csv" --air 1.204 343 --fixed-layers 1
+python scripts/check_material_evidence.py --export-carpets "$data/carpets"
+sample="$data/carpets/flush/C4"
+python -m cabinrir check-materials "$sample.json" \
+    --response carpet --compare-absorption "$sample.csv" --air 1.204 343 --fixed-layers 1
 ```
 
-Keep the header exactly as shown. It prevents accidental use of this file in the headerless impedance reader. Supply at least one **point frequency** in Hz, strictly increasing, and two finite fractions with 0 ≤ *a* ≤ *b* ≤ 1. Repeat a value in both columns for an exact reading. Use normal-incidence measurements on the same exposed face and mounting. Exclude octave averages, diffuse-field measurements and transmission losses. The report includes the file SHA-256 and checks the model and backing bands before scattering.
+Keep the exact header `Hz,alpha_min,alpha_max`. It prevents accidental use of this file in the headerless impedance reader. Supply at least one **point frequency** in Hz, strictly increasing, and two finite fractions with 0 ≤ *a* ≤ *b* ≤ 1. Repeat a value in both columns for an exact reading. Use normal-incidence measurements on the same exposed face and mounting. Exclude octave averages, diffuse-field measurements and transmission losses. The report includes the file SHA-256 and checks the model and backing bands before scattering.
 
 For absorption in [*a*, *b*], the pressure reflection magnitude lies in [√(1 − *b*), √(1 − *a*)]. The distance of the predicted magnitude to that interval is the smallest complex reflection error over all possible measured phases. Take the largest such distance across frequencies. At 4 kHz C4 predicts 0.46586 against an upper magnitude of 0.4, so even the most favorable phase leaves an error of at least 0.06586.
 
@@ -862,19 +857,13 @@ The [tube check on stack 41](../context/TUBE_IMPEDANCE.md#can-a-passive-backing-
 
 Add `--gap-range-m MIN MAX` to a comparison with `--fixed-layers N`. Keep the first N layers fixed and replace everything behind them with lossless air against a rigid wall. Give nonnegative depths in metres. Use equal endpoints to check one known depth. If the last retained layer is air, the requested depth adds to it. A retained mass sheet stays in front of the new gap.
 
-Try the [C4 carpet over 30 mm of air](../context/MATERIAL_CHECKS.md#can-one-cavity-match-the-four-carpet-readings). Keep the illustrative air, thickness and resistivity fixed. Allow ±0.02 on each absorption reading and explore a deliberately wide range of depths.
+Deliberately compare the **flush** C4 model with [C4 over 30 mm of air](../context/MATERIAL_CHECKS.md#can-one-cavity-match-the-four-carpet-readings). Can changing just the gap explain the difference? Keep the illustrative air, thickness and resistivity fixed. Allow ±0.02 on each absorption reading.
 
 ```sh
 data=$(mktemp -d)
-cat > "$data/cavity.csv" <<'CSV'
-Hz,alpha_min,alpha_max
-1500,0.90,0.94
-2000,0.90,0.94
-3000,0.85,0.89
-4000,0.79,0.83
-CSV
-python -m cabinrir check-materials configs/materials/trim_comparison.json \
-    --response carpet --compare-absorption "$data/cavity.csv" --air 1.204 343 \
+python scripts/check_material_evidence.py --export-carpets "$data/carpets"
+python -m cabinrir check-materials "$data/carpets/flush/C4.json" \
+    --response carpet --compare-absorption "$data/carpets/gap-30mm/C4.csv" --air 1.204 343 \
     --fixed-layers 1 --gap-range-m 0 0.343
 ```
 
@@ -1144,7 +1133,7 @@ An absorption check can accept 80 m where a seat description meant 80 mm. To gua
 - Supply a pair of finite, nonnegative numbers in the field's units. Endpoints are inclusive. Equal endpoints require an exact value. Declare each field once.
 - Every candidate must have a numeric value at that path within the interval. A missing layer, a different model without the field or an out-of-range value stops the draw. The error identifies the zero-based profile index and field.
 
-Limits leave the ordered candidate list, sampling weights and saved profile unchanged. Keep them with the experimental settings. Unlisted fields retain their usual model checks. The [carpet example](#save-a-draw-for-an-array) fixes the mounting and compressed thickness and bounds resistivity by the three prototype readings. These values apply only to that comparison.
+Limits leave the ordered candidate list, sampling weights and saved profile unchanged. Keep them with the experimental settings. Unlisted fields retain their usual model checks. To exclude untested values between the limits, supply exact combinations as in the [carpet example](#save-a-draw-for-an-array).
 
 ### Check parameters from the same specimen
 
@@ -1184,34 +1173,20 @@ With the `materials` extra, run `python -m cabinrir sample-materials` with one o
 
 Supply `--ray-rate` or `--design-band` only once per command. This applies to `check-materials` for the rate and to `simulate-early` and `simulate-hybrid` for the band as well. Before [#428](https://github.com/KasenDing/CabinRIR/issues/428), repeating either option silently selected its last value. Recheck those runs. For example, appending `--design-band 1500 4000` to a 500–4000 Hz draw could hide the [headliner source limit](#run-the-trim-comparison) at 500 Hz.
 
-**Example.** Prepare the [three carpet profiles](../context/MATERIAL_CHECKS.md#compressed-carpets-with-and-without-a-rear-cavity) at one fixed gap. Use the same [seat cutouts](../context/MATERIAL_CHECKS.md#automotive-seat-cutouts) in all three. Run in a shell from the repository root. The following commands keep the generated files in a new temporary directory.
+**Example.** Export the [three carpet prototypes](../context/MATERIAL_CHECKS.md#compressed-carpets-with-and-without-a-rear-cavity) from the repository root to a new directory. Each mounting has three full profiles with the same [seat cutouts](../context/MATERIAL_CHECKS.md#automotive-seat-cutouts), matching [tube intervals](#check-normal-absorption-intervals) and a table of allowed gap, thickness and resistivity combinations.
 
 ```bash
 d=$(mktemp -d)
-gap=0
-PYTHONPATH="$PWD/scripts:$PWD/src" python - "$d" "$gap" <<'PY'
-from pathlib import Path
-import json, sys
-from check_material_evidence import EXAMPLE, carpet_bounds, seat_cutouts
-from cabinrir.materials import load_material_profile
-
-base = seat_cutouts(load_material_profile(EXAMPLE))
-bounds = carpet_bounds(base, float(sys.argv[2]))
-for i, profile in enumerate(bounds.profiles, start=3):
-    path = Path(sys.argv[1]) / f"C{i}.json"
-    with path.open("x", encoding="utf-8") as f:
-        json.dump(profile.to_dict(), f, allow_nan=False, indent=2)
-PY
+python scripts/check_material_evidence.py --export-carpets "$d/carpets"
+chosen="$d/carpets/flush"
 ```
 
 Use the [array environment](../../README.md#simulate-the-configured-array) for the rendering step. Pass the same design limits to both commands. The 1500–4000 Hz design interval gives a 1700–3800 Hz passband.
 
 ```bash
 for seed in 19 1 37; do
-    python -m cabinrir sample-materials "$d/C3.json" "$d/C4.json" "$d/C5.json" \
-        --limit carpet.model.air_gap "$gap" "$gap" \
-        --limit carpet.model.layers.0.thickness 0.00865 0.00865 \
-        --limit carpet.model.layers.0.flow_resistivity 75000 121000 \
+    python -m cabinrir sample-materials "$chosen/C3.json" "$chosen/C4.json" "$chosen/C5.json" \
+        --allowed-combinations "$chosen/allowed.csv" \
         --design-band 1500 4000 --seed "$seed" --output "$d/draw-$seed.json"
     python -m cabinrir simulate-early configs/vehicles/hatchback.json \
         --materials "$d/draw-$seed.json" --design-band 1500 4000 \
@@ -1223,7 +1198,7 @@ For this input order, the carpet draws are C3, C4 and C5 respectively. The geome
 
 **What to expect.** The occupied hatchback has 4 direct, 29 first-order and 69 second-order paths at these settings. None of the first-order reflections hit carpet, so stopping at order one gives identical waveforms. Five second-order paths involve carpet, three before the dashboard and two after the headliner. Only those five channel pairs change.
 
-Following the [seat comparison](../context/MATERIAL_CHECKS.md#how-seat-cutouts-change-the-early-response), take the complex DFT of each 80 ms record and compute ‖*Y* − *X*‖₂ / ‖*X*‖₂ over all eight channels from 1700 through 3800 Hz inclusive. Use C3 at the same gap as *X*. Repeat with `gap=0.030` to compare a second mounting.
+Following the [seat comparison](../context/MATERIAL_CHECKS.md#how-seat-cutouts-change-the-early-response), take the complex DFT of each 80 ms record and compute ‖*Y* − *X*‖₂ / ‖*X*‖₂ over all eight channels from 1700 through 3800 Hz inclusive. Use C3 at the same gap as *X*. Repeat with `chosen="$d/carpets/gap-30mm"`. Mixing one of those profiles into the flush draw fails before sampling, even if the seed would skip it.
 
 #### Separate the backing from the carpet
 

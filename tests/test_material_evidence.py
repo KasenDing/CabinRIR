@@ -1,6 +1,7 @@
 """Published layer calculations and a synthetic four-column spectrum."""
 
 import runpy
+import sys
 from dataclasses import replace
 from itertools import product
 from pathlib import Path
@@ -10,6 +11,7 @@ import pytest
 pytest.importorskip("numpy")
 import numpy as np
 
+from cabinrir.__main__ import main
 from cabinrir.materials import (
     Air,
     JCAModel,
@@ -338,6 +340,69 @@ def test_carpet_sampling_keeps_mounting_and_sources(gap_m: float) -> None:
     for outside in (1499, 4001):
         with pytest.raises(ValueError, match=f"carpet.*{outside} Hz"):
             MaterialBounds(profiles=bounds.profiles, frequencies_hz=[outside])
+
+
+def test_carpet_export_pairs_each_profile_with_its_tube_readings(tmp_path: Path) -> None:
+    root = tmp_path / "carpets"
+    SCRIPT["main"](["--export-carpets", str(root)])
+    credit = (root / "README.txt").read_text(encoding="utf-8")
+    assert "10.3390/fib13010004" in credit and "CC BY 4.0" in credit
+    base = SCRIPT["seat_cutouts"](load_material_profile(SCRIPT["EXAMPLE"]))
+    for name, gap, column in (("flush", 0.0, 1), ("gap-30mm", 0.030, 2)):
+        folder = root / name
+        expected = SCRIPT["carpet_bounds"](base, gap)
+        for label, profile in zip(("C3", "C4", "C5"), expected.profiles, strict=True):
+            assert load_material_profile(folder / f"{label}.json") == profile
+            path = folder / f"{label}.csv"
+            assert path.read_bytes().startswith(b"Hz,alpha_min,alpha_max\n")
+            hz, low, high = np.loadtxt(path, delimiter=",", skiprows=1).T
+            alpha = np.array(SCRIPT["CARPET_TUBE"][label][column])
+            np.testing.assert_array_equal(hz, expected.frequencies_hz)
+            np.testing.assert_allclose(low, alpha - 0.02)
+            np.testing.assert_allclose(high, alpha + 0.02)
+
+
+@pytest.mark.parametrize("name,other", [("flush", "gap-30mm"), ("gap-30mm", "flush")])
+def test_carpet_export_guards_even_an_unselected_mounting(
+    name: str,
+    other: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    root = tmp_path / "carpets"
+    SCRIPT["export_carpets"](root)
+    folder = root / name
+
+    def draw(c3: Path, output: Path) -> None:
+        files = [c3, folder / "C4.json", folder / "C5.json"]
+        args = ["cabinrir", "sample-materials", *map(str, files)]
+        args += ["--allowed-combinations", str(folder / "allowed.csv")]
+        args += ["--design-band", "1500", "4000", "--seed", "1", "--output", str(output)]
+        monkeypatch.setattr(sys, "argv", args)
+        main()
+
+    output = tmp_path / "draw.json"
+    draw(folder / "C3.json", output)
+    expected = load_material_profile(folder / "C4.json").surfaces["carpet"]
+    assert load_material_profile(output).surfaces["carpet"].model == expected.model
+    mixed = tmp_path / "mixed.json"
+    with pytest.raises(SystemExit) as exc:
+        draw(root / other / "C3.json", mixed)
+    assert exc.value.code == 2 and "not an allowed combination" in capsys.readouterr().err
+    assert not mixed.exists()
+
+
+def test_carpet_export_requires_one_fresh_directory_and_no_report_options(tmp_path: Path) -> None:
+    output = tmp_path / "new"
+    args = ["--export-carpets", str(output)]
+    for extra in (["--cabin"], ["--jute-csv", "s1.csv"], args):
+        with pytest.raises(SystemExit) as exc:
+            SCRIPT["main"]([*args, *extra])
+        assert exc.value.code == 2 and not output.exists()
+    with pytest.raises(SystemExit) as exc:
+        SCRIPT["main"](["--export-carpets", str(tmp_path)])
+    assert exc.value.code == 2 and not list(tmp_path.iterdir())
 
 
 def test_carpet_rejects_other_mountings() -> None:

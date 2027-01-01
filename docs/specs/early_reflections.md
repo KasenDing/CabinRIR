@@ -122,14 +122,16 @@ By default each surface uses its normal-incidence impedance at every angle. A co
 
 Pass `extended_reaction_tags=("carpet", "headliner")` to `early_response`, `early_impulses`, `directional_impulses` or `early_rir_tensor`. Use unique tags with a Miki, JCA, JCAL or porous stack model and a nonzero reflection order. One thin facing may cover that body, as in the [seat comparison](../context/MATERIAL_CHECKS.md#does-propagation-inside-the-seat-change-the-array). Fitted terminal loads are unsupported. The selection applies only when a ray hits that surface. Each hit uses its own incidence cosine. Other tags keep local reaction. The [decision](../adr/0011-extended-reaction.md) leaves wave and hybrid calculations unchanged.
 
-Prepare the [C4 profile](material_impedance_spec.md#save-a-draw-for-an-array) with `gap=0.030` using the first code block there. Run the following commands in the same shell. The CLI accepts one `--extended-reaction TAG` per surface.
+Use the [C4 profile](material_impedance_spec.md#save-a-draw-for-an-array) with a 30 mm rear gap. The CLI accepts one `--extended-reaction TAG` per surface.
 
 ```bash
+d=$(mktemp -d)
+python scripts/check_material_evidence.py --export-carpets "$d/carpets"
 for mode in local extended; do
     flags=()
     if [ "$mode" = extended ]; then flags=(--extended-reaction carpet); fi
     python -m cabinrir simulate-early configs/vehicles/hatchback.json \
-        --materials "$d/C4.json" --seed 19 --occupants --max-order 3 \
+        --materials "$d/carpets/gap-30mm/C4.json" --seed 19 --occupants --max-order 3 \
         --design-band 1500 4000 --output "$d/$mode.h5" "${flags[@]}"
 done
 python - "$d" <<'PY'
@@ -148,7 +150,7 @@ print(np.linalg.norm(y - x) / np.linalg.norm(x))
 PY
 ```
 
-Over the full 80 ms records the relative difference is **2.327%** across the eight channels. The largest channel difference is 5.670% at S1→M2. Repeat in a new directory with `gap=0` and the differences drop to 0.749% and 1.537%. Both rates give these values to the precision shown. Path counts remain 4 direct, 29 first, 69 second and 126 third order. The 30 mm gap is behind the fixed face. The comparison does not establish whether an installed cavity is continuous or partitioned.
+Over the full 80 ms records the relative difference is **2.327%** across the eight channels. The largest channel difference is 5.670% at S1→M2. Repeat in a new directory with `"$d/carpets/flush/C4.json"` and the differences drop to 0.749% and 1.537%. Both rates give these values to the precision shown. Path counts remain 4 direct, 29 first, 69 second and 126 third order. The 30 mm gap is behind the fixed face. The comparison does not establish whether an installed cavity is continuous or partitioned.
 
 ## Render finite early impulses
 
