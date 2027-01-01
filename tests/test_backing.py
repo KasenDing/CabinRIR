@@ -5,7 +5,15 @@ import pytest
 pytest.importorskip("numpy")
 import numpy as np
 
-from cabinrir.materials import Air, AirLayer, JCALModel, LimpSheet, MikiModel, PorousStack
+from cabinrir.materials import (
+    Air,
+    AirLayer,
+    JCALModel,
+    LimpSheet,
+    MikiModel,
+    PorousStack,
+    ResistiveSheet,
+)
 from cabinrir.materials._backing import backing_errors, reflection_disk, shared_gap_bounds
 
 AIR = Air(c0=350, rho0=1.13, viscosity=1.92e-5, prandtl=0.69, gamma=1.37)
@@ -34,6 +42,21 @@ def test_reactive_loads_trace_the_boundary_in_each_layer_order() -> None:
         for tail in ((sheet,), (gap,), (sheet, gap)):
             shifted = reflection_disk((*layers, *tail), F, air=AIR)
             np.testing.assert_allclose(shifted, (center, radius), atol=1e-13, rtol=0)
+
+
+def test_last_fixed_screen_restricts_the_passive_load() -> None:
+    layers = (FACE, ResistiveSheet(420))
+    center, radius = reflection_disk(layers, F, air=AIR)
+    _, bare_radius = reflection_disk((FACE,), F, air=AIR)
+    assert np.all(radius < bare_radius)
+    for depth in (0.01, 0.034, AIR.c0 / 4000):
+        stack = PorousStack(layers, air_gap=depth)
+        r = stack.plane_wave_reflection(F, air=AIR, incidence_cosine=1)
+        np.testing.assert_allclose(abs(r - center), radius, atol=1e-13, rtol=0)
+    # Removing the resistance at the same nonzero velocity leaves the disk.
+    bare = PorousStack((FACE,), air_gap=0.01)
+    target = bare.plane_wave_reflection(F, air=AIR, incidence_cosine=1)
+    assert np.all(backing_errors(layers, F, target, air=AIR)[1] > 0)
 
 
 def test_interior_target_needs_more_than_a_lossless_cavity() -> None:
@@ -112,10 +135,12 @@ def test_incompatible_rigid_and_quarter_wave_loads() -> None:
     assert upper == pytest.approx(max(abs(reflection(depth) - target)), abs=1e-10)
 
 
-@pytest.mark.parametrize("tail", [SHEET, AirLayer(0.015)])
-def test_shared_gap_keeps_the_fixed_tail_across_periods(tail: LimpSheet | AirLayer) -> None:
+@pytest.mark.parametrize("tail", [SHEET, ResistiveSheet(420), AirLayer(0.015)])
+def test_shared_gap_keeps_the_fixed_tail_across_periods(
+    tail: LimpSheet | ResistiveSheet | AirLayer,
+) -> None:
     f = np.array([500.0, 1000.0])
-    # A fixed air layer adds to the variable space. A sheet moves in front of it.
+    # A fixed air layer adds to the variable space. A sheet stays in front of it.
     stack = (
         PorousStack((FACE,), air_gap=0.023 + tail.thickness)
         if isinstance(tail, AirLayer)

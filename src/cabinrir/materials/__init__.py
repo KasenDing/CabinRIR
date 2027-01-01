@@ -14,6 +14,7 @@ from .models import (
     PorousStack,
     ResistiveFacing,
     ResistiveMaterial,
+    ResistiveSheet,
     RigidAirGap,
 )
 from .randomizer import MaterialBounds, sample_material_profile
@@ -35,6 +36,7 @@ __all__ = [
     "PorousStack",
     "ResistiveFacing",
     "ResistiveMaterial",
+    "ResistiveSheet",
     "RigidAirGap",
     "load_material_profile",
     "sample_material_profile",

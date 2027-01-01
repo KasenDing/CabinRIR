@@ -27,6 +27,7 @@ from .models import (
     PorousStack,
     ResistiveFacing,
     ResistiveMaterial,
+    ResistiveSheet,
     RigidAirGap,
     StackLayer,
     _frequency_band,
@@ -35,7 +36,7 @@ from .models import (
 
 Facing = LimpMembrane | PermeableFacing | ResistiveFacing
 Boundary = FacingBacking | Facing | ResistiveMaterial
-_INTERNAL = {"air_layer": AirLayer, "limp_sheet": LimpSheet}
+_INTERNAL = {"air_layer": AirLayer, "limp_sheet": LimpSheet, "resistive_sheet": ResistiveSheet}
 _MODELS = {
     "miki": MikiModel,
     "jca": JCAModel,
@@ -391,7 +392,9 @@ def _read_layer(data: object) -> StackLayer:
         return _INTERNAL[kind](**fields)
     cls = _MODELS.get(kind) if isinstance(kind, str) else None
     if cls is None or not issubclass(cls, PorousLayer):
-        raise ValueError("stack layers must be miki, jca, jcal, air_layer or limp_sheet")
+        raise ValueError(
+            "stack layers must be miki, jca, jcal, air_layer, limp_sheet or resistive_sheet"
+        )
     return cls(**fields)
 
 

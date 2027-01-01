@@ -5,7 +5,16 @@ from heapq import heappop, heappush
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from .models import Air, AirLayer, LimpSheet, PorousLayer, StackLayer, _frequencies, _positive
+from .models import (
+    Air,
+    AirLayer,
+    InternalSheet,
+    LimpSheet,
+    PorousLayer,
+    StackLayer,
+    _frequencies,
+    _positive,
+)
 
 Layers = tuple[StackLayer, ...]
 ROUND_OFF = 1e-12
@@ -21,9 +30,9 @@ def _transfer(layers: Layers, f: NDArray[np.float64], air: Air) -> NDArray[np.co
     with np.errstate(over="raise", divide="raise", invalid="raise", under="ignore"):
         for layer in layers:
             matrix = np.empty_like(transfer)
-            if isinstance(layer, LimpSheet):
+            if isinstance(layer, InternalSheet):
                 matrix[:, 0, 0] = matrix[:, 1, 1] = 1
-                matrix[:, 0, 1] = 2j * np.pi * f * (layer.surface_mass / air.z0)
+                matrix[:, 0, 1] = layer._normalized_jump(f, air)
                 matrix[:, 1, 0] = 0
             elif isinstance(layer, AirLayer):
                 c, upper, lower = layer._transfer(f, air, 1.0)
@@ -47,8 +56,8 @@ def reflection_disk(
     layers: Layers, f_hz: ArrayLike, *, air: Air
 ) -> tuple[NDArray[np.complex128], NDArray[np.float64]]:
     """Map passive rear loads to a disk of front pressure reflections at each frequency."""
-    # At the free load a sheet shifts reactance and air rotates reflection.
-    # Both leave the set of passive loads unchanged at each frequency.
+    # A mass shifts reactance and air rotates reflection at the free load.
+    # Keep resistive sheets. They raise the minimum load resistance.
     while layers and isinstance(layers[-1], (LimpSheet, AirLayer)):
         layers = layers[:-1]
     f = _frequencies(f_hz)

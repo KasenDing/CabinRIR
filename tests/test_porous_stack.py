@@ -19,6 +19,7 @@ from cabinrir.materials import (
     PermeableFacing,
     PorousStack,
     ResistiveMaterial,
+    ResistiveSheet,
 )
 from cabinrir.materials.models import PorousLayer
 
@@ -61,6 +62,7 @@ def _matched(
     mu: float = 1,
     *,
     sheets: dict[int, float] | None = None,
+    screens: dict[int, float] | None = None,
     termination: complex | None = None,
 ) -> complex:
     waves = []
@@ -86,9 +88,9 @@ def _matched(
         if j == 0:
             matrix[0, :2] = front[1]  # Unit velocity at the cabin surface.
         else:
-            # Match velocity across the interface. The difference of the two
-            # pressures accelerates the sheet just before fluid i.
-            front[0] = front[0] + 2j * np.pi * f * (sheets or {}).get(i, 0) * front[1]
+            # Match normal velocity and apply the pressure jump before fluid i.
+            jump = 2j * np.pi * f * (sheets or {}).get(i, 0) + (screens or {}).get(i, 0)
+            front[0] = front[0] + jump * front[1]
             matrix[j - 1 : j + 1, j : j + 2] = -front
         if j + 2 == n:
             # A rigid wall sets v = 0. A finite load sets p - Z v = 0.
@@ -163,6 +165,36 @@ def test_internal_sheets_match_pressure_jumps(mu: float) -> None:
         assert np.all(abs(r) <= 1)
 
 
+@pytest.mark.parametrize("mu", [1.0, 0.6, 0.04])
+def test_resistive_sheet_uses_velocity_at_its_own_interface(mu: float) -> None:
+    f = [3150, 250, 1000]
+    screen = ResistiveSheet(1327)
+    layers = (MIKI, JCA, JCAL)
+    results = []
+    for i in (1, 2):
+        stack = PorousStack((*layers[:i], screen, *layers[i:]))
+        face = np.array([_matched(layers, 0, hz, mu, screens={i: 1327}) for hz in f])
+        if mu == 1:
+            np.testing.assert_allclose(stack.surface_impedance(f, air=AIR), face, rtol=1e-12)
+        r = stack.plane_wave_reflection(f, air=AIR, incidence_cosine=mu)
+        np.testing.assert_allclose(
+            r, (face - AIR.z0 / mu) / (face + AIR.z0 / mu), atol=1e-12, rtol=0
+        )
+        assert np.all(abs(r) <= 1)
+        results.append(r)
+    assert not np.allclose(*results)
+
+
+def test_screen_in_contact_with_a_finite_load_adds_resistance() -> None:
+    f = [250, 1000, 4000]
+    load = PassiveImpedance(branches=((0.03, 310, 2e6),), frequency_range_hz=(250, 4000))
+    screened = PorousStack((MIKI, ResistiveSheet(420)), termination=load)
+    equivalent = PorousStack((MIKI,), termination=replace(load, branches=((0.03, 730, 2e6),)))
+    np.testing.assert_allclose(
+        screened.surface_impedance(f), equivalent.surface_impedance(f), rtol=1e-12
+    )
+
+
 def test_internal_sheet_position_and_mass_limits() -> None:
     f = np.geomspace(200, 7000, 257)
     bare = PorousStack((MIKI, JCA))
@@ -187,9 +219,21 @@ def test_invalid_sheet_mass(mass: float) -> None:
         LimpSheet(mass)
 
 
-def test_sheet_needs_a_porous_front_and_a_moving_back() -> None:
-    film = LimpSheet(0.1)
-    for layers in ((film,), (film, MIKI), (MIKI, film), (MIKI, film, film, JCA)):
+@pytest.mark.parametrize("resistance", [0, -1, True, np.nan, np.inf])
+def test_invalid_sheet_resistance(resistance: float) -> None:
+    with pytest.raises(ValueError, match="specific_resistance"):
+        ResistiveSheet(resistance)
+
+
+@pytest.mark.parametrize("film", [LimpSheet(0.1), ResistiveSheet(400)])
+def test_sheet_needs_a_porous_front_and_a_moving_back(film: LimpSheet | ResistiveSheet) -> None:
+    for layers in (
+        (film,),
+        (film, MIKI),
+        (MIKI, film),
+        (MIKI, film, LimpSheet(0.2), JCA),
+        (MIKI, film, ResistiveSheet(300), JCA),
+    ):
         with pytest.raises(ValueError):
             PorousStack(layers)
     with pytest.raises(ValueError, match="backing"):
