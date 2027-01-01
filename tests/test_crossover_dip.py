@@ -1,5 +1,7 @@
 """Offline pressure checks for the occupied S4/M1 diagnostic."""
 
+import subprocess
+import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
@@ -15,10 +17,26 @@ from cabinrir.solvers.crossover import crossover_filters
 
 @pytest.fixture
 def dip(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
-    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts/archive"))
     import check_crossover_dip
 
     return check_crossover_dip
+
+
+@pytest.mark.parametrize(("option", "status"), [("--help", 0), ("--unknown", 2)])
+def test_cli_before_simulation(
+    dip: ModuleType, option: str, status: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # No installed packages or trusted worker should be needed to inspect this replay.
+    monkeypatch.setenv("CABINRIR_PFFDTD_TRIAL", str(tmp_path))
+    result = subprocess.run(
+        [sys.executable, "-I", "-S", dip.__file__, option], capture_output=True, text=True
+    )
+    assert result.returncode == status, result.stderr
+    if status == 0:
+        assert "S4/M1" in result.stdout and "CABINRIR_PFFDTD_TRIAL" in result.stdout
+    else:
+        assert option in result.stderr
 
 
 def test_signed_delayed_orders(dip: ModuleType, capsys: pytest.CaptureFixture[str]) -> None:

@@ -383,7 +383,9 @@ Run `python -m pytest tests/test_hybrid_tensor.py` with the dev, geometry and re
 
 ### Resolve the S4/M1 dip by reflection order
 
-**Check the whole overlap when adding reflections.** At 10 PPW, adding order three weakens cancellation at 1524 Hz but produces a deeper minimum at 1516 Hz. Run `python scripts/check_crossover_dip.py` with the environments above. This runs four CPU excitations, M1 and S4 separately on Cartesian grids of 10 and 12 points per wavelength (PPW). The [offline tests](../../tests/test_crossover_dip.py) use signed and delayed impulses.
+**Check the whole overlap when adding reflections.** At 10 PPW, adding order three weakens cancellation at 1524 Hz but produces a deeper minimum at 1516 Hz.
+
+Inspect the [archived replay](../../scripts/archive/check_crossover_dip.py) with `python scripts/archive/check_crossover_dip.py --help` using only Python. With the [CPU environment](pffdtd_scene.md#run-omnidirectional-point-batches) configured, omit `--help` to run four excitations, M1 and S4 separately on Cartesian grids of 10 and 12 points per wavelength (PPW). The [offline tests](../../tests/test_crossover_dip.py) use signed and delayed impulses.
 
 Use the same occupied hatchback, profile, seed 19 and 48 kHz drive clock as the array. For the sum, excite M1 and record at S4 as before. Keep all 4608 samples and 23 ms latency. Filter the wave and each specular order separately. Their time-domain sum must reproduce the full crossover. At 10 PPW, subtracting the order-two file from the order-three file recovered the high-pass contribution of order three. The largest relative ℓ₂ error over the eight float32 channels was 3.91 × 10⁻⁷ against an independent forward render of that order.
 

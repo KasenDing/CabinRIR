@@ -2,24 +2,28 @@
 
 from __future__ import annotations
 
+import argparse
 import os
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-import numpy as np
+if TYPE_CHECKING:
+    import numpy as np
 
-from cabinrir.geometry import load_cabin_spec, resolve_transducers
-from cabinrir.materials import Air, load_material_profile
-from cabinrir.rendering import EarlyBandResponse, directional_impulses
-from cabinrir.solvers.crossover import combine_bands, crossover_filters
-from cabinrir.solvers.pffdtd_adapter import C0, WaveBandResponse, simulate_wave_band
+    from cabinrir.rendering import EarlyBandResponse
+    from cabinrir.solvers.pffdtd_adapter import WaveBandResponse
 
-CONFIGS = Path(__file__).resolve().parents[1] / "configs"
+CONFIGS = Path(__file__).resolve().parents[2] / "configs"
 RATE = 48000
 
 
 def simulate(trial: Path, ppw: int) -> tuple[WaveBandResponse, WaveBandResponse, EarlyBandResponse]:
     """Use the same mesh, profile, source and microphone for both excitation orders."""
+    from cabinrir.geometry import load_cabin_spec, resolve_transducers
     from cabinrir.geometry.interior import build_cabin
+    from cabinrir.materials import Air, load_material_profile
+    from cabinrir.rendering import directional_impulses
+    from cabinrir.solvers.pffdtd_adapter import C0, simulate_wave_band
 
     spec = load_cabin_spec(CONFIGS / "vehicles/hatchback.json")
     devices = resolve_transducers(spec)
@@ -59,6 +63,10 @@ def simulate(trial: Path, ppw: int) -> tuple[WaveBandResponse, WaveBandResponse,
 
 def components(wave: np.ndarray, early: EarlyBandResponse) -> np.ndarray:
     """Return complex wave and order 0/1/2/3 pressures on the 1200–1800 Hz grid."""
+    import numpy as np
+
+    from cabinrir.solvers.crossover import combine_bands, crossover_filters
+
     if (
         wave.shape != (1, 1, 3840)
         or early.by_order.shape != (1, 1, 4, 3840)
@@ -81,6 +89,8 @@ def components(wave: np.ndarray, early: EarlyBandResponse) -> np.ndarray:
 
 def report(ppw: int, terms: np.ndarray) -> None:
     """Hold the comparison frequency fixed even when the minimum moves."""
+    import numpy as np
+
     index = 1524 - 1200
     wave = terms[0]
     print(f"{ppw} PPW, 1524 Hz, complex pressure (1/m) relative to the digital drive")
@@ -107,6 +117,8 @@ def analyze(
     reverse: WaveBandResponse, forward: WaveBandResponse, early: EarlyBandResponse
 ) -> np.ndarray:
     """Check point reciprocity of the wave branch before inspecting the reciprocal sum."""
+    import numpy as np
+
     if (reverse.direction, forward.direction) != ("reciprocal", "forward") or (
         reverse.native_time_step_s != forward.native_time_step_s
         or forward.latency_s != early.latency_s
@@ -124,9 +136,21 @@ def analyze(
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog=(
+            "Set CABINRIR_PFFDTD_TRIAL to the trusted CPU experiment directory. "
+            "Running without arguments starts four PFFDTD excitations on the "
+            "10 and 12 points per wavelength grids."
+        ),
+    )
+    parser.parse_args()
     trial = os.environ.get("CABINRIR_PFFDTD_TRIAL")
     if not trial:
         raise SystemExit("set CABINRIR_PFFDTD_TRIAL to the trusted CPU experiment directory")
+
+    import numpy as np
+
     grids = []
     for ppw in (10, 12):
         terms = analyze(*simulate(Path(trial), ppw))

@@ -169,7 +169,7 @@ You do not need to write a wave solver to make a high-impact contribution. Welco
    - Python 3.10+, type hints on public functions, `ruff` for formatting/linting, and `pytest` for tests.
    - Update `docs/specs/` whenever you modify geometry parameters, semantic surface tags, or material schemas.
    - Keep the README focused on first runs and the [roadmap](docs/ROADMAP.md) on pending checks. Document an experiment's inputs, command, results and limits in its topic guide. When a milestone check passes, link the evidence from [completed checks](docs/COMPLETED_CHECKS.md). Report routine test runs in the PR.
-   - Check the [script index](scripts/README.md) before adding an entry point. Prefer a small offline test for a regression. Keep independent replays tied to a fixed dataset in `scripts/archive/` and update their examples, imports and tests together.
+   - Check the [script index](scripts/README.md) before adding an entry point. Prefer a small offline test for a regression. Archive standalone replays of fixed experiments in `scripts/archive/` and update their examples, imports and tests together. Keep shared helpers and active commands in place.
    - Never commit large binary datasets (`.wav`, `.h5`, `.stl`, `.obj`, `.sofa`) to the repository.
 3. **Commit message convention**:
    - Use [Conventional Commits](https://www.conventionalcommits.org/):
