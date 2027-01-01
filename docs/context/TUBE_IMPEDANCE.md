@@ -351,6 +351,26 @@ A1-G writes a profile. Repeat the block with `sample=A8-G` instead. The command 
 
 For a failure followed by a pass, use `sample=A6-D` with `--max-reflection-error 0.10` in the same block. The frozen fit misses r2 (0.100450 at 878 Hz) and passes r3 (0.056050 at 904 Hz). Both results appear on standard error. The failed repeat still blocks export.
 
+### Can another core pass as a repeat?
+
+**Yes.** Fit A1-G r1 as above and substitute A1-P r2 and r3. The face sheet is A1 in both cases, but the Gyroid core has changed to Primitive. Both peak errors (0.073262 and 0.077270 at 476 Hz) pass the example limit of 0.15. The pressure data alone would allow export.
+
+To catch this substitution, prepare the three A1-G CSVs in the [export example](#check-the-export-decision). Record the intended group before selecting files for comparison. The fixture labels below refer to this tube test only.
+
+```sh
+{
+    echo 'run,specimen,mounting,site,setup,sha256'
+    for run in 1 2 3; do
+        digest=$(sha256sum "$data/A1-G-r$run.csv" | cut -d' ' -f1)
+        echo "r$run,A1-G,fixed,front,BK4206,$digest"
+    done
+} > "$data/runs.csv"
+python -m cabinrir compare-sweeps "$data/A1-G-r1.csv" "$data/A1-G-r2.csv" "$data/A1-G-r3.csv" \
+    --acquisition-log "$data/runs.csv" --reflection --air 1.202 343.24
+```
+
+Add the same [log option](../specs/material_impedance_spec.md#match-sweeps-to-acquisition-records) to the fit with a new output name. Replacing a file with a different core or omitting a repeat now blocks export. With matching logs the decisions for all 21 assemblies stay the same ([#448](https://github.com/KasenDing/CabinRIR/issues/448)).
+
 ### Can any response meet the limit?
 
 Use the three CSVs from [the export example](#check-the-export-decision). Set `sample=A1-G` for the first comparison. This [comparison of all runs](../specs/material_impedance_spec.md#compare-sweeps-before-fitting) requires no profile.

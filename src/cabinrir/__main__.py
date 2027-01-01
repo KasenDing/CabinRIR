@@ -366,6 +366,7 @@ def _fit_impedance(args: argparse.Namespace) -> None:
     try:
         from .calibration.impedance import fit_impedance
         from .materials import MaterialSource, load_material_profile
+        from .materials._acquisitions import read_log
         from .materials._report import repeat_report
     except ImportError as exc:
         raise ValueError(f'{exc}. Install with python -m pip install -e ".[calibration]"') from exc
@@ -377,8 +378,11 @@ def _fit_impedance(args: argparse.Namespace) -> None:
         raise ValueError(f"source ID {args.source_id!r} already exists")
     source = MaterialSource(kind=args.kind, reference=args.reference, conditions=args.conditions)
     plane = _sweep_reference(args)
+    log = read_log(args.acquisition_log, 1 + len(args.repeat or []))
     primary = plane.read_sweep(args.csv)
     f, digest = primary.grid, primary.digest
+    if log:
+        log.check(1, digest)
     units = plane.describe()
     scope = (
         "Normal-incidence input. Errors cover all angles assuming local reaction. "
@@ -407,6 +411,7 @@ def _fit_impedance(args: argparse.Namespace) -> None:
                 plane,
                 args.max_reflection_error,
                 all_angles=fit.all_angles,
+                log=log,
             )
         except ValueError as exc:
             raise ValueError(
@@ -422,6 +427,7 @@ def _fit_impedance(args: argparse.Namespace) -> None:
             f"Air {plane.air.rho0} kg/m³, {plane.air.c0} m/s. "
             f"max_branches={args.max_branches}, max_reflection_error={args.max_reflection_error}. "
             f"Fit error {fit.fit_error}, validation error {fit.validation_error}."
+            + ("\n" + log.description if log else "")
             + ("\n" + repeat if repeat else "")
         ),
     )
@@ -443,12 +449,15 @@ def _fit_impedance(args: argparse.Namespace) -> None:
     print(f"Fit error {fit.fit_error:.9g} | Validation error {fit.validation_error:.9g}")
     print(units)
     print(f"SHA-256 | {digest}")
+    if log:
+        print(log.description)
     if repeat:
         print(repeat)
 
 
 def _compare_sweeps(args: argparse.Namespace) -> None:
     try:
+        from .materials._acquisitions import read_log
         from .materials._report import sweep_report
     except ImportError as exc:
         raise ValueError(
@@ -466,7 +475,12 @@ def _compare_sweeps(args: argparse.Namespace) -> None:
         plane = None
     else:
         plane = _sweep_reference(args)
-    print(sweep_report(args.csv, plane, args.max_reflection_error, all_angles=args.all_angles))
+    log = read_log(args.acquisition_log, len(args.csv))
+    print(
+        sweep_report(
+            args.csv, plane, args.max_reflection_error, all_angles=args.all_angles, log=log
+        )
+    )
 
 
 def _check_scattering(args: argparse.Namespace) -> None:
@@ -725,6 +739,14 @@ def main() -> None:
             required=command is fit,
             metavar=("RHO0", "C0"),
             help="Measurement air density (kg/m³) and sound speed (m/s)",
+        )
+    for command in (fit, sweeps):
+        command.add_argument(
+            "--acquisition-log",
+            type=Path,
+            metavar="CSV",
+            help="Check run,specimen,mounting,site,setup,sha256 against every sweep in input "
+            "order. Use one row per run after the header, primary first.",
         )
     for parser_with_sweep in (materials, fit, sweeps):
         formats = parser_with_sweep.add_mutually_exclusive_group()

@@ -567,7 +567,7 @@ The [two-backing experiment](../context/TUBE_IMPEDANCE.md#check-the-backing-with
 
 ##### Check a second measurement before export
 
-Add `--repeat second.csv` to the fit command with a fresh output path. For three runs, supply `--repeat second.csv --repeat third.csv`. Acquire all runs on the **same assembly** at the same frequencies, reference plane, air conditions, mounting and backing. Record all run IDs and the fixture details in `--reference` and `--conditions`. Choose a budget before inspecting the repeats. The CSVs contain no installation metadata, so check those conditions separately.
+Add `--repeat second.csv` to the fit command with a fresh output path. For three runs, supply `--repeat second.csv --repeat third.csv`. Acquire all runs on the **same assembly** at the same frequencies, reference plane, air conditions, mounting and backing. Record the fixture details in `--reference` and `--conditions`. Choose a budget before inspecting the repeats. Use an [acquisition log](#match-sweeps-to-acquisition-records) to check the run IDs and files, or record them in the source description and check them manually.
 
 For installed trim, mark the spot and keep the probe height and orientation fixed. Compare remounts, other sites and other vehicles separately. The [reference car example](../context/MATERIAL_CHECKS.md#what-varies-between-measurements-in-a-car) shows why the same vehicle and material name are insufficient.
 
@@ -581,6 +581,16 @@ After a successful primary fit, the command checks all repeats in command order.
 A different frequency grid or a numerically identical copy of **any** earlier sweep is rejected. For `--pressure-velocity` and `--tube-transfer-m`, the repeat fails if either the entire input ratio (*p/u* or *H*) or the entire face impedance matches a previous sweep within eight float64 epsilons relative to each repeat value. Other formats use exact equality of face impedances.
 
 **Recheck older repeats if both channels could share a gain change.** Before [#420](https://github.com/KasenDing/CabinRIR/issues/420), removing the front air path could make [copies appear distinct](../context/TUBE_IMPEDANCE.md#does-changing-the-drive-count-as-a-repeat). Different numbers alone cannot establish independent acquisition. Compare [three runs at a fixed mounting](../context/TUBE_IMPEDANCE.md#can-one-acquisition-predict-two-repeats) with the [changed-backing control](../context/TUBE_IMPEDANCE.md#reject-a-changed-mounting-before-export).
+
+##### Match sweeps to acquisition records
+
+Add `--acquisition-log runs.csv` to [`compare-sweeps`](#compare-sweeps-before-fitting) and reuse the same log with `fit-impedance`. A [different tube core can pass the numerical limit](../context/TUBE_IMPEDANCE.md#can-another-core-pass-as-a-repeat). The optional log ties the selected files to one declared setup before export.
+
+Use UTF-8 CSV with the exact header `run,specimen,mounting,site,setup,sha256`. List all files in argument order, primary first. For each row supply five case-sensitive IDs using letters, digits, dots, underscores or hyphens, then the 64 hexadecimal digits from `sha256sum` on the **input CSV**. Each run and file digest must be unique. The four middle IDs must stay fixed.
+
+Use a specimen ID for the assembly on a particular vehicle or fixture. Change the mounting ID after removal or refitting. Mark the site and link the setup ID to the probe pose, calibration, air, reference plane and processing settings. Keep this record with the original sweeps. For `compare-sweeps --absorption`, hash the actual interval CSVs.
+
+The commands check the bytes they read and report the declared IDs and log digest. A successful fit saves this information in the source conditions alongside the individual sweep digests. Moving a file preserves its digest. Editing or reformatting it changes the digest. The log cannot verify a physical installation, independent acquisition or the accuracy of the declarations. The numerical checks still apply.
 
 #### Check a fit at oblique incidence
 

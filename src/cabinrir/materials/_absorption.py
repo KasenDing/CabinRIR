@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 from numpy.typing import NDArray
 
+from ._acquisitions import AcquisitionLog
 from ._backing import ROUND_OFF, Layers, reflection_disk, shared_gap_report
 from .library import MaterialProfile, _hz
 from .models import Air
@@ -44,9 +45,13 @@ def _read(path: Path) -> tuple[list[float], NDArray[np.float64], str]:
     return grid, np.sqrt(intervals), sha256(raw).hexdigest()
 
 
-def common_absorption_bound(paths: list[Path]) -> tuple[list[str], float]:
+def common_absorption_bound(
+    paths: list[Path], log: AcquisitionLog | None = None
+) -> tuple[list[str], float]:
     """Find the gap between the extreme reflection magnitude intervals on each row."""
     grid, first, digest = _read(paths[0])
+    if log:
+        log.check(1, digest)
     runs = [first]
     rows = [
         f"Normal absorption | {len(grid)} points | Phase unknown | No fit",
@@ -54,6 +59,8 @@ def common_absorption_bound(paths: list[Path]) -> tuple[list[str], float]:
     ]
     for i, path in enumerate(paths[1:], 2):
         frequencies, intervals, digest = _read(path)
+        if log:
+            log.check(i, digest)
         if frequencies != grid:
             raise ValueError(f"{path}: expected the same frequencies as the first sweep")
         if any(np.array_equal(run, intervals) for run in runs):

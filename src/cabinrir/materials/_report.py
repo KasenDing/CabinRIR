@@ -13,6 +13,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ._absorption import absorption_bounds, common_absorption_bound
+from ._acquisitions import AcquisitionLog
 from ._backing import ROUND_OFF, Layers, backing_errors, shared_gap_report
 from ._reflection import (
     covering_radius,
@@ -198,8 +199,13 @@ class SweepReference:
         return z
 
 
-def _read_repeat(path: Path, seen: list[_Sweep], plane: SweepReference) -> _Sweep:
+def _read_repeat(
+    path: Path, seen: list[_Sweep], plane: SweepReference, log: AcquisitionLog | None, number: int
+) -> _Sweep:
     repeat = plane.read_sweep(path)
+    # An input in the wrong slot must not count against a later valid repeat.
+    if log:
+        log.check(number, repeat.digest)
     if repeat.grid != seen[0].grid:
         raise ValueError(f"{path}: the repeat must use the same frequencies as the first sweep")
     if any(previous.duplicates(repeat) for previous in seen):
@@ -233,7 +239,12 @@ def _describe_peak(
 
 
 def sweep_report(
-    paths: list[Path], plane: SweepReference | None, budget: float | None, *, all_angles: bool
+    paths: list[Path],
+    plane: SweepReference | None,
+    budget: float | None,
+    *,
+    all_angles: bool,
+    log: AcquisitionLog | None = None,
 ) -> str:
     """Bound the common peak error. A missing complex reference selects absorption intervals."""
     if len(paths) < 2:
@@ -245,9 +256,11 @@ def sweep_report(
     if plane is None:
         if all_angles:
             raise ValueError("--absorption cannot be combined with --all-angles")
-        rows, bound = common_absorption_bound(paths)
+        rows, bound = common_absorption_bound(paths, log)
     else:
-        rows, bound = _complex_sweep_bound(paths, plane, limit, all_angles)
+        rows, bound = _complex_sweep_bound(paths, plane, limit, all_angles, log)
+    if log:
+        rows.insert(0, log.description)
     rows.append(f"Common peak |ΔR| lower bound {bound}.")
     if budget is not None:
         if bound > limit:
@@ -257,9 +270,15 @@ def sweep_report(
 
 
 def _complex_sweep_bound(
-    paths: list[Path], plane: SweepReference, limit: float, all_angles: bool
+    paths: list[Path],
+    plane: SweepReference,
+    limit: float,
+    all_angles: bool,
+    log: AcquisitionLog | None,
 ) -> tuple[list[str], float]:
     first = plane.read_sweep(paths[0])
+    if log:
+        log.check(1, first.digest)
     grid = first.grid
     runs = [first]
     scope = "All angles assuming local reaction" if all_angles else "Normal incidence"
@@ -269,7 +288,7 @@ def _complex_sweep_bound(
         f"Sweep 1 | {paths[0]} | SHA-256 {first.digest}",
     ]
     for i, path in enumerate(paths[1:], 2):
-        repeat = _read_repeat(path, runs, plane)
+        repeat = _read_repeat(path, runs, plane, log, i)
         rows.append(f"Sweep {i} | {path} | SHA-256 {repeat.digest}")
 
     bound = 0.0
@@ -319,6 +338,7 @@ def repeat_report(
     budget: float,
     *,
     all_angles: bool = False,
+    log: AcquisitionLog | None = None,
 ) -> str:
     """Check every repeat against the same frozen model and primary sweep."""
     seen = [first]
@@ -330,8 +350,8 @@ def repeat_report(
     except ArithmeticError as exc:
         raise ValueError(f"primary reflection calculation failed ({exc})") from exc
 
-    def compare(path: Path) -> tuple[bool, str]:
-        run = _read_repeat(path, seen, plane)
+    def compare(number: int, path: Path) -> tuple[bool, str]:
+        run = _read_repeat(path, seen, plane, log, number)
         repeat = run.impedance
         try:
             with np.errstate(over="raise", divide="raise", invalid="raise"):
@@ -350,9 +370,9 @@ def repeat_report(
 
     # Keep local file names in failure diagnostics only, never in the saved profile.
     reports, diagnostics = [], []
-    for path in paths:
+    for number, path in enumerate(paths, 2):
         try:
-            passed, report = compare(path)
+            passed, report = compare(number, path)
         except (OSError, ValueError) as exc:
             detail = str(exc)
             if not detail.startswith((f"{path}:", f"{path} line ")):
