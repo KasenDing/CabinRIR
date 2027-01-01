@@ -801,7 +801,8 @@ def main() -> None:
         type=float,
         metavar="E",
         help="Check the saved model over ±E metres of residual reference-plane error after "
-        "any front-air correction. Requires --compare-impedance and --air. Normal incidence only.",
+        "any front-air correction. Bound the best peak for one shift and apply the limit to "
+        "the worst peak. Requires --compare-impedance and --air. Normal incidence only.",
     )
     materials.add_argument(
         "--fixed-layers",

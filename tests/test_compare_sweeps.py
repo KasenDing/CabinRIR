@@ -12,7 +12,12 @@ pytest.importorskip("numpy")
 import numpy as np
 
 from cabinrir.__main__ import main
-from cabinrir.materials._reflection import covering_radius, oblique_radius, plane_errors
+from cabinrir.materials._reflection import (
+    covering_radius,
+    oblique_radius,
+    plane_errors,
+    shared_plane_bounds,
+)
 
 
 def _run(monkeypatch: pytest.MonkeyPatch, paths: list[Path], *options: str) -> None:
@@ -304,6 +309,37 @@ def test_plane_errors_cover_both_signs_and_interior_maxima() -> None:
     np.testing.assert_allclose(
         plane_errors(measured, predicted, radius * 0), abs(measured - predicted)
     )
+
+
+def test_one_plane_cannot_align_individually_correctable_frequencies() -> None:
+    # Each bin alone aligns at an endpoint. A common shift minimizes
+    # the larger chord where a(1-x) = 2a(1+x), including across ±π.
+    a = np.pi / 6
+    radius = np.array([a, 2 * a])
+    predicted = np.array([-0.5, -0.5], complex)
+    measured = predicted * np.exp(1j * np.array([-a, 2 * a]))
+    lower, peak, x = shared_plane_bounds(measured, predicted, radius)
+    assert lower <= np.sin(2 * a / 3) <= peak <= lower + 1e-7
+    assert x == pytest.approx(-1 / 3)
+    assert peak == np.max(np.abs(measured * np.exp(1j * x * radius) - predicted))
+
+
+@pytest.mark.parametrize("x", [-1.0, -0.37, 0.0, 1.0])
+def test_shared_plane_recovers_a_shift_across_phase_wraps(x: float) -> None:
+    radius = np.array([0.5, 7.0, 13.2, 26.8])
+    predicted = np.array([0.5, -0.4j, 0.0, 0.9 + 0.1j])
+    measured = predicted * np.exp(-1j * x * radius)
+    lower, peak, shift = shared_plane_bounds(measured, predicted, radius)
+    assert lower == 0 and peak <= 1e-7
+    assert shift == pytest.approx(x)
+
+
+def test_unresolved_plane_keeps_magnitude_bound_and_nominal_peak() -> None:
+    measured = np.array([0.0, 0.5j])
+    predicted = np.array([0.3j, 0.6])
+    lower, peak, shift = shared_plane_bounds(measured, predicted, np.array([1e20, 2e20]))
+    assert lower == pytest.approx(0.3) and shift == 0
+    assert peak == np.max(abs(measured - predicted))
 
 
 def test_covering_radius_handles_degenerate_triangles() -> None:

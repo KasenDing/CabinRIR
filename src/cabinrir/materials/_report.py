@@ -14,7 +14,13 @@ from numpy.typing import NDArray
 
 from ._absorption import absorption_bounds, common_absorption_bound
 from ._backing import ROUND_OFF, Layers, backing_errors, shared_gap_report
-from ._reflection import covering_radius, oblique_radius, plane_errors, reflection_errors
+from ._reflection import (
+    covering_radius,
+    oblique_radius,
+    plane_errors,
+    reflection_errors,
+    shared_plane_bounds,
+)
 from .library import Boundary, Facing, MaterialProfile, _hz, _model_kind
 from .models import Air, PassiveImpedance, PorousLayer, PorousStack, _positive
 
@@ -551,11 +557,15 @@ def response_report(
             if plane_tolerance_m:
                 # A reference-plane shift changes round-trip phase at normal incidence.
                 phase = 4 * np.pi * np.asarray(grid) * plane_tolerance_m / air.c0
-                errors = plane_errors(
-                    (measured - z0) / (measured + z0), (predicted - z0) / (predicted + z0), phase
-                )
-                error, peak = _describe_peak(grid, errors)
+                reference = (measured - z0) / (measured + z0)
+                model = (predicted - z0) / (predicted + z0)
+                error, peak = _describe_peak(grid, plane_errors(reference, model, phase))
                 rows.append(f"Plane tolerance ±{plane_tolerance_m} m | Worst peak |ΔR| {peak}")
+                lower, tested, fraction = shared_plane_bounds(reference, model, phase)
+                rows.append(
+                    f"One shared shift | Peak |ΔR| lower bound {lower} "
+                    f"| At {fraction * plane_tolerance_m} m | Peak |ΔR| {tested}"
+                )
     except ArithmeticError as exc:
         raise ValueError(f"{tag} impedance comparison failed ({exc})") from exc
 
