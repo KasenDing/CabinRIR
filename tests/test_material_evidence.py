@@ -663,14 +663,17 @@ def test_seat_and_carpet_sources_preserve_existing_citations() -> None:
         "lupescu_": base.sources[glass.model_source],
     }
     windshield = replace(glass, model_source="cutouts", scattering_source="lupescu")
+    fabric = replace(base.surfaces["seat_fabric"], scattering=0.45, scattering_source="scattering")
     custom = replace(
         base,
         sources={**base.sources, **occupied},
-        surfaces={**base.surfaces, "glass_windshield": windshield},
+        surfaces={**base.surfaces, "glass_windshield": windshield, "seat_fabric": fabric},
     )
     bounds = carpets.carpet_bounds(seats.seat_cutouts(custom), 0.030)
     for profile in bounds.profiles:
         assert all(profile.sources[key] == source for key, source in occupied.items())
+        seat = profile.surfaces["seat_fabric"]
+        assert seat.scattering == 0.45 and seat.scattering_source == "scattering"
     draw = sample_material_profile(37, bounds=bounds)
     glass = draw.surfaces["glass_windshield"]
     assert draw.sources[glass.model_source] == occupied["cutouts"]
@@ -808,11 +811,12 @@ def test_installed_seat_uses_complex_pressure_and_separate_backings() -> None:
 def test_trim_comparison_matches_the_separate_specimens() -> None:
     base = load_material_profile(EXAMPLE)
     profile = load_material_profile(ROOT / "configs/materials/trim_comparison.json")
-    cutouts = seats.seat_cutouts(base)
+    # Jain et al. (2013), Tables 2–3. Independent of the trim file used by the replay.
+    cushion = JCAModel(0.95, 8510, 1.54, 105e-6, 105e-6, 0.040)
+    foam = JCAModel(0.99, 17280, 2.79, 186e-6, 187e-6, 0.006)
+    assert profile.surfaces["seat_fabric"].model.backing == PorousStack((foam, cushion))
+    assert profile.surfaces["seat_leather"].model.backing == cushion
     carpet = carpets.carpet_bounds(base, 0).profiles[1]
-    for tag in ("seat_fabric", "seat_leather"):
-        assert profile.surfaces[tag] == cutouts.surfaces[tag]
-    assert profile.sources["cutouts"] == cutouts.sources["cutouts"]
     assert profile.surfaces["carpet"] == carpet.surfaces["carpet"]
     assert profile.sources["lupescu"] == carpet.sources["lupescu"]
     assert "C4" in profile.sources["lupescu"].reference

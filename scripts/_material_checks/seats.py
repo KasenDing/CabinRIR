@@ -7,13 +7,8 @@ import numpy as np
 
 from cabinrir.materials import (
     Air,
-    JCAModel,
-    LimpMembrane,
     MaterialProfile,
-    MaterialSource,
     MikiModel,
-    PermeableFacing,
-    PorousStack,
     ResistiveFacing,
     load_material_profile,
 )
@@ -23,32 +18,18 @@ from . import EXAMPLE, _unused_source_id
 
 def seat_cutouts(base: MaterialProfile) -> MaterialProfile:
     """Replace only the seat models. The scattering remains an illustrative assumption."""
+    donor = load_material_profile(EXAMPLE.with_name("trim_comparison.json"))
     source_id = _unused_source_id(base, "cutouts")
-    source = MaterialSource(
-        kind="literature",
-        reference=(
-            "S. K. Jain et al. (2013). Evaluation of Acoustic Performance of Automotive "
-            "Seats by Experimental and Simulation Techniques. Fig. 7 and Tables 2–3. "
-            "https://doi.org/10.4271/2013-26-0105"
-        ),
-        conditions=(
-            "Cutouts in cabin-to-wall order. Rigid backing, moving scrim and impervious "
-            "leather assumed. Restricted to our comparison within Figs. 8–9. "
-            "No installed-seat or phase validation."
-        ),
-        frequency_range_hz=(500, 4000),
-    )
-    cushion = JCAModel(0.95, 8510, 1.54, 105e-6, 105e-6, 0.040)
-    foam = JCAModel(0.99, 17280, 2.79, 186e-6, 187e-6, 0.006)
-    # Multiply the 0.6 mm scrim depth by 10 kg/m³ and 50,000 Pa·s/m².
-    fabric = PermeableFacing(0.006, 30, PorousStack((foam, cushion)))
-    leather = LimpMembrane(0.0015 * 50, cushion)
     surfaces = dict(base.surfaces)
-    for tag, model in (("seat_fabric", fabric), ("seat_leather", leather)):
+    for tag in ("seat_fabric", "seat_leather"):
+        cutout = donor.surfaces[tag]
+        if cutout.source_ids(include_scattering=False) != ("cutouts",):
+            raise ValueError(f"expected a single cutouts source for {tag}")
         surfaces[tag] = replace(
-            surfaces[tag], model=model, model_source=source_id, backing_source=None
+            surfaces[tag], model=cutout.model, model_source=source_id, backing_source=None
         )
-    return replace(base, surfaces=surfaces, sources={**base.sources, source_id: source})
+    sources = {**base.sources, source_id: donor.sources["cutouts"]}
+    return replace(base, surfaces=surfaces, sources=sources)
 
 
 def seat_comparison() -> str:
