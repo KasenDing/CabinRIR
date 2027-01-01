@@ -67,6 +67,24 @@ def _weights(
     return weights
 
 
+@dataclass(frozen=True)
+class SofaPhaseCenter:
+    """Offset from the pattern origin in local meters and measurement sound speed in m/s."""
+
+    offset_m: tuple[float, float, float]
+    c0: float = 343.0
+
+    def __post_init__(self) -> None:
+        offset = finite_numbers(self.offset_m, "offset_m")
+        speed = finite_numbers(self.c0, "c0")
+        if offset.shape != (3,):
+            raise ValueError("offset_m must be one local XYZ triple")
+        if speed.ndim or speed <= 0:
+            raise ValueError("measurement c0 must be a positive scalar")
+        object.__setattr__(self, "offset_m", tuple(offset.tolist()))
+        object.__setattr__(self, "c0", float(speed))
+
+
 @dataclass(frozen=True, eq=False)
 class SofaDirectivity:
     """Complex pressure ratios relative to local +X at the measured frequencies."""
@@ -76,6 +94,7 @@ class SofaDirectivity:
     directions_xyz: NDArray[np.float64]
     _ratios: NDArray[np.complex128]
     max_angle_deg: float | None = None
+    phase_center: SofaPhaseCenter | None = None
 
     def __post_init__(self) -> None:
         # Check the lookup axes even for a pattern assembled outside the file reader.
@@ -96,6 +115,11 @@ class SofaDirectivity:
             if angle.ndim or not 0 < angle < 90:
                 raise ValueError("max_angle_deg must be a scalar strictly between 0 and 90")
             object.__setattr__(self, "max_angle_deg", float(angle))
+        if self.phase_center is not None:
+            if not isinstance(self.phase_center, SofaPhaseCenter):
+                raise ValueError("phase_center must be a SofaPhaseCenter")
+            if self.max_angle_deg is None:
+                raise ValueError("phase_center requires max_angle_deg for interpolation")
         points = finite_numbers(xyz, "directions_xyz")
         if not np.allclose(np.linalg.norm(points, axis=1), 1, rtol=0, atol=_TOL):
             raise ValueError("expected SOFA unit directions")
@@ -115,7 +139,21 @@ class SofaDirectivity:
             raise ValueError("requested frequency is absent from the SOFA file")
         if len(weights) == 1:
             return self._ratios[weights[0][0], indices]
-        return np.sum([w * self._ratios[i, indices] for i, w in weights], axis=0)
+        terms = np.stack([w * self._ratios[i, indices] for i, w in weights])
+        if self.phase_center is None:
+            return np.sum(terms, axis=0)
+
+        # Both bearings point away from the local origin. Remove each sample's
+        # plane-wave advance and restore the advance at the requested direction.
+        query = np.asarray(bearing_xyz, dtype=float)
+        query = query / np.linalg.norm(query)
+        delta = query - self.directions_xyz[[i for i, _ in weights]]
+        try:
+            with np.errstate(over="raise", invalid="raise"):
+                advance = (delta @ self.phase_center.offset_m) / self.phase_center.c0
+                return np.sum(terms * np.exp(2j * np.pi * advance[:, None] * f), axis=0)
+        except FloatingPointError as exc:
+            raise ValueError("nonfinite SOFA phase center calculation") from exc
 
 
 def _attrs(item: h5py.File | h5py.Dataset, **expected: str) -> None:
@@ -179,13 +217,18 @@ def _positions(file: h5py.File, source: bool) -> NDArray[np.float64]:
 
 
 def load_sofa_directivity(
-    path: str | Path | BinaryIO, *, role: Role, max_angle_deg: float | None = None
+    path: str | Path | BinaryIO,
+    *,
+    role: Role,
+    max_angle_deg: float | None = None,
+    phase_center: SofaPhaseCenter | None = None,
 ) -> SofaDirectivity:
     """Read a canonical FreeFieldDirectivityTF source or GeneralTF microphone.
 
     The caller confirms a common free-field reference at all bearings and
     a fixed device with local +X forward and +Z up. Supply max_angle_deg to
     interpolate complex ratios on elevation rings within this angular distance.
+    A known phase_center aligns only the interpolation, without moving the device.
     """
     if role not in ("source", "receiver"):
         raise ValueError("role must be source or receiver")
@@ -227,4 +270,4 @@ def load_sofa_directivity(
         raise ValueError("nonfinite on-axis normalization")
     for values in (frequencies, directions, ratios):
         values.flags.writeable = False
-    return SofaDirectivity(role, frequencies, directions, ratios, max_angle_deg=max_angle_deg)
+    return SofaDirectivity(role, frequencies, directions, ratios, max_angle_deg, phase_center)

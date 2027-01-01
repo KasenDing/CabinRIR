@@ -334,7 +334,7 @@ For example, a horizontal ring with samples at 0° and 10° gives the mean of th
 - Each nonzero weight must pass the great-circle distance check. Missing elevation coverage, a missing side of an azimuth interval or an azimuth gap of 180° or more stops the calculation. A ring alone covers only its own elevation. Use the original samples for irregular clouds that do not form rings.
 - For [early HDF5](#render-an-array-through-directional-hdf5), pass `sofa_max_angle_deg=12` to `early_rir_tensor` with at least one SOFA file. The same limit applies to both roles on each direct and reflected path. The [metadata](rir_tensor.md#filtered-early-responses) records this choice. The hybrid renderer supports [first-order patterns](crossover.md#rotate-a-hybrid-source-or-microphone) only.
 
-[ADR-0028](../adr/0028-sofa-rings.md) describes the choice. Run [the offline checks](../../tests/test_sofa_rings.py) with `python -m pytest tests/test_sofa_rings.py tests/test_sofa.py`. For measured errors see [the six-ring test](#hold-out-entire-elevation-rings).
+[ADR-0028](../adr/0028-sofa-rings.md) describes the choice. Run [the offline checks](../../tests/test_sofa_rings.py) with `python -m pytest tests/test_sofa_rings.py tests/test_sofa.py`. For a known displacement from the measurement origin, [check phase alignment](#align-a-known-phase-center) before using it.
 
 ### Hold out measured receiver bearings
 
@@ -390,6 +390,37 @@ Train on 377 directions at −40°, −20°, 0°, 20°, 40°, 60°, 80° and 90�
 | R | Nearest | 0.589918 | 1.790834 | 50°, 24° | 1.2186/5.2094 | 30.7354/150.7165 | 0/186813 |
 
 The horizontal trial uses neighbors at the same elevation. Across rings, neighboring complex gains can have very different phases. Check the time reference and the error distribution before using interpolation for a new pattern. These results describe one dummy head and this split. They cannot establish transducer accuracy in a car.
+
+### Align a known phase center
+
+If the measurement includes the delay from a known local displacement, supply it in metres with the **measurement** sound speed in m/s (default 343). For example, consider a capsule 30 mm along local +Y from the pattern origin.
+
+```python
+from cabinrir.rendering import SofaPhaseCenter, load_sofa_directivity
+
+center = SofaPhaseCenter((0, 0.03, 0), c0=343.0)
+mic = load_sofa_directivity("mic.sofa", role="receiver", max_angle_deg=12, phase_center=center)
+```
+
+The [plane-wave approximation](../adr/0029-sofa-phase-center.md) removes the projected phase advance at each supporting direction and restores it at the query. Exact samples, angular limits and frequency checks stay unchanged. Keep the cabin pose at the pattern origin. Omit the option if the data already compensate for the offset.
+
+For [early HDF5](#render-an-array-through-directional-hdf5), use `sofa_max_angle_deg=12`, `receiver_sofa=["mic.sofa", None]` and `receiver_phase_centers=[center, None]` for two microphones. Likewise `source_phase_centers` follows source order. Each center requires a file on that channel. A `None` center keeps ordinary interpolation for a file.
+
+**Measured check.** With the [original MIT ears and ARI reference](#hold-out-measured-receiver-bearings), repeat both splits. Use the conversion's nominal local Y offsets of +90 mm for left and −90 mm for right, then reverse both signs as a control. Assume 343 m/s and a 16° angular limit. These offsets approximate the ear locations. The right pinna differs from the mirrored one in the conversion.
+
+```sh
+python scripts/archive/check_receiver_bearings.py "$d/full.zip" "$d/normal.sofa" --phase-center
+python scripts/archive/check_receiver_bearings.py "$d/full.zip" "$d/normal.sofa" --phase-center --elevations
+```
+
+| Withheld per ear | Ear | Median relative L₂, ordinary → aligned → reversed | P95 absolute dB, ordinary → aligned | P95 absolute degrees, ordinary → aligned |
+| --- | --- | --- | --- | --- |
+| 36 azimuths | L | 0.1259 → 0.0253 → 0.3318 | 3.35 → 1.99 | 8.38 → 5.75 |
+| 36 azimuths | R | 0.1051 → 0.0228 → 0.2935 | 3.24 → 2.15 | 8.18 → 6.64 |
+| 333 on six rings | L | 0.5556 → 0.5325 → 0.5845 | 11.34 → 10.69 | 147.25 → 148.65 |
+| 333 on six rings | R | 0.5163 → 0.5057 → 0.5783 | 11.74 → 10.70 | 146.69 → 145.03 |
+
+Both horizontal medians fell by over 78%. Across elevations the median improved by less than 5% and the left phase tail worsened. Check the sign, clock and elevation coverage on the intended device. A dummy head cannot establish a default offset for a cabin microphone or mouth.
 
 ## Render a configured array
 

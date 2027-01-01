@@ -19,6 +19,7 @@ from cabinrir.materials import Air, load_material_profile
 from cabinrir.rendering import (
     DirectPath,
     SofaDirectivity,
+    SofaPhaseCenter,
     directional_impulses,
     early_response,
     early_rir_tensor,
@@ -242,6 +243,16 @@ def test_tensor_requires_one_file_per_device(tmp_path: Path, cabin: dict[str, An
         early_rir_tensor(**args, source_sofa=[_sofa(tmp_path, "receiver")])
     with pytest.raises(ValueError, match="at least one SOFA file"):
         early_rir_tensor(**args, source_sofa=[None], sofa_max_angle_deg=20)
+    center = SofaPhaseCenter((0, 0.03, 0))
+    for invalid in ([], [center, None], [0.03]):
+        with pytest.raises(ValueError, match="one SofaPhaseCenter"):
+            early_rir_tensor(**args, source_phase_centers=invalid)
+    with pytest.raises(ValueError, match="receiver 0 phase center requires a SOFA file"):
+        early_rir_tensor(**args, receiver_phase_centers=[center], receiver_alpha=[0.5])
+    with pytest.raises(ValueError, match="max_angle_deg"):
+        early_rir_tensor(
+            **args, source_sofa=[_sofa(tmp_path, "source")], source_phase_centers=[center]
+        )
     result = early_rir_tensor(**args, air=Air(c0=343.2, rho0=1.20))
     assert result.metadata["c0"] == result.metadata["air"]["c0"] == 343.2
     assert result.metadata["air"]["rho0"] == 1.20
@@ -348,6 +359,69 @@ def test_receiver_selects_one_of_two_occluded_paths(tmp_path: Path, cabin: dict[
             sample_rate_hz=16000,
             max_order=3,
         )
+
+
+def test_local_phase_centers_on_rotated_devices_and_a_shared_file(
+    tmp_path: Path, cabin: dict[str, Any]
+) -> None:
+    # The path runs along cabin +X. In the two local frames it is at −15° and +15°.
+    f = np.arange(200.0, 7001.0)
+    center = SofaPhaseCenter((0, 0.08, 0), c0=320)
+    side = np.exp(2j * np.pi * f * 0.5 * 0.08 / 320)
+    axis = np.ones_like(f)
+    source = _write_sofa(
+        tmp_path, "source", f, np.array([[0, 0, 1], [-30, 0, 1]]), np.stack([axis, side.conj()])
+    )
+    mic = _write_sofa(
+        tmp_path, "receiver", f, np.array([[0, 0, 1], [30, 0, 1]]), np.stack([axis, side])
+    )
+    pattern = load_sofa_directivity(mic, role="receiver", max_angle_deg=16, phase_center=center)
+    angle = np.deg2rad(15)
+    gain = np.exp(2j * np.pi * FREQ * np.sin(angle) * 0.08 / 320)
+    np.testing.assert_allclose(pattern.gain([np.cos(angle), np.sin(angle), 0], FREQ), gain)
+    args = dict(
+        spec=cabin["spec"],
+        profile=cabin["profile"],
+        seed=19,
+        sample_rate_hz=16000,
+        max_order=0,
+        sources=[_pose(0.785, 15)],
+        receivers=[_pose(1.16, 165), _pose(1.32, 165)],
+        source_sofa=[source],
+        receiver_sofa=[mic, mic],
+        sofa_max_angle_deg=16,
+    )
+    tensor = early_rir_tensor(
+        **args, source_phase_centers=[center], receiver_phase_centers=[center, None]
+    )
+    save_hdf5(tmp_path / "array.h5", tensor)
+    stored = load_hdf5(tmp_path / "array.h5")
+    meta = stored.metadata
+    policy = meta["sofa_interpolation"]
+    record = {"offset_m": [0.0, 0.08, 0.0], "c0": 320.0}
+    assert policy == {
+        "method": "phase_aligned_complex_linear_azimuth_elevation",
+        "max_angle_deg": 16,
+        "source_phase_centers": [record],
+        "receiver_phase_centers": [record, None],
+    }
+    assert meta["receiver_sofa_sha256"] == [sha256(mic.read_bytes()).hexdigest()] * 2
+    assert meta["receiver_positions"] == [[1.16, -0.55, 0.9], [1.32, -0.55, 0.9]]
+    replay = early_rir_tensor(
+        **args,
+        source_phase_centers=[SofaPhaseCenter(**policy["source_phase_centers"][0])],
+        receiver_phase_centers=[
+            SofaPhaseCenter(**c) if c else None for c in policy["receiver_phase_centers"]
+        ],
+    )
+    np.testing.assert_array_equal(replay.rirs, stored.rirs)
+    # The aligned pair cancels its opposite phase advances. The second mic uses the raw mean.
+    for j, distance in enumerate((1.16 - 0.785, 1.32 - 0.785)):
+        expected = np.exp(-2j * np.pi * FREQ * (distance / 343 + 0.015)) / (4 * np.pi * distance)
+        if j == 1:
+            expected *= gain.conj() * (1 + side[FREQ.astype(int) - 200]) / 2
+        actual = np.fft.rfft(stored.rirs[0, j], 16000)[FREQ.astype(int)]
+        np.testing.assert_allclose(actual, expected, atol=5e-6)
 
 
 def test_interpolate_both_ends_of_each_reflection(tmp_path: Path, cabin: dict[str, Any]) -> None:

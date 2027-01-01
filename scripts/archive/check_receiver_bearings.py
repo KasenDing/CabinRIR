@@ -12,7 +12,7 @@ import numpy as np
 from scipy.io import wavfile
 
 from cabinrir._arrays import finite_numbers
-from cabinrir.rendering import SofaDirectivity
+from cabinrir.rendering import SofaDirectivity, SofaPhaseCenter
 
 MIT_SHA256 = "3fb533f7af95a6c07944f31a2a1d9dca0c77ab525a44865fc508009efb692ef6"
 SOFA_SHA256 = "e7035994f5fd754058424c061380ee92b1d5ed58fccef2887a4266916616acdf"
@@ -137,6 +137,35 @@ def elevation_predictions(training: np.ndarray) -> dict[str, np.ndarray]:
     return {"Linear": linear, "Nearest": training[nearest]}
 
 
+def phase_center_predictions(
+    training: np.ndarray, ear: str, *, elevations: bool
+) -> dict[str, np.ndarray]:
+    """Use the nominal ear position from the SOFA geometry, then reverse its sign."""
+    xyz = _directions()
+    if elevations:
+        known, query = xyz[~HELD], xyz[HELD]
+        f = np.arange(400.0, 6001, 10)
+    else:
+        ring = xyz[ELEVATION == 0]
+        known, query = ring[::2], ring[1::2]
+        f = np.arange(400.0, 6001)
+    # The original right pinna differs from the mirrored one. The 90 mm
+    # displacement is a geometric assumption for both, independent of test gains.
+    y = {"L": 0.09, "R": -0.09}[ear]
+    result = {}
+    for label, offset in (("Aligned", y), ("Reversed", -y)):
+        pattern = SofaDirectivity(
+            "receiver",
+            f,
+            known,
+            training,
+            max_angle_deg=16.0,
+            phase_center=SofaPhaseCenter((0, offset, 0)),
+        )
+        result[label] = np.stack([pattern.gain(point, f) for point in query])
+    return result
+
+
 class Errors(NamedTuple):
     relative: np.ndarray
     level_db: np.ndarray
@@ -158,7 +187,7 @@ def errors(prediction: np.ndarray, truth: np.ndarray) -> Errors:
     return Errors(relative, level, phase)
 
 
-def report(impulses: np.ndarray, *, elevations: bool = False) -> str:
+def report(impulses: np.ndarray, *, elevations: bool = False, phase_center: bool = False) -> str:
     if elevations:
         held = HELD
         locations = [f"{e}°, {a:g}°" for e, a in zip(ELEVATION[held], AZIMUTH[held], strict=True)]
@@ -183,7 +212,11 @@ def report(impulses: np.ndarray, *, elevations: bool = False) -> str:
 
     for ear, ratios in zip("LR", gains(impulses, elevations=elevations), strict=True):
         truth = ratios[held]
-        for name, estimate in predict(ratios[~held]).items():
+        training = ratios[~held]
+        estimates = predict(training)
+        if phase_center:
+            estimates.update(phase_center_predictions(training, ear, elevations=elevations))
+        for name, estimate in estimates.items():
             relative, level, phase = errors(estimate, truth)
             rows.append(
                 f"| {ear} | {name} | {np.median(relative):.6f} | {relative.max():.6f} "
@@ -198,6 +231,11 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("archive", type=Path, help="MIT KEMAR full.zip")
     parser.add_argument("sofa", type=Path, help="mit_kemar_normal_pinna.sofa")
     parser.add_argument(
+        "--phase-center",
+        action="store_true",
+        help="Also align at the nominal ear positions and check the opposite sign",
+    )
+    parser.add_argument(
         "--elevations",
         action="store_true",
         help="Hold out six whole rings and score at 10 Hz steps",
@@ -205,7 +243,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     try:
         taps = measurements(args.archive, args.sofa, elevations=args.elevations)
-        table = report(taps, elevations=args.elevations)
+        table = report(taps, elevations=args.elevations, phase_center=args.phase_center)
     except (OSError, ValueError, BadZipFile) as exc:
         parser.error(str(exc))
     print("MIT KEMAR, Bill Gardner and Keith Martin (1994, 1995). MIT Media Lab.")

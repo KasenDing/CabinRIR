@@ -8,7 +8,7 @@ pytest.importorskip("h5py")
 pytest.importorskip("scipy")
 import numpy as np
 
-from cabinrir.rendering import SofaDirectivity
+from cabinrir.rendering import SofaDirectivity, SofaPhaseCenter
 
 
 def _point(az: float, el: float) -> np.ndarray:
@@ -46,6 +46,50 @@ def test_signed_null_at_the_seam_and_farthest_support() -> None:
     # The closest point is only one degree away, but the other is nineteen.
     with pytest.raises(ValueError, match="max_angle_deg"):
         replace(pattern, max_angle_deg=18).gain(_point(9, 0), [500])
+
+
+def test_known_delay_prevents_a_false_null_and_preserves_exact_samples() -> None:
+    # At 800 Hz the two samples advance and lag by a quarter period.
+    center = SofaPhaseCenter((0, 0.2, 0), c0=320)
+    ordinary = _pattern((330, 0, 1), (30, 0, -1))
+    aligned = replace(ordinary, phase_center=center)
+    np.testing.assert_allclose(ordinary.gain(_point(0, 0), [800]), 0, atol=1e-14)
+    np.testing.assert_allclose(aligned.gain(_point(0, 0), [800]), 1, atol=1e-14)
+    np.testing.assert_array_equal(aligned.gain(_point(30, 0), [800, 500]), [1j, -1])
+    with pytest.raises(ValueError, match="max_angle_deg"):
+        replace(aligned, max_angle_deg=29).gain(_point(0, 0), [800])
+    with pytest.raises(ValueError, match="absent"):
+        aligned.gain(_point(0, 0), [801])
+
+
+def test_restore_plane_wave_phase_at_query_across_rings() -> None:
+    f = np.array([500, 800, 2000])
+    center = SofaPhaseCenter((0.03, -0.06, 0.04), c0=348)
+    points = np.array([_point(a, e) for a in (0, 20) for e in (0, 30)])
+    delay = (points[0] - points) @ center.offset_m / center.c0
+    data = np.exp(-2j * np.pi * delay[:, None] * f)
+    pattern = SofaDirectivity("source", f, points, data, max_angle_deg=40, phase_center=center)
+    target = _point(8, 12)
+    bins = f[[2, 0, 2, 1]]
+    expected = np.exp(-2j * np.pi * bins * ((points[0] - target) @ center.offset_m) / center.c0)
+    np.testing.assert_allclose(pattern.gain(target, bins), expected, atol=1e-14)
+
+
+def test_phase_center_requires_valid_geometry_and_interpolation() -> None:
+    for offset in ([1, 2], [1, True, 3], [1, np.nan, 3], [[1, 2, 3]]):
+        with pytest.raises(ValueError, match="offset_m"):
+            SofaPhaseCenter(offset)
+    for speed in (0, -343, True, np.inf, [343]):
+        with pytest.raises(ValueError, match="c0"):
+            SofaPhaseCenter((0, 0, 0), c0=speed)
+    pattern = _pattern((0, 0, 1))
+    with pytest.raises(ValueError, match="SofaPhaseCenter"):
+        replace(pattern, phase_center=(0, 0, 0))
+    with pytest.raises(ValueError, match="max_angle_deg"):
+        replace(pattern, phase_center=SofaPhaseCenter((0, 0, 0)), max_angle_deg=None)
+    large = SofaPhaseCenter((0, 1e308, 0))
+    with pytest.raises(ValueError, match="nonfinite"):
+        replace(_pattern((0, 0, 1), (60, 0, 1)), phase_center=large).gain(_point(30, 0), [800])
 
 
 @pytest.mark.parametrize("sign", [-1, 1])
