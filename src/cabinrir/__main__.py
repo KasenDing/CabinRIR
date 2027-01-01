@@ -711,8 +711,17 @@ def _check_sweep_options(args: argparse.Namespace) -> None:
 def _check_response_options(args: argparse.Namespace) -> None:
     """Keep phase-dependent operations exclusive to complex measurements."""
     comparing = args.compare_impedance is not None or args.compare_absorption is not None
-    if args.absorption_band and (args.response is None or args.frequencies is None):
-        raise ValueError("--absorption-band requires --response TAG and --frequencies")
+    if args.absorption_band:
+        if args.response is None or (args.frequencies is None and not args.compare_absorption):
+            raise ValueError(
+                "--absorption-band requires --response TAG and --frequencies or --compare-absorption"
+            )
+        if args.max_reflection_error is not None:
+            raise ValueError(
+                "--max-reflection-error requires pointwise data without --absorption-band"
+            )
+        if args.gap_range_m is not None:
+            raise ValueError("--gap-range-m requires pointwise data without --absorption-band")
     if args.gap_range_m is not None and args.fixed_layers is None:
         raise ValueError("--gap-range-m requires --fixed-layers N")
     if args.response is None and comparing:
@@ -925,8 +934,8 @@ def main() -> None:
         nargs=2,
         metavar=("WIDTH", "INCIDENCE"),
         help="Sample absorption across each band. Choose octave or third-octave and normal, "
-        "diffuse (local) or extended-diffuse. Requires --response TAG and --frequencies "
-        "with the band centers in Hz.",
+        "diffuse (local) or extended-diffuse. With --response TAG, supply the band centers "
+        "in Hz through --frequencies or a --compare-absorption CSV.",
     )
     view.add_argument(
         "--coefficients",
@@ -1201,7 +1210,8 @@ def main() -> None:
         type=Path,
         action="append",
         metavar="CSV",
-        help="Bound --response errors from normal absorption intervals. "
+        help="Check normal absorption intervals at individual frequencies or use "
+        "--absorption-band to compare band readings with sampled absorption ranges. "
         "Requires the header Hz,alpha_min,alpha_max. Repeat for more files. No phase or fitting.",
     )
     for grid in (check_grid, sample_grid):

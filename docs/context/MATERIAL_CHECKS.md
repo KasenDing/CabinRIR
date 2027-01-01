@@ -392,7 +392,8 @@ Both columns predict the mounted response. Agreement on resistivity or absorptio
 
 Aleksandra Pyzik (2016), [*High frequency modelling of a car audio system*](https://hdl.handle.net/20.500.12380/241377), Chalmers 2016:79, §§4.1.1 and 5.1.2, pp. 24–26 and 49–50. The Volvo XC90 study used a Microflown pressure and particle velocity probe with the mirror source method. Read the **solid normal-incidence curves** on [p. 50](https://odr.chalmers.se/bitstreams/8d135d43-e0ed-412c-87b5-8d18b4b4c4ce/download#page=62). Divide the percent scale by 100. Read the four octaves at 500, 1000, 2000 and 4000 Hz in order.
 
-- **Floor carpet**, Fig. 5.4a, about 0.17, 0.27, 0.44 and 0.58. Figure 5.6b covers a different surface under a seat.
+- **Floor carpet**, Fig. 5.4a, about 0.17, 0.27, 0.44 and 0.58.
+- **Floor under a seat**, Fig. 5.6b, about 0.18, 0.12, 0.21 and 0.36.
 - **Headliner**, Fig. 5.5b, about 0.28, 0.38, 0.58 and 0.78.
 
 Allow roughly 0.01 for reading the plots. Measurement uncertainty is separate. The author reports nearby reflections in the footwell and diffraction at the headliner. Exclude the converted random-incidence curves and edited ray-model inputs, including the extrapolation above 4 kHz.
@@ -411,6 +412,19 @@ Run `python scripts/check_material_evidence.py --topic installed` with the `mate
 | headliner | 4000 | 0.752 | 0.559 | 0.889 |
 
 At 1 kHz the carpet reading lies below the entire sampled range and the headliner reading above it. At 4 kHz the roof reading falls inside that range, while the carpet still lies below it. Neither the facing, adhesive, cavity depth nor the measurement reference plane is established for a matched simulation. Keep the examples illustrative.
+
+**Could a different backing explain both floor readings?** Compare the two sites separately, allowing ±0.01 for plot reading. Hold the example's 30 mm commercial cab foam fixed and allow any [passive backing](../specs/material_impedance_spec.md#bound-band-absorption-before-choosing-a-backing).
+
+```sh
+d=$(mktemp -d)
+printf 'Hz,alpha_min,alpha_max\n500,.16,.18\n1000,.26,.28\n2000,.43,.45\n4000,.57,.59\n' > "$d/carpet.csv"
+printf 'Hz,alpha_min,alpha_max\n500,.17,.19\n1000,.11,.13\n2000,.20,.22\n4000,.35,.37\n' > "$d/seat.csv"
+python -m cabinrir check-materials configs/materials/illustrative_cabin.json \
+    --response carpet --absorption-band octave normal --fixed-layers 1 \
+    --compare-absorption "$d/carpet.csv" --compare-absorption "$d/seat.csv"
+```
+
+At 2 kHz the rigid example exceeds the two intervals by 0.217 and 0.447. With a passive backing the sampled minimum drops to 0.366. The range now includes the carpet interval but still misses the under-seat interval by 0.146. At 4 kHz even the passive minimum (0.685) exceeds both intervals. These sites may have different constructions. Keep them separate when checking repeatability.
 
 ### Check the mounting before transferring impedance
 

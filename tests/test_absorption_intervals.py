@@ -1,4 +1,4 @@
-"""Check pointwise tube readings without assigning a phase to the measurements."""
+"""Compare pointwise and band absorption readings without assigning a phase."""
 
 import json
 import sys
@@ -19,6 +19,71 @@ def _run(monkeypatch: pytest.MonkeyPatch, profile: Path, tag: str, path: Path, *
     command = ["cabinrir", "check-materials", str(profile), "--response", tag]
     monkeypatch.setattr(sys, "argv", [*command, "--compare-absorption", str(path), *args])
     main()
+
+
+def test_band_intervals_compare_ranges_in_absorption_units(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "octaves.csv"
+    # At 500 Hz the low edge reaches the interval even though the center misses it.
+    path.write_text(HEADER + "500,0.16,0.18\n1000,0.8,0.9\n2000,0.2,0.22\n")
+    args = "--absorption-band octave normal --fixed-layers 1".split()
+    _run(monkeypatch, CONFIG / "illustrative_cabin.json", "carpet", path, *args)
+    text = capsys.readouterr().out
+    assert sha256(path.read_bytes()).hexdigest() in text
+    assert "Measured α | Saved gap | Passive gap" in text and "ΔR" not in text
+    rows = [line.split(" | ") for line in text.splitlines()[-3:]]
+    assert rows[0][9] == "[0.16, 0.18]" and float(rows[0][4]) > 0.18
+    np.testing.assert_allclose(
+        np.array([row[-2:] for row in rows], dtype=float),
+        [[0, 0], [0.667058352 - 0.8, 0], [0.667058352 - 0.22, 0.365906264 - 0.22]],
+        atol=1e-8,
+    )
+
+
+@pytest.mark.parametrize("incidence", ["diffuse", "extended-diffuse"])
+def test_third_octave_comparison_uses_requested_incidence_and_air(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    incidence: str,
+) -> None:
+    from cabinrir.materials import Air, load_material_profile
+
+    profile = CONFIG / "illustrative_cabin.json"
+    path = tmp_path / "third.csv"
+    path.write_text(HEADER + "1000,0.95,1\n")
+    args = ("--air", "1.15", "350", "--absorption-band", "third-octave", incidence)
+    _run(monkeypatch, profile, "headliner", path, *args)
+    output = capsys.readouterr().out
+    assert f"third-octave | {incidence}" in output and "Passive gap" not in output
+    row = output.splitlines()[-1].split(" | ")
+    grid = 1000 * np.exp2(np.linspace(-1 / 6, 1 / 6, 129))
+    surface = load_material_profile(profile).surfaces["headliner"]
+    alpha = surface.diffuse_absorption(
+        grid, air=Air(rho0=1.15, c0=350), extended_reaction=incidence == "extended-diffuse"
+    )
+    assert row[3] == "129" and float(row[-1]) == pytest.approx(alpha.max() - 0.95)
+
+
+def test_band_comparison_checks_edges_and_rejects_pointwise_options(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    profile = CONFIG / "trim_comparison.json"
+    valid = tmp_path / "valid.csv"
+    valid.write_text(HEADER + "2500,0,1\n")
+    outside = tmp_path / "edge.csv"
+    outside.write_text(HEADER + "3000,0,1\n")  # Center inside the source band, upper edge outside.
+    args = "--air 1.204 343 --absorption-band octave normal --fixed-layers 1".split()
+    for extra, error in (
+        (("--compare-absorption", str(outside)), "1 of 2 comparisons failed"),
+        (("--max-reflection-error", "0.5"), "--max-reflection-error"),
+        (("--gap-range-m", "0", "0.1"), "--gap-range-m"),
+    ):
+        with pytest.raises(SystemExit, match="2"):
+            _run(monkeypatch, profile, "carpet", valid, *args, *extra)
+        result = capsys.readouterr()
+        assert not result.out and error in result.err
 
 
 def test_absorption_can_rule_out_a_model_but_cannot_verify_its_phase(

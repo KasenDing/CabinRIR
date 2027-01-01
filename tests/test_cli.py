@@ -395,7 +395,7 @@ def test_absorption_band_report(
     for command, error in (
         ("--response headliner --frequencies 1000 200", "Miki"),
         ("--coefficients --frequencies 500", "requires --response"),
-        ("--response carpet --compare-absorption missing.csv", "requires --response"),
+        ("--response carpet --compare-absorption missing.csv", "missing.csv"),
         ("--response carpet --compare-impedance missing.csv", "requires --response"),
     ):
         with pytest.raises(SystemExit) as exc:
