@@ -17,6 +17,7 @@ pytest.importorskip("h5py")
 pytest.importorskip("scipy")
 import h5py
 import numpy as np
+from sofa_fixture import front_rings
 from sofa_fixture import write_sofa as _write_sofa
 
 from cabinrir.materials import Air, load_material_profile
@@ -187,7 +188,9 @@ def test_directional_batch_preserves_order_phase_and_nulls(
     np.testing.assert_array_equal(stored.rirs, replay.rirs)
 
 
+@pytest.mark.parametrize("front", [False, True])
 def test_cli_assigns_patterns_in_physical_order(
+    front: bool,
     tmp_path: Path,
     cabin: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
@@ -199,6 +202,8 @@ def test_cli_assigns_patterns_in_physical_order(
     angles = np.array(
         [(az, el, 1) for el in (-45, 0, 45) for az in range(0, 360, 45)] + [(0, -90, 1), (0, 90, 1)]
     )
+    if front:
+        angles = front_rings(angles)
     x = np.cos(np.deg2rad(angles[:, :2])).prod(axis=1)[:, None]
     src = _write_sofa(tmp_path, "source", f, angles, (0.6 + 0.4 * x) * np.ones_like(f))
     mic = _write_sofa(tmp_path, "receiver", f, angles, np.exp(-2j * np.pi * f * x * 0.00005))
@@ -229,6 +234,8 @@ def test_cli_assigns_patterns_in_physical_order(
         "--receiver-phase-center 2 0 -0.02 0 342 --source-phase-center 1 0.01 0 0 344 "
         "--receiver-sofa 2 receiver.sofa --receiver-sofa 0 receiver.sofa"
     )
+    if front:
+        options += " --source-ring-axis 1 x --receiver-ring-axis 0 x --receiver-ring-axis 2 x"
     monkeypatch.setattr(sys, "argv", command + options.split())
     main()
     saved = load_hdf5(output)
@@ -246,9 +253,13 @@ def test_cli_assigns_patterns_in_physical_order(
         sofa_max_angle_deg=65,
         source_sofa=[None, src, None, None],
         receiver_sofa=[mic, None, mic],
+        source_ring_axes=[None, "x", None, None] if front else None,
+        receiver_ring_axes=["x", None, "x"] if front else None,
         source_phase_centers=[None, SofaPhaseCenter((0.01, 0, 0), 344), None, None],
         receiver_phase_centers=[None, None, SofaPhaseCenter((0, -0.02, 0), 342)],
     )
+    if front:
+        assert saved.metadata["sofa_interpolation"]["receiver_ring_axes"] == ["x", None, "x"]
     assert saved.metadata == {
         **replay.metadata,
         "device_mics": [{"receiver_index": 2, "device_index": 0, "offset_m": [0.01, 0, 0]}],
@@ -270,6 +281,9 @@ def test_tensor_requires_one_file_per_device(tmp_path: Path, cabin: dict[str, An
     for invalid in ("a", [], [None, None], [1]):
         with pytest.raises(ValueError, match="one SOFA path"):
             early_rir_tensor(**args, source_sofa=invalid)
+    for invalid in ("x", [], ["x", None], ["y"], [1]):
+        with pytest.raises(ValueError, match="one ring axis"):
+            early_rir_tensor(**args, source_ring_axes=invalid)
     with pytest.raises(ValueError, match="SOFAConventions"):
         early_rir_tensor(**args, source_sofa=[_sofa(tmp_path, "receiver")])
     with pytest.raises(ValueError, match="at least one SOFA file"):
@@ -423,7 +437,10 @@ def test_local_phase_centers_on_rotated_devices_and_a_shared_file(
         sofa_max_angle_deg=16,
     )
     tensor = early_rir_tensor(
-        **args, source_phase_centers=[center], receiver_phase_centers=[center, None]
+        **args,
+        source_phase_centers=[center],
+        receiver_phase_centers=[center, None],
+        receiver_ring_axes=["x", None],
     )
     save_hdf5(tmp_path / "array.h5", tensor)
     stored = load_hdf5(tmp_path / "array.h5")
@@ -433,6 +450,7 @@ def test_local_phase_centers_on_rotated_devices_and_a_shared_file(
     assert policy == {
         "method": "phase_aligned_complex_linear_azimuth_elevation",
         "max_angle_deg": 16,
+        "receiver_ring_axes": ["x", "z"],
         "source_phase_centers": [record],
         "receiver_phase_centers": [record, None],
     }
@@ -441,6 +459,7 @@ def test_local_phase_centers_on_rotated_devices_and_a_shared_file(
     replay = early_rir_tensor(
         **args,
         source_phase_centers=[SofaPhaseCenter(**policy["source_phase_centers"][0])],
+        receiver_ring_axes=policy["receiver_ring_axes"],
         receiver_phase_centers=[
             SofaPhaseCenter(**c) if c else None for c in policy["receiver_phase_centers"]
         ],

@@ -14,4 +14,6 @@ Reject missing coverage and azimuth gaps of at least half a circle. Near a pole 
 
 ## Consequences
 
+For [front-pole measurements](../specs/rendering.md#front-pole-loudspeaker-measurements), explicitly choose local +X as the pole per channel. SOFA bearings alone can describe several ring layouts. Inferring the pole from them can silently change the contributing neighbors. Only the interpolation coordinates change. The physical pose and phase advance still use the original local axes.
+
 Opposite complex gains can cancel. A timing mismatch between measurements can therefore create a false null. The [held-out rings](../specs/rendering.md#hold-out-entire-elevation-rings) show larger high-percentile level errors than nearest lookup despite lower median complex error. The angular limit controls coverage only. No delay correction, frequency interpolation, arbitrary point-cloud triangulation or wave-source approximation is implied.

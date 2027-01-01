@@ -243,7 +243,7 @@ def test_ray_source_file_on_one_channel(
 ) -> None:
     from hashlib import sha256
 
-    pattern = ray_file(tmp_path)
+    pattern = ray_file(tmp_path, front=True)
     output = tmp_path / "array.h5"
     cmd = ["cabinrir", "simulate-rays", str(ROOT / "configs/vehicles/hatchback.json")]
     cmd += ["--materials", str(CONTROL), "--output", str(output), "--seed", "19"]
@@ -254,7 +254,7 @@ def test_ray_source_file_on_one_channel(
     assert exc.value.code == 2 and "source 1: ray 0" in capsys.readouterr().err
     assert not output.exists()
 
-    flags = "--sofa-max-angle-deg 65 --source-phase-center 1 0.01 0 0 344"
+    flags = "--sofa-max-angle-deg 65 --source-ring-axis 1 x --source-phase-center 1 0.01 0 0 344"
     monkeypatch.setattr(sys, "argv", cmd + flags.split())
     main()
     assert "400–6000 Hz | filter delay 240 samples" in capsys.readouterr().out
@@ -266,6 +266,7 @@ def test_ray_source_file_on_one_channel(
         None,
         None,
     ]
+    assert meta["sofa_interpolation"]["source_ring_axes"] == [None, "x", None, None]
     assert meta["sofa_interpolation"]["source_phase_centers"] == [
         None,
         {"offset_m": [0.01, 0, 0], "c0": 344.0},

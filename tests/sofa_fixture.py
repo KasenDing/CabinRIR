@@ -49,7 +49,16 @@ def write_sofa(
     return path
 
 
-def ray_file(folder: Path, *, unity: bool = False, omit: int = 0) -> Path:
+def front_rings(points: np.ndarray) -> np.ndarray:
+    """Encode rings around +X in ordinary SOFA azimuth, elevation and radius."""
+    phi, elevation = np.deg2rad(points[:, :2]).T
+    x = np.sin(elevation)
+    y = np.cos(elevation) * np.sin(phi)
+    z = np.cos(elevation) * np.cos(phi)
+    return np.column_stack([np.rad2deg(np.arctan2(y, x)), np.rad2deg(np.arcsin(z)), points[:, 2]])
+
+
+def ray_file(folder: Path, *, unity: bool = False, omit: int = 0, front: bool = False) -> Path:
     # Linear in elevation. The lower pole is silent, the upper one inverts,
     # delays and halves the pressure. All equatorial directions have unit gain.
     points = np.array(
@@ -60,6 +69,9 @@ def ray_file(folder: Path, *, unity: bool = False, omit: int = 0) -> Path:
     f = f[f != omit]
     z = points[:, 1, None] / 90
     data = 1 - abs(z) - 0.5 * np.maximum(z, 0) * np.exp(-2j * np.pi * f * 0.00025)
+    if front:
+        points = front_rings(points)
+        data = (1 + z) / 2 * np.ones_like(f)
     if unity:
         data[:] = 1
     return write_sofa(folder, "source", f, points, data)

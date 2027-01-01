@@ -62,17 +62,49 @@ def test_known_delay_prevents_a_false_null_and_preserves_exact_samples() -> None
         aligned.gain(_point(0, 0), [801])
 
 
-def test_restore_plane_wave_phase_at_query_across_rings() -> None:
+@pytest.mark.parametrize("front", [False, True])
+def test_restore_plane_wave_phase_at_query_across_rings(front: bool) -> None:
     f = np.array([500, 800, 2000])
     center = SofaPhaseCenter((0.03, -0.06, 0.04), c0=348)
-    points = np.array([_point(a, e) for a in (0, 20) for e in (0, 30)])
+    points = np.array([_point(a, e) for a in (350, 20) for e in (0, 30)])
+    target = _point(8, 12)
+    if front:
+        points, target = points[:, ::-1], target[::-1]
     delay = (points[0] - points) @ center.offset_m / center.c0
     data = np.exp(-2j * np.pi * delay[:, None] * f)
-    pattern = SofaDirectivity("source", f, points, data, max_angle_deg=40, phase_center=center)
-    target = _point(8, 12)
+    pattern = SofaDirectivity(
+        "source",
+        f,
+        points,
+        data,
+        max_angle_deg=40,
+        phase_center=center,
+        ring_axis="x" if front else "z",
+    )
     bins = f[[2, 0, 2, 1]]
     expected = np.exp(-2j * np.pi * bins * ((points[0] - target) @ center.offset_m) / center.c0)
     np.testing.assert_allclose(pattern.gain(target, bins), expected, atol=1e-14)
+
+
+@pytest.mark.parametrize("sign", [-1, 1])
+def test_front_pole_and_bracketing_ring(sign: int) -> None:
+    # +X or -X, then two points 30° from that pole, on either side of +Z.
+    directions = np.array(
+        [[sign, 0, 0], [sign * np.sqrt(3) / 2, -0.3, 0.4], [sign * np.sqrt(3) / 2, 0.3, 0.4]]
+    )
+    ratios = np.array([[1], [2j], [-1j]])
+    pattern = SofaDirectivity("source", np.array([500]), directions, ratios, 25, ring_axis="x")
+    target = _point(0, sign * 75)[::-1]
+    np.testing.assert_allclose(pattern.gain(target, [500]), [0.5 + 0.25j])
+    np.testing.assert_array_equal(pattern.gain(directions[0], [500]), [1])
+    with pytest.raises(ValueError, match="bracket"):
+        replace(pattern, directions_xyz=directions[:2], _ratios=ratios[:2]).gain(target, [500])
+    with pytest.raises(ValueError, match="max_angle_deg"):
+        replace(pattern, max_angle_deg=16).gain(target, [500])
+    with pytest.raises(ValueError, match="max_angle_deg"):
+        replace(pattern, max_angle_deg=None)
+    with pytest.raises(ValueError, match="ring_axis"):
+        replace(pattern, ring_axis="y")
 
 
 def test_phase_center_requires_valid_geometry_and_interpolation() -> None:

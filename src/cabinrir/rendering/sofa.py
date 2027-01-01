@@ -12,6 +12,7 @@ from scipy.spatial import cKDTree
 from ..solvers._arrays import finite_numbers
 
 Role = Literal["source", "receiver"]
+RingAxis = Literal["x", "z"]
 _TOL = 1e-8  # chord distance on a unit sphere
 _ANGLE_TOL = 1e-12  # radians, for matching ring coordinates at roundoff
 
@@ -33,7 +34,10 @@ def _bracket(offsets: NDArray[np.float64], *, azimuth: bool) -> list[tuple[int, 
 
 
 def _weights(
-    directions: NDArray[np.float64], bearing: ArrayLike, max_angle_deg: float | None = None
+    directions: NDArray[np.float64],
+    bearing: ArrayLike,
+    max_angle_deg: float | None = None,
+    ring_axis: RingAxis = "z",
 ) -> list[tuple[int, float]]:
     """Use one exact sample or up to two neighbors on each bracketing ring."""
     vector = finite_numbers(bearing, "bearing_xyz")
@@ -46,6 +50,11 @@ def _weights(
         raise ValueError("expected exactly one measured direction at this bearing")
 
     vector = vector / np.linalg.norm(vector)
+    if ring_axis == "x":
+        # Front-pole rings use atan2(y, z) around +X and elevation asin(x).
+        # Permute only the lookup coordinates. Distances and indices are unchanged.
+        directions = directions[:, ::-1]
+        vector = vector[::-1]
     az = np.arctan2(vector[1], vector[0])
     el = np.arctan2(vector[2], np.hypot(*vector[:2]))
     x, y, z = directions.T
@@ -95,6 +104,7 @@ class SofaDirectivity:
     _ratios: NDArray[np.complex128]
     max_angle_deg: float | None = None
     phase_center: SofaPhaseCenter | None = None
+    ring_axis: RingAxis = "z"
 
     def __post_init__(self) -> None:
         # Check the lookup axes even for a pattern assembled outside the file reader.
@@ -115,6 +125,10 @@ class SofaDirectivity:
             if angle.ndim or not 0 < angle < 90:
                 raise ValueError("max_angle_deg must be a scalar strictly between 0 and 90")
             object.__setattr__(self, "max_angle_deg", float(angle))
+        if not isinstance(self.ring_axis, str) or self.ring_axis not in ("x", "z"):
+            raise ValueError("ring_axis must be x or z")
+        if self.ring_axis == "x" and self.max_angle_deg is None:
+            raise ValueError("front-pole interpolation requires max_angle_deg")
         if self.phase_center is not None:
             if not isinstance(self.phase_center, SofaPhaseCenter):
                 raise ValueError("phase_center must be a SofaPhaseCenter")
@@ -128,7 +142,7 @@ class SofaDirectivity:
 
     def gain(self, bearing_xyz: ArrayLike, frequencies_hz: ArrayLike) -> NDArray[np.complex128]:
         """Use a measured bearing if available. Frequencies must always match exactly."""
-        weights = _weights(self.directions_xyz, bearing_xyz, self.max_angle_deg)
+        weights = _weights(self.directions_xyz, bearing_xyz, self.max_angle_deg, self.ring_axis)
         f = finite_numbers(frequencies_hz, "frequencies_hz")
         if f.ndim != 1 or f.size == 0:
             raise ValueError("frequencies_hz must be a nonempty vector")
@@ -222,12 +236,14 @@ def load_sofa_directivity(
     role: Role,
     max_angle_deg: float | None = None,
     phase_center: SofaPhaseCenter | None = None,
+    ring_axis: RingAxis = "z",
 ) -> SofaDirectivity:
     """Read a canonical FreeFieldDirectivityTF source or GeneralTF microphone.
 
     The caller confirms a common free-field reference at all bearings and
     a fixed device with local +X forward and +Z up. Supply max_angle_deg to
-    interpolate complex ratios on elevation rings within this angular distance.
+    interpolate complex ratios within this angular distance. Use ring_axis="x"
+    for front-pole measurements or the default "z" for horizontal rings.
     A known phase_center aligns only the interpolation, without moving the device.
     """
     if role not in ("source", "receiver"):
@@ -270,4 +286,6 @@ def load_sofa_directivity(
         raise ValueError("nonfinite on-axis normalization")
     for values in (frequencies, directions, ratios):
         values.flags.writeable = False
-    return SofaDirectivity(role, frequencies, directions, ratios, max_angle_deg, phase_center)
+    return SofaDirectivity(
+        role, frequencies, directions, ratios, max_angle_deg, phase_center, ring_axis
+    )

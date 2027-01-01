@@ -72,6 +72,8 @@ Each [launched ray](https://github.com/LCAV/pyroomacoustics/blob/v0.11.1/pyrooma
 
 ### Trace a SOFA source
 
+For [front-pole measurements](rendering.md#front-pole-loudspeaker-measurements), add `--source-ring-axis INDEX x` when interpolating. Check the grid density against withheld directions before trusting high-frequency ray energy.
+
 On Python 3.12, use the [example writer](../../scripts/make_example_patterns.py) to generate a synthetic source on 62 bearings. Skip the writer and `sofar` for your own [FreeFieldDirectivityTF file](rendering.md#use-sofa-directivity-on-a-visible-path).
 
 ```sh

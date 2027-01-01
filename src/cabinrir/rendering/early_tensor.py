@@ -9,7 +9,7 @@ from ..geometry import CabinSpec, DeviceSpec
 from ..materials import Air, MaterialProfile
 from ..solvers.rir_tensor import RIRTensor
 from . import _early_signal as signal
-from ._patterns import PatternFiles, PhaseCenters, load_patterns, pattern_metadata
+from ._patterns import PatternFiles, PhaseCenters, RingAxes, load_patterns, pattern_metadata
 from .early import MaterialPatch, _check_settings
 from .early_band import directional_impulses
 
@@ -27,6 +27,8 @@ def early_rir_tensor(
     sofa_max_angle_deg: float | None = None,
     source_phase_centers: PhaseCenters | None = None,
     receiver_phase_centers: PhaseCenters | None = None,
+    source_ring_axes: RingAxes | None = None,
+    receiver_ring_axes: RingAxes | None = None,
     source_alpha: Sequence[float | None] | None = None,
     receiver_alpha: Sequence[float | None] | None = None,
     seats: bool = False,
@@ -42,6 +44,7 @@ def early_rir_tensor(
     Set a SOFA file or an ideal first-order alpha per physical channel.
     Leave both entries at None for an omnidirectional device. Set
     sofa_max_angle_deg to enable bounded ring interpolation for both roles.
+    Select "x" for front-pole rings on individual channels (default "z").
     Optionally supply one local SofaPhaseCenter or None per channel. The
     returned float32 weights include the 15 ms filter delay. Sample zero is
     the start of the digital drive. No diffuse tail or low modes are present.
@@ -55,7 +58,13 @@ def early_rir_tensor(
     if not isinstance(sources, Sequence) or not isinstance(receivers, Sequence):
         raise ValueError("sources and receivers must be sequences of DeviceSpec poses")
     src, src_ids = load_patterns(
-        source_sofa, source_alpha, len(sources), "source", sofa_max_angle_deg, source_phase_centers
+        source_sofa,
+        source_alpha,
+        len(sources),
+        "source",
+        sofa_max_angle_deg,
+        source_phase_centers,
+        source_ring_axes,
     )
     mic, mic_ids = load_patterns(
         receiver_sofa,
@@ -64,6 +73,7 @@ def early_rir_tensor(
         "receiver",
         sofa_max_angle_deg,
         receiver_phase_centers,
+        receiver_ring_axes,
     )
     if sofa_max_angle_deg is not None and not any(src_ids + mic_ids):
         raise ValueError("sofa_max_angle_deg requires at least one SOFA file")
