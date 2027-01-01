@@ -1,4 +1,4 @@
-"""Compare pointwise normal-incidence absorption intervals with a boundary or each other."""
+"""Compare absorption intervals at individual frequencies or over sampled bands."""
 
 import csv
 from collections.abc import Callable
@@ -12,12 +12,12 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ._acquisitions import AcquisitionLog
-from ._backing import ROUND_OFF, Layers, reflection_disk, shared_gap_report
+from ._backing import ROUND_OFF, Layers, absorption_limits, reflection_disk, shared_gap_report
 from .library import MaterialProfile, _hz
 from .models import Air
 
 
-def _read(path: Path) -> tuple[list[float], NDArray[np.float64], str]:
+def _read_intervals(path: Path) -> tuple[list[float], list[tuple[Decimal, Decimal]], str]:
     raw = path.read_bytes()
     reader = csv.reader(StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
     grid: list[float] = []
@@ -35,22 +35,94 @@ def _read(path: Path) -> tuple[list[float], NDArray[np.float64], str]:
             if not 0 <= low <= high <= 1:
                 raise ValueError("expected 0 <= alpha_min <= alpha_max <= 1")
             grid.append(hz)
-            # Subtract before rounding to float to resolve small reflected powers near α = 1.
-            intervals.append((float(1 - high), float(1 - low)))
+            intervals.append((low, high))
     except (ValueError, InvalidOperation, csv.Error) as exc:
         raise ValueError(
             f"{path} line {reader.line_num}: invalid absorption interval ({exc})"
         ) from exc
     if not grid:
         raise ValueError(f"{path}: no absorption intervals")
-    return grid, np.sqrt(intervals), sha256(raw).hexdigest()
+    return grid, intervals, sha256(raw).hexdigest()
+
+
+def _read_magnitudes(path: Path) -> tuple[list[float], NDArray[np.float64], str]:
+    grid, intervals, digest = _read_intervals(path)
+    # Subtract before rounding to float to resolve small reflected powers near α = 1.
+    power = [(float(1 - high), float(1 - low)) for low, high in intervals]
+    return grid, np.sqrt(power), digest
+
+
+def _separation(predicted: tuple[float, float], low: float, high: float) -> float:
+    """Signed distance from a measured interval to a sampled absorption range."""
+    lower, upper = predicted
+    if lower > high:
+        return lower - high
+    if upper < low:
+        return upper - low
+    return 0.0
+
+
+def band_report(
+    profile: MaterialProfile,
+    tag: str,
+    air: Air,
+    layers: Layers | None,
+    band: tuple[str, str],
+    frequencies: list[float] | None,
+    path: Path | None,
+    check_digest: Callable[[str], None] | None,
+) -> list[str]:
+    """Keep band measurements in absorption units even at normal incidence."""
+    width, incidence = band
+    rows = [f"Ideal {width} | {incidence} | Log-spaced samples, no band averaging"]
+    header = "Center Hz | Low Hz | High Hz | Samples | Center α | Sampled min | Sampled max"
+    if layers is not None:
+        rows.append(
+            f"Passive load after layer {len(layers)} | Independent at each frequency and angle"
+        )
+        header += " | Passive min | Passive max"
+    observed = None
+    if path is not None:
+        frequencies, observed, digest = _read_intervals(path)
+        if check_digest:
+            check_digest(digest)
+        rows.append(f"SHA-256 | {digest}")
+        rows.append("Sampled α gap | Positive above measurement, negative below, zero overlaps")
+        header += " | Measured α | Saved gap"
+        if layers is not None:
+            header += " | Passive gap"
+    rows.append(header)
+    for i, center in enumerate(frequencies or []):
+        grid, alpha = profile.sample_absorption_band(
+            tag, center, width=width, incidence=incidence, air=air
+        )
+        saved = (float(alpha.min()), float(alpha.max()))
+        row = (
+            f"{_hz(center)} | {_hz(grid[0])} | {_hz(grid[-1])} | {len(grid)} | "
+            f"{alpha[len(grid) // 2]:.9g} | {saved[0]:.9g} | {saved[1]:.9g}"
+        )
+        passive = None
+        if layers is not None:
+            try:
+                limits = absorption_limits(layers, grid, air=air, incidence=incidence)
+            except (ArithmeticError, ValueError) as exc:
+                raise ValueError(f"{tag} backing at {_hz(center)} Hz ({exc})") from exc
+            passive = (float(limits[:, 0].min()), float(limits[:, 1].max()))
+            row += f" | {passive[0]:.9g} | {passive[1]:.9g}"
+        if observed is not None:
+            low, high = map(float, observed[i])
+            row += f" | [{low:.9g}, {high:.9g}] | {_separation(saved, low, high):.9g}"
+            if passive is not None:
+                row += f" | {_separation(passive, low, high):.9g}"
+        rows.append(row)
+    return rows
 
 
 def common_absorption_bound(
     paths: list[Path], log: AcquisitionLog | None = None
 ) -> tuple[list[str], float]:
     """Find the gap between the extreme reflection magnitude intervals on each row."""
-    grid, first, digest = _read(paths[0])
+    grid, first, digest = _read_magnitudes(paths[0])
     if log:
         log.check(1, digest)
     runs = [first]
@@ -59,7 +131,7 @@ def common_absorption_bound(
         f"Sweep 1 | {paths[0]} | SHA-256 {digest}",
     ]
     for i, path in enumerate(paths[1:], 2):
-        frequencies, intervals, digest = _read(path)
+        frequencies, intervals, digest = _read_magnitudes(path)
         if log:
             log.check(i, digest)
         if frequencies != grid:
@@ -92,7 +164,7 @@ def absorption_bounds(
     check_digest: Callable[[str], None] | None = None,
 ) -> tuple[list[str], float]:
     """Report the distance to each allowed reflection magnitude interval, never a phase."""
-    grid, intervals, digest = _read(path)
+    grid, intervals, digest = _read_magnitudes(path)
     if check_digest:
         check_digest(digest)
     profile.check_source_bands(tag, grid, include_scattering=False)

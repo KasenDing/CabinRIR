@@ -13,9 +13,9 @@ from typing import Literal
 import numpy as np
 from numpy.typing import NDArray
 
-from ._absorption import absorption_bounds, common_absorption_bound
+from ._absorption import absorption_bounds, band_report, common_absorption_bound
 from ._acquisitions import AcquisitionLog
-from ._backing import ROUND_OFF, Layers, absorption_limits, backing_errors, shared_gap_report
+from ._backing import ROUND_OFF, Layers, backing_errors, shared_gap_report
 from ._reflection import (
     covering_radius,
     oblique_radius,
@@ -627,30 +627,11 @@ def response_report(
 
     layers = None if fixed_layers is None else _fixed_layers(surface.model, fixed_layers)
     if absorption_band is not None:
-        width, incidence = absorption_band
-        rows.append(f"Ideal {width} | {incidence} | Log-spaced samples, no band averaging")
-        header = "Center Hz | Low Hz | High Hz | Samples | Center α | Sampled min | Sampled max"
-        if layers is not None:
-            rows.append(
-                f"Passive load after layer {len(layers)} | Independent at each frequency and angle"
+        rows.extend(
+            band_report(
+                profile, tag, air, layers, absorption_band, frequencies, absorption, check_digest
             )
-            header += " | Passive min | Passive max"
-        rows.append(header)
-        for center in frequencies or []:
-            grid, alpha = profile.sample_absorption_band(
-                tag, center, width=width, incidence=incidence, air=air
-            )
-            row = (
-                f"{_hz(center)} | {_hz(grid[0])} | {_hz(grid[-1])} | {len(grid)} | "
-                f"{alpha[len(grid) // 2]:.9g} | {alpha.min():.9g} | {alpha.max():.9g}"
-            )
-            if layers is not None:
-                try:
-                    limits = absorption_limits(layers, grid, air=air, incidence=incidence)
-                except (ArithmeticError, ValueError) as exc:
-                    raise ValueError(f"{tag} backing at {_hz(center)} Hz ({exc})") from exc
-                row += f" | {limits[:, 0].min():.9g} | {limits[:, 1].max():.9g}"
-            rows.append(row)
+        )
         return "\n".join(rows)
 
     if absorption is not None:

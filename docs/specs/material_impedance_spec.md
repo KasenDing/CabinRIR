@@ -806,7 +806,9 @@ Choose `normal` for a tube, `diffuse` for isotropic incidence with local reactio
 
 In Python, `f, alpha = profile.sample_absorption_band("carpet", 2000, width="octave", incidence="normal")` returns all samples. The ideal base-two bands use 257 log-spaced points per octave or 129 per third octave, including the center and both edges at *f* × 2^(±1/2) or *f* × 2^(±1/6). [Air overrides](#replay-the-air-conditions) apply. An unsupported model or backing frequency rejects the report.
 
-Narrow resonances can fall between samples. These ranges show sensitivity to frequency. A measured average also depends on the filter and incident spectrum. Keep band readings out of the [pointwise interval check](#check-normal-absorption-intervals). See [two nonwoven mats](../context/MATERIAL_CHECKS.md#do-the-same-mats-match-both-tube-and-chamber-readings) for an example.
+For measured bands, replace `--frequencies` with `--compare-absorption CSV` and keep `--absorption-band`. Use the [interval format](#check-normal-absorption-intervals) `Hz,alpha_min,alpha_max` with increasing band centers and dimensionless α in [0, 1]. Repeat the option for separate files. **Saved gap** gives the distance in α from the measured interval to the sampled range, positive when the model lies above it, negative below and zero for overlap or contact. With `--fixed-layers N`, **Passive gap** compares the same interval to the limits below.
+
+Narrow resonances can fall between samples. A measured average also depends on the filter and incident spectrum. Overlap alone cannot establish a match. The pointwise options `--max-reflection-error` and `--gap-range-m` do not apply to bands. See [two nonwoven mats](../context/MATERIAL_CHECKS.md#do-the-same-mats-match-both-tube-and-chamber-readings) for an example.
 
 ##### Bound band absorption before choosing a backing
 

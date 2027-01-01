@@ -208,10 +208,18 @@ def test_comparison_checks_every_digest(
     assert "sweep 3 does not match acquisition r3" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("option", ["--compare-impedance", "--compare-absorption"])
+@pytest.mark.parametrize(
+    "option, band",
+    [
+        ("--compare-impedance", False),
+        ("--compare-absorption", False),
+        ("--compare-absorption", True),
+    ],
+)
 @pytest.mark.parametrize("count", [1, 3])
 def test_saved_response_checks_the_original_comparison_bytes(
     option: str,
+    band: bool,
     count: int,
     measurements: list[Path],
     tmp_path: Path,
@@ -225,6 +233,8 @@ def test_saved_response_checks_the_original_comparison_bytes(
     log = _log(tmp_path, paths)
     paths[0] = paths[0].rename(tmp_path / "relocated.csv")
     args = ["check-materials", BASE, "--response", "headliner"]
+    if band:
+        args.extend(["--absorption-band", "octave", "normal"])
     for path in paths:
         args.extend([option, path])
     _command(monkeypatch, *args)
@@ -245,7 +255,8 @@ def test_saved_response_checks_the_original_comparison_bytes(
     result = capsys.readouterr()
     assert not result.out and f"1 of {count} comparisons failed" in result.err
     assert "sweep 1 does not match acquisition r1" in result.err
-    assert result.err.count("Normal incidence before scattering") == count - 1
+    scope = "Band absorption" if band else "Normal incidence"
+    assert result.err.count(f"{scope} before scattering") == count - 1
     for path in paths[1:]:
         assert f"SHA-256 | {sha256(path.read_bytes()).hexdigest()}" in result.err
 
