@@ -10,7 +10,9 @@ from .geometry import CabinSpec, DeviceSpec, load_cabin_spec, resolve_transducer
 from .surfaces import SURFACE_TAGS
 
 if TYPE_CHECKING:
+    from .materials import MaterialProfile
     from .materials._report import SweepReference
+    from .solvers.rir_tensor import RIRTensor
 
 
 def _build_shell(spec: CabinSpec, args: argparse.Namespace) -> None:
@@ -84,19 +86,99 @@ def _device_mics(
     return tuple(mics), mapping
 
 
+def _array_response(
+    spec: CabinSpec,
+    profile: "MaterialProfile",
+    sources: tuple[DeviceSpec, ...],
+    receivers: tuple[DeviceSpec, ...],
+    args: argparse.Namespace,
+) -> "RIRTensor":
+    if args.command == "simulate-rays":
+        from .geometry.interior import build_cabin
+        from .solvers.pra_adapter import simulate_rir
+
+        cabin = build_cabin(spec, seats=True, occupants=args.occupants, seed=args.seed)
+        tensor = simulate_rir(
+            cabin.mesh.vertices,
+            cabin.mesh.faces,
+            cabin.tags,
+            profile,
+            source_positions=[s.position_m for s in sources],
+            receiver_positions=[r.position_m for r in receivers],
+            seed=args.seed,
+            sample_rate_hz=args.sample_rate,
+            n_rays=args.n_rays,
+            receiver_radius_m=args.receiver_radius_m,
+            source_normalization="green",
+        )
+        # Keep the adapter's mesh and energy table along with the input poses.
+        tensor.metadata["cabin_spec"].update(
+            configuration=spec.to_dict(), seats=True, occupants=args.occupants
+        )
+        tensor.metadata.update(
+            source_orientations_deg=[list(s.orientation_deg) for s in sources],
+            receiver_orientations_deg=[list(r.orientation_deg) for r in receivers],
+            directivity="omnidirectional",
+        )
+        return tensor
+
+    from .solvers.early_frequencies import DESIGN_BAND_HZ
+
+    settings = dict(
+        profile=profile,
+        sources=sources,
+        receivers=receivers,
+        max_order=args.max_order,
+        design_band_hz=tuple(args.design_band) if args.design_band else DESIGN_BAND_HZ,
+        sample_rate_hz=args.sample_rate,
+        seed=args.seed,
+        seats=True,
+        occupants=args.occupants,
+    )
+    if args.source_alpha is not None:
+        settings["source_alpha"] = [args.source_alpha] * len(sources)
+    if args.receiver_alpha is not None:
+        settings["receiver_alpha"] = [args.receiver_alpha] * len(receivers)
+    if args.command == "simulate-hybrid":
+        from .rendering import hybrid_rir_tensor
+
+        # Only the explicit command-line argument may select executable code.
+        python = args.trial / "env/bin/python"
+        checkout = args.trial / "pffdtd"
+        if not python.is_file() or not os.access(python, os.X_OK):
+            raise ValueError(f"--trial requires an executable interpreter at {python}")
+        if not (checkout / "python/fdtd/sim_fdtd.py").is_file():
+            raise ValueError(f"--trial requires a PFFDTD checkout at {checkout}")
+        return hybrid_rir_tensor(
+            spec,
+            **settings,
+            python_executable=python,
+            pffdtd_root=checkout,
+            direction=args.direction,
+            ppw=args.ppw,
+            all_angles=args.all_angles,
+        )
+
+    from .rendering import early_rir_tensor
+
+    return early_rir_tensor(
+        spec,
+        **settings,
+        extended_reaction_tags=args.extended_reaction or (),
+    )
+
+
 def _simulate_array(spec: CabinSpec, args: argparse.Namespace) -> None:
     """Render configured microphones followed by any requested device capsules."""
     if args.output.exists() or args.output.is_symlink():
         raise FileExistsError(f"choose a new output file: {args.output}")
     if not args.output.parent.is_dir():
         raise ValueError(f"output directory does not exist: {args.output.parent}")
-    hybrid = args.command == "simulate-hybrid"
     devices = resolve_transducers(spec)
     sources, receivers = devices.speaker_layout, devices.mic_array_layout
     assert isinstance(sources, tuple) and isinstance(receivers, tuple)
     try:
         from .materials import load_material_profile
-        from .solvers.early_frequencies import DESIGN_BAND_HZ
         from .solvers.rir_tensor import save_hdf5
 
         try:
@@ -106,51 +188,11 @@ def _simulate_array(spec: CabinSpec, args: argparse.Namespace) -> None:
         extra, mapping = _device_mics(
             devices.arbitrary_devices, args.device_mic or [], len(receivers)
         )
-        settings = dict(
-            profile=profile,
-            sources=sources,
-            receivers=receivers + extra,
-            max_order=args.max_order,
-            design_band_hz=tuple(args.design_band) if args.design_band else DESIGN_BAND_HZ,
-            sample_rate_hz=args.sample_rate,
-            seed=args.seed,
-            seats=True,
-            occupants=args.occupants,
-        )
-        if args.source_alpha is not None:
-            settings["source_alpha"] = [args.source_alpha] * len(sources)
-        if args.receiver_alpha is not None:
-            settings["receiver_alpha"] = [args.receiver_alpha] * (len(receivers) + len(extra))
-        if hybrid:
-            from .rendering import hybrid_rir_tensor
-
-            # Only the explicit command-line argument may select executable code.
-            python = args.trial / "env/bin/python"
-            checkout = args.trial / "pffdtd"
-            if not python.is_file() or not os.access(python, os.X_OK):
-                raise ValueError(f"--trial requires an executable interpreter at {python}")
-            if not (checkout / "python/fdtd/sim_fdtd.py").is_file():
-                raise ValueError(f"--trial requires a PFFDTD checkout at {checkout}")
-            tensor = hybrid_rir_tensor(
-                spec,
-                **settings,
-                python_executable=python,
-                pffdtd_root=checkout,
-                direction=args.direction,
-                ppw=args.ppw,
-                all_angles=args.all_angles,
-            )
-        else:
-            from .rendering import early_rir_tensor
-
-            tensor = early_rir_tensor(
-                spec,
-                **settings,
-                extended_reaction_tags=args.extended_reaction or (),
-            )
+        tensor = _array_response(spec, profile, sources, receivers + extra, args)
     except ImportError as exc:
+        extra_name = "solvers-cpu" if args.command == "simulate-rays" else "rendering"
         raise ValueError(
-            f'{exc}. Install with python -m pip install -e ".[geometry,rendering]"'
+            f'{exc}. Install with python -m pip install -e ".[geometry,{extra_name}]"'
         ) from exc
     except (ArithmeticError, RuntimeError) as exc:
         raise ValueError(f"response calculation failed with {args.materials}: {exc}") from exc
@@ -159,13 +201,18 @@ def _simulate_array(spec: CabinSpec, args: argparse.Namespace) -> None:
     save_hdf5(args.output, tensor)
 
     meta = tensor.metadata
+    shape = f"{tensor.rirs.shape} at {tensor.sample_rate_hz} Hz"
+    if args.command == "simulate-rays":
+        print(f"CPU rays | {shape} | forward | omnidirectional | green")
+        print(f"{args.n_rays} rays per source | radius {args.receiver_radius_m} m | {args.output}")
+        return
+
     pairs = [counts for row in meta["path_counts"] for counts in row]
     direct = sum(counts[0] for counts in pairs)
     missing = sum(not any(counts) for counts in pairs)
-    shape = f"{tensor.rirs.shape} at {tensor.sample_rate_hz} Hz"
     delay = f"filter delay {meta['latency_samples']} samples"
     paths = f"Direct paths {direct}/{len(pairs)}"
-    if not hybrid:
+    if args.command == "simulate-early":
         low, high = meta["passband_hz"]
         print(f"Early only | {shape} | {low}–{high} Hz | {delay}")
         print(f"{paths} | No path {missing}/{len(pairs)} | {args.output}")
@@ -894,25 +941,27 @@ def main() -> None:
         "The early passband must cover 1200–1800 Hz. Wave materials must cover 200–2000 Hz. "
         "Seats are installed. Requires geometry and rendering extras and a trusted CPU trial.",
     )
-    for command in (early, hybrid):
+    rays = commands.add_parser(
+        "simulate-rays",
+        help="Write CPU ray array responses to HDF5 (geometry and solvers-cpu extras)",
+        description="Trace forward from the configured speakers with seats installed. "
+        "Omnidirectional points, 1/(4πr) direct gain, 120 ms capture. "
+        "Exposed materials must cover every native octave center.",
+    )
+    rays.add_argument(
+        "--n-rays", type=int, default=8192, help="Rays per source (default %(default)s)"
+    )
+    rays.add_argument(
+        "--receiver-radius-m",
+        type=float,
+        default=0.03,
+        help="Collection radius in meters, within each microphone's clearance (default %(default)s)",
+    )
+    for command in (early, hybrid, rays):
         command.add_argument(
             "path", type=Path, help="Vehicle configuration with an interior and array"
         )
         command.add_argument("--materials", type=Path, required=True, help="JSON material profile")
-        command.add_argument(
-            "--max-order",
-            type=int,
-            choices=(0, 1, 2, 3),
-            default=1 if command is early else 2,
-            help="Maximum early reflection order (0 for direct only, default %(default)s)",
-        )
-        command.add_argument(
-            "--design-band",
-            type=int,
-            nargs=2,
-            metavar=("LOW", "HIGH"),
-            help="Early frequency limits in Hz including transitions (specify once, default 200 7000)",
-        )
         command.add_argument(
             "--device-mic",
             action="append",
@@ -932,6 +981,21 @@ def main() -> None:
             choices=(16000, 48000),
             default=16000,
             help="Hz (default 16000)",
+        )
+    for command in (early, hybrid):
+        command.add_argument(
+            "--max-order",
+            type=int,
+            choices=(0, 1, 2, 3),
+            default=1 if command is early else 2,
+            help="Maximum early reflection order (0 for direct only, default %(default)s)",
+        )
+        command.add_argument(
+            "--design-band",
+            type=int,
+            nargs=2,
+            metavar=("LOW", "HIGH"),
+            help="Early frequency limits in Hz including transitions (specify once, default 200 7000)",
         )
         for role, group in (
             ("source", "speakers"),
@@ -1010,7 +1074,7 @@ def main() -> None:
             _check_scattering(args)
             return
         spec = load_cabin_spec(args.path)
-        if args.command in ("simulate-early", "simulate-hybrid"):
+        if args.command in ("simulate-early", "simulate-hybrid", "simulate-rays"):
             _simulate_array(spec, args)
             return
         if args.command == "build-shell":

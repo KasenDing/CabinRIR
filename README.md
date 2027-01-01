@@ -65,7 +65,7 @@ Try `--max-order 0` to isolate direct sound or [`--show-surfaces`](docs/specs/ea
 
 ### Simulate two microphones on CPU
 
-To isolate the effect of the driver, run the [ray-tracing example](docs/specs/cpu_ray_tracing.md#compare-two-hatchback-configurations) twice. It uses one source, two microphones and the same synthetic energy coefficients for every surface. The driver blocks the first direct path.
+To isolate the driver's effect, run the [one-source example](docs/specs/cpu_ray_tracing.md#compare-two-hatchback-configurations) with uniform surface properties. The driver blocks the first direct path. For all speakers and a material profile, [trace the configured array](docs/specs/cpu_ray_tracing.md#trace-the-configured-array).
 
 ```bash
 python -m pip install -e ".[geometry,solvers-cpu,calibration]"

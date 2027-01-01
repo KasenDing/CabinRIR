@@ -641,7 +641,7 @@ To reproduce a failure, replace `--frequencies` and its list with `--ray-rate 16
 
 The strict Miki interval explains both ends. For a single layer, admitting 125 Hz requires σ < 12,500 Pa·s/m² while admitting 16,000 Hz requires σ > 16,000 Pa·s/m². No choice of σ satisfies both. Use a model with appropriate supporting data for the required band. Do not clamp the input frequencies.
 
-The command checks the entire library, including both seat trims and scattering, so its scope matches the [sampler](#4-sampling-material-profiles). A particular mesh may expose fewer tags. The wave boundary fit checks its own interval and ignores scattering.
+For a working [CPU array control](cpu_ray_tracing.md#trace-the-configured-array), repeat either rate check on `configs/materials/synthetic_jca.json`. Its band is a synthetic design choice. The command checks the entire library, including both seat trims and scattering. A particular mesh may expose fewer tags. The wave boundary fit checks its own interval and ignores scattering.
 
 #### Run the trim comparison
 

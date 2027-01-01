@@ -23,7 +23,7 @@ For a small contribution, [trace one material input or test one dimension](../CO
 | [#12](https://github.com/KasenDing/CabinRIR/issues/12) Which acoustic features can a solver reproduce? | Compare [rigid MPV modes](specs/wave_grid.md#drive-the-rigid-mpv) with short spectra, then [predict omitted microphone sites](context/IN_CAR_MCVAMPIRE.md#can-low-frequency-wave-responses-predict-an-omitted-site) using a shoebox or a wave solve. |
 | [#13](https://github.com/KasenDing/CabinRIR/issues/13) How well do simulated paths transfer to speech tasks? | [Render the configured array](../README.md#simulate-the-configured-array), then review the [echo](context/ECHO_REPLAY.md) and [beamforming](context/BEAMFORMING.md) comparisons with measured paths. |
 
-The [CPU example](specs/cpu_ray_tracing.md) connects cabin geometry, multichannel RIR generation, [storage](specs/rir_tensor.md) and [metrics](specs/rir_metrics.md). Its uniform energy coefficients are synthetic. The [measured reference](context/IN_CAR_MCVAMPIRE.md#measured-results) covers relative geometry and acoustic descriptors.
+The [CPU array](specs/cpu_ray_tracing.md#trace-the-configured-array) uses a synthetic material profile at 16 or 48 kHz. The [two-microphone control](specs/cpu_ray_tracing.md#compare-two-hatchback-configurations) adds [metrics](specs/rir_metrics.md) with uniform coefficients. The [measured reference](context/IN_CAR_MCVAMPIRE.md#measured-results) covers relative geometry and acoustic descriptors.
 
 ## Phase 0 — Foundation, Context & Governance
 
