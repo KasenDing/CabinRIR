@@ -184,11 +184,85 @@ def hybrid_rir_tensors(
     are checked before the external solve. Each output starts from the native
     wave traces and uses its own early filters and crossover.
     """
+    return hybrid_scattering_sweep(
+        spec,
+        profiles=(profile,),
+        sources=sources,
+        receivers=receivers,
+        seed=seed,
+        python_executable=python_executable,
+        pffdtd_root=pffdtd_root,
+        sample_rates_hz=sample_rates_hz,
+        source_alpha=source_alpha,
+        receiver_alpha=receiver_alpha,
+        seats=seats,
+        occupants=occupants,
+        direction=direction,
+        ppw=ppw,
+        fcc=fcc,
+        all_angles=all_angles,
+        max_order=max_order,
+        design_band_hz=design_band_hz,
+    )[0]
+
+
+def _scattering_profiles(profiles: Sequence[MaterialProfile]) -> tuple[MaterialProfile, ...]:
+    """The wave solver fits impedance only. Keep the assembly and its evidence fixed."""
+    if not isinstance(profiles, Sequence) or not profiles:
+        raise ValueError("profiles must be a nonempty sequence of MaterialProfile objects")
+    batch = tuple(profiles)
+    for i, profile in enumerate(batch):
+        if not isinstance(profile, MaterialProfile):
+            raise ValueError(f"profiles[{i}] must be a MaterialProfile")
+        if i == 0:
+            continue
+        for tag, base in batch[0].surfaces.items():
+            candidate = profile.surfaces[tag]
+            ids = base.source_ids(include_scattering=False)
+            if (
+                candidate.model != base.model
+                or candidate.source_ids(include_scattering=False) != ids
+                or any(profile.sources[key] != batch[0].sources[key] for key in ids)
+            ):
+                raise ValueError(f"profiles[{i}] changes {tag} impedance or its sources")
+    return batch
+
+
+def hybrid_scattering_sweep(
+    spec: CabinSpec,
+    *,
+    profiles: Sequence[MaterialProfile],
+    sources: Sequence[DeviceSpec],
+    receivers: Sequence[DeviceSpec],
+    seed: int,
+    python_executable: str | Path,
+    pffdtd_root: str | Path,
+    sample_rates_hz: Sequence[int] = (16000, 48000),
+    source_alpha: Sequence[float | None] | None = None,
+    receiver_alpha: Sequence[float | None] | None = None,
+    seats: bool = False,
+    occupants: bool = False,
+    direction: Literal["auto", "forward", "reciprocal"] = "auto",
+    ppw: int = 10,
+    fcc: bool = False,
+    all_angles: bool = False,
+    max_order: int = 2,
+    design_band_hz: tuple[int, int] = DESIGN_BAND_HZ,
+) -> list[dict[int, RIRTensor]]:
+    """Compare scattering profiles with one experimental CPU wave batch.
+
+    Return one rate dictionary per input profile, in input order. All tags
+    must retain their impedance models and the sources for each model and backing.
+    Scattering fractions and their sources may differ. Each profile must
+    cover its visible early paths before the wave solver runs. Other settings
+    match hybrid_rir_tensors. Reuse is confined to this call.
+    """
     from ..geometry.interior import build_cabin
     from ..solvers._cavity import OutsideAirError
 
-    if not isinstance(spec, CabinSpec) or not isinstance(profile, MaterialProfile):
-        raise ValueError("expected a CabinSpec and MaterialProfile")
+    if not isinstance(spec, CabinSpec):
+        raise ValueError("expected a CabinSpec")
+    profiles = _scattering_profiles(profiles)
     if not isinstance(sample_rates_hz, Sequence) or not 1 <= len(sample_rates_hz) <= 2:
         raise ValueError("sample_rates_hz must contain one or two rates")
     rates = tuple(sample_rates_hz)
@@ -207,7 +281,7 @@ def hybrid_rir_tensors(
             raise ValueError("sources and receivers must be nonempty sequences of DeviceSpec poses")
 
     air = Air(c0=cpu.C0)
-    _check_settings(profile, air, max_order, ())
+    _check_settings(profiles[0], air, max_order, ())
     sources, receivers = tuple(sources), tuple(receivers)
     src = [list(s.position_m) for s in sources]
     mic = [list(r.position_m) for r in receivers]
@@ -226,46 +300,54 @@ def hybrid_rir_tensors(
     shell = build_cabin(spec, seed=seed, c0=air.c0, seats=seats, occupants=occupants)
     # Reject uncovered specular material frequencies before the external solve.
     channels = (len(mic), len(src)) if reciprocal else (len(src), len(mic))
-    responses: dict[int, EarlyBandResponse] = {}
-    try:
-        for rate in rates:
-            early = directional_impulses(
-                shell,
-                spec=spec,
-                profile=profile,
-                sample_rate_hz=rate,
-                sources=receivers if reciprocal else sources,
-                receivers=sources if reciprocal else receivers,
-                source_patterns=mic_patterns if reciprocal else src_patterns,
-                receiver_patterns=src_patterns if reciprocal else mic_patterns,
-                air=air,
-                max_order=max_order,
-                design_band_hz=design_band_hz,
+
+    def early_at(profile: MaterialProfile, rate: int) -> EarlyBandResponse:
+        early = directional_impulses(
+            shell,
+            spec=spec,
+            profile=profile,
+            sample_rate_hz=rate,
+            sources=receivers if reciprocal else sources,
+            receivers=sources if reciprocal else receivers,
+            source_patterns=mic_patterns if reciprocal else src_patterns,
+            receiver_patterns=src_patterns if reciprocal else mic_patterns,
+            air=air,
+            max_order=max_order,
+            design_band_hz=design_band_hz,
+        )
+        _require_overlap(early.passband_hz, "early response")
+        if (
+            early.sample_rate_hz != rate
+            or early.latency_s != 0.015
+            or early.path_counts.shape != (*channels, max_order + 1)
+            or early.by_order.shape != (*channels, max_order + 1, round(0.080 * rate))
+        ):
+            raise ValueError(
+                "expected matching early channels and 80 ms records with 15 ms latency"
             )
-            _require_overlap(early.passband_hz, "early response")
-            if (
-                early.sample_rate_hz != rate
-                or early.latency_s != 0.015
-                or early.path_counts.shape != (*channels, max_order + 1)
-                or early.by_order.shape != (*channels, max_order + 1, round(0.080 * rate))
-            ):
-                raise ValueError(
-                    "expected matching early channels and 80 ms records with 15 ms latency"
-                )
-            responses[rate] = early
-    except _PathError as exc:
-        if not reciprocal:
-            raise
-        raise exc.reversed() from None
-    except OutsideAirError as exc:
-        if not reciprocal:
-            raise
-        # Report the physical endpoint even when a microphone is the excitation.
-        role = "receiver" if exc.role == "source" else "source"
-        raise OutsideAirError(role, exc.index) from None
+        return early
+
+    responses: list[dict[int, EarlyBandResponse]] = []
+    for i, profile in enumerate(profiles):
+        try:
+            responses.append({rate: early_at(profile, rate) for rate in rates})
+        except OutsideAirError as exc:
+            if not reciprocal:
+                raise
+            # Report the physical endpoint even when a microphone is the excitation.
+            role = "receiver" if exc.role == "source" else "source"
+            raise OutsideAirError(role, exc.index) from None
+        except ValueError as exc:
+            error = exc.reversed() if reciprocal and isinstance(exc, _PathError) else exc
+            if len(profiles) > 1:
+                raise ValueError(f"profiles[{i}]: {error}") from exc
+            if error is exc:
+                raise
+            raise error from None
+
     settings = dict(
         spec=spec,
-        profile=profile,
+        profile=profiles[0],
         source_positions=src,
         receiver_positions=mic,
         python_executable=python_executable,
@@ -311,7 +393,6 @@ def hybrid_rir_tensors(
         "direction": wave.direction,
         "cabin_spec": spec.to_dict(),
         "build": {"seats": seats or occupants, "occupants": occupants},
-        "material_spec": profile.to_dict(),
         "air": asdict(air),
         "c0": air.c0,
         "seed": seed,
@@ -349,10 +430,14 @@ def hybrid_rir_tensors(
         metadata["source_alpha"] = src_weights.tolist()
     if mic_weights is not None:
         metadata["receiver_alpha"] = mic_weights.tolist()
-    return {
-        rate: _combine_at_rate(rate, at_rate(rate), wave.latency_s, early, deepcopy(metadata))
-        for rate, early in responses.items()
-    }
+    results: list[dict[int, RIRTensor]] = [{} for _ in profiles]
+    for rate in rates:
+        low = at_rate(rate)
+        for profile, early, output in zip(profiles, responses, results, strict=True):
+            meta = deepcopy(metadata)
+            meta["material_spec"] = profile.to_dict()
+            output[rate] = _combine_at_rate(rate, low, wave.latency_s, early[rate], meta)
+    return results
 
 
 def _combine_at_rate(

@@ -16,7 +16,13 @@ import h5py
 import numpy as np
 
 from cabinrir.geometry import load_cabin_spec, resolve_transducers
-from cabinrir.materials import Air, MaterialSource, PassiveImpedance, load_material_profile
+from cabinrir.materials import (
+    Air,
+    MaterialProfile,
+    MaterialSource,
+    PassiveImpedance,
+    load_material_profile,
+)
 from cabinrir.rendering import EarlyBandResponse, hybrid_rir_tensor, render_microphones
 from cabinrir.rendering import hybrid_tensor as hybrid
 from cabinrir.solvers import pffdtd_adapter
@@ -600,8 +606,9 @@ def test_invalid_option_before_build(
 
 
 @pytest.mark.parametrize("role", ["omni", "source", "receiver", "both"])
+@pytest.mark.parametrize("compare_scattering", [False, True])
 def test_two_clocks_share_one_wave_batch(
-    settings: dict[str, Any], monkeypatch: pytest.MonkeyPatch, role: str
+    settings: dict[str, Any], monkeypatch: pytest.MonkeyPatch, role: str, compare_scattering: bool
 ) -> None:
     from cabinrir.solvers._wave_signal import drive
     from cabinrir.solvers.wave_gradient import WaveGradientPair, WaveGradientResponse
@@ -633,24 +640,125 @@ def test_two_clocks_share_one_wave_batch(
     batch = Mock(return_value=field)
     monkeypatch.setattr(hybrid, solver, batch)
 
-    def paths(shell: object, *, sample_rate_hz: int, **kwargs: Any) -> EarlyBandResponse:
+    def paths(
+        shell: object, *, sample_rate_hz: int, profile: MaterialProfile, **kwargs: Any
+    ) -> EarlyBandResponse:
         shape = (2, 3, 3) if reverse else (3, 2, 3)
         signals = np.zeros((*shape, round(0.08 * sample_rate_hz)))
         signals[..., 0, round(0.016 * sample_rate_hz)] = 0.25
+        signals[..., 1, round(0.018 * sample_rate_hz)] = profile.surfaces["carpet"].scattering
         return EarlyBandResponse(signals, np.ones(shape, dtype=int), sample_rate_hz)
 
     monkeypatch.setattr(hybrid, "directional_impulses", paths)
     rates = (48000, 16000) if role == "both" else (16000, 48000)
-    results = hybrid.hybrid_rir_tensors(**settings, sample_rates_hz=rates)
+    profiles = [settings.pop("profile")]
+    if compare_scattering:
+        profiles.append(_carpet_scattering(0.35))
+        sweep = hybrid.hybrid_scattering_sweep(**settings, profiles=profiles, sample_rates_hz=rates)
+    else:
+        sweep = [hybrid.hybrid_rir_tensors(**settings, profile=PROFILE, sample_rates_hz=rates)]
     batch.assert_called_once()
-    assert tuple(results) == rates
-    for rate, paired in results.items():
-        single = hybrid_rir_tensor(**settings, sample_rate_hz=rate)
-        np.testing.assert_array_equal(paired.rirs, single.rirs)
-        assert paired.metadata == single.metadata
-        assert paired.metadata["latency_samples"] == round(0.023 * rate)
-    results[16000].metadata["wave"]["energy_fraction"][0] = 1
-    assert results[48000].metadata["wave"]["energy_fraction"][0] == 0
+    for profile, outputs in zip(profiles, sweep, strict=True):
+        assert tuple(outputs) == rates
+        for rate, output in outputs.items():
+            single = hybrid_rir_tensor(**settings, profile=profile, sample_rate_hz=rate)
+            np.testing.assert_array_equal(output.rirs, single.rirs)
+            assert output.metadata == single.metadata
+            assert output.metadata["latency_samples"] == round(0.023 * rate)
+    sweep[0][16000].metadata["wave"]["energy_fraction"][0] = 1
+    assert sweep[0][48000].metadata["wave"]["energy_fraction"][0] == 0
+    if compare_scattering:
+        assert sweep[1][16000].metadata["wave"]["energy_fraction"][0] == 0
+
+
+def _carpet_scattering(value: float, low: float = 200) -> MaterialProfile:
+    data = PROFILE.to_dict()
+    data["sources"]["control"] = {
+        **data["sources"]["scattering"],
+        "frequency_range_hz": [low, 7000],
+    }
+    data["surfaces"]["carpet"].update(scattering=value, scattering_source="control")
+    return MaterialProfile.from_dict(data)
+
+
+def test_scattering_sweep_rejects_boundary_changes_before_build(
+    settings: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    build = Mock()
+    monkeypatch.setattr("cabinrir.geometry.interior.build_cabin", build)
+    settings.pop("sample_rate_hz")
+    settings.pop("profile")
+    for bad in (None, [], "floor", [PROFILE, None]):
+        with pytest.raises(ValueError, match="profiles"):
+            hybrid.hybrid_scattering_sweep(**settings, profiles=bad)
+
+    # A different foam, a narrower measurement or a different backing record
+    # would invalidate the claim that all profiles share the same wave inputs.
+    thicker = PROFILE.to_dict()
+    thicker["surfaces"]["carpet"]["model"]["thickness"] = 0.035
+    limited = PROFILE.to_dict()
+    limited["sources"]["floor_foam"]["frequency_range_hz"] = [500, 7000]
+    backing = PROFILE.to_dict()
+    backing["surfaces"]["seat_leather"]["backing_source"] = "floor_foam"
+    for tag, data in (("carpet", thicker), ("carpet", limited), ("seat_leather", backing)):
+        with pytest.raises(ValueError, match=rf"profiles\[1\].*{tag}"):
+            hybrid.hybrid_scattering_sweep(
+                **settings, profiles=[PROFILE, MaterialProfile.from_dict(data)]
+            )
+    build.assert_not_called()
+
+
+def test_scattering_sweep_checks_each_profile_and_saves_its_own_response(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("cadquery")
+    from cabinrir.geometry.interior import build_cabin
+    from cabinrir.rendering import hybrid_scattering_sweep
+
+    shell = build_cabin(SPEC, occupants=True, seed=19, c0=343.2)
+    monkeypatch.setattr("cabinrir.geometry.interior.build_cabin", lambda *a, **kw: shell)
+    (tmp_path / "python").mkdir()
+    (tmp_path / "python" / "engine.py").write_text("# test engine\n")
+    settings = dict(
+        spec=SPEC,
+        sources=DEVICES.speaker_layout,
+        receivers=DEVICES.mic_array_layout,
+        seed=19,
+        occupants=True,
+        sample_rates_hz=(16000,),
+        python_executable="unused",
+        pffdtd_root=tmp_path,
+    )
+    low = np.zeros((4, 2, 1280))
+    low[..., 320] = 0.02
+    wave = SimpleNamespace(
+        direction="reciprocal",
+        latency_s=0.015,
+        passband_hz=(400, 1800),
+        native_time_step_s=2.88e-5,
+        energy_fraction=np.zeros(2),
+        boundary_fits={},
+        at_rate=Mock(return_value=low),
+    )
+    batch = Mock(return_value=wave)
+    monkeypatch.setattr(hybrid, "simulate_wave_band", batch)
+    with pytest.raises(ValueError, match=r"profiles\[1\].*carpet.*outside"):
+        hybrid_scattering_sweep(**settings, profiles=[PROFILE, _carpet_scattering(0.35, 500)])
+    batch.assert_not_called()
+
+    changed = _carpet_scattering(0.35)
+    first, second = hybrid_scattering_sweep(**settings, profiles=[PROFILE, changed])
+    batch.assert_called_once()
+    wave.at_rate.assert_called_once_with(16000)
+    path = tmp_path / "changed.h5"
+    save_hdf5(path, second[16000])
+    baseline, result = first[16000], load_hdf5(path)
+    assert result.metadata["material_spec"] == changed.to_dict()
+    assert baseline.metadata["material_spec"] == PROFILE.to_dict()
+    assert result.metadata["overlap"] != baseline.metadata["overlap"]
+    via = np.any(baseline.metadata["surface_path_counts"]["carpet"], axis=-1)
+    np.testing.assert_array_equal(np.any(baseline.rirs != result.rirs, axis=-1), via)
+    assert via.sum() == 5
 
 
 def test_check_both_rates_before_wave_launch(
