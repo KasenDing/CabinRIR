@@ -131,6 +131,10 @@ Minimum overlap ratio 0.054876 at 1524 Hz on S4/M1
 
 The default output rate is 16000 Hz. Seats are always installed. Add `--occupants` to use the configured occupancy mask. Use `--direction auto` (default), `forward` or `reciprocal`. The summary uses **one-based** physical speaker and microphone numbers in either direction. A pair without a specular path can still have wave pressure. If no pair has two active branches, the [overlap diagnostic](#inspect-cancellation-before-replay) is unavailable.
 
+Add `--show-surfaces` to see which materials the early reflections reach. Through order two, **5 of 8 pairs** have a path via the carpet and all eight have one via the headliner. Use the [same query as for early arrays](early_reflections.md#which-paths-use-a-material) on either output file to list the pairs. The [counts](rir_tensor.md#experimental-hybrid-responses) are saved even without the flag.
+
+To check the distinction between branches, change only `surfaces.carpet.scattering` from 0.30 to 0.35 in a copy of the illustrative profile and rerun with fresh output paths. At both rates only those five pairs change. Scattering affects the specular amplitude here. Changing the carpet impedance can also affect the wave response on the other three pairs.
+
 The Cartesian grid accepts `--ppw 8`, `10` (default) or `12`. The hatchback door sources have 50 mm wall clearance, which rules out 8 PPW. Check [positions](pffdtd_scene.md#check-point-clearance-offline) before a long run.
 
 ### Render both sample rates together

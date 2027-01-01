@@ -175,6 +175,17 @@ def test_hybrid_array_report_and_handoff(
         assert "No specular path 8/8" in out and "Minimum overlap ratio unavailable" in out
 
 
+def _reciprocal_wave(monkeypatch: pytest.MonkeyPatch, microphones: int) -> Mock:
+    from cabinrir.solvers.pffdtd_adapter import WaveBandResponse
+
+    dt = 0.999 / (20000 * np.sqrt(3))
+    native = np.zeros((4, microphones, int(np.ceil(0.0815 / dt))))
+    native[..., 580] = 1
+    solve = Mock(return_value=WaveBandResponse(native, dt, "reciprocal", np.zeros(microphones)))
+    monkeypatch.setattr("cabinrir.rendering.hybrid_tensor.simulate_wave_band", solve)
+    return solve
+
+
 @pytest.mark.parametrize("primary", [16000, 48000])
 def test_hybrid_other_rate_output(
     trial: Path,
@@ -183,13 +194,7 @@ def test_hybrid_other_rate_output(
     capsys: pytest.CaptureFixture[str],
     primary: int,
 ) -> None:
-    from cabinrir.solvers.pffdtd_adapter import WaveBandResponse
-
-    dt = 0.999 / (20000 * np.sqrt(3))
-    native = np.zeros((4, 3, int(np.ceil(0.0815 / dt))))
-    native[..., 580] = 1
-    solve = Mock(return_value=WaveBandResponse(native, dt, "reciprocal", np.zeros(3)))
-    monkeypatch.setattr("cabinrir.rendering.hybrid_tensor.simulate_wave_band", solve)
+    solve = _reciprocal_wave(monkeypatch, microphones=3)
     path, other = tmp_path / "primary.h5", tmp_path / "other.h5"
     args = ["--max-order", "0", "--device-mic", "0", "-0.06", "0", "0"]
     if primary == 48000:
@@ -198,13 +203,44 @@ def test_hybrid_other_rate_output(
     solve.assert_called_once()
     output = capsys.readouterr().out
     assert output.count("Experimental hybrid") == 2
+    assert "Visible early reflections" not in output
     assert output.index(str(path)) < output.index(str(other))
     for file, rate in ((path, primary), (other, 48000 if primary == 16000 else 16000)):
         saved = load_hdf5(file)
         assert saved.sample_rate_hz == rate
         assert saved.rirs.shape == (4, 3, round(0.096 * rate))
         assert saved.metadata["device_mics"][0]["receiver_index"] == 2
+        surfaces = saved.metadata["surface_path_counts"]
+        assert surfaces.keys() == saved.metadata["material_spec"]["surfaces"].keys()
+        for counts in surfaces.values():
+            np.testing.assert_array_equal(counts, np.zeros((4, 3, 1)))
         assert f"at {rate} Hz" in output and str(file) in output
+
+
+def test_hybrid_surface_report(
+    trial: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    solve = _reciprocal_wave(monkeypatch, microphones=2)
+    path, other = tmp_path / "primary.h5", tmp_path / "other.h5"
+    _simulate(
+        monkeypatch,
+        path,
+        "--occupants",
+        "--show-surfaces",
+        "--other-rate-output",
+        str(other),
+        trial=trial,
+    )
+    solve.assert_called_once()
+    lines = capsys.readouterr().out.splitlines()
+    assert lines.count("Visible early reflections on carpet | 5/8 pairs") == 2
+    assert lines.count("Visible early reflections on headliner | 8/8 pairs") == 2
+    assert lines.count("Visible early reflections on seat_leather | 0/8 pairs") == 2
+    for file in (path, other):
+        saved = load_hdf5(file)
+        carpet = np.asarray(saved.metadata["surface_path_counts"]["carpet"])
+        assert not carpet[..., :2].any()
+        np.testing.assert_array_equal(carpet[..., 2], [[0, 1], [1, 1], [0, 1], [1, 0]])
 
 
 def test_hybrid_other_rate_guard(

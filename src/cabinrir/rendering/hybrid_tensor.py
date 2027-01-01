@@ -129,6 +129,8 @@ def hybrid_rir_tensor(
     still require 200–2000 Hz. Set all_angles to check the discrete wave
     fits over incidence angle under local reaction at each sampled frequency.
     Inspect path_counts and overlap before using a channel for rendering.
+    surface_path_counts describes only the early paths, even for tags also
+    present in the wave boundary fits.
     """
     if type(sample_rate_hz) is not int or sample_rate_hz not in (16000, 48000):
         raise ValueError("sample_rate_hz must be 16000 or 48000")
@@ -363,7 +365,8 @@ def _combine_at_rate(
     """Finish one physical array on its output clock, retaining the full latency."""
     # The wave adapter has already put its receivers back in physical order.
     high, counts = early.samples, early.path_counts
-    if metadata["direction"] == "reciprocal":
+    reciprocal = metadata["direction"] == "reciprocal"
+    if reciprocal:
         high, counts = high.swapaxes(0, 1), counts.swapaxes(0, 1)
     if wave_latency_s != early.latency_s or low.shape != high.shape:
         raise ValueError("expected matching physical channels and 80 ms records with 15 ms latency")
@@ -377,6 +380,10 @@ def _combine_at_rate(
     )
     shared = round(early.latency_s * sample_rate_hz)
     metadata["path_counts"] = counts.tolist()
+    metadata["surface_path_counts"] = {
+        tag: (paths.swapaxes(0, 1) if reciprocal else paths).tolist()
+        for tag, paths in early.surface_path_counts.items()
+    }
     metadata["latency_samples"] = shared + extra
     metadata["crossover_latency_samples"] = extra
     metadata["wave"]["latency_samples"] = shared

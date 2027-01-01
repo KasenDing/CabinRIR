@@ -183,6 +183,8 @@ def test_clock_order_and_replay(
     pressure[..., delay + 17] = gains
     counts = np.zeros((3, 2, 3), dtype=int)
     counts[..., 1] = abs(gains)
+    carpet = np.zeros_like(counts)
+    carpet[2, 0, 1] = 2
     builds = []
 
     def wave(shell: object, **kwargs: Any) -> SimpleNamespace:
@@ -216,7 +218,13 @@ def test_clock_order_and_replay(
         if reverse:
             by_order = by_order.swapaxes(0, 1)
         visible = counts.swapaxes(0, 1) if reverse else counts
-        return EarlyBandResponse(by_order, visible, rate, kwargs["design_band_hz"])
+        return EarlyBandResponse(
+            by_order,
+            visible,
+            rate,
+            kwargs["design_band_hz"],
+            surface_path_counts={"carpet": carpet.swapaxes(0, 1) if reverse else carpet},
+        )
 
     monkeypatch.setattr(hybrid, "simulate_wave_band", wave)
     monkeypatch.setattr(hybrid, "directional_impulses", paths)
@@ -237,6 +245,7 @@ def test_clock_order_and_replay(
     assert meta["overlap_hz"] == [1200, 1800]
     assert meta["crossover_latency_samples"] == 8 * rate // 1000
     assert meta["max_order"] == 2 and meta["path_counts"] == counts.tolist()
+    assert meta["surface_path_counts"] == {"carpet": carpet.tolist()}
     assert meta["crossover_hz"] == 1500
     assert meta["build"] == {"seats": True, "occupants": True}
     assert meta["material_spec"] == PROFILE.to_dict() and meta["cabin_spec"] == SPEC.to_dict()
@@ -462,6 +471,10 @@ def test_third_order_opens_an_occluded_channel(
         meta = saved.metadata
         assert meta["max_order"] == order and meta["latency_samples"] == 368
         assert meta["path_counts"] == early.path_counts[..., : order + 1].tolist()
+        assert meta["surface_path_counts"] == {
+            tag: counts[..., : order + 1].tolist()
+            for tag, counts in early.surface_path_counts.items()
+        }
         assert (meta["overlap"][0][0] is None) == (order < 3)
         assert meta["overlap"][0][1] is not None
         for mic in range(2):

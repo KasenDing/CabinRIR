@@ -354,15 +354,19 @@ def _report_array(tensor: "RIRTensor", args: argparse.Namespace, output: Path) -
     missing = sum(not any(counts) for counts in pairs)
     delay = f"filter delay {meta['latency_samples']} samples"
     paths = f"Direct paths {direct}/{len(pairs)}"
-    if args.command == "simulate-early":
-        low, high = meta["passband_hz"]
-        print(f"Early only | {shape} | {low}–{high} Hz | {delay}")
-        print(f"{paths} | No path {missing}/{len(pairs)} | {output}")
+
+    def report_surfaces(label: str) -> None:
         surfaces = meta["surface_path_counts"]
         tags = sorted(surfaces) if args.show_surfaces else meta.get("extended_reaction_tags", ())
         for tag in tags:
             touched = sum(any(counts) for row in surfaces[tag] for counts in row)
-            print(f"Visible reflections on {tag} | {touched}/{len(pairs)} pairs")
+            print(f"{label} on {tag} | {touched}/{len(pairs)} pairs")
+
+    if args.command == "simulate-early":
+        low, high = meta["passband_hz"]
+        print(f"Early only | {shape} | {low}–{high} Hz | {delay}")
+        print(f"{paths} | No path {missing}/{len(pairs)} | {output}")
+        report_surfaces("Visible reflections")
         if "material_patch" in meta:
             patch = meta["material_patch"]
             touched = sum(any(counts) for row in meta["patch_path_counts"] for counts in row)
@@ -397,6 +401,8 @@ def _report_array(tensor: "RIRTensor", args: argparse.Namespace, output: Path) -
             f"Peak sampled reflection error {fits[tag]['max_error']:.6f} on {tag}"
         )
     print(f"{paths} | No specular path {missing}/{len(pairs)} | {output}")
+    if args.show_surfaces:
+        report_surfaces("Visible early reflections")
     ratios = [
         (entry["minimum_ratio"], i, j, entry["frequency_hz"])
         for i, row in enumerate(meta["overlap"], 1)
@@ -1558,6 +1564,12 @@ def main() -> None:
         )
     for command in (early, hybrid):
         command.add_argument(
+            "--show-surfaces",
+            action="store_true",
+            help="Count pairs with visible early reflections per material"
+            + (" and show patch areas in m²" if command is early else " (excludes wave response)"),
+        )
+        command.add_argument(
             "--max-order",
             type=int,
             choices=(0, 1, 2, 3),
@@ -1627,11 +1639,6 @@ def main() -> None:
         "--patch-reaction",
         choices=("local", "extended"),
         help="Override the material tag's reaction only at hits inside --material-patch",
-    )
-    early.add_argument(
-        "--show-surfaces",
-        action="store_true",
-        help="Report pairs with visible reflections per material and any patch coverage in m²",
     )
     early.add_argument(
         "--extended-reaction",
