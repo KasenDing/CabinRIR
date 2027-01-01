@@ -485,6 +485,19 @@ Read both results on standard error. The peak for r2 is 0.100450 at 878 Hz, just
 
 Across the [21 eligible assemblies](#reproduce-the-repeat-check), 18 pass r2, 16 pass r3 and **15 pass both**. Both file orders give the same 15 as checking each file separately. [Multiple comparisons](../specs/material_impedance_spec.md#check-several-files-against-one-profile) keep the original profile and never refit r1.
 
+**Can a wrong file still pass at 0.10?** For A1-G, keep r2 and r3 from the [original log](#can-another-core-pass-as-a-repeat). Use the A1-G profile from the [export example](#check-the-export-decision) or fit r1 alone. The command checks each file against its recorded digest before scoring it.
+
+```sh
+awk -F, 'NR == 1 || $1 == "r2" || $1 == "r3"' "$data/runs.csv" > "$data/repeats.csv"
+python -m cabinrir check-materials "$data/A1-G.json" --response headliner \
+    --compare-impedance "$data/A1-G-r2.csv" --compare-impedance "$data/A1-G-r3.csv" \
+    --acquisition-log "$data/repeats.csv" --reflection --air 1.202 343.24 --max-reflection-error 0.10
+```
+
+Replace just the r2 path with the [corresponding A1-P file](#check-the-export-decision). Its peak error of 0.073262 meets the limit. The log rejects the substitution and the report still gives the A1-G r3 result.
+
+For each of the 21 r1 fits, swap either r2 or r3 for the same run number from either other core with the same face design. **4 of 84** substituted pairs pass numerically, all between A1-G and A1-P. In 56 cases a previously passing pair now fails. The original logs catch all 84 swaps and leave all 21 correct pair decisions unchanged. The same four swaps escape the [absorption interval check](#which-repeat-conflict-needs-phase) at 0.10. Use separate logs for the interval files.
+
 ### Which repeat conflict needs phase?
 
 **At a limit of 0.10 the absorption intervals alone rule out A8-G. The complex readings also rule out A8-D.** This comparison uses all three measurements together before fitting. Use the [original archive and exclusions](#reproduce-the-repeat-check) with the same 631 frequencies per run. The released absorption column is rounded. Allow ±0.000005, clipped to [0, 1]. The fractions 1 − |*R*|² computed from the same 39,753 complex readings all lie within these intervals.

@@ -206,3 +206,72 @@ def test_comparison_checks_every_digest(
     with pytest.raises(SystemExit, match="2"):
         _command(monkeypatch, "compare-sweeps", *measurements, *options, "--acquisition-log", log)
     assert "sweep 3 does not match acquisition r3" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("option", ["--compare-impedance", "--compare-absorption"])
+@pytest.mark.parametrize("count", [1, 3])
+def test_saved_response_checks_the_original_comparison_bytes(
+    option: str,
+    count: int,
+    measurements: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    paths = measurements[:count]
+    if option == "--compare-absorption":
+        for i, path in enumerate(paths):
+            path.write_bytes(f"Hz,alpha_min,alpha_max\n{500 + i},0,1\n".encode())
+    log = _log(tmp_path, paths)
+    paths[0] = paths[0].rename(tmp_path / "relocated.csv")
+    args = ["check-materials", BASE, "--response", "headliner"]
+    for path in paths:
+        args.extend([option, path])
+    _command(monkeypatch, *args)
+    plain = capsys.readouterr().out
+    _command(monkeypatch, *args, "--acquisition-log", log)
+    result = capsys.readouterr()
+    assert not result.err and result.out.endswith(plain)
+    assert (
+        f"Comparison inputs | Acquisition log SHA-256 {sha256(log.read_bytes()).hexdigest()}"
+        in result.out
+    )
+    assert "specimen=panel-2, mounting=install-A, site=roof.3, setup=probe_1" in result.out
+
+    # Same numerical values after parsing, different bytes from the recorded acquisition.
+    paths[0].write_bytes(paths[0].read_bytes().replace(b"\n", b"\r\n"))
+    with pytest.raises(SystemExit, match="2"):
+        _command(monkeypatch, *args, "--acquisition-log", log)
+    result = capsys.readouterr()
+    assert not result.out and f"1 of {count} comparisons failed" in result.err
+    assert "sweep 1 does not match acquisition r1" in result.err
+    assert result.err.count("Normal incidence before scattering") == count - 1
+    for path in paths[1:]:
+        assert f"SHA-256 | {sha256(path.read_bytes()).hexdigest()}" in result.err
+
+
+def test_saved_response_requires_the_listed_runs_and_the_error_limit(
+    measurements: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    log = _log(tmp_path, measurements)
+    args = ["check-materials", BASE, "--response", "headliner", "--acquisition-log", log]
+
+    def reject(*options: str | Path) -> str:
+        with pytest.raises(SystemExit, match="2"):
+            _command(monkeypatch, *args, *options)
+        result = capsys.readouterr()
+        assert not result.out
+        return result.err
+
+    assert "--acquisition-log requires" in reject("--frequencies", "500")
+    assert "only once" in reject("--acquisition-log", log)
+    options = [arg for path in measurements for arg in ("--compare-impedance", path)]
+    assert "3 runs for 2 sweeps" in reject(*options[:-2])
+    error = reject(*options, "--air", "1.2", "340", "--max-reflection-error", "0.001")
+    assert error.count("Peak exceeds the limit") == 3
+    assert "3 of 3 comparisons failed" in error
+    options[1], options[3] = options[3], options[1]
+    assert "2 of 3 comparisons failed" in reject(*options)
