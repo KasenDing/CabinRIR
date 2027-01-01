@@ -84,6 +84,16 @@ class MaterialPatch:
             for x, lo, hi in zip(hit.point_m, self.lower_m, self.upper_m, strict=True)
         )
 
+    def area_m2(self, shell: CabinShell, *, spec: CabinSpec, c0: float = 343.0) -> float:
+        """Measure the exposed surface inside the nominal box, without hit tolerance.
+
+        Requires the geometry extra. An absent tag or a point or edge contact
+        contributes zero. The material assigned to a hit does not affect area.
+        """
+        from ..geometry._coverage import patch_area_m2
+
+        return patch_area_m2(shell, spec, self.surface_tag, self.lower_m, self.upper_m, c0)
+
 
 @dataclass(frozen=True, eq=False)
 class PathContribution:

@@ -90,6 +90,50 @@ def test_material_patch_bounds_and_tags() -> None:
             replace(patch, **bad)
 
 
+def test_patch_area_excludes_dashboard_and_seat_mount() -> None:
+    spec = load_cabin_spec(ROOT / "configs/vehicles/hatchback.json")
+    shell = build_cabin(spec, occupants=True)
+    patch = MaterialPatch(
+        "carpet", "carpet", (0.25, 0.10, -0.01), (0.75, 0.62, 0.01), profile=PROFILE
+    )
+    # The dashboard ends at 0.51 m. The mount starts at 0.70 m and
+    # spans 0.20 m across the footwell. The console ends at Y = 0.095 m.
+    expected = (0.75 - 0.51) * 0.52 - (0.75 - 0.70) * 0.20
+    assert patch.area_m2(shell, spec=spec) == pytest.approx(expected, abs=1e-12)
+    assert replace(patch, surface_tag="seat_leather").area_m2(shell, spec=spec) == 0
+    whole = replace(patch, lower_m=(-1, -2, -1), upper_m=(5, 2, 2))
+    assert whole.area_m2(shell, spec=spec) == shell.report.area_by_tag_m2["carpet"]
+    with pytest.raises(ValueError, match="since shell verification"):
+        patch.area_m2(replace(shell, report=replace(shell.report, area_by_tag_m2={})), spec=spec)
+
+
+def test_patch_area_measures_slope_even_when_no_vertex_lies_inside() -> None:
+    spec = load_cabin_spec(ROOT / "configs/vehicles/sedan.json")
+    shell = build_shell(spec)
+    z = spec.envelope.sill_height
+    patch = MaterialPatch("glass_windshield", "carpet", (0, -0.15, z + 0.1), (1, 0.15, z + 0.3))
+    expected = 0.3 * 0.2 / np.sin(np.deg2rad(spec.envelope.windshield_rake_deg))
+    assert patch.area_m2(shell, spec=spec) == pytest.approx(expected, abs=1e-12)
+    left = replace(patch, upper_m=(1, 0, z + 0.3))
+    right = replace(patch, lower_m=(0, 0, z + 0.1))
+    split = left.area_m2(shell, spec=spec) + right.area_m2(shell, spec=spec)
+    assert split == pytest.approx(expected, abs=1e-12)
+
+
+def test_patch_area_uses_nominal_box_without_thickening_contacts() -> None:
+    spec = load_cabin_spec(ROOT / "configs/vehicles/sedan.json")
+    shell = build_shell(spec)
+    patch = MaterialPatch("carpet", "headliner", (0, -0.1, 0), (0.2, 0.1, 0.2))
+    assert patch.area_m2(shell, spec=spec) == pytest.approx(0.04, abs=1e-12)
+    raised = replace(patch, lower_m=(0, -0.1, 5e-10))
+    assert raised.covers(Reflection((0.1, 0, 0), "carpet", 1))
+    assert raised.area_m2(shell, spec=spec) == 0
+    edge = replace(patch, lower_m=(-1, -1, 0), upper_m=(0, 1, 0.2))
+    assert edge.area_m2(shell, spec=spec) == 0
+    corner = replace(edge, lower_m=(-1, spec.envelope.cabin_width_shoulder / 2, 0))
+    assert corner.area_m2(shell, spec=spec) == 0
+
+
 def test_material_patch_resolves_each_hit_between_opposite_windows() -> None:
     spec = load_cabin_spec(ROOT / "configs/vehicles/sedan.json")
     shell = build_shell(spec)

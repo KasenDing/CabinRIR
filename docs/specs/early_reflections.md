@@ -134,20 +134,22 @@ for area in front whole; do
 done
 ```
 
-| Coverage | First-order paths in patch | Second-order paths in patch | Pairs reached |
-| --- | ---: | ---: | ---: |
-| Above front row | 12 | 29 | 14/24 |
-| Whole lining | 16 | 50 | 20/24 |
+| Coverage | Headliner in patch (m²) | First-order paths in patch | Second-order paths in patch | Pairs reached |
+| --- | ---: | ---: | ---: | ---: |
+| Above front row | 0.409510 | 12 | 29 | 14/24 |
+| Whole lining | 1.086976 | 16 | 50 | 20/24 |
 
 Three pairs have paths both inside and outside the front patch. Use [`patch_path_counts`](rir_tensor.md#filtered-early-responses) to count the affected paths by pair and order. Counts for `glass_side_rear` also include the original windows.
 
-Give the surface tag, the material tag and the lower and upper XYZ corners in meters. Each lower coordinate must be smaller than its upper counterpart. The [box](../adr/0033-early-material-patch.md) includes its faces within 10⁻⁹ m. Use different tags within one profile. To keep the tag, supply a second profile below.
+Give the surface tag, the material tag and the lower and upper XYZ corners in meters. Each lower coordinate must be smaller than its upper counterpart. Use different tags within one profile. To keep the tag, supply a second profile below.
+
+The front box extends past the headliner toward the windshield. `patch.area_m2(shell, spec=spec, c0=343.0)` clips the exposed triangles of the original surface to the closed [box](../adr/0033-early-material-patch.md) and measures them in 3D. Use the shell's sound speed. A face lying on a boundary counts, while an edge or point alone adds no area. Only reflection hits use the 10⁻⁹ m tolerance.
 
 This early reflection comparison keeps the original planes and travel times. It omits panel thickness and edge diffraction. The array, placement and glass impedance are assumptions for this example. The results do not predict the measured A8 response.
 
 ### Change the carpet in one footwell
 
-Use a [second profile](../adr/0037-local-material-profile.md) for a different construction on the same surface. This synthetic hatchback uses the [C4 carpet](../context/MATERIAL_CHECKS.md#compressed-carpets-with-and-without-a-rear-cavity) in a 0.50 × 0.52 m rectangle on the front right floor. Only the second profile's `carpet` entry and its sources apply there. Keep the design band within C4's declared range.
+Use a [second profile](../adr/0037-local-material-profile.md) for a different construction on the same surface. In this synthetic hatchback, apply [C4 carpet](../context/MATERIAL_CHECKS.md#compressed-carpets-with-and-without-a-rear-cavity) where the front right floor meets a box with a 0.50 × 0.52 m footprint. Only the second profile's `carpet` entry and its sources apply there. Keep the design band within C4's declared range.
 
 ```bash
 out=$(mktemp -d)
@@ -155,10 +157,13 @@ python -m cabinrir simulate-early configs/vehicles/hatchback.json \
     --materials configs/materials/illustrative_cabin.json \
     --material-patch carpet carpet 0.25 0.10 -0.01 0.75 0.62 0.01 \
     --patch-materials configs/materials/trim_comparison.json \
-    --occupants --seed 19 --max-order 2 --design-band 1500 4000 --output "$out/mat.h5"
+    --occupants --seed 19 --max-order 2 --design-band 1500 4000 --show-surfaces \
+    --output "$out/mat.h5"
 ```
 
-Two second-order paths reach the rectangle, one from the front right speaker to each microphone. The other six pairs match the run without either patch option sample for sample. Expand the box to `-1 -2 -1 5 2 2` and five pairs use C4. The [installed floor study](../context/MATERIAL_CHECKS.md#check-the-mounting-before-transferring-impedance) motivates separating the two areas. The placement and materials here are illustrative.
+The dashboard ends at X = 0.51 m. Subtract the seat mount to get (0.75 − 0.51) × 0.52 − 0.05 × 0.20 = **0.1148 m²**, or 4.39% of the 2.61702 m² of exposed carpet. At 2 kHz the [diffuse equivalent absorption area](material_impedance_spec.md#does-mean-thickness-preserve-absorption) of the carpet is 1.8581 m² untreated, 1.8276 m² with this patch and 1.1627 m² with C4 throughout.
+
+Two second-order paths reach the patch, one from the front right speaker to each microphone. The other six pairs match the run without either patch option sample for sample. Expand the box to `-1 -2 -1 5 2 2` and five pairs use C4. The [installed floor study](../context/MATERIAL_CHECKS.md#check-the-mounting-before-transferring-impedance) motivates separating the two areas. The placement and materials here are illustrative.
 
 In Python, pass `material_patch=MaterialPatch(surface_tag, material_tag, lower_m, upper_m, profile=second)` from `cabinrir.rendering` at orders 1–3. Omit `profile` for a single profile. Each hit retains its geometric tag in `path.reflections`. Read the applied tags from `path.material_tags` and the zero-based indices of treated hits from `path.patch_hits`. Each selected entry supplies its own frequency limits, reflection and scattering. An extended reaction request for a shared tag applies to both profiles.
 
