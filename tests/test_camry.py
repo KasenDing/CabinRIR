@@ -42,6 +42,9 @@ def _records(shift: int = 0) -> list[bytes]:
         17: (250, -500, 85),
         18: (350, 0, 175),
         19: (280, 600, 92),
+        20: (250, -500, 300),
+        21: (250, 500, 300),
+        22: (400, 0, 300),
     }
     glass = [(1, 2, 6, 6), (2, 3, 5, 6), (3, 4, 5, 5)]
     shells = [b"*ELEMENT_SHELL\n"]
@@ -49,6 +52,7 @@ def _records(shift: int = 0) -> list[bytes]:
         2000290: glass,
         2000647: glass,
         2000648: glass,
+        2000685: [(20, 21, 22, 22)],
         2000125: [(17, 18, 11, 7), (18, 19, 8, 11), (7, 11, 12, 10), (11, 8, 9, 12)],
         2000222: [(13, 14, 15, 16)],
     }
@@ -175,6 +179,83 @@ def test_headrest_positions_use_joint_station_and_extrapolated_floor(
     assert all(c.max_residual_m == pytest.approx(0) for c in cuts)
 
 
+@pytest.mark.parametrize("shift", [0, 1200])
+def test_dash_offsets_use_each_local_glass_edge(camry: ModuleType, shift: int) -> None:
+    result = camry._camry_dimensions(_records(shift))
+    # The wheel centerline is at 50 mm. At Y = -350, 50 and 450 mm
+    # the lower glass is at X = 100, 45 and 180 mm respectively.
+    cuts = result.dash_sections
+    assert [s.lateral_m for s in cuts] == [-0.4, 0.0, 0.4]
+    assert [s.vertical_x_m for s in cuts] == pytest.approx([0.150, 0.205, 0.070])
+    assert all(0 < s.distance_m < s.vertical_gap_m for s in cuts)
+
+
+@pytest.mark.parametrize("height, nearest_x, gap", [(0.2, 0.4, 0.08**0.5), (-0.8, 0, 1)])
+def test_dash_projection_on_inclined_glass(
+    camry: ModuleType, height: float, nearest_x: float, gap: float
+) -> None:
+    # In this section the glass runs from (0, 0) to (1, 1). In the
+    # second case the infinite line would put the foot outside the sheet.
+    nodes = {
+        1: (0, -1, 0),
+        2: (0, 1, 0),
+        3: (1, 1, 1),
+        4: (1, -1, 1),
+        5: (0.6, -1, height),
+        6: (0.6, 1, height),
+        7: (1, 0, height),
+    }
+    shells = {camry.WINDSHIELD[0]: [(1, 2, 3, 4)], camry.DASH: [(5, 6, 7, 7)]}
+    cut = camry._dash_section(shells, nodes, [1, 2], 0.0, 0.0)
+    assert cut.vertical_x_m == pytest.approx(0.6)
+    assert cut.vertical_gap_m == pytest.approx(0.6 - height)
+    assert cut.nearest_x_m == pytest.approx(nearest_x)
+    assert cut.distance_m == pytest.approx(gap)
+
+
+def test_dash_uses_piecewise_glass_cut_and_tolerates_rear_seams(camry: ModuleType) -> None:
+    # The 1–3 diagonal puts the middle of the cut at (0.5, 0.5).
+    # Joining the outer edges directly would put it at (0.5, 0).
+    nodes = {
+        1: (0, -1, 0),
+        2: (0, 1, 0),
+        3: (1, 1, 1),
+        4: (1, -1, -1),
+        5: (0.3, -1, 0.1),
+        6: (0.3, 1, 0.1),
+        7: (0.6, 1, 0.1),
+        8: (0.6, -1, 0.1),
+        9: (1, 0, 0),
+        10: (1, 0, 0.1),
+    }
+    shells = {
+        camry.WINDSHIELD[0]: [(1, 2, 3, 4)],
+        camry.DASH: [(5, 6, 7, 8), (7, 8, 9, 9), (7, 8, 10, 10)],
+    }
+    cut = camry._dash_section(shells, nodes, [1, 2], 0.0, 0.0)
+    assert cut.vertical_gap_m == pytest.approx(0.2)
+    assert cut.nearest_x_m == pytest.approx(0.2)
+    assert cut.distance_m == pytest.approx(0.02**0.5)
+
+
+def test_dash_requires_one_leading_edge_under_glass(camry: ModuleType) -> None:
+    nodes = {
+        1: (0, -1, 0),
+        2: (0, 1, 0),
+        3: (1, 1, 1),
+        4: (1, -1, 1),
+        5: (2, -1, 0),
+        6: (2, 1, 0),
+        7: (3, 0, 0),
+    }
+    shells = {camry.WINDSHIELD[0]: [(1, 2, 3, 4)], camry.DASH: [(5, 6, 7, 7)]}
+    with pytest.raises(ValueError, match="windshield above"):
+        camry._dash_section(shells, nodes, [1, 2], 0.0, 0.0)
+    shells[camry.DASH].append((6, 5, 7, 7))
+    with pytest.raises(ValueError, match="ambiguous leading"):
+        camry._dash_section(shells, nodes, [1, 2], 0.0, 0.0)
+
+
 def test_floor_check_reports_departure_from_line_and_rejects_missing_side(
     camry: ModuleType,
 ) -> None:
@@ -204,6 +285,8 @@ def test_position_table_uses_signed_sedan_minus_foam_distances(camry: ModuleType
     assert "| Left Y | -0.380000 | -0.435000 | +0.055000 |" in table
     assert "| Right Y | 0.380000 | 0.355000 | +0.025000 |" in table
     assert "| Right Z | 0.783200 | 0.863250 | -0.080050 |" in table
+    assert "Vertical gap | Nearest X | Distance in cut" in table
+    assert "| 0.00 | 0.205000 |" in table
 
 
 @pytest.mark.parametrize("shift", [0, 1200])
@@ -238,7 +321,7 @@ def test_missing_part_or_referenced_node(camry: ModuleType) -> None:
     with pytest.raises(ValueError, match="incomplete Camry"):
         camry._camry_dimensions(line for line in records if not line.startswith(b" 3582811"))
     # Leave all coordinates but remove a required part.
-    for part in (b" 2001053", b" 2000647", b" 2000125", b" 2000222", b" 2000624"):
+    for part in (b" 2001053", b" 2000647", b" 2000125", b" 2000222", b" 2000624", b" 2000685"):
         with pytest.raises(ValueError):
             camry._camry_dimensions(line for line in records if line[8:16] != part)
 
