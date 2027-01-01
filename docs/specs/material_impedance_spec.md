@@ -1,6 +1,6 @@
 # Specification: Automotive Acoustic Material Impedance & Calibration
 
-Section 3 documents the boundary models and [profile format](#36-material-profiles). Section 1 explains the area calculation. Section 2 collects design estimates. Section 4 covers seeded sampling. Section 5 describes the first [held-out calibration check](#5-in-situ-calibration).
+Start with the [seven-zone example](#2-seven-zone-reference-material-table), [profile format](#36-material-profiles), [seeded sampling](#4-sampling-material-profiles) or [held-out calibration check](#5-in-situ-calibration).
 
 ## 1. Acoustic Absorption Balance in Passenger Cabins
 
@@ -12,19 +12,29 @@ These shares describe specific modeled boundaries and the assumed field. They ca
 
 ## 2. Seven-Zone Reference Material Table
 
-The values below still need source and measurement checks in [#4](https://github.com/KasenDing/CabinRIR/issues/4) before use as defaults or randomization bounds. Absorption area per person (m²) and dimensionless surface absorption are different quantities. Use a documented layer impedance for an occupant surface.
+**Modeled at 1 kHz.** These figures describe [one illustrative profile](../../configs/materials/illustrative_cabin.json). The seven [sampling zones](#what-stays-together) cover nine surface tags. The two glass tags share a draw, as do the two seat trims. The dashboard and doors can vary independently.
 
-| Zone Tag | Typical α @ 1 kHz | Recommended Boundary Model | Physical Parameter Ranges (SI Units) | High-Freq Scattering *s* |
-| :--- | :--- | :--- | :--- | :--- |
-| `glass_windshield` / `glass_side_rear` | `0.03` (`0.01–0.05`) | Hard resistive α (mid/high *f*); optional low-*f* panel compliance (< 300 Hz) | Constant α ∈ [0.01, 0.05] | `0.10 – 0.15` |
-| `seat_fabric` | `0.89` (unoccupied) | **Miki** or **JCA** equivalent fluid over rigid backing | Open-cell PU foam: ϕ ∈ [0.90, 0.995], σ ∈ [10,000, 32,000] Pa·s/m² (flexible PU ~10k–16k), *h* ∈ [0.05, 0.12] m | `0.45 – 0.70` |
-| `seat_leather` | `0.61` (unoccupied) | **Complex surface impedance *Z*<sub>n</sub>(*f*)** (impervious/micro-perforated skin + foam mass-spring resonance) | Measured complex impedance curve or limp-membrane + Miki/JCA backing | `0.40 – 0.65` |
-| `headliner` | `0.60` (13 mm molded glass fiber) | **Miki** for fibrous trim or **JCA** with matching parameters | ϕ ≈ 0.99, σ ∈ [10,500, 16,800] Pa·s/m², *h* ∈ [0.013, 0.025] m, α<sub>∞</sub> ≈ 1.01 | `0.20 – 0.35` |
-| `carpet` | `0.18–0.42` (6–12 mm); up to `0.6–0.8` (luxury) | **Miki (fiber)** or **JCA** multi-layer felt/pad | Fiber felt: ϕ ≈ 0.96, σ ∈ [5,300, 12,800] Pa·s/m², *h* ∈ [0.006, 0.020] m; dense PU pad: ϕ ∈ [0.77, 0.88], σ ∈ [72,000, 124,000] Pa·s/m² | `0.25 – 0.45` |
-| `dashboard_trim` / `door_panel` | Hard plastic `0.02–0.06`; soft-touch trim `~0.18` | Constant or octave-band resistive α | α ∈ [0.02, 0.20] depending on soft-touch/fabric insert share | `0.20 – 0.40` |
-| `occupant` | Octave bands (125–4k Hz): `0.29 / 0.43 / 0.51 / 0.68 / 0.71 / 0.73` (Sabine units/person) | Equivalent porous clothing layer + rigid body core | Sampled across light (summer) to heavy (winter) clothing ranges | `0.70 – 0.80` |
+| Zone | Surface | Normal α | Diffuse α | *s* | Evidence to check before use in a vehicle |
+| --- | --- | ---: | ---: | ---: | --- |
+| glass | `glass_windshield` | 0.03949 | 0.07390 | 0.10 | The windscreen shares a synthetic resistance with the side glass. Check each mounting. |
+| glass | `glass_side_rear` | 0.03949 | 0.07390 | 0.10 | [Side-window readings](../context/MATERIAL_CHECKS.md#can-the-angle-of-incidence-explain-the-in-car-absorption) admit several incident fields. |
+| seats | `seat_fabric` | 0.93798 | 0.93345 | 0.10 | The [bare foam](#31-reproduce-the-fabric-seat-example) omits the [cover](../context/MATERIAL_CHECKS.md#automotive-seat-cutouts). |
+| seats | `seat_leather` | 0.04466 | 0.07618 | 0.10 | Only the [facing mass](../context/MATERIAL_CHECKS.md#automotive-synthetic-leather) comes from the PVC study. Check leakage and backing. |
+| headliner | `headliner` | 0.16524 | 0.21041 | 0.10 | [Panel measurements](#what-the-example-establishes) leave the installed gap and adhesive unresolved. |
+| carpet | `carpet` | 0.47793 | 0.47754 | 0.30 | The [cab foam](#what-the-example-establishes) omits the [mat and backing](../context/MATERIAL_CHECKS.md#check-the-mounting-before-transferring-impedance). |
+| dashboard_trim | `dashboard_trim` | 0.05358 | 0.09859 | 0.10 | [Assembled dashboard](../context/MATERIAL_CHECKS.md#assembled-roof-doors-and-dashboard) measurements vary with frequency. |
+| door_panel | `door_panel` | 0.06395 | 0.11631 | 0.10 | Check the [complete door](../context/MATERIAL_CHECKS.md#assembled-roof-doors-and-dashboard) across bands before using a constant resistance. |
+| occupant | `occupant` | 0.38424 | 0.39500 | 0.75 | The [clothing layer](../context/MATERIAL_CHECKS.md#worn-clothing-and-the-occupant-layer) is synthetic. Absorption area per person in m² cannot serve as α. |
 
-The headliner row cannot cover the [two-layer PET prototype](../context/MATERIAL_CHECKS.md#can-one-layer-represent-a-two-layer-pet-headliner). Its layers total 6.5 mm and 606 Pa·s/m of specific airflow resistance. The largest product of thickness and resistivity in the row is 420 Pa·s/m. Use an [ordered stack](#ordered-porous-layers-and-rear-air-gap) for this comparison and check the band of each layer. The prototype's base layer rules out a Miki prediction at 1 kHz.
+Reproduce with the `materials` extra from the repository root.
+
+```bash
+python -m cabinrir check-materials configs/materials/illustrative_cabin.json --coefficients --frequencies 1000
+```
+
+Both α columns are dimensionless absorbed fractions **before scattering**. The [diffuse calculation](#diffuse-absorption-area) averages over directions assuming local reaction. The assumed *s* splits the remaining reflected energy. It supplies no measured scattering data. Check [air and frequency coverage](#check-a-profile-before-simulation) before comparing profiles.
+
+The [earlier design ranges](https://github.com/KasenDing/CabinRIR/blob/d7e718cb7aa7f90cd8987e1495ee1cc282fb63a5/docs/specs/material_impedance_spec.md#2-seven-zone-reference-material-table) cited in the example scattering records were exploratory. They included *s* of 0.25–0.45 for carpet and 0.70–0.80 for occupants. The proposed roof intervals of 0.013–0.025 m and 10,500–16,800 Pa·s/m² give at most 420 Pa·s/m, below the [two-layer PET prototype](../context/MATERIAL_CHECKS.md#can-one-layer-represent-a-two-layer-pet-headliner) at 606 Pa·s/m. Installed defaults ([#4](https://github.com/KasenDing/CabinRIR/issues/4)) and population bounds ([#7](https://github.com/KasenDing/CabinRIR/issues/7)) still need verification.
 
 The [COMSOL car cabin example](https://www.comsol.com/model/car-cabin-acoustics-frequency-domain-analysis-15013) explicitly uses generic boundary data. It illustrates complex impedance for leather and separate Qunli and Miki coefficient sets for foam and fiber. The `MikiModel` below implements only Miki's coefficients. The example's scalar absorption inputs for hard trim cannot specify reflection phase.
 
@@ -51,7 +61,7 @@ print(seat.surface_impedance(f_hz))  # Pa·s/m
 print(seat.absorption(f_hz))  # energy fraction
 ```
 
-The 80 mm layer and flow resistivity σ = 16,000 Pa·s/m² are illustrative inputs within the fabric seat ranges in Section 2. At 1 kHz the calculation gives *Z*ₙ ≈ (610.47 − 166.34*j*) Pa·s/m and α ≈ 0.938. These are synthetic normal-incidence results. The Miki rule uses the numerical values in the stated SI units, giving 160 < *f* < 16,000 Hz. Including 125 Hz or either endpoint raises `ValueError` for the whole call.
+The [fabric seat example](#2-seven-zone-reference-material-table) uses an illustrative 80 mm layer with flow resistivity σ = 16,000 Pa·s/m². At 1 kHz the calculation gives *Z*ₙ ≈ (610.47 − 166.34*j*) Pa·s/m and α ≈ 0.938 at normal incidence. The Miki rule uses the numerical values in the stated SI units, giving 160 < *f* < 16,000 Hz. Including 125 Hz or either endpoint raises `ValueError` for the whole call.
 
 ### 3.2 Rigid backing and phase convention
 
@@ -642,6 +652,8 @@ For `check-materials` (including `--response`) and `sample-materials`, repeating
 
 All nine illustrative surfaces pass at the six frequencies above in default air. All six sources show `unknown` because none declares a continuous frequency range. Read each source’s `conditions` before using the construction. A successful calculation alone cannot establish that an installed panel matches a specimen.
 
+Add `--coefficients` with either `--frequencies` or `--ray-rate` for the [per-zone table](#2-seven-zone-reference-material-table). Each tag retains the requested frequency order. The table appears only if all model, backing and scattering checks pass. Use `--air RHO0 C0` to change density and sound speed from 1.204 kg/m³ and 343 m/s. A ray grid selects center frequencies only. The [CPU adapter](cpu_ray_tracing.md#using-a-material-profile) uses normal absorption. For complex pressure or a measured sweep, use `--response TAG` separately. A front air correction, even zero, requires a complex sweep and explicit air.
+
 To reproduce a failure, replace `--frequencies` and its list with `--ray-rate 16000` or `--ray-rate 48000`. Run each rate separately. The command uses the [native octave centers](cpu_ray_tracing.md#using-a-material-profile) and exits with status 2 on incompatibility. It reports each model failure separately from any declared source limits. A source may exclude a frequency where the equations still give a finite answer.
 
 | CPU sample rate | At 125 Hz | At 16,000 Hz |
@@ -1123,7 +1135,7 @@ At 3 kHz the seat loss outweighs both gains, reducing the total by 0.0314 m². A
 
 ## 4. Sampling material profiles
 
-Use [`MaterialBounds`](../../src/cabinrir/materials/randomizer.py) to define a finite set of allowed constructions for each zone. Supply an ordered sequence of complete profiles, the frequencies required by the experiment in Hz and optionally `air=Air(...)`. There is no default population. The design ranges in Section 2 still need verification.
+Use [`MaterialBounds`](../../src/cabinrir/materials/randomizer.py) to define a finite set of allowed constructions for each zone. Supply an ordered sequence of complete profiles, the frequencies required by the experiment in Hz and optionally `air=Air(...)`. There is no default population.
 
 ### Check limits for one experiment
 

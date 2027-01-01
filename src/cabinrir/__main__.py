@@ -501,10 +501,12 @@ def _check_response_options(args: argparse.Namespace) -> None:
     comparing = args.compare_impedance is not None or args.compare_absorption is not None
     if args.gap_range_m is not None and args.fixed_layers is None:
         raise ValueError("--gap-range-m requires --fixed-layers N")
-    if args.response is None and (comparing or args.air is not None):
-        raise ValueError(
-            "--compare-impedance, --compare-absorption and --air require --response TAG"
-        )
+    if args.response is None and comparing:
+        raise ValueError("--compare-impedance and --compare-absorption require --response TAG")
+    if args.coefficients and args.frequencies is None and args.ray_rate is None:
+        raise ValueError("--coefficients requires --frequencies or --ray-rate")
+    if args.air is not None and args.response is None and not args.coefficients:
+        raise ValueError("--air requires --response TAG or --coefficients")
     if not comparing:
         for flag, value in (
             ("--fixed-layers", args.fixed_layers),
@@ -524,7 +526,7 @@ def _check_response_options(args: argparse.Namespace) -> None:
         for flag, used in (
             (f"--{args.sweep_format}", args.sweep_format),
             ("--tube-transfer-m", args.tube_transfer_m),
-            ("--front-air-m", args.front_air_m),
+            ("--front-air-m", args.front_air_m is not None),
             ("--plane-tolerance-m", args.plane_tolerance_m is not None),
         ):
             if used:
@@ -547,8 +549,8 @@ def _check_materials(args: argparse.Namespace) -> None:
 
     profile = load_material_profile(args.path)
     _check_response_options(args)
+    plane = _sweep_reference(args)
     if args.response is not None:
-        plane = _sweep_reference(args)
 
         def report(path: Path | None) -> str:
             return response_report(
@@ -587,6 +589,8 @@ def _check_materials(args: argparse.Namespace) -> None:
         return
     requested = octave_centers(args.ray_rate) if args.ray_rate else args.frequencies
     grid = [] if requested is None else _frequency_grid(requested).tolist()
+    air = plane.air
+    coefficients: dict[str, list[str]] = {}
     problems = []
     users: dict[str, list[str]] = {}
     print("Surface | Model source | Backing source | Scattering source")
@@ -600,9 +604,16 @@ def _check_materials(args: argparse.Namespace) -> None:
         # Keep equation failures visible even when the citation also excludes this point.
         for hz in grid:
             try:
-                alpha = surface.model.absorption([hz])[0]
+                alpha = surface.model.absorption([hz], air=air)[0]
                 if not 0 <= alpha <= 1:
                     raise ValueError("absorption must be finite and in [0, 1]")
+                if args.coefficients:
+                    diffuse = surface.diffuse_absorption([hz], air=air)[0]
+                    if not 0 <= diffuse <= 1:
+                        raise ValueError("diffuse absorption must be finite and in [0, 1]")
+                    coefficients.setdefault(tag, []).append(
+                        f"{tag} | {_hz(hz)} | {alpha:.9g} | {diffuse:.9g} | {surface.scattering}"
+                    )
             except (ArithmeticError, ValueError) as exc:
                 problems.append(f"{tag} model at {_hz(hz)} Hz ({exc})")
 
@@ -621,6 +632,15 @@ def _check_materials(args: argparse.Namespace) -> None:
 
     if problems:
         raise ValueError("Unsupported material bands\n" + "\n".join(problems))
+    if args.coefficients:
+        from .materials.randomizer import _ZONES
+
+        print(f"\nLocal reaction | {air.rho0} kg/m³ | {air.c0} m/s | Absorption before scattering")
+        print("Zone | Surface | Hz | Normal α | Diffuse α | Scattering s")
+        for zone, tags in _ZONES.items():
+            for tag in tags:
+                for row in coefficients[tag]:
+                    print(f"{zone} | {row}")
     if grid:
         print(f"Checked all surfaces at {', '.join(map(_hz, grid))} Hz.")
     else:
@@ -667,18 +687,26 @@ def main() -> None:
         "check-materials", help="Inspect material sources and frequency coverage (materials extra)"
     )
     materials.add_argument("path", type=Path, help="JSON material profile")
-    materials.add_argument(
+    view = materials.add_mutually_exclusive_group()
+    view.add_argument(
         "--response",
         choices=sorted(SURFACE_TAGS),
         metavar="TAG",
         help="Inspect one surface at normal incidence before scattering",
+    )
+    view.add_argument(
+        "--coefficients",
+        action="store_true",
+        help="Show normal and diffuse absorption and scattering for every surface by sampling "
+        "zone. Requires --frequencies or --ray-rate.",
     )
     materials.add_argument(
         "--air",
         nargs=2,
         type=float,
         metavar=("RHO0", "C0"),
-        help="Density (kg/m³) and sound speed (m/s) for --response (default 1.204 343)",
+        help="Density (kg/m³) and sound speed (m/s) for --response or --coefficients "
+        "(default 1.204 343)",
     )
     scattering = commands.add_parser(
         "check-scattering",

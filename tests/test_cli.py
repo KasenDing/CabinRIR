@@ -989,6 +989,55 @@ def test_impedance_sweep_rejects_bad_input_before_output(
         assert "line 2: expected Hz, Re p, Im p, Re u, Im u" in err and message in err
 
 
+def test_material_coefficients_separate_incidence_and_scattering(
+    materials: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from math import log
+
+    data = json.loads(materials.read_text(encoding="utf-8"))
+    for tag, s in (("glass_windshield", 0.1), ("glass_side_rear", 0.8)):
+        data["surfaces"][tag].update(model=dict(type="resistive", resistance=375), scattering=s)
+    materials.write_text(json.dumps(data), encoding="utf-8")
+    grid = ["--frequencies", "8000", "125", "--frequencies", "8000"]
+    _check_materials(monkeypatch, materials, *grid)
+    assert "Normal α" not in capsys.readouterr().out
+    _check_materials(monkeypatch, materials, "--coefficients", "--air", "1.25", "300", *grid)
+    out = capsys.readouterr().out
+    assert "Local reaction | 1.25 kg/m³ | 300.0 m/s | Absorption before scattering" in out
+    table = out.split("Zone | Surface | Hz | Normal α | Diffuse α | Scattering s\n")[1]
+    rows = [line.split(" | ") for line in table.splitlines() if " | " in line]
+    assert len(rows) == 27
+    for tag in data["surfaces"]:
+        group = [row for row in rows if row[1] == tag]
+        zone = "glass" if tag.startswith("glass_") else "seats" if tag.startswith("seat_") else tag
+        assert [row[0] for row in group] == [zone] * 3
+        assert [row[2] for row in group] == ["8000", "125", "8000"]
+        for row in group:
+            assert float(row[5]) == data["surfaces"][tag]["scattering"]
+            if zone == "glass":
+                # Matched resistance. Integrate 8 μ²/(1 + μ)² from μ = 0 to 1.
+                assert float(row[3]) == 1
+                assert float(row[4]) == pytest.approx(12 - 16 * log(2), abs=1e-9)
+
+
+def test_material_coefficients_check_every_surface_before_reporting(
+    materials: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _check_materials(monkeypatch, materials, "--coefficients", "--ray-rate", "16000")
+    out = capsys.readouterr().out
+    assert "seats | seat_leather | 8000 |" in out
+    with pytest.raises(SystemExit) as exc:
+        _check_materials(monkeypatch, materials, "--coefficients", "--frequencies", "500", "124")
+    result = capsys.readouterr()
+    assert exc.value.code == 2 and "Normal α" not in result.out
+    for key in ("cushion", "scatter"):
+        assert f"seat_leather source '{key}' excludes 124 Hz" in result.err
+    with pytest.raises(SystemExit):
+        _check_materials(monkeypatch, materials, "--coefficients", "--ray-rate", "48000")
+    result = capsys.readouterr()
+    assert "Miki" in result.err and "Normal α" not in result.out
+
+
 def test_material_grid_coverage(
     materials: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1042,6 +1091,11 @@ def test_material_schema_checked_without_frequencies(
         ["--frequencies", "0"],
         ["--ray-rate", "44100"],
         ["--frequencies", "500", "--ray-rate", "16000"],
+        ["--coefficients"],
+        ["--coefficients", "--response", "carpet", "--frequencies", "500"],
+        ["--coefficients", "--compare-absorption", "data.csv"],
+        ["--coefficients", "--front-air-m", "0", "--frequencies", "500"],
+        ["--coefficients", "--air", "1.204", "0", "--frequencies", "500"],
     ],
 )
 def test_invalid_material_grid(
