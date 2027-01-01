@@ -654,9 +654,9 @@ class ThinPlate(MassLawPanel):
         ratio = self.surface_mass**0.5 / self.flexural_rigidity**0.5
         return _positive("critical frequency", air.c0 * air.c0 * ratio / (2 * np.pi))
 
-    def _scaled_reactance(
+    def _scaled_impedance(
         self, f: NDArray[np.float64], mu: float | NDArray[np.float64], air: Air, critical: float
-    ) -> NDArray[np.float64]:
+    ) -> NDArray[np.complex128]:
         # Plate pressure jump per velocity divided by twice the exterior load.
         # D k_parallel^4 / (m' omega²) = (f sin²(theta) / f_critical)².
         ratio = f * (1 - mu**2) / critical
@@ -664,7 +664,7 @@ class ThinPlate(MassLawPanel):
         q = x * mu * (1 - ratio) * (1 + ratio)
         if not np.all(np.isfinite(q)):
             raise ValueError("plate reactance must be finite")
-        return q
+        return 1j * q
 
     def plane_wave_reflection(
         self, f_hz: ArrayLike, *, incidence_cosine: float, air: Air = Air()
@@ -672,27 +672,60 @@ class ThinPlate(MassLawPanel):
         """Pressure reflection including bending and radiation into identical air."""
         mu = _incidence_cosine(incidence_cosine)
         critical = self.critical_frequency_hz(air=air)
-        jump = 1j * self._scaled_reactance(_frequencies(f_hz), mu, air, critical)
+        jump = self._scaled_impedance(_frequencies(f_hz), mu, air, critical)
         return jump / (1 + jump)
 
+    def diffuse_transmission(self, f_hz: ArrayLike, *, air: Air = Air()) -> NDArray[np.float64]:
+        """Fraction of isotropic incident power reaching the exterior, excluding heat."""
+        return self._diffuse_power(f_hz, air, include_dissipation=False)
+
     def _extended_diffuse(self, f_hz: ArrayLike, air: Air) -> NDArray[np.float64]:
+        return self._diffuse_power(f_hz, air, include_dissipation=True)
+
+    def _diffuse_power(
+        self, f_hz: ArrayLike, air: Air, *, include_dissipation: bool
+    ) -> NDArray[np.float64]:
         critical = self.critical_frequency_hz(air=air)
 
-        def transmitted(f: NDArray[np.float64], u: float) -> NDArray[np.float64]:
-            # Resolve both transmission peaks. Split the cosine interval at
+        def power(f: NDArray[np.float64], u: float) -> NDArray[np.float64]:
+            # Resolve grazing and coincidence. Split the cosine interval at
             # coincidence and halfway back to grazing. Start each piece at a
             # peak, substituting mu = start ± width * u² in the 2 mu dmu integral.
             peak = np.sqrt(np.maximum(0, 1 - critical / f))
             half = peak / 2
             mu = np.stack((half * u**2, peak - half * u**2, peak + (1 - peak) * u**2))
             width = np.stack((half, half, 1 - peak))
-            q = self._scaled_reactance(f, mu, air, critical)
+            q = self._scaled_impedance(f, mu, air, critical)
+            # T = 1/(1+q). Power dissipated in the plate is 2 Re(q) |T|².
+            # Avoid subtracting nearly equal powers for a reflective plate.
+            amplitude = 1 / np.hypot(1 + q.real, q.imag)
+            fraction = amplitude**2
+            if include_dissipation:
+                fraction += 2 * (q.real * amplitude) * amplitude
             # The shared quadrature supplies 2 u du.
-            return (2 * width * mu * (1 / np.hypot(1, q)) ** 2).sum(axis=0)[:, None]
+            return (2 * width * mu * fraction).sum(axis=0)[:, None]
 
-        loss = _integrate_diffuse(_frequencies(f_hz), transmitted, columns=1)[:, 0]
+        loss = _integrate_diffuse(_frequencies(f_hz), power, columns=1)[:, 0]
         # At full transmission the three quadrature weights can sum to 1 + a few ulps.
         return np.minimum(loss, 1.0)
+
+
+@dataclass(frozen=True)
+class KelvinVoigtPlate(ThinPlate):
+    """Plate with a viscous bending moment proportional to the curvature rate."""
+
+    bending_viscosity: float  # N·m·s
+
+    def _scaled_impedance(
+        self, f: NDArray[np.float64], mu: float | NDArray[np.float64], air: Air, critical: float
+    ) -> NDArray[np.complex128]:
+        jump = super()._scaled_impedance(f, mu, air, critical)
+        # With exp(+jωt), (D + jωB) k_parallel^4 / (jω) adds a real resistance.
+        parallel_squared = (2 * np.pi * f / air.c0) ** 2 * (1 - mu**2)
+        resistance = self.bending_viscosity * parallel_squared**2 * mu / (2 * air.z0)
+        if not np.all(np.isfinite(resistance)):
+            raise ValueError("plate bending resistance must be finite")
+        return jump + resistance
 
 
 @dataclass(frozen=True)

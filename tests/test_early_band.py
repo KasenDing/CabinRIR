@@ -13,7 +13,7 @@ import numpy as np
 from cabinrir.geometry import DeviceSpec, load_cabin_spec, resolve_transducers
 from cabinrir.geometry.interior import build_cabin
 from cabinrir.geometry.shell import CabinShell
-from cabinrir.materials import Air, MaterialProfile, load_material_profile
+from cabinrir.materials import Air, KelvinVoigtPlate, MaterialProfile, load_material_profile
 from cabinrir.rendering import (
     FirstOrderDirectivity,
     MaterialPatch,
@@ -68,6 +68,40 @@ def test_first_order_signed_pressure_and_input_limits() -> None:
     for invalid in ([], [0], [np.nan], 6000):
         with pytest.raises(ValueError, match="frequencies"):
             cardioid.gain([1, 0, 0], invalid)
+
+
+@pytest.mark.parametrize("rate", [16000, 48000])
+def test_windshield_damping_preserves_the_finite_path_check(shell: CabinShell, rate: int) -> None:
+    devices = resolve_transducers(SPEC)
+    src = [devices.speaker_layout[0].position_m]
+    mic = [devices.mic_array_layout[0].position_m]
+    tag = "glass_windshield"
+    opts = dict(
+        spec=SPEC,
+        air=AIR,
+        sample_rate_hz=rate,
+        design_band_hz=(500, 6000),
+        extended_reaction_tags=[tag],
+    )
+
+    def profile(viscosity: float) -> MaterialProfile:
+        model = KelvinVoigtPlate(10, 72e9 * 0.004**3 / (12 * (1 - 0.22**2)), viscosity)
+        pane = replace(PROFILE.surfaces[tag], model=model)
+        return replace(PROFILE, surfaces={**PROFILE.surfaces, tag: pane})
+
+    with pytest.raises(ValueError, match="glass_windshield.*finite path response failed"):
+        early_impulses(
+            shell, profile=profile(0.0001), source_positions=src, receiver_positions=mic, **opts
+        )
+    damped = profile(0.001)
+    forward = early_impulses(
+        shell, profile=damped, source_positions=src, receiver_positions=mic, **opts
+    )
+    reverse = early_impulses(
+        shell, profile=damped, source_positions=mic, receiver_positions=src, **opts
+    )
+    assert forward.surface_path_counts[tag][0, 0, 1] == 1
+    np.testing.assert_allclose(forward.by_order, reverse.by_order, atol=1e-13, rtol=0)
 
 
 @pytest.mark.parametrize("rate", [16000, 48000])

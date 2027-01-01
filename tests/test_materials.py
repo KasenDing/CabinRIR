@@ -11,6 +11,7 @@ from cabinrir.materials import (
     Air,
     JCALModel,
     JCAModel,
+    KelvinVoigtPlate,
     LimpMembrane,
     MassLawPanel,
     MikiModel,
@@ -194,6 +195,8 @@ def test_mass_panel_inputs(bad: float) -> None:
         ThinPlate(10, bad)
     with pytest.raises(ValueError, match="surface_mass"):
         ThinPlate(bad, 400)
+    with pytest.raises(ValueError, match="bending_viscosity"):
+        KelvinVoigtPlate(10, 400, bad)
 
 
 @pytest.mark.parametrize("mu", [1, 0.8, 0.1, 1e-10])
@@ -229,6 +232,41 @@ def test_thin_plate_coincidence_tracks_sound_speed() -> None:
     for bad in (0, False, 1.1):
         with pytest.raises(ValueError, match="incidence_cosine"):
             panel.plane_wave_reflection([100], incidence_cosine=bad)
+
+
+@pytest.mark.parametrize("mu", [1, 0.7, 0.1, 1e-9])
+def test_kelvin_voigt_plate_power_balance(mu: float) -> None:
+    air = Air(c0=339, rho0=1.12)
+    plate = KelvinVoigtPlate(10, 400, 0.001)
+    f = np.array([4000, 100, 8000, 4000])
+    r = plate.plane_wave_reflection(f, incidence_cosine=mu, air=air)
+    t = 1 - r
+    omega = 2 * np.pi * f
+    k = omega / air.c0 * np.sqrt(1 - mu**2)
+    velocity = t * mu / air.z0
+    stiffness = (400 + 1j * omega * 0.001) * k**4 - 10 * omega**2
+    np.testing.assert_allclose(stiffness * velocity / (1j * omega), 1 + r - t, atol=1e-11, rtol=0)
+    heat = 0.001 * k**4 * abs(velocity) ** 2 / (mu / air.z0)
+    np.testing.assert_allclose(abs(r) ** 2 + abs(t) ** 2 + heat, 1, atol=1e-14, rtol=0)
+    if mu == 1:
+        np.testing.assert_array_equal(heat, 0)
+        np.testing.assert_allclose(
+            r, MassLawPanel(10).plane_wave_reflection(f, incidence_cosine=mu, air=air)
+        )
+    else:
+        assert np.all(heat > 0)
+
+
+def test_kelvin_voigt_plate_matched_at_coincidence() -> None:
+    # Equal outgoing loads limit internal dissipation to 1/2 at a matched jump.
+    air = Air()
+    mu = np.sqrt(0.5)
+    f = 2 * ThinPlate(10, 400).critical_frequency_hz()
+    k = 2 * np.pi * f * mu / air.c0
+    plate = KelvinVoigtPlate(10, 400, 2 * air.z0 / (mu * k**4))
+    r = plate.plane_wave_reflection([f], incidence_cosine=mu)
+    np.testing.assert_allclose(r, 0.5, atol=1e-12, rtol=0)
+    np.testing.assert_allclose(1 - abs(r) ** 2 - abs(1 - r) ** 2, 0.5, atol=1e-14, rtol=0)
 
 
 def test_resistance_and_air_properties() -> None:
