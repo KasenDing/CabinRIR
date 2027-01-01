@@ -269,11 +269,30 @@ def test_trim_cli_compares_native_records_on_the_shared_band(
     assert report.count("| 0.000000 | 0.000000 | 0.000000 | 0 |") == 12
 
 
+def test_pool_window_energies_before_taking_ratios(cli: ModuleType) -> None:
+    # Opposite signs can cancel in pressure. Initial energies also differ across seeds.
+    a, b = np.zeros((2, 2, 480))
+    a[0, [240, 280, 368]] = [1, 3, 2]
+    b[0, [240, 280, 368]] = [-3, -3, -2]
+    a[1, [256, 296, 384]] = [4, 2, 1]
+    b[1, [256, 296, 384]] = [-2, 2, 3]
+    times = np.array([0.0, 0.001])
+    splits = (2.5, 3.0)
+    # The middle pulse moves into the first window at the later split.
+    expected = 10 * np.log10([[26 / 10, 18 / 20], [8 / 28, 10 / 28]])
+    np.testing.assert_allclose(cli._pooled_levels(iter([a, b]), times, splits), expected)
+    np.testing.assert_allclose(cli._pooled_levels([b, a], times, splits), expected)
+    with pytest.raises(ValueError, match="finite positive"):
+        cli._pooled_levels([a, b * 0], times, splits)
+
+
+@pytest.mark.parametrize("pool", [False, True])
 def test_ray_cli_pairs_the_same_paths_across_seeds_and_heights(
     cli: ModuleType,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
+    pool: bool,
 ) -> None:
     pytest.importorskip("pyroomacoustics")
     from cabinrir.solvers import pra_adapter as pra
@@ -297,15 +316,16 @@ def test_ray_cli_pairs_the_same_paths_across_seeds_and_heights(
 
     def trace(vertices, faces, tags, profile, sources, receivers, **kwargs):
         assert profile.surfaces["seat_fabric"].model_source == "control"
-        shift = runs[len(calls) // 2][0]
+        shift = runs[len(calls) // (4 if pool else 2)][0]
         np.testing.assert_allclose(sources, data.sources + shift)
         np.testing.assert_allclose(receivers, mics + shift)
         assert kwargs["source_normalization"] == "green" and kwargs["sample_rate_hz"] == 16000
-        assert kwargs["receiver_radius_m"] == 0.005 and kwargs["n_rays"] == 8192
-        calls.append(kwargs["seed"])
+        assert kwargs["receiver_radius_m"] == 0.005
+        seed, count = kwargs["seed"], kwargs["n_rays"]
+        calls.append((seed, count))
         rays = np.zeros((1, 5, 1920), dtype=np.float32)
         rays[..., 32] = 1
-        rays[..., 128] = [1 if calls[-1] == 2 else 0.25, 2, 2, 0, 0]
+        rays[..., 128] = [1 if seed == 2 else 0.25, 2 if count == 8192 else 1, 2, 0, 0]
         return SimpleNamespace(rirs=rays)
 
     archive = tmp_path / "synthetic.zip"
@@ -317,10 +337,20 @@ def test_ray_cli_pairs_the_same_paths_across_seeds_and_heights(
     monkeypatch.setattr(cli, "build_cabin", lambda spec, **kwargs: shell)
     monkeypatch.setattr(cli, "experiment", lambda responses, *, mpv: data)
     monkeypatch.setattr(pra, "simulate_rir", trace)
-    cli.main([str(archive), "--cpu-rays", "2", "--cpu-rays", "7"])
+    option = "--pool-rays" if pool else "--cpu-rays"
+    cli.main([str(archive), option, "2", option, "7"])
     report = capsys.readouterr().out
     assert cli.CREDIT in report and "3 of 5 pairs" in report
-    assert calls == [2, 7, 2, 7]
+    if pool:
+        assert calls == [(2, 8192), (7, 8192), (2, 16384), (7, 16384)] * 2
+        # A seed-dependent change, a worse single trace and an exact tie.
+        assert report.count("| 0 to 1 | 0 | 1 |") == 6
+        assert "reduce median absolute error in 0 of 12 comparisons" in report
+        assert "always closer for 0 of 3 pairs and always farther for 1." in report
+        row = next(line for line in report.splitlines() if line.startswith("| 1.27 | 2.5 |"))
+        assert float(row.split("|")[5]) == pytest.approx(-10 * np.log10(17 / 32), abs=0.1)
+        return
+    assert calls == [(2, 8192), (7, 8192)] * 2
     # One pair always improves, one always worsens, one depends on seed.
     assert report.count("| 1 to 2 | 1 | 1 |") == 6
     assert "reduce median absolute error in 6 of 12 comparisons" in report
@@ -338,6 +368,13 @@ def test_ray_cli_pairs_the_same_paths_across_seeds_and_heights(
 def test_cpu_ray_seeds_must_be_distinct(cli: ModuleType, seeds: list[int]) -> None:
     with pytest.raises(ValueError, match="distinct nonnegative"):
         cli.compare_rays([], seeds=seeds)
+    with pytest.raises(ValueError, match="distinct nonnegative"):
+        cli.compare_rays([], seeds=seeds, pool=True)
+
+
+def test_ray_pool_requires_multiple_seeds(cli: ModuleType) -> None:
+    with pytest.raises(ValueError, match="at least two"):
+        cli.compare_rays([], seeds=[19], pool=True)
 
 
 def test_cpu_ray_extra_hint(cli: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:

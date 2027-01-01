@@ -177,6 +177,14 @@ duplicate image paths across coplanar triangles. It uses 2 ms energy bins
 and a stochastic pressure tail. Direct paths obey point-source reciprocity.
 Individual stochastic tails can differ after exchanging the endpoints.
 
+In pyroomacoustics 0.11.1, changing the seed alone preserves the initial
+ray directions for an
+[omnidirectional source](https://github.com/LCAV/pyroomacoustics/blob/v0.11.1/pyroomacoustics/room.py#L2365-L2429).
+The [Fibonacci grid](https://github.com/LCAV/pyroomacoustics/blob/v0.11.1/pyroomacoustics/doa/utils.py#L176-L212)
+uses vertical coordinates `(2i + 1) / N − 1` for *i* from 0 to *N* − 1.
+Increasing the ray count *N* changes the grid. The [measured minivan check](../context/EARLY_WINDOWS.md#should-we-split-a-fixed-ray-count-across-seeds)
+compares repeated runs with one larger trace at equal total ray counts.
+
 The output starts at emission time. The adapter disables the backend's
 zero-phase high-pass filter, removes its 40-sample fractional-delay latency
 and zeros samples before `floor(distance * sample_rate_hz / c0)` to discard
