@@ -438,6 +438,31 @@ def test_hatchback_absorption_areas() -> None:
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
 
 
+def test_sedan_trim_contrast_comes_only_from_the_exposed_seats() -> None:
+    pytest.importorskip("cadquery")
+    pytest.importorskip("trimesh")
+    table = SCRIPT["sedan_trim_comparison"]()
+    assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
+    assert "| Example | 1000 | 0.3741 | 0.1479 |" in table
+    assert "| Cutouts | 1000 | 0.3541 | 0.3013 |" in table
+
+    # Integrate reflected power independently. All non-seat terms cancel at fixed area.
+    seat_fraction = 4.91584509 / 18.62752599
+    u = (np.arange(8192) + 0.5) / 8192
+    frequencies = (1000, 1250, 1600, 2000, 2500, 3150, 4000)
+    example = load_material_profile(SCRIPT["EXAMPLE"])
+    for name, profile in (("Example", example), ("Cutouts", SCRIPT["seat_cutouts"](example))):
+        reflected = {}
+        for tag in ("seat_fabric", "seat_leather"):
+            z = profile.surfaces[tag].model.surface_impedance(frequencies)[:, None] / Air().z0
+            power = np.abs((u * z - 1) / (u * z + 1)) ** 2
+            reflected[tag] = (2 * u * power).mean(axis=1)
+        contrast = seat_fraction * (reflected["seat_leather"] - reflected["seat_fabric"])
+        for hz, delta in zip(frequencies, contrast, strict=True):
+            row = next(line for line in table.splitlines() if line.startswith(f"| {name} | {hz} |"))
+            assert row.endswith(f"| {delta:.4f} |")
+
+
 def test_installed_seat_uses_complex_pressure_and_separate_backings() -> None:
     table = SCRIPT["installed_seat_comparison"]()
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
