@@ -1,0 +1,29 @@
+{
+  "sources": {
+    "camry": {
+      "kind": "literature",
+      "reference": "CCSA at George Mason University and FHWA (2016). 2012 Toyota Camry Detailed Finite Element Model v5a. camry-detailed-v5a.key, shell thicknesses and material densities for windshield parts 2000290, 2000647, 2000648, rear window 2000291, 2000977, 2000978 and door glass 2000364, 2000365, 2000369, 2000546, 2000547, 2000554. https://www.ccsa.gmu.edu/models/2012-toyota-camry/",
+      "conditions": "Structural mass control over a chosen comparison band. Sum plies for each laminate. Weight the six side panes and rear window by full undeformed shell area without clipping to the openings. Infinite limp panels with identical air on both sides. No bending, seals or installed acoustic validation.",
+      "frequency_range_hz": [500, 4000]
+    },
+    "car_simulation": {
+      "kind": "literature",
+      "reference": "D. Pinardi et al. (2021). Geometrical Acoustics Simulations for Ambisonics Auralization of a Car Sound System at High Frequency. Section VI.A. https://doi.org/10.1109/I3DA48870.2021.9610977",
+      "conditions": "Uniform scattering of 0.10 assumed in a simulation. No scattering measurement for these panes."
+    }
+  },
+  "surfaces": {
+    "glass_windshield": {
+      "model": {"type": "mass_law_panel", "surface_mass": 12.8075},
+      "model_source": "camry",
+      "scattering": 0.1,
+      "scattering_source": "car_simulation"
+    },
+    "glass_side_rear": {
+      "model": {"type": "mass_law_panel", "surface_mass": 9.049228},
+      "model_source": "camry",
+      "scattering": 0.1,
+      "scattering_source": "car_simulation"
+    }
+  }
+}
