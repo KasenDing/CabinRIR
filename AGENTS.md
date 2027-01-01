@@ -19,7 +19,8 @@ Always load the relevant source-of-truth document before making architectural or
 | Why this project exists & physical failure modes | `docs/PROBLEM_STATEMENT.md` |
 | Long-horizon master plan (v0.1 → v1.0) & anti-drift guardrails | `docs/VISION_AND_MASTER_PLAN.md` |
 | End-to-end architecture, coordinate frame, data contracts | `docs/ARCHITECTURE.md` |
-| Phased delivery plan & acceptance criteria | `docs/ROADMAP.md` |
+| Current milestone, open questions and acceptance criteria | `docs/ROADMAP.md` |
+| Completed experiments, reproduction commands and archived scripts | [Checks by topic](docs/COMPLETED_CHECKS.md) and [script index](scripts/README.md) |
 | Vehicle parameters, 6 body presets, watertight mesh rules | `docs/specs/parametric_cabin_spec.md` |
 | 7-zone automotive materials, Miki/JCA bounds, calibration | `docs/specs/material_impedance_spec.md` |
 | Survey of open solvers, public datasets, and license boundaries | `docs/context/ECOSYSTEM_SURVEY.md` |
@@ -64,7 +65,8 @@ src/cabinrir/
 └── augmentation/   # Optional AEC nonlinearity & multi-speed noise
 tests/              # Unit, manifold, reciprocity, and physics tests
 configs/            # YAML/JSON vehicle presets and material libraries
-scripts/            # CLI entry points and external dataset downloaders
+scripts/            # Active checks, examples and external dataset downloaders
+scripts/archive/    # Independent replays tied to specific reference datasets
 ```
 
 ### Coding Standards
