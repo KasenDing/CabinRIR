@@ -66,7 +66,12 @@ class RayLaunch(Directivity):
         return np.zeros_like(azimuth, dtype=float)
 
     def render(
-        self, reflected: NDArray[np.float32], receiver: DeviceSpec, visible: bool, c0: float
+        self,
+        reflected: NDArray[np.float32],
+        receiver: DeviceSpec,
+        visible: bool,
+        c0: float,
+        path_duration_s: float,
     ) -> NDArray[np.float64]:
         """Give every channel the same digital drive, including the stochastic tail."""
         result = np.convolve(reflected, self.taps)[: len(reflected)]
@@ -75,7 +80,11 @@ class RayLaunch(Directivity):
             f = signal.frequencies_hz()
             gain = 1.0 if self.pattern is None else self.pattern.gain(path.departure_xyz, f)
             direct = signal.synthesize(
-                path.transfer(f, source_gain=gain), path.delay_s, path.distance_m, self.rate
+                path.transfer(f, source_gain=gain),
+                path.delay_s,
+                path.distance_m,
+                self.rate,
+                path_duration_s=path_duration_s,
             )
             # The direct reference includes 1/(4πr). Return to PRA's 1/r here
             # so the caller can normalize the complete array in one place.

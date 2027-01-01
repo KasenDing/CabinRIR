@@ -75,7 +75,40 @@ def test_late_and_aliased_paths_fail_instead_of_wrapping(rate: int) -> None:
     aliased = transfer * np.exp(-2j * np.pi * f * 0.5)
     with pytest.raises(ValueError, match="passband"):
         synthesize(aliased, delay, 1.0, rate)
+    with pytest.raises(ValueError, match="passband"):
+        synthesize(aliased, delay, 1.0, rate, path_duration_s=0.20)
     assert not synthesize(transfer * 0, delay, 1.0, rate).any()
+
+
+def test_long_filter_keeps_signed_echo_and_flight_time(rate: int) -> None:
+    f = frequencies_hz()
+    delay = 1 / AIR.c0
+    gain = 1 - 0.25 * np.exp(-2j * np.pi * f * 0.13)
+    path = gain * np.exp(-2j * np.pi * delay * f) / (4 * np.pi)
+    for seconds in (0.08, 0.12):
+        with pytest.raises(ValueError, match="passband"):
+            synthesize(path, delay, 1.0, rate, path_duration_s=seconds)
+    y = synthesize(path, delay, 1.0, rate, path_duration_s=0.2)
+    assert y.shape == (round(rate * 0.2),)
+    assert not y[: ceil(rate * delay)].any()
+    assert y.argmax() == round(rate * (delay + 0.015))
+    # The direct bandpass sidelobes can be deeper than the negative echo.
+    offset = round(rate * 0.13)
+    assert y[offset:].argmin() == y.argmax()
+    assert y[offset + y.argmax()] == pytest.approx(-0.25 * y.max(), abs=1e-8)
+    check = np.arange(400.5, 6000)
+    target = (1 - 0.25 * np.exp(-2j * np.pi * check * 0.13)) * np.exp(
+        -2j * np.pi * check * (delay + 0.015)
+    )
+    spectrum = 4 * np.pi * np.fft.rfft(y, 2 * rate)
+    np.testing.assert_allclose(spectrum[801:12000:2], target, rtol=0, atol=1e-4)
+    assert max(abs(spectrum[:401]).max(), abs(spectrum[14000:]).max()) < 1e-4
+
+
+def test_reject_invalid_path_duration(rate: int) -> None:
+    for value in (0.079, 0.5 - 0.1 / rate, 0.5, 1, np.nan, np.inf, False, "0.2"):
+        with pytest.raises(ValueError, match="path_duration_s"):
+            synthesize(np.zeros_like(frequencies_hz()), 0.005, 1.0, rate, path_duration_s=value)
 
 
 def test_report_withheld_peak_in_hz_relative_to_spreading(rate: int) -> None:

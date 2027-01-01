@@ -458,6 +458,7 @@ def test_sofa_energy_at_every_launch_and_direct_pressure(
         == "squared_pressure_ratio_at_octave_centers"
     )
     assert result.metadata["sofa_interpolation"]["max_angle_deg"] == 65
+    assert "path_duration_s" not in result.metadata
     assert result.metadata["latency_samples"] == round(0.015 * rate)
     assert result.metadata["passband_hz"] == [400, 6000]
     measured, omni, dipole = result.rirs
@@ -474,6 +475,33 @@ def test_sofa_energy_at_every_launch_and_direct_pressure(
     saved = load_hdf5(output)
     assert saved.metadata == result.metadata
     np.testing.assert_array_equal(saved.rirs, simulate_rir(**args).rirs)
+
+
+@pytest.mark.parametrize("rate", [16000, 48000])
+def test_long_direct_filter_and_independent_ray_capture(tmp_path: Path, rate: int) -> None:
+    args = _box(rate, absorption=1)
+    args.update(
+        source_positions=[[1, 0, 0.6]],
+        receiver_positions=[[1, 0.343, 0.6]],
+        source_orientations_deg=[(-90, 0, 0)],
+        source_sofa=[ray_file(tmp_path, pole_delay_s=0.13)],
+        sofa_max_angle_deg=65,
+        source_normalization="green",
+        n_rays=32,
+        duration_s=0.22,
+    )
+    # More ray time alone cannot extend the separately filtered direct path.
+    with pytest.raises(ValueError, match="source 0, receiver 0.*passband error"):
+        simulate_rir(**args)
+    tensor = simulate_rir(**args, path_duration_s=0.2)
+    assert tensor.metadata["path_duration_s"] == 0.2
+    assert tensor.metadata["ray_tracing"]["time_thres"] == 0.22
+    y = tensor.rirs[0, 0]
+    assert len(y) == round(0.22 * rate) and not y[round(0.2 * rate) :].any()
+    assert y.argmin() == round((0.001 + 0.015 + 0.13) * rate)
+    f = np.arange(400, 6001)
+    observed = np.fft.rfft(y.astype(float), rate)[f] * (4 * np.pi * 0.343)
+    np.testing.assert_allclose(observed, -0.5 * np.exp(-2j * np.pi * f * 0.146), atol=1e-4, rtol=0)
 
 
 @pytest.mark.parametrize("rate", [16000, 48000])
@@ -499,6 +527,8 @@ def test_sofa_null_can_receive_a_reflection(tmp_path: Path, rate: int) -> None:
 
 def test_sofa_launch_and_visible_path_require_coverage(tmp_path: Path) -> None:
     args = _box()
+    with pytest.raises(ValueError, match="requires a SOFA source"):
+        simulate_rir(**args, path_duration_s=0.2, duration_s=0.2)
     args.update(source_orientations_deg=[(0, 0, 0)] * 2, n_rays=32, sofa_max_angle_deg=65)
     for omit, match in [(125, "source 0: ray 0"), (501, "source 0, receiver 0")]:
         with pytest.raises(ValueError, match=match + rf".*frequency.*{omit}\.0 Hz"):
@@ -508,6 +538,8 @@ def test_sofa_launch_and_visible_path_require_coverage(tmp_path: Path) -> None:
         ({"source_orientations_deg": None}, "requires source_orientations_deg"),
         ({"source_alpha": [1, None]}, "both SOFA and alpha"),
         ({"duration_s": 0.05}, "80 ms"),
+        ({"path_duration_s": 0.2}, "duration_s must cover path_duration_s"),
+        ({"path_duration_s": np.nan}, "path_duration_s"),
         ({"sofa_max_angle_deg": 1}, "ray 0.*max_angle_deg"),
         ({"sofa_max_angle_deg": None}, "ray 0.*measured direction"),
         ({"source_sofa": [None, None]}, "at least one SOFA"),

@@ -345,7 +345,7 @@ Check which axis defines the rings in the file. BRAS measured on a top-pole grid
 
 For a file on speaker 0 use `--source-ring-axis 0 x` with `--sofa-max-angle-deg` in `simulate-early` or `simulate-rays`. In Python use `source_ring_axes=["x", None]` for a two-speaker array with the second channel on its default. Early rendering also accepts `--receiver-ring-axis` and `receiver_ring_axes`.
 
-**Grid density matters.** On the [BRAS Genelec 8020c](https://doi.org/10.14279/depositonce-6726.3) release (Aspöck et al., CC BY-SA 4.0), compare the same 648 withheld cell centers after dividing each spectrum by its on-axis response. At 8 kHz the relative L2 error of squared pressure ratios was 44.87% on 10° rings and 4.55% on 2° rings. At 16 kHz even the finer grid gave 19.92%. The publisher interpolated the release and substituted low-frequency magnitudes. See [#502 for the split, code and limits](https://github.com/KasenDing/CabinRIR/issues/502). A visible 90° direct path failed the finite-response check even at a sampled bearing. Verify that check separately from launch energy.
+**Grid density matters.** On the [BRAS Genelec 8020c](https://doi.org/10.14279/depositonce-6726.3) release (Aspöck et al., CC BY-SA 4.0), compare the same 648 withheld cell centers after dividing each spectrum by its on-axis response. At 8 kHz the relative L2 error of squared pressure ratios was 44.87% on 10° rings and 4.55% on 2° rings. At 16 kHz even the finer grid gave 19.92%. The publisher interpolated the release and substituted low-frequency magnitudes. See [#502 for the split, code and limits](https://github.com/KasenDing/CabinRIR/issues/502). The 90° direct path needed a [longer pressure record](early_reflections.md#extend-a-filtered-path) even at a sampled bearing. Verify that check separately from launch energy.
 
 ### Hold out measured receiver bearings
 
@@ -441,7 +441,7 @@ Run the [command-line example](../../README.md#simulate-the-configured-array) wi
 - Set `--max-order` to 0 for direct paths, 1 (default) for up to one reflection, 2 for up to two or [3 for up to three](early_reflections.md#include-third-order-reflections). By default each reflecting material must support 200–7000 Hz for a usable band of 400–6000 Hz.
 - Set [`--design-band LOW HIGH`](early_reflections.md#choose-a-smaller-design-interval) in integer Hz to restrict the filter to the available data. Both transitions must fit inside those limits.
 - [Match the material check](material_impedance_spec.md#replay-the-air-conditions) with `--air RHO0 C0` and optional `--air-transport VISCOSITY PRANDTL GAMMA`. The sound speed also sets the minimum feature size and path delays. Replay the values from the early tensor's `air` metadata.
-- Set `--sample-rate` to 16000 (default) or 48000. The 80 ms response includes a [15 ms filter delay](rir_tensor.md#filtered-early-responses). Keep that delay when rendering.
+- Set `--sample-rate` to 16000 (default) or 48000. The [default 80 ms response](early_reflections.md#extend-a-filtered-path) includes a [15 ms filter delay](rir_tensor.md#filtered-early-responses). Keep that delay when rendering.
 - `Direct paths` counts pairs with line of sight. `No path` counts pairs with neither a direct nor any reflected path through the selected order. These pairs retain their channel indices and contain zeros. A real cabin may still carry sound along other paths.
 
 This Python example reproduces the occupied hatchback with `--max-order 0`. Use a fresh file for each example.

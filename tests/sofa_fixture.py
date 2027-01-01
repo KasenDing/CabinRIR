@@ -58,7 +58,14 @@ def front_rings(points: np.ndarray) -> np.ndarray:
     return np.column_stack([np.rad2deg(np.arctan2(y, x)), np.rad2deg(np.arcsin(z)), points[:, 2]])
 
 
-def ray_file(folder: Path, *, unity: bool = False, omit: int = 0, front: bool = False) -> Path:
+def ray_file(
+    folder: Path,
+    *,
+    unity: bool = False,
+    omit: int = 0,
+    front: bool = False,
+    pole_delay_s: float = 0.00025,
+) -> Path:
     # Linear in elevation. The lower pole is silent, the upper one inverts,
     # delays and halves the pressure. All equatorial directions have unit gain.
     points = np.array(
@@ -68,7 +75,7 @@ def ray_file(folder: Path, *, unity: bool = False, omit: int = 0, front: bool = 
     f = np.r_[125, np.arange(200.0, 7001), 8000, 16000]
     f = f[f != omit]
     z = points[:, 1, None] / 90
-    data = 1 - abs(z) - 0.5 * np.maximum(z, 0) * np.exp(-2j * np.pi * f * 0.00025)
+    data = 1 - abs(z) - 0.5 * np.maximum(z, 0) * np.exp(-2j * np.pi * f * pole_delay_s)
     if front:
         points = front_rings(points)
         data = (1 + z) / 2 * np.ones_like(f)
