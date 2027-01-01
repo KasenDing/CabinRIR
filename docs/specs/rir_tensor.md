@@ -81,6 +81,7 @@ Use `receiver_positions` for the resolved cabin coordinates and `receiver_orient
 
 - Optional [`path_duration_s`](early_reflections.md#extend-a-filtered-path) gives the requested pressure record length in seconds from drive start, including latency. Absence means 0.08. The early sample count is `round(path_duration_s * sample_rate_hz)`.
 - `build` records effective seat and occupant flags. The dashboard and console are present. `air` and `material_spec` hold the air parameters and complete material profile.
+- New arrays record the runtime versions in `software_versions` under `python`, `numpy`, `scipy`, `cadquery`, `trimesh` and `h5py`. Older arrays can omit this object. Keep the CabinRIR commit and environment lock file separately.
 - `source_orientations_deg` and `receiver_orientations_deg` follow the physical channel axes. The corresponding `source_sofa_sha256` and `receiver_sofa_sha256` lists contain file checksums or `null` when no file was used. Keep the original files externally to reproduce a run. A newly written file can have a different header and checksum for the same numerical pattern.
 - Optional `sofa_interpolation` records the [bearing policy](rendering.md#interpolate-between-measured-bearings) shared by all SOFA channels. The method is `"complex_linear_azimuth_elevation"` and `max_angle_deg` is the allowed distance from a path bearing to each contributing sample. Absence means exact lookup. Frequency bins always match exactly.
   - For a role with any [front-pole rings](rendering.md#front-pole-loudspeaker-measurements), `source_ring_axes` or `receiver_ring_axes` lists the local pole per channel in physical order. Use `"x"` for front, `"z"` for up and `null` without a file. An absent list means all files use `"z"`.
@@ -106,7 +107,9 @@ For [directional arrays](rendering.md#render-an-array-through-directional-hdf5),
 
 The [verifier](../../src/cabinrir/rendering/replay.py) rebuilds a forward `cabinrir.early.v1` response from the saved cabin, materials, air and resolved poses. It checks the renderer metadata, path counts and every float32 sample without writing files. Older arrays can omit the normalization, per-material counts or both patch areas. The resolved channels already include device microphones. Separate annotations such as `device_mics` and `descriptors` are outside the check.
 
-A mismatch reports the field or the zero-based source, receiver and sample with the largest absolute error. Use the original software environment for exact comparisons. A match establishes numerical reproducibility only.
+A mismatch identifies the field or shape that changed. For sample differences, the verifier reports how many values differ, the peak absolute error and its zero-based source, receiver and sample indices.
+
+On a failed comparison, check any version differences listed in saved-to-replay order. Try the original environment before investigating the acoustic settings. Version differences alone never fail verification or relax the exact sample check. A match establishes numerical reproducibility only.
 
 ## Experimental hybrid responses
 

@@ -1,9 +1,12 @@
 """Build a reproducible, filtered early response for HDF5 and microphone rendering."""
 
+import platform
 from collections.abc import Sequence
 from dataclasses import asdict
 
+import h5py
 import numpy as np
+import scipy
 
 from ..geometry import CabinSpec, DeviceSpec
 from ..materials import Air, MaterialProfile
@@ -51,6 +54,9 @@ def early_rir_tensor(
     the start of the digital drive. Increase path_duration_s from 0.08 to
     retain longer filters. No diffuse tail or low modes are present.
     """
+    import cadquery
+    import trimesh
+
     from ..geometry.interior import build_cabin
 
     if not isinstance(spec, CabinSpec):
@@ -99,6 +105,14 @@ def early_rir_tensor(
     metadata = {
         "source_normalization": "green",
         "solver_version": "cabinrir.early.v1",
+        "software_versions": {
+            "python": platform.python_version(),
+            "numpy": np.__version__,
+            "scipy": scipy.__version__,
+            "cadquery": cadquery.__version__,
+            "trimesh": trimesh.__version__,
+            "h5py": h5py.__version__,
+        },
         "direction": response.direction,
         "cabin_spec": spec.to_dict(),
         "build": {"seats": seats or occupants, "occupants": occupants},
