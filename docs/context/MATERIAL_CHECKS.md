@@ -645,8 +645,9 @@ from cabinrir.materials import MaterialSpec, ThinPlate
 
 for h in (0.004, 0.008):
     plate = ThinPlate(2500 * h, 72e9 * h**3 / (12 * (1 - 0.22**2)))
-    surface = MaterialSpec(model=plate, scattering=0.1,
-                           model_source="glass", scattering_source="example")
+    surface = MaterialSpec(
+        model=plate, scattering=0.1, model_source="glass", scattering_source="example"
+    )
     fc = plate.critical_frequency_hz()
     f = np.arange(int(0.93 * fc), int(1.15 * fc) + 1)
     loss = -10 * np.log10(surface.diffuse_absorption(f, extended_reaction=True))
