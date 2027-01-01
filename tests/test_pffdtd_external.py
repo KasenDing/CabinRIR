@@ -146,7 +146,7 @@ def test_wave_band(fcc: bool) -> None:
 
 @pytest.mark.parametrize("leather_fcc", [False, True], ids=["fabric-cartesian", "leather-fcc"])
 def test_hybrid_rir_tensor(leather_fcc: bool) -> None:
-    from cabinrir.rendering import hybrid_rir_tensor
+    from cabinrir.rendering import hybrid_rir_tensors
 
     spec = load_cabin_spec(ROOT / "configs/vehicles/hatchback.json")
     if leather_fcc:
@@ -161,43 +161,47 @@ def test_hybrid_rir_tensor(leather_fcc: bool) -> None:
         seed=19,
         ppw=8,
         fcc=leather_fcc,
-        sample_rate_hz=16000,
     )
-    forward = hybrid_rir_tensor(spec, direction="forward", all_angles=leather_fcc, **settings)
-    reverse = hybrid_rir_tensor(spec, all_angles=leather_fcc, **settings)
-    for result, direction, drives in ((forward, "forward", 2), (reverse, "reciprocal", 1)):
-        assert result.sample_rate_hz == 16000 and result.rirs.shape == (2, 1, 1536)
-        meta = result.metadata
-        assert meta["direction"] == direction and meta["latency_samples"] == 368
-        np.testing.assert_array_equal(meta["source_positions"], sources)
-        np.testing.assert_array_equal(meta["receiver_positions"], [receiver])
-        assert meta["path_counts"] == [[[1, 7, 12]], [[1, 8, 14]]]
-        energy = np.asarray(meta["wave"]["energy_fraction"])
-        assert energy.shape == (drives,) and np.all((0 <= energy) & (energy < 1))
+    forwards = hybrid_rir_tensors(spec, direction="forward", all_angles=leather_fcc, **settings)
+    reverses = hybrid_rir_tensors(spec, all_angles=leather_fcc, **settings)
+    for rate in (16000, 48000):
+        forward, reverse = forwards[rate], reverses[rate]
+        for result, direction, drives in ((forward, "forward", 2), (reverse, "reciprocal", 1)):
+            assert result.sample_rate_hz == rate
+            assert result.rirs.shape == (2, 1, round(0.096 * rate))
+            meta = result.metadata
+            assert meta["direction"] == direction and meta["latency_samples"] == round(0.023 * rate)
+            np.testing.assert_array_equal(meta["source_positions"], sources)
+            np.testing.assert_array_equal(meta["receiver_positions"], [receiver])
+            assert meta["path_counts"] == [[[1, 7, 12]], [[1, 8, 14]]]
+            energy = np.asarray(meta["wave"]["energy_fraction"])
+            assert energy.shape == (drives,) and np.all((0 <= energy) & (energy < 1))
 
-    # Check both passbands above crossover stopband leakage on these two paths.
-    f = np.fft.rfftfreq(forward.rirs.shape[-1], 1 / forward.sample_rate_hz)
-    spectrum = np.abs(np.fft.rfft(forward.rirs))
-    for low, high in ((500, 1000), (2500, 4000)):
-        peak = spectrum[..., (f >= low) & (f <= high)].max(axis=-1)
-        assert np.all(peak > 1e-3 * spectrum.max(axis=-1))
-    error = np.linalg.norm(forward.rirs - reverse.rirs, axis=-1)
-    assert np.all(error < 0.01 * np.linalg.norm(forward.rirs, axis=-1))
+        # Check both passbands above crossover stopband leakage on these two paths.
+        f = np.fft.rfftfreq(forward.rirs.shape[-1], 1 / forward.sample_rate_hz)
+        spectrum = np.abs(np.fft.rfft(forward.rirs))
+        for low, high in ((500, 1000), (2500, 4000)):
+            peak = spectrum[..., (f >= low) & (f <= high)].max(axis=-1)
+            assert np.all(peak > 1e-3 * spectrum.max(axis=-1))
+        error = np.linalg.norm(forward.rirs - reverse.rirs, axis=-1)
+        assert np.all(error < 0.01 * np.linalg.norm(forward.rirs, axis=-1))
 
     if leather_fcc:
-        normal = hybrid_rir_tensor(spec, **settings)
-        base = normal.metadata["wave"]["boundary_fits"]
-        checked = reverse.metadata["wave"]["boundary_fits"]
-        assert checked == forward.metadata["wave"]["boundary_fits"]
-        assert all(fit["all_angles"] and fit["max_error"] <= 0.02 for fit in checked.values())
-        changed = {
-            tag for tag in checked if checked[tag]["coefficients"] != base[tag]["coefficients"]
-        }
-        assert changed == {"seat_leather"}
-        delta = np.linalg.norm(reverse.rirs - normal.rirs, axis=-1)
-        relative = delta / np.linalg.norm(normal.rirs, axis=-1)
-        print("Relative change from the normal fit", relative.ravel())
-        assert np.all(np.isfinite(relative) & (relative > 0))
+        normals = hybrid_rir_tensors(spec, **settings)
+        for rate, normal in normals.items():
+            forward, reverse = forwards[rate], reverses[rate]
+            base = normal.metadata["wave"]["boundary_fits"]
+            checked = reverse.metadata["wave"]["boundary_fits"]
+            assert checked == forward.metadata["wave"]["boundary_fits"]
+            assert all(fit["all_angles"] and fit["max_error"] <= 0.02 for fit in checked.values())
+            changed = {
+                tag for tag in checked if checked[tag]["coefficients"] != base[tag]["coefficients"]
+            }
+            assert changed == {"seat_leather"}
+            delta = np.linalg.norm(reverse.rirs - normal.rirs, axis=-1)
+            relative = delta / np.linalg.norm(normal.rirs, axis=-1)
+            print("Relative change from the normal fit", relative.ravel())
+            assert np.all(np.isfinite(relative) & (relative > 0))
 
 
 @pytest.mark.parametrize("paired", [False, True], ids=["receiver", "both"])

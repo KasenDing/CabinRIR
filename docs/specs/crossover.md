@@ -133,6 +133,22 @@ The default output rate is 16000 Hz. Seats are always installed. Add `--occupant
 
 The Cartesian grid accepts `--ppw 8`, `10` (default) or `12`. The hatchback door sources have 50 mm wall clearance, which rules out 8 PPW. Check [positions](pffdtd_scene.md#check-point-clearance-offline) before a long run.
 
+### Render both sample rates together
+
+Add `--other-rate-output` to share the native wave traces. This occupied hatchback needs two reciprocal grid drives for both rates together, compared with four across two separate runs.
+
+```sh
+out=$(mktemp -d)
+python -m cabinrir simulate-hybrid configs/vehicles/hatchback.json \
+    --materials configs/materials/illustrative_cabin.json --occupants --seed 19 \
+    --sample-rate 48000 --trial "$trial" --output "$out/hybrid-48.h5" \
+    --other-rate-output "$out/hybrid-16.h5"
+```
+
+`--output` always receives the selected rate. Each rate uses its own early reflections, crossover and [overlap check](#inspect-cancellation-before-replay). Both files retain 23 ms of latency. Choose two distinct new paths. The command checks both paths before the solve, then writes the files in order. If the second write fails, the first file remains.
+
+In the [Python example](#use-the-python-renderer), import and call `hybrid_rir_tensors` with the same settings except `sample_rate_hz`. The returned dictionary holds independent tensors at keys `16000` and `48000`.
+
 ### Rotate a hybrid source or microphone
 
 To simulate two ideal cardioid microphones in the occupied hatchback, add `--receiver-alpha 0.5` to the [48 kHz example](#run-from-the-command-line) and choose a new output filename. Each microphone faces its own local +X axis. The four speakers now drive the grid because the two microphones need 14 probes in total. The default omnidirectional run needs two drives. Keep the same physical channel order when comparing the files.

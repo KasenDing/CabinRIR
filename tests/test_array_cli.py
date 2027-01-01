@@ -175,6 +175,59 @@ def test_hybrid_array_report_and_handoff(
         assert "No specular path 8/8" in out and "Minimum overlap ratio unavailable" in out
 
 
+@pytest.mark.parametrize("primary", [16000, 48000])
+def test_hybrid_other_rate_output(
+    trial: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    primary: int,
+) -> None:
+    from cabinrir.solvers.pffdtd_adapter import WaveBandResponse
+
+    dt = 0.999 / (20000 * np.sqrt(3))
+    native = np.zeros((4, 3, int(np.ceil(0.0815 / dt))))
+    native[..., 580] = 1
+    solve = Mock(return_value=WaveBandResponse(native, dt, "reciprocal", np.zeros(3)))
+    monkeypatch.setattr("cabinrir.rendering.hybrid_tensor.simulate_wave_band", solve)
+    path, other = tmp_path / "primary.h5", tmp_path / "other.h5"
+    args = ["--max-order", "0", "--device-mic", "0", "-0.06", "0", "0"]
+    if primary == 48000:
+        args += ["--sample-rate", "48000"]
+    _simulate(monkeypatch, path, *args, "--other-rate-output", str(other), trial=trial)
+    solve.assert_called_once()
+    output = capsys.readouterr().out
+    assert output.count("Experimental hybrid") == 2
+    assert output.index(str(path)) < output.index(str(other))
+    for file, rate in ((path, primary), (other, 48000 if primary == 16000 else 16000)):
+        saved = load_hdf5(file)
+        assert saved.sample_rate_hz == rate
+        assert saved.rirs.shape == (4, 3, round(0.096 * rate))
+        assert saved.metadata["device_mics"][0]["receiver_index"] == 2
+        assert f"at {rate} Hz" in output and str(file) in output
+
+
+def test_hybrid_other_rate_guard(
+    trial: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    solve = Mock(side_effect=RuntimeError("worker failed"))
+    monkeypatch.setattr("cabinrir.rendering.hybrid_rir_tensors", solve)
+    path, other = tmp_path / "primary.h5", tmp_path / "other.h5"
+    taken = tmp_path / "taken.h5"
+    taken.write_bytes(b"keep")
+    for target, reason in (
+        (trial / ".." / path.name, "distinct"),
+        (taken, "new output"),
+        (tmp_path / "missing" / other.name, "output directory"),
+        (other, "worker failed"),
+    ):
+        with pytest.raises(SystemExit, match="2"):
+            _simulate(monkeypatch, path, "--other-rate-output", str(target), trial=trial)
+        assert reason in capsys.readouterr().err
+        assert not path.exists() and not other.exists() and taken.read_bytes() == b"keep"
+    solve.assert_called_once()
+
+
 def test_hybrid_failure_keeps_output_untouched(
     trial: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
