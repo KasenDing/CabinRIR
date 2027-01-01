@@ -141,6 +141,76 @@ def test_linked_zones_preserve_unrelated_draws_and_sources() -> None:
                 assert draw.surfaces[tag].source_ids() == tuple(f"p{i}.{key}" for key in keys)
 
 
+def test_zone_candidates_keep_original_indices_and_independent_choices() -> None:
+    profiles = CANDIDATES * 3
+    base = MaterialBounds(profiles=profiles, frequencies_hz=FREQUENCIES)
+    selected = {"seats": [5, 2], "occupant": [4, 0, 3]}
+    bounds = replace(base, zone_candidates=selected)
+    selected["seats"].clear()
+    selected.clear()
+    assert bounds.profile_indices("seat_leather") == (2, 5)
+    assert bounds.profile_indices("occupant") == (0, 3, 4)
+    linked = replace(bounds, linked_zones=(("carpet", "seats"),))
+    assert linked.profile_indices("carpet") == (2, 5)
+    pairs = set()
+    for seed in range(100):
+        original = sample_material_profile(seed, bounds=base)
+        restricted = sample_material_profile(seed, bounds=bounds)
+        draw = sample_material_profile(seed, bounds=linked)
+        seat = draw.surfaces["seat_fabric"].model_source
+        assert seat == restricted.surfaces["seat_fabric"].model_source
+        assert seat == draw.surfaces["seat_leather"].model_source
+        assert seat == draw.surfaces["carpet"].model_source
+        assert draw.surfaces["occupant"] == restricted.surfaces["occupant"]
+        for tag in ("glass_windshield", "headliner", "dashboard_trim", "door_panel"):
+            assert draw.surfaces[tag] == original.surfaces[tag]
+        pairs.add((seat, draw.surfaces["occupant"].model_source))
+    assert pairs == {(f"p{i}.layer", f"p{j}.foam") for i in (2, 5) for j in (0, 3, 4)}
+
+
+def test_zone_limits_follow_linked_assembly_but_all_profiles_still_need_the_grid() -> None:
+    key = "seat_leather.model.backing.porosity"  # Only the first seat has a JCAL backing.
+    bounds = MaterialBounds(
+        profiles=CANDIDATES,
+        frequencies_hz=FREQUENCIES,
+        linked_zones=(("seats", "occupant"),),
+        zone_candidates={"occupant": [0]},
+        limits={key: (0.96, 0.96)},
+        allowed_combinations={(key, "occupant.scattering"): [(0.96, 0.2)]},
+    )
+    with pytest.raises(ValueError, match=r"profiles\[1\].seat_leather"):
+        replace(bounds, zone_candidates={"seats": [0, 1]})
+    with pytest.raises(ValueError, match="not an allowed combination"):
+        replace(bounds, allowed_combinations={(key, "occupant.scattering"): [(0.96, 0.3)]})
+    with pytest.raises(ValueError, match="seat_leather"):
+        replace(bounds, frequencies_hz=octave_centers(48000))
+
+
+@pytest.mark.parametrize(
+    "selection",
+    [
+        None,
+        {"seat_leather": [0]},
+        {"seats": []},
+        {"seats": "0"},
+        {"seats": [False]},
+        {"seats": [0.0]},
+        {"seats": [1, 1]},
+        {"seats": [-1]},
+        {"seats": [2]},
+        {"seats": [0], "carpet": [1]},
+    ],
+)
+def test_invalid_zone_candidates(selection: object) -> None:
+    with pytest.raises(ValueError):
+        MaterialBounds(
+            profiles=CANDIDATES,
+            frequencies_hz=FREQUENCIES,
+            linked_zones=(("seats", "carpet"),),
+            zone_candidates=selection,
+        )
+
+
 def test_link_all_zones_snapshots_both_sequences() -> None:
     group = ["glass", "seats", "headliner", "carpet", "dashboard_trim", "door_panel", "occupant"]
     groups = [group]

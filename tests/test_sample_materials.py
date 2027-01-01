@@ -159,6 +159,19 @@ def test_measurements_check_every_candidate_before_sampling(
         text = text.split(f"profiles[{i}] {candidates[i]} | {path}", 1)[1]
         assert hashlib.sha256(path.read_bytes()).hexdigest() in text
 
+    # Restrict the linked carpet, compare the roof, and keep original input indices.
+    inputs = (candidates[0], *candidates)
+    selected = ("--zone-candidates", "carpet", "2", "1")
+    restricted = tmp_path / "restricted.json"
+    _draw(monkeypatch, inputs, restricted, *args, *selected, *checks)
+    output = capsys.readouterr().out
+    assert "profiles[0]" not in output
+    assert f"profiles[1] {inputs[1]} | {first}" in output
+    assert f"profiles[2] {inputs[2]} | {second}" in output
+    saved = load_material_profile(restricted)
+    assert saved.surfaces["headliner"].model_source in ("p1.base", "p2.base")
+    assert saved.surfaces["carpet"].model_source == saved.surfaces["headliner"].model_source
+
     # Seed 19 skips the second headliner. Its error still blocks the whole draw.
     monkeypatch.setattr("cabinrir.materials.sample_material_profile", lambda *a, **k: pytest.fail())
     second.write_text(bad, encoding="utf-8")
@@ -274,6 +287,31 @@ def test_invalid_draw_leaves_no_file(
     with pytest.raises(SystemExit) as error:
         _draw(monkeypatch, candidates, out, *args)
     assert error.value.code == 2 and not out.exists()
+
+
+@pytest.mark.parametrize(
+    "items", [("seats",), ("seats", "x"), ("seats", "1", "--zone-candidates", "seats", "0")]
+)
+def test_invalid_zone_candidates_leave_no_file(
+    candidates: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    items: tuple[str, ...],
+) -> None:
+    out = tmp_path / "invalid.json"
+    with pytest.raises(SystemExit) as exc:
+        _draw(
+            monkeypatch,
+            candidates,
+            out,
+            "--seed",
+            "4",
+            "--frequencies",
+            "500",
+            "--zone-candidates",
+            *items,
+        )
+    assert exc.value.code == 2 and not out.exists()
 
 
 def test_malformed_input_reports_its_path(
