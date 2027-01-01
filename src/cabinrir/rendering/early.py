@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -28,13 +28,14 @@ Gain = Callable[[Vector, NDArray[np.float64]], ArrayLike]
 
 @dataclass(frozen=True)
 class MaterialPatch:
-    """Select a material in a closed cabin-frame box, optionally from a second profile."""
+    """Select a material in a closed cabin-frame box and optionally override its reaction."""
 
     surface_tag: str
     material_tag: str
     lower_m: Vector
     upper_m: Vector
     profile: MaterialProfile | None = field(default=None, kw_only=True)
+    reaction: Literal["local", "extended"] | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         for tag in (self.surface_tag, self.material_tag):
@@ -42,8 +43,12 @@ class MaterialPatch:
                 raise ValueError(f"unknown material patch tag {tag!r}")
         if self.profile is not None and not isinstance(self.profile, MaterialProfile):
             raise ValueError("material patch profile must be a MaterialProfile")
-        if self.surface_tag == self.material_tag and self.profile is None:
-            raise ValueError("material patch requires two different tags or a second profile")
+        if self.reaction is not None and (
+            not isinstance(self.reaction, str) or self.reaction not in ("local", "extended")
+        ):
+            raise ValueError("material patch reaction must be local or extended")
+        if self.surface_tag == self.material_tag and self.profile is None and self.reaction is None:
+            raise ValueError("material patch requires a different tag, second profile or reaction")
         for name in ("lower_m", "upper_m"):
             point = finite_numbers(getattr(self, name), f"material patch {name}")
             if point.shape != (3,) or not np.isfinite(point).all():
@@ -58,6 +63,8 @@ class MaterialPatch:
         if not isinstance(data, dict):
             raise ValueError("material patch must be a JSON object")
         fields = data.copy()
+        if "reaction" in fields and fields["reaction"] is None:
+            raise ValueError("omit material patch reaction to inherit the tag setting")
         if "profile" in fields:
             fields["profile"] = MaterialProfile.from_dict(fields["profile"])
         try:
@@ -75,7 +82,15 @@ class MaterialPatch:
         }
         if self.profile is not None:
             data["profile"] = self.profile.to_dict()
+        if self.reaction is not None:
+            data["reaction"] = self.reaction
         return data
+
+    def _extended(self, tags: Sequence[str]) -> bool:
+        """Inherit the applied material's tag setting unless explicitly overridden."""
+        if self.reaction is None:
+            return self.material_tag in tags
+        return self.reaction == "extended"
 
     def covers(self, hit: Reflection) -> bool:
         """Include points on the box boundary within the trace tolerance."""
@@ -150,8 +165,9 @@ def _check_settings(
             raise ValueError("expected a MaterialPatch")
         if max_order == 0:
             raise ValueError("material patch requires at least one reflection order")
-        if material_patch.profile is not None and material_patch.material_tag in tags:
-            material_patch.profile._extended_tags([material_patch.material_tag])
+        if material_patch._extended(tags):
+            selected = material_patch.profile or profile
+            selected._extended_tags([material_patch.material_tag])
     return tags
 
 
@@ -174,9 +190,9 @@ def early_response(
 
     Each gain function receives a local unit bearing and a frequency vector
     in Hz. It returns one pressure ratio or a vector in frequency order.
-    The default is omnidirectional. Only tags in extended_reaction_tags use
-    lateral propagation in porous layers. A patch selects the material before
-    this check and leaves the geometric hit intact. Requires the geometry extra.
+    The default is omnidirectional. A patch can override the applied material's
+    extended_reaction_tags setting without changing the geometric hit.
+    Requires the geometry extra.
     """
     from ..solvers._cavity import verify_points
 
@@ -243,8 +259,10 @@ def _evaluate_pair(
             if material_patch is not None and material_patch.covers(reflection):
                 patch_hits.append(index)
                 tag = material_patch.material_tag
-                if material_patch.profile is not None:
-                    selected = material_patch.profile
+                selected = material_patch.profile or profile
+                extended = material_patch._extended(extended_reaction_tags)
+            else:
+                extended = tag in extended_reaction_tags
             materials.append(tag)
             key = (selected is profile, tag)
             if key not in checked_tags:
@@ -254,7 +272,7 @@ def _evaluate_pair(
                 f,
                 incidence_cosine=reflection.incidence_cosine,
                 air=air,
-                extended_reaction=tag in extended_reaction_tags,
+                extended_reaction=extended,
             )
         transfer.flags.writeable = False
         paths.append(

@@ -262,6 +262,8 @@ def _array_response(
         settings[f"{role}_ring_axes"] = axes
     if args.patch_materials is not None and not args.material_patch:
         raise ValueError("--patch-materials requires --material-patch")
+    if args.patch_reaction is not None and not args.material_patch:
+        raise ValueError("--patch-reaction requires --material-patch")
     if args.material_patch:
         surface, material, *bounds = args.material_patch
         try:
@@ -270,7 +272,12 @@ def _array_response(
             raise ValueError("--material-patch requires two numeric XYZ triples in meters") from exc
         patch_profile = _array_profile(args.patch_materials) if args.patch_materials else None
         settings["material_patch"] = MaterialPatch(
-            surface, material, (x0, y0, z0), (x1, y1, z1), profile=patch_profile
+            surface,
+            material,
+            (x0, y0, z0),
+            (x1, y1, z1),
+            profile=patch_profile,
+            reaction=args.patch_reaction,
         )
     return early_rir_tensor(
         spec,
@@ -344,6 +351,8 @@ def _simulate_array(spec: CabinSpec, args: argparse.Namespace) -> None:
                 f"Patch on {patch['surface_tag']} using {patch['material_tag']}{origin} | "
                 f"{touched}/{len(pairs)} pairs"
             )
+            if "reaction" in patch:
+                print(f"Patch reaction | {patch['reaction']}")
             if args.show_surfaces:
                 print(
                     f"Exposed {patch['surface_tag']} area | "
@@ -1503,6 +1512,11 @@ def main() -> None:
         metavar="JSON",
         help="Read MATERIAL for --material-patch from a second profile. "
         "Allows the same tag inside and outside the box.",
+    )
+    early.add_argument(
+        "--patch-reaction",
+        choices=("local", "extended"),
+        help="Override the material tag's reaction only at hits inside --material-patch",
     )
     early.add_argument(
         "--show-surfaces",

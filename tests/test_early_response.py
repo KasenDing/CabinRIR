@@ -71,6 +71,10 @@ def test_material_patch_bounds_and_tags() -> None:
     assert patch.covers(replace(hit, point_m=(-5e-10, 1, 1.4)))
     assert not patch.covers(replace(hit, point_m=(-2e-9, 1, 1.4)))
     assert not patch.covers(replace(hit, tag="carpet"))
+    assert "reaction" not in patch.to_dict()
+    for invalid_reaction in (None, True, 0, "auto", ["extended"]):
+        with pytest.raises(ValueError, match="reaction"):
+            MaterialPatch.from_dict({**patch.to_dict(), "reaction": invalid_reaction})
     for invalid in (None, {}, {"extra": 1}, {"profile": None}, {"profile": {}}):
         with pytest.raises(ValueError):
             MaterialPatch.from_dict(invalid)
@@ -171,14 +175,24 @@ def test_material_patch_resolves_each_hit_between_opposite_windows() -> None:
     assert windows == {(glass, "headliner"), ("headliner", glass)}
 
 
-def test_same_tag_on_opposite_windows_uses_each_profile_once() -> None:
+@pytest.mark.parametrize("inside", [None, "extended", "local"])
+def test_same_tag_on_opposite_windows_uses_each_profile_once(inside: str | None) -> None:
     spec = load_cabin_spec(ROOT / "configs/vehicles/sedan.json")
     shell = build_shell(spec)
     glass = "glass_side_rear"
     window = replace(PROFILE.surfaces["headliner"], scattering=0.6)
     second = replace(PROFILE, surfaces={**PROFILE.surfaces, glass: window})
-    patch = MaterialPatch(glass, glass, (0, 0.5, 0), (2, 1, 1), profile=second)
-    args = dict(spec=spec, profile=PROFILE, frequencies_hz=F, max_order=2)
+    outside = PROFILE
+    if inside == "local":
+        outside, second = second, PROFILE
+    patch = MaterialPatch(glass, glass, (0, 0.5, 0), (2, 1, 1), profile=second, reaction=inside)
+    args = dict(
+        spec=spec,
+        profile=outside,
+        frequencies_hz=F,
+        max_order=2,
+        extended_reaction_tags=[glass] if inside == "local" else [],
+    )
     base = early_response(shell, source=SOURCE, receiver=MIC, **args)
     result = early_response(shell, source=SOURCE, receiver=MIC, material_patch=patch, **args)
     reverse = early_response(shell, source=MIC, receiver=SOURCE, material_patch=patch, **args)
@@ -193,10 +207,26 @@ def test_same_tag_on_opposite_windows_uses_each_profile_once() -> None:
             orders.add(new.patch_hits)
             expected = np.exp(-2j * np.pi * F * old.delay_s) / (4 * np.pi * old.distance_m)
             for hit in new.reflections:
-                surface = window if hit.point_m[1] > 0 else PROFILE.surfaces[glass]
-                expected *= surface.specular_gain(F, incidence_cosine=hit.incidence_cosine)
+                surface = (second if hit.point_m[1] > 0 else outside).surfaces[glass]
+                expected *= surface.specular_gain(
+                    F,
+                    incidence_cosine=hit.incidence_cosine,
+                    extended_reaction=inside is not None and surface is window,
+                )
             np.testing.assert_allclose(new.transfer, expected, rtol=0, atol=1e-14)
     assert orders == {(0,), (1,)}
+
+    if inside == "local":
+        # Without the override, the second profile's resistor would inherit extended reaction.
+        with pytest.raises(ValueError, match="glass_side_rear.*extended reaction"):
+            early_response(
+                shell,
+                source=SOURCE,
+                receiver=MIC,
+                material_patch=replace(patch, reaction=None),
+                **args,
+            )
+        return
 
     # A previous hit with the same tag must not suppress the other profile's band check.
     narrow = replace(PROFILE.sources["nonwoven"], frequency_range_hz=(700, 4000))
