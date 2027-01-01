@@ -12,6 +12,7 @@ Small, focused pull requests are welcome without a prior issue. Check the [curre
 ```bash
 python -m pip install -e ".[dev,materials]"
 python -m cabinrir check-materials configs/materials/illustrative_cabin.json --frequencies 250 1000 4000
+python scripts/check_material_evidence.py --topic seats --topic textiles
 python -m pytest tests/test_material_evidence.py::test_facing_mass_sensitivity
 python -m pytest tests/test_material_evidence.py::test_seat_cutout_order_provenance_and_limits
 ```
@@ -76,6 +77,8 @@ python -m pytest tests/test_material_evidence.py tests/test_pet_roof.py tests/te
 python -m pytest tests/test_porous_stack.py tests/test_stack_profile.py tests/test_absorption_areas.py
 python scripts/check_material_evidence.py
 ```
+
+Add [`--topic`](docs/context/MATERIAL_CHECKS.md) to the last command to focus on one group. Keep new specimen comparisons with the related checks in [`scripts/_material_checks/`](scripts/_material_checks/).
 
 When proposing new materials, include the [profile check](docs/specs/material_impedance_spec.md#check-a-profile-before-simulation) for your intended frequencies. Record the specimen, mounting, measurement method and source limits. Leave unknown limits unspecified.
 

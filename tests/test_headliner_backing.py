@@ -11,7 +11,7 @@ import numpy as np
 from cabinrir.materials import Air, JCAModel, PorousStack
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = runpy.run_path(str(ROOT / "scripts/_headliner.py"))
+SCRIPT = runpy.run_path(str(ROOT / "scripts/_material_checks/laminate.py"))
 LAYERS = SCRIPT["LAYERS"]
 F = SCRIPT["FREQUENCIES_HZ"]
 

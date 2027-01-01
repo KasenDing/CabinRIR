@@ -1,6 +1,24 @@
 # Material evidence for cabin surfaces
 
-The [material example](../../configs/materials/illustrative_cabin.json) uses published inputs for individual layers. These checks cover [passenger-car roof and floor measurements](#passenger-car-floor-and-roof-measurements), [assembled roof, doors and dashboard](#assembled-roof-doors-and-dashboard), [two commercial trims](#two-commercial-automotive-trims), [layer order](#layer-order-in-automotive-absorbers), [woven covers](#woven-fabric-on-recycled-foam), [seat facing mass](#automotive-synthetic-leather), a jute felt spectrum, [scarf airflow](#scarf-airflow-and-the-occupant-layer) and [worn clothing](#worn-clothing-and-the-occupant-layer).
+The [example profile](../../configs/materials/illustrative_cabin.json) uses published inputs for individual layers. To check the roof and floor against measurements, run the following from the repository root. All six topics work offline with NumPy.
+
+```bash
+python -m pip install -e ".[materials]"
+python scripts/check_material_evidence.py --topic installed
+```
+
+Choose a topic below. Each name links to the calculations. Repeat `--topic` to combine groups in table order, or omit it for the full report.
+
+| Topic | What to check |
+| --- | --- |
+| [`installed`](../../scripts/_material_checks/installed.py) | [Floor and roof measurements](#passenger-car-floor-and-roof-measurements), [carpet installation](#how-much-does-installing-carpet-change-the-level) and [assembled panels](#assembled-roof-doors-and-dashboard) |
+| [`roof`](../../scripts/_material_checks/roof.py) | [Polyester orientation](#one-polyester-panel-two-orientations), [air gaps](#polyester-reflection-phase-with-a-rear-cavity) and [headliner layers](#what-changes-in-a-headliner-assembly) |
+| [`seats`](../../scripts/_material_checks/seats.py) | [Trim cutouts](#automotive-seat-cutouts) and [installed leather seats](#can-one-boundary-describe-an-installed-leather-seat) |
+| [`pads`](../../scripts/_material_checks/pads.py) | [Absorber pads](#diffuse-absorption-of-automotive-pads), [commercial trims](#two-commercial-automotive-trims) and [layer order](#layer-order-in-automotive-absorbers) |
+| [`carpets`](../../scripts/_material_checks/carpets.py) | [Floor barriers](#where-does-the-heavy-layer-go) and [carpet mountings](#compressed-carpets-with-and-without-a-rear-cavity) |
+| [`textiles`](../../scripts/_material_checks/textiles.py) | [Seat facing mass](#automotive-synthetic-leather), [woven covers](#woven-fabric-on-recycled-foam), [scarf airflow](#scarf-airflow-and-the-occupant-layer) and [clothing](#worn-clothing-and-the-occupant-layer) |
+
+Append [`--cabin`](#how-seat-trim-changes-the-hatchback-estimate) for geometry or [`--jute-csv FILE`](#jute-felt-against-a-measured-spectrum) for a local spectrum. Run [`--export-carpets DIR`](../specs/material_impedance_spec.md#save-a-draw-for-an-array) separately.
 
 The [complex impedance checks](TUBE_IMPEDANCE.md) use separate foam and fiber samples to test mounting and phase. One stack is algebraically linked to other columns. Its close agreement cannot establish independent validation.
 
@@ -162,7 +180,7 @@ Use the [local JCA and facing models](../specs/material_impedance_spec.md#ordere
 - **Fabric** has a 0.0006 m scrim, then PU, then cushion. Use a mobile permeable sheet with mass per area 10 × 0.0006 = 0.006 kg/m² and specific resistance 50000 × 0.0006 = 30 Pa·s/m.
 - **Leather** lies directly on the cushion. With the published density of 50 kg/m³ and thickness of 0.0015 m, the assumed sealed sheet has mass per area 0.075 kg/m². This is about one tenth of the separate [synthetic upholstery](#automotive-synthetic-leather) in the example. The table gives no flow resistivity for leather. A blank entry does not establish an airtight seal.
 
-Run `python scripts/check_material_evidence.py` with the `materials` extra. The script limits both model sources to the 500–4000 Hz comparison interval. The same limit applies when sampling. It is a choice for this comparison, with no extrapolation to the full solver grids.
+Run `python scripts/check_material_evidence.py --topic seats` with the `materials` extra. The script limits both model sources to the 500–4000 Hz comparison interval. The same limit applies when sampling. It is a choice for this comparison, with no extrapolation to the full solver grids.
 
 | Predicted cutout | 500 Hz | 1 kHz | 1500 Hz | 2 kHz | 3 kHz | 4 kHz |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -218,7 +236,7 @@ The preset is a different vehicle. A decay-based estimate can also differ from a
 
 Marc Aretz (2012), [*Combined Wave And Ray Based Room Acoustic Simulations Of Small Rooms*, §9.2.1, pp. 143–146, Fig. 9.6](https://d-nb.info/1029471134/34#page=158) measured seats with perforated leather in a passenger car. Each Microflown curve averages five positions on a cushion or backrest on the passenger side. The tube specimens came from a separate seat of the same car model. The author could not verify that the interiors were identical.
 
-Run `python scripts/check_material_evidence.py` with the `materials` extra. To check the [inputs](../../scripts/check_material_evidence.py), read the real and imaginary parts of `z = Z/Z₀` where the two dashed red curves cross each frequency grid line. The lighter red is the front passenger seat, the darker red the rear seat. The left column is the cushion, the right the backrest. The study uses [exp(+jωt)](https://d-nb.info/1029471134/34#page=25). Exclude the green tube curves, black model and third-octave absorption panels.
+Run `python scripts/check_material_evidence.py --topic seats` with the `materials` extra. To check the [inputs](../../scripts/_material_checks/seats.py), read the real and imaginary parts of `z = Z/Z₀` where the two dashed red curves cross each frequency grid line. The lighter red is the front passenger seat, the darker red the rear seat. The left column is the cushion, the right the backrest. The study uses [exp(+jωt)](https://d-nb.info/1029471134/34#page=25). Exclude the green tube curves, black model and third-octave absorption panels.
 
 | Hz | Uniform lower bound | With reading allowance | Example Δz | Cutout Δz |
 | ---: | ---: | ---: | ---: | ---: |
@@ -331,11 +349,11 @@ The paper also gives two complete fits from four-microphone reflection and trans
 
 The fitted resistivities differ from the measured central value by −3.03% and +0.10%. In the discussion of Figure 7, the authors flag the direct thermal length as unreliable and compare only the reverse fit with measured resistivity. We include the direct fit solely to show sensitivity. The fitted porosity differs from the 0.9689 in Table 1. Substituting that value would break the fitted parameter set.
 
-Use the [comparison script](../../scripts/check_material_evidence.py) from the repository root to calculate normal-incidence absorption with the [same air and rigid backing](../specs/material_impedance_spec.md#32-rigid-backing-and-phase-convention) for all three models.
+Use the [comparison](../../scripts/_material_checks/roof.py) from the repository root to calculate normal-incidence absorption with the [same air and rigid backing](../specs/material_impedance_spec.md#32-rigid-backing-and-phase-convention) for all three models.
 
 ```bash
 python -m pip install -e ".[materials]"
-python scripts/check_material_evidence.py
+python scripts/check_material_evidence.py --topic roof
 ```
 
 | Rigid-backed prediction | 1 kHz | 2 kHz | 4 kHz |
@@ -350,7 +368,7 @@ These are calculations at octave centers within the 800–5500 Hz test sweep. Th
 
 A 45 mm air gap gives two similar absorption predictions at 1 kHz, yet their reflection phases differ by about 41°. Changing the mounting changes the discrepancy. This matters when predicted reflections add to a direct wave.
 
-[Yujun Zhao, RMIT University, *Prediction of random incidence sound absorption coefficients of porous sound-absorbing materials*](https://doi.org/10.25439/rmt.30383722), §§4.5–4.6, describes sample H, a 15 mm polyester panel of density 140 kg/m³. Run `python scripts/check_material_evidence.py` with the `materials` extra to compare two characterizations at normal incidence using default air and the four rigid-backed cavities from p. 49.
+[Yujun Zhao, RMIT University, *Prediction of random incidence sound absorption coefficients of porous sound-absorbing materials*](https://doi.org/10.25439/rmt.30383722), §§4.5–4.6, describes sample H, a 15 mm polyester panel of density 140 kg/m³. Run `python scripts/check_material_evidence.py --topic roof` with the `materials` extra to compare two characterizations at normal incidence using default air and the four rigid-backed cavities from p. 49.
 
 - **JCA** uses the parameters averaged over absorption fits for all four depths. Table 4.2 gives φ = 0.999, σ = 45065 Pa·s/m², α∞ = 1.182, Λ = 58 µm and Λ′ = 169 µm. Table 4.3 gives a measured σ of 45368 Pa·s/m². The fitted porosity reaches the upper bound in Table 4.1. None of these gaps was held out.
 - **Song_L** uses the separate four-microphone determination of the complex characteristic impedance and wavenumber. At 1 kHz the solid black curves in [Fig. 4.5(h), p. 62](https://ndownloader.figshare.com/files/58875130#page=74) give approximately *Zc/Z₀* = 2.8 − 1.55j and *k/k₀* = 2.1 − 1.35j. Use the curve labels because the tube sizes in §4.6 are ambiguous.
@@ -379,7 +397,7 @@ Aleksandra Pyzik (2016), [*High frequency modelling of a car audio system*](http
 
 Allow roughly 0.01 for reading the plots. Measurement uncertainty is separate. The author reports nearby reflections in the footwell and diffraction at the headliner. Exclude the converted random-incidence curves and edited ray-model inputs, including the extrapolation above 4 kHz.
 
-Run `python scripts/check_material_evidence.py` with the `materials` extra or [check another profile](../specs/material_impedance_spec.md#check-an-octave-or-third-octave) with `--absorption-band octave normal`. The first table uses default air and the rigid-backed [example](../../configs/materials/illustrative_cabin.json). The measurement's exact weighting is unknown.
+Run `python scripts/check_material_evidence.py --topic installed` with the `materials` extra or [check another profile](../specs/material_impedance_spec.md#check-an-octave-or-third-octave) with `--absorption-band octave normal`. The first table uses default air and the rigid-backed [example](../../configs/materials/illustrative_cabin.json). The measurement's exact weighting is unknown.
 
 | Example | Center (Hz) | α at center | Sampled minimum | Sampled maximum |
 | --- | ---: | ---: | ---: | ---: |
@@ -411,7 +429,7 @@ These checks cannot isolate the effect of the 2 mm difference in nominal gap. A 
 
 **Changing only the gap leaves at least 0.1324 complex reflection error at the nominal 1 kHz roof reading.** A general passive load could match that point. Keeping the example layer and adding 50 mm of air against a rigid wall increases the error from 0.3054 to 1.0718.
 
-Run `python scripts/check_material_evidence.py` with the `materials` extra. Compare each [Aretz reading](#check-the-mounting-before-transferring-impedance) above independently with the corresponding [illustrative layer](../../configs/materials/illustrative_cabin.json) in default air. Use exp(+*jωt*) and normal incidence ([Aretz, Eqs. 3.4 and 3.9](https://d-nb.info/1029471134/34#page=29)). Entries are absolute pressure reflection differences before scattering, relative to incident pressure.
+Run `python scripts/check_material_evidence.py --topic installed` with the `materials` extra. Compare each [Aretz reading](#check-the-mounting-before-transferring-impedance) above independently with the corresponding [illustrative layer](../../configs/materials/illustrative_cabin.json) in default air. Use exp(+*jωt*) and normal incidence ([Aretz, Eqs. 3.4 and 3.9](https://d-nb.info/1029471134/34#page=29)). Entries are absolute pressure reflection differences before scattering, relative to incident pressure.
 
 | Layer | Reading | Flush | Nominal gap | Any passive load | Any gap | ±0.3 | ±0.5 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -434,7 +452,7 @@ Let *X*₁ and *X*₂ be the normalized reactances required **behind** the facin
 
 *X*₂ − 2*X*₁ = 2*u* − cot(2 × 2π × 1000 *h* / *c*₀) = (3*u* + 1/*u*) / 2 ≥ √3 ≈ 1.73.
 
-The same `python scripts/check_material_evidence.py` run gives **upper bounds** on the difference, rounded up. Each ± value varies both components of each reading independently. The last columns also allow one common front plane shift in lossless air.
+The same `python scripts/check_material_evidence.py --topic installed` run gives **upper bounds** on the difference, rounded up. Each ± value varies both components of each reading independently. The last columns also allow one common front plane shift in lossless air.
 
 | Facing | Nominal | ±0.3 | ±0.5 | ±0.3 and ±1 mm | ±0.5 and ±1 mm |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -508,7 +526,7 @@ At the face, *p/u* recovers the specified local impedance. At 0.010 m with the s
 | B, leather-type seat | 0.56 | 0.62 | 0.44 | 0.17 |
 | C, window | 0.18 | 0.18 | 0.09 | 0.05 |
 
-Run `python scripts/check_material_evidence.py` with the `materials` extra. The [calculation](../../scripts/check_material_evidence.py) uses default air, the illustrative profile and a separate [leather cutout](#automotive-seat-cutouts). The normal and diffuse columns use the band center. For the final column, sample 129 log-spaced frequencies across each ideal third octave, including both edges *f* × 2^(±1/6). The cutout source starts at 500 Hz, so omit the band that extends below it.
+Run `python scripts/check_material_evidence.py --topic installed` with the `materials` extra. The [calculation](../../scripts/_material_checks/installed.py) uses default air, the illustrative profile and a separate [leather cutout](#automotive-seat-cutouts). The normal and diffuse columns use the band center. For the final column, sample 129 log-spaced frequencies across each ideal third octave, including both edges *f* × 2^(±1/6). The cutout source starts at 500 Hz, so omit the band that extends below it.
 
 At each frequency let *z* = *Z* / (ρ₀*c*₀) and *u* = cos θ. The local plane-wave absorption is 4*u* Re(*z*) / |1 + *uz*|². Its derivative with respect to *u* has the sign of 1 − *u*²|*z*|². Evaluate at *u* = min(1, 1/|*z*|) and take the largest result across the grid. Any nonnegative incident-power weighting of those frequencies and angles has an average at most this large.
 
@@ -570,7 +588,7 @@ For a [hatchback sensitivity check](../specs/early_reflections.md#compare-local-
 
 [Branislav Ivanov and Teik Huat Ong (2007), Chalmers 2007:149](https://hdl.handle.net/20.500.12380/72498) used one Volvo S80 body with the accessory holes sealed, doors and trunk lid fitted. A floor-mounted loudspeaker facing the firewall played equalized white noise. Its cone accelerometer supplied the reference. The authors used 61 microphone positions and 14 acoustic trim configurations ([pp. 7–12](https://odr.chalmers.se/bitstreams/5d0aa4f7-04bd-4ce7-927c-5abc986756e2/download#page=16)). They reused the same parts, including four unglued carpet pieces. IP means instrument panel. Seats include both rows. The parcel shelf assembly also includes pillar trim and damping ([Appendix A.1](https://odr.chalmers.se/bitstreams/5d0aa4f7-04bd-4ce7-927c-5abc986756e2/download#page=54)).
 
-Run `python scripts/check_material_evidence.py` with the `materials` extra. For all four pairs differing only in carpets, subtract the **Actual** A-weighted level without carpets from that with carpets in [Table 3.5, p. 21](https://odr.chalmers.se/bitstreams/5d0aa4f7-04bd-4ce7-927c-5abc986756e2/download#page=30). The original Delta column gives the empty-body level minus each configuration’s level. The table below gives changes in dB. Rounding each original level to 0.1 dBA allows ±0.1 dB in a pair, enough to include zero for both +0.1 entries.
+Run `python scripts/check_material_evidence.py --topic installed` with the `materials` extra. For all four pairs differing only in carpets, subtract the **Actual** A-weighted level without carpets from that with carpets in [Table 3.5, p. 21](https://odr.chalmers.se/bitstreams/5d0aa4f7-04bd-4ce7-927c-5abc986756e2/download#page=30). The original Delta column gives the empty-body level minus each configuration’s level. The table below gives changes in dB. Rounding each original level to 0.1 dBA allows ±0.1 dB in a pair, enough to include zero for both +0.1 entries.
 
 | Other trim | 25–50 Hz | 50–250 Hz | 250–1250 Hz | Total | Recombined |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -593,7 +611,7 @@ Run `python scripts/check_material_evidence.py` with the `materials` extra. For 
 
 Read the solid mean curves at 500, 1000 and 2000 Hz in order. The blue headliner gives approximately **0.43, 0.36, 0.27**, the green door panel **0.46, 0.34, 0.12** and the red dashboard **0.34, 0.27, 0.16**. Allow about 0.02 for reading the plot. The surrounding curves give the authors' standard errors.
 
-Run the [coefficient table](../specs/material_impedance_spec.md#2-seven-zone-reference-material-table) with `--frequencies 500 1000 2000` and read **Diffuse α**. At 2 kHz the door gives 0.116 under diffuse incidence and 0.064 at normal incidence. For the ranges, use [`--absorption-band third-octave diffuse`](../specs/material_impedance_spec.md#check-an-octave-or-third-octave) or `python scripts/check_material_evidence.py`. The chamber's band weighting is unknown.
+Run the [coefficient table](../specs/material_impedance_spec.md#2-seven-zone-reference-material-table) with `--frequencies 500 1000 2000` and read **Diffuse α**. At 2 kHz the door gives 0.116 under diffuse incidence and 0.064 at normal incidence. For the ranges, use [`--absorption-band third-octave diffuse`](../specs/material_impedance_spec.md#check-an-octave-or-third-octave) or `python scripts/check_material_evidence.py --topic installed`. The chamber's band weighting is unknown.
 
 | Example | Center (Hz) | Diffuse α at center | Sampled minimum | Sampled maximum |
 | --- | ---: | ---: | ---: | ---: |
@@ -724,7 +742,7 @@ V. Schulz and H. Andrä, [*Acoustic trim optimization*, CFA/DAGA 2004, Table 1](
 
 The [proposed headliner range](../specs/material_impedance_spec.md#2-seven-zone-reference-material-table) gives 136.5 to 420 Pa·s/m even when thickness and resistivity vary independently. The prototype is thinner than the 13 mm lower limit and exceeds the maximum resistance. Keep the layers together when testing this construction. A single prototype cannot set sampling bounds across vehicles.
 
-Run `python scripts/check_material_evidence.py` with the materials extra. The [calculation](../../scripts/check_material_evidence.py) assumes Miki layers in contact, decoration toward the cabin, a rigid wall, no air gap and default air. The single layer uses 606 / 0.0065 ≈ 93,231 Pa·s/m². The four models share the open interval 1320 < *f* < 14,989 Hz. The base layer excludes 1 kHz. The last column is the magnitude of the **complex difference** in normal pressure reflection from the decoration-first prediction.
+Run `python scripts/check_material_evidence.py --topic roof` with the materials extra. The [calculation](../../scripts/_material_checks/roof.py) assumes Miki layers in contact, decoration toward the cabin, a rigid wall, no air gap and default air. The single layer uses 606 / 0.0065 ≈ 93,231 Pa·s/m². The four models share the open interval 1320 < *f* < 14,989 Hz. The base layer excludes 1 kHz. The last column is the magnitude of the **complex difference** in normal pressure reflection from the decoration-first prediction.
 
 | Rigid backing | Hz | Normal α | Pressure reflection R | Distance from decoration first |
 | --- | ---: | ---: | ---: | ---: |
@@ -756,7 +774,7 @@ H. Andrä, M. Kabel, M. Spies and H. Rieder (2009), [*Optimization of multilayer
 | Polyurethane foam | 5 | 0.97 | 87,000 | 2.52 | 37 | 119 |
 | Polycarbodiimide foam | 16 | 0.99 | 65,000 | 1.98 | 37 | 121 |
 
-Read the rotated screen column carefully. Its static flow resistance per unit area is 3,200,000 × 0.0008 = 2,560 Pa·s/m, about 6.2 times the characteristic impedance of air. The [calculation](../../scripts/_headliner.py) retains its full thickness and frequency dependence. With the `materials` extra, run `python scripts/check_material_evidence.py`. Use default `Air()`, continuity of pressure and total-area velocity, and no fitted parameters.
+Read the rotated screen column carefully. Its static flow resistance per unit area is 3,200,000 × 0.0008 = 2,560 Pa·s/m, about 6.2 times the characteristic impedance of air. The [calculation](../../scripts/_material_checks/laminate.py) retains its full thickness and frequency dependence. With the `materials` extra, run `python scripts/check_material_evidence.py --topic roof`. Use default `Air()`, continuity of pressure and total-area velocity, and no fitted parameters.
 
 | Hz | α, rigid wall | α range, load after screen | α range, load after both foams |
 | ---: | ---: | ---: | ---: |
@@ -789,7 +807,7 @@ E. Ishida and M. Shinohara (2002), [*Development of Sound-Absorbing Inner-Roof f
 
 **Board and bench.** Sections 3.1 and 3.2.3 and Figure 4 describe a 1.3 kg/m² PET base, initially 20 mm thick, a 50 µm adhesive film and a 0.2 kg/m² PET facing. The authors also report a surface treatment of 0.007 kg/m². Forming compresses the assembly. Use the **finished 9 mm** board in Figures 9 and 10. The standalone comparison uses normal incidence, six rear air depths and a rigid wall in the calculation. The paper gives no independently measured flow resistivity or scattering coefficient.
 
-Run `python scripts/check_material_evidence.py` with the `materials` extra. The [roof calculation](../../scripts/_pet_roof.py) treats the entire board as one homogeneous layer. Both models use the authors' inputs *σ* = 50,000 Pa·s/m², *ρ*₀ = 1.205 kg/m³ and *c*₀ = 340 m/s. There is no fitted sheet or added resistance. Compare 630–4000 Hz in 1 Hz steps. At 500 Hz the strict Miki lower limit excludes the sample.
+Run `python scripts/check_material_evidence.py --topic roof` with the `materials` extra. The [roof calculation](../../scripts/_material_checks/pet_roof.py) treats the entire board as one homogeneous layer. Both models use the authors' inputs *σ* = 50,000 Pa·s/m², *ρ*₀ = 1.205 kg/m³ and *c*₀ = 340 m/s. There is no fitted sheet or added resistance. Compare 630–4000 Hz in 1 Hz steps. At 500 Hz the strict Miki lower limit excludes the sample.
 
 - **Eqs. 3–9** uses the paper's characteristic impedance and propagation constant, with pressure and velocity continuous at the interfaces. For exp(+*jωt*) a forward wave decays as exp(−*γx*). Use α = 1 − |*P*ᵣ / *P*ᵢ|² following the incident and reflected arrows in Figure 8. Equation 2 appears to reverse the ratio. The [tests](../../tests/test_pet_roof.py) reconstruct the complex input impedance independently by reflecting waves from the wall.
 - **Miki** uses CabinRIR's [porous stack](../specs/material_impedance_spec.md#ordered-porous-layers-and-rear-air-gap). For both models, search for the first cavity dip from 0.75 to 1.10 times *c*₀ / (2 *g*) for gap *g* > 0, clipped to the comparison band. Reject extrema at the search edges.
@@ -819,7 +837,7 @@ The controlled gap helps locate a dip. It does not fix the peak or the facing re
 
 [A. Zent and J. T. Long (2007), *Automotive Sound Absorbing Material Survey Results*](https://doi.org/10.4271/2007-01-2186), [pp. 2–4, Tables 2–4](https://cdn.mediavalet.com/usva/roush/gXhR2rI1N0ymWfnqk3XGPQ/LJN0CPlegkmoZFIxErm0sQ/Original/AutomotiveSoundAbsorbing.pdf#page=4), report Alpha Cabin averages for selected pads from a survey of 128. Among the individually tabulated samples, keep those without scrim or film, with specific airflow resistance σh in the nominal CARE+ range of 200–4000 Pa·s/m and with every ideal third octave inside the strict Miki range σ/100 < *f* < σ. Multiply mks rayls/mm by 1000 to obtain σ in Pa·s/m². A3 and C17 have σh of 276.8 and 945 Pa·s/m respectively.
 
-Run `python scripts/check_material_evidence.py` with the `materials` extra. Model each pad as one Miki layer on a rigid wall with default air and no rear gap. This simplifies the dual-layer shoddy in C17. Average the [diffuse absorption](../specs/material_impedance_spec.md#diffuse-absorption-area) at 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000 and 10000 Hz with equal weights.
+Run `python scripts/check_material_evidence.py --topic pads` with the `materials` extra. Model each pad as one Miki layer on a rigid wall with default air and no rear gap. This simplifies the dual-layer shoddy in C17. Average the [diffuse absorption](../specs/material_impedance_spec.md#diffuse-absorption-area) at 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000 and 10000 Hz with equal weights.
 
 | Pad | σ (Pa·s/m²) | Depth (m) | Chamber mean | Local mean | Extended mean |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -852,7 +870,7 @@ At 2 kHz the SM200L tube reading falls inside the normal range. Only the extende
 | A1 recycled polyfelt | 0.01150 | 120207 | 0.97 | 2.54 | 0.0001475 | 0.0001475 |
 | B1 polyester and polypropylene | 0.01187 | 65795 | 0.98 | 1.00 | 0.0000157 | 0.0001462 |
 
-The two impedance tubes cover 50–1600 and 500–6400 Hz (§3.2.1). Liu discusses low-frequency discrepancies and features near 1250 and 2490 Hz. For a rigid backing, run `python scripts/check_material_evidence.py` with NumPy. We use the [total-area JCA equations](../specs/material_impedance_spec.md#33-equivalent-fluids), ρ₀ = 1.20 kg/m³, *c*₀ = 343.9 m/s and the other `Air` defaults. For a locally reacting diffuse estimate, average 1 − |(*uz* − 1) / (*uz* + 1)|² over *u* = cos θ from 0 to 1 with weight 2*u*. Here *z* is the normalized surface impedance. The script uses 64-point Gauss–Legendre quadrature.
+The two impedance tubes cover 50–1600 and 500–6400 Hz (§3.2.1). Liu discusses low-frequency discrepancies and features near 1250 and 2490 Hz. For a rigid backing, run `python scripts/check_material_evidence.py --topic pads` with NumPy. We use the [total-area JCA equations](../specs/material_impedance_spec.md#33-equivalent-fluids), ρ₀ = 1.20 kg/m³, *c*₀ = 343.9 m/s and the other `Air` defaults. For a locally reacting diffuse estimate, average 1 − |(*uz* − 1) / (*uz* + 1)|² over *u* = cos θ from 0 to 1 with weight 2*u*. Here *z* is the normalized surface impedance. The script uses 64-point Gauss–Legendre quadrature.
 
 For the thickness check, freeze the A1 fit from Table 3.2 and put two 11.50 mm layers in [perfect contact](../specs/material_impedance_spec.md#ordered-porous-layers-and-rear-air-gap) against the same rigid backing. The double-layer table gives normal-incidence predictions for this 23 mm stack. Compute Δα as double minus single at each of 129 log-spaced frequencies per ideal third octave, from *f* × 2^(−1/6) to *f* × 2^(1/6). The extrema show sensitivity within the band. The actual frequency weighting is unknown.
 
@@ -879,7 +897,7 @@ For the thickness check, freeze the A1 fit from Table 3.2 and put two 11.50 mm l
 
 ## Layer order in automotive absorbers
 
-J. Liang, T. Zhu, W. Huang and B. Li (2026), [*Optimization of Layer Sequencing in Multi-Layer Porous Absorbers for Automotive NVH Applications*](https://doi.org/10.3390/wevj17020075), Sections 3–4 and Tables 1–3. Run `python scripts/check_material_evidence.py` to calculate normal-incidence absorption for the three distinct comparisons below. We use [CabinRIR JCA](../specs/material_impedance_spec.md#ordered-porous-layers-and-rear-air-gap) with a rigid wall, no rear gap, *c*₀ = 343.9 m/s and ρ₀ = 1.197 kg/m³ from Liang's tube setup. We assume the remaining `Air` defaults and the same air for the other calculations. The input lengths in the [script](../../scripts/check_material_evidence.py) are in meters.
+J. Liang, T. Zhu, W. Huang and B. Li (2026), [*Optimization of Layer Sequencing in Multi-Layer Porous Absorbers for Automotive NVH Applications*](https://doi.org/10.3390/wevj17020075), Sections 3–4 and Tables 1–3. Run `python scripts/check_material_evidence.py --topic pads` to calculate normal-incidence absorption for the three distinct comparisons below. We use [CabinRIR JCA](../specs/material_impedance_spec.md#ordered-porous-layers-and-rear-air-gap) with a rigid wall, no rear gap, *c*₀ = 343.9 m/s and ρ₀ = 1.197 kg/m³ from Liang's tube setup. We assume the remaining `Air` defaults and the same air for the other calculations. The input lengths in the [calculation](../../scripts/_material_checks/pads.py) are in meters.
 
 | CabinRIR prediction | 500 Hz | 1 kHz | 2 kHz | 3150 Hz | 4 kHz |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -922,7 +940,7 @@ At 1 kHz the normal-incidence tube curves read roughly 0.10 for the production m
 
 John's [Chapter 3, Figure 3.1 and Eqs. 3.4–3.6, pp. 52–54](https://ndownloader.figshare.com/files/50729844#page=72) describes a production floor with **6.5 mm of tufting and substrate, a 1.7 kg/m² barrier, then 34 mm of PU decoupler**. Use the barrier alone for the internal sheet mass. Equation 3.3 includes the tufting and half the decoupler in a separate mechanical oscillator. Chapter 4, p. 67 lists a different 5 kg/m² barrier. Keep these cases separate.
 
-Run `python scripts/check_material_evidence.py`. The [stack example](../specs/material_impedance_spec.md#put-a-barrier-behind-the-exposed-layer) uses the Chapter 3 dimensions and barrier mass only. Assume a Miki face with σ = 16,000 Pa·s/m² and the illustrative floor's five JCA parameters for the PU. Use default air, a rigid wall, normal incidence and an impervious, tension-free barrier. Compare the same layers with the sheet omitted, placed on the exposed side, or placed between the two fluids. Phase is the argument of the pressure reflection coefficient at the face.
+Run `python scripts/check_material_evidence.py --topic carpets`. The [stack example](../specs/material_impedance_spec.md#put-a-barrier-behind-the-exposed-layer) uses the Chapter 3 dimensions and barrier mass only. Assume a Miki face with σ = 16,000 Pa·s/m² and the illustrative floor's five JCA parameters for the PU. Use default air, a rigid wall, normal incidence and an impervious, tension-free barrier. Compare the same layers with the sheet omitted, placed on the exposed side, or placed between the two fluids. Phase is the argument of the pressure reflection coefficient at the face.
 
 | Barrier position | α at 500 Hz | α at 1 kHz | Phase at 1 kHz | α at 2 kHz | Phase at 2 kHz |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -974,7 +992,7 @@ Deborah Lupescu, Mathieu Robert and Said Elkoun (2025), [*Development of Acousti
 | C4 | 0.030 | 0.92 | 0.92 | 0.87 | 0.81 |
 | C5 | 0.030 | 0.89 | 0.89 | 0.85 | 0.82 |
 
-**Predictions.** Run `python scripts/check_material_evidence.py` with the `materials` extra. Model each whole carpet as [one equivalent Miki layer](../specs/material_impedance_spec.md#ordered-porous-layers-and-rear-air-gap) with a rigid termination and default air at 343 m/s. Change only the air gap between runs. Limit the comparison to 1500–4000 Hz so all three inputs stay inside the Miki interval. The final column is the largest absolute change across the four frequencies when moving resistivity up or down by 1000 Pa·s/m². This tests rounding sensitivity at fixed thickness.
+**Predictions.** Run `python scripts/check_material_evidence.py --topic carpets` with the `materials` extra. Model each whole carpet as [one equivalent Miki layer](../specs/material_impedance_spec.md#ordered-porous-layers-and-rear-air-gap) with a rigid termination and default air at 343 m/s. Change only the air gap between runs. Limit the comparison to 1500–4000 Hz so all three inputs stay inside the Miki interval. The final column is the largest absolute change across the four frequencies when moving resistivity up or down by 1000 Pa·s/m². This tests rounding sensitivity at fixed thickness.
 
 | Carpet | Gap (m) | 1500 Hz | 2 kHz | 3 kHz | 4 kHz | Max change (σ ± 1000 Pa·s/m²) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -991,7 +1009,7 @@ For C5 at 2 kHz the cavity increases measured absorption by about 0.35 and predi
 
 ### How much does a rear cavity change absorption?
 
-Subtract the direct reading from the cavity reading for each prototype at each frequency. Do the same subtraction with the model, keeping the **same** thickness and resistivity on both sides. The nominal prediction uses the inputs above. The last row for each carpet spans nine paired predictions. Cross the three resistivity choices above with mean thickness and mean ± one reported standard deviation. The [evidence script](../../scripts/check_material_evidence.py) prints this table with the preceding one.
+Subtract the direct reading from the cavity reading for each prototype at each frequency. Do the same subtraction with the model, keeping the **same** thickness and resistivity on both sides. The nominal prediction uses the inputs above. The last row for each carpet spans nine paired predictions. Cross the three resistivity choices above with mean thickness and mean ± one reported standard deviation. The [carpet check](../../scripts/_material_checks/carpets.py) prints this table with the preceding one.
 
 | Carpet | Change in α | 1500 Hz | 2 kHz | 3 kHz | 4 kHz |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -1030,7 +1048,7 @@ The [offline test](../../tests/test_backing.py) evaluates the four three-point c
 
 Keep the three nominal [compressed carpets](#compressed-carpets-with-and-without-a-rear-cavity), rigid wall and both mountings. Compare the [plane-wave calculation](../specs/material_impedance_spec.md#plane-waves-in-continuous-porous-layers) with local reaction before scattering. Both use the same incident angle. Only the plane-wave calculation allows propagation along the layers and through a continuous air cavity at that angle. The cited tube measurements cover normal incidence only.
 
-Run `python scripts/check_material_evidence.py`. For each incidence angle from the normal (0°, 30°, 60°, 75°), sample 1500–4000 Hz every 25 Hz. Let ΔR denote the magnitude of the difference between the complex pressure coefficients and Δα the absolute difference in absorbed energy fractions (1 − |R|²). Take the two maxima separately over frequency. At 0° all six pairs agree. At 60° the largest sampled changes are
+Run `python scripts/check_material_evidence.py --topic carpets`. For each incidence angle from the normal (0°, 30°, 60°, 75°), sample 1500–4000 Hz every 25 Hz. Let ΔR denote the magnitude of the difference between the complex pressure coefficients and Δα the absolute difference in absorbed energy fractions (1 − |R|²). Take the two maxima separately over frequency. At 0° all six pairs agree. At 60° the largest sampled changes are
 
 | Carpet | Gap (mm) | Max ΔR | Hz | Max Δα | Hz |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -1057,7 +1075,7 @@ Hongfu Li, Ying Wu, Lingyan Wu, Changwei Cui and Kangmin Niu (2024), [*Innovativ
 
 Each mass covers the **complete facing**. The construction includes surface film, foamed PVC, base fabric and a polyurethane finish. The 0.3 mm sheet thickness precedes foaming. The seat cushion is a separate layer.
 
-The [example profile](../../configs/materials/illustrative_cabin.json) uses the first column's mass, divided by 1000 to obtain kg/m². To isolate the effect of mass, the [comparison script](../../scripts/check_material_evidence.py) holds the synthetic 80 mm Miki cushion (σ = 16,000 Pa·s/m²) fixed. It predicts normal-incidence absorption under the [impervious limp sheet assumption](../specs/material_impedance_spec.md#35-impervious-limp-membrane-over-a-porous-layer). The first row reproduces the earlier synthetic check.
+The [example profile](../../configs/materials/illustrative_cabin.json) uses the first column's mass, divided by 1000 to obtain kg/m². To isolate the effect of mass, the [comparison](../../scripts/_material_checks/textiles.py) holds the synthetic 80 mm Miki cushion (σ = 16,000 Pa·s/m²) fixed. It predicts normal-incidence absorption under the [impervious limp sheet assumption](../specs/material_impedance_spec.md#35-impervious-limp-membrane-over-a-porous-layer). The first row reproduces the earlier synthetic check.
 
 | Facing | Mass (kg/m²) | 250 Hz | 500 Hz | 1 kHz |
 | --- | ---: | ---: | ---: | ---: |
@@ -1107,7 +1125,7 @@ Use the [thin sheet](../specs/material_impedance_spec.md#permeable-woven-facing)
 
 ### Predictions and measurements
 
-Run `python scripts/check_material_evidence.py`. The first four columns of absorption predictions use nominal depth and midpoint resistivities. The last column shows the span across combinations of thickness and resistivity endpoints at 1 kHz. This checks sensitivity at the endpoints only.
+Run `python scripts/check_material_evidence.py --topic textiles`. The first four columns of absorption predictions use nominal depth and midpoint resistivities. The last column shows the span across combinations of thickness and resistivity endpoints at 1 kHz. This checks sensitivity at the endpoints only.
 
 | Predicted assembly | 500 Hz | 1 kHz | 2 kHz | 3150 Hz | 1 kHz endpoint sweep |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -1131,7 +1149,7 @@ S. Guha, A. Herman, I. A. Carr, D. Porter, R. Natu, S. Berman and M. R. Myers (2
 
 The **Scarf** row describes one knitted layer of 63% acrylic, 30% nylon and 7% wool (449 g/m²). The authors measured thickness with a 25 mm contact plate. For the filtration test they sealed fabric coupons to a flat plate and measured pressure drop at a nominal face velocity of 0.09 m/s and 18 ± 4% relative humidity.
 
-Run `python scripts/check_material_evidence.py` to reproduce the comparison offline. The script averages the three thicknesses in S1 Data, `Table 1 - Material Measurements` D20:F20 (mm), and separately averages the three pressure drops in `Table 1 - Pressure Drop` C17:C19 (mmH₂O). Using 1 mmH₂O = 9.80665 Pa gives a mean pressure drop of about 5.12 Pa. We divide it by face velocity to obtain specific airflow resistance, then by mean thickness to obtain **apparent** resistivity. For the example's synthetic `occupant` layer, we calculate specific resistance as σ × thickness.
+Run `python scripts/check_material_evidence.py --topic textiles` to reproduce the comparison offline. The script averages the three thicknesses in S1 Data, `Table 1 - Material Measurements` D20:F20 (mm), and separately averages the three pressure drops in `Table 1 - Pressure Drop` C17:C19 (mmH₂O). Using 1 mmH₂O = 9.80665 Pa gives a mean pressure drop of about 5.12 Pa. We divide it by face velocity to obtain specific airflow resistance, then by mean thickness to obtain **apparent** resistivity. For the example's synthetic `occupant` layer, we calculate specific resistance as σ × thickness.
 
 | Layer | Thickness (m) | Specific resistance (Pa·s/m) | Resistivity (Pa·s/m²) |
 | --- | ---: | ---: | ---: |
@@ -1146,7 +1164,7 @@ The synthetic layer has about **5.3 times** the specific resistance of the scarf
 
 I. Salopek Čubrić et al. (2022), [*Material and Structural Functionalization of Knitted Fabrics for Sportswear*](https://doi.org/10.3390/ma15093306), Sections 3.1–3.2 and Tables 2, 4 and 6 ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). The authors let the knits relax for 48 hours and measured thickness under a 20 g/cm² load (ISO 5084). They measured flow at 50 Pa (ISO 9237). Y5 used a quarter of the other samples’ test area.
 
-Run `python scripts/check_material_evidence.py` with the `materials` extra. The [calculation](../../scripts/_apparel.py) pairs each yarn with each structure (SP, SM, ST, DP, DM). For each coupon, divide the reported flow in L/min by 60,000 and by the test area in m² to get velocity *v* in m/s. Calculate *R* = 50 Pa / *v* and divide by thickness *h* in meters before taking each range. The synthetic row uses σ*h*.
+Run `python scripts/check_material_evidence.py --topic textiles` with the `materials` extra. The [calculation](../../scripts/_material_checks/apparel.py) pairs each yarn with each structure (SP, SM, ST, DP, DM). For each coupon, divide the reported flow in L/min by 60,000 and by the test area in m² to get velocity *v* in m/s. Calculate *R* = 50 Pa / *v* and divide by thickness *h* in meters before taking each range. The synthetic row uses σ*h*.
 
 | Yarn at 50 Pa | Area (cm²) | Mass (kg/m²) | Thickness (mm) | Speed (m/s) | R (Pa·s/m) | R/h (Pa·s/m²) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -1180,7 +1198,7 @@ Run `python -m cabinrir check-materials configs/materials/illustrative_cabin.jso
 
 S. Sakamoto, R. Iizuka, T. Nozawa and M. Vašina (2022), [*Effect of Sheet Vibration on the Theoretical Analysis and Experimentation of Nonwoven Fabric Sheet with Back Air Space*](https://doi.org/10.3390/ma15113840), Sections 2.1–2.2, Table 1 and Fig. 6b,f ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). These **nonwovens** are separate from both garment studies. Select the lightest and heaviest sheets. The 0.19 mm polyester 3501BD has mass 0.050 kg/m² and resistance 202.1 Pa·s/m. The 0.82 mm polypropylene RW2250 has mass 0.250 kg/m² and resistance 1350 Pa·s/m. Resistance was measured at 0.040 m/s.
 
-The normal-incidence tube used a 100 mm rear air space and covered 50–1600 Hz. Run `python scripts/check_material_evidence.py` to regenerate the table. The [calculation](../../scripts/check_material_evidence.py) uses the same [rigid air gap and textile models](../specs/material_impedance_spec.md#textile-over-a-rigid-air-gap) as a material profile, with default air and no foam.
+The normal-incidence tube used a 100 mm rear air space and covered 50–1600 Hz. Run `python scripts/check_material_evidence.py --topic textiles` to regenerate the table. The [calculation](../../scripts/_material_checks/textiles.py) uses the same [rigid air gap and textile models](../specs/material_impedance_spec.md#textile-over-a-rigid-air-gap) as a material profile, with default air and no foam.
 
 | Sheet | Motion | Predicted at 500 Hz | Predicted at 800 Hz |
 | --- | --- | ---: | ---: |

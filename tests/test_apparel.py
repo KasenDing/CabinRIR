@@ -10,7 +10,7 @@ pytest.importorskip("numpy")
 from cabinrir.materials import MikiModel, ResistiveMaterial, load_material_profile
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = runpy.run_path(str(ROOT / "scripts/_apparel.py"))
+SCRIPT = runpy.run_path(str(ROOT / "scripts/_material_checks/apparel.py"))
 PROFILE = load_material_profile(ROOT / "configs/materials/illustrative_cabin.json")
 
 
