@@ -209,11 +209,15 @@ class SeatedMPV:
     air: Air
 
 
-def seated_mpv(air: Air = AIR, *, materials: str = "illustrative_cabin.json") -> SeatedMPV:
+def seated_mpv(
+    air: Air = AIR, *, materials: str | MaterialProfile = "illustrative_cabin.json"
+) -> SeatedMPV:
+    """Use a bundled profile name or a previously loaded profile on the same fabric MPV."""
+    if isinstance(materials, str):
+        materials = load_material_profile(CONFIGS / "materials" / materials)
     spec = load_cabin_spec(CONFIGS / "vehicles/mpv_3row.json")
     shell = build_cabin(spec, seats=True, occupants=False, c0=air.c0)
-    profile = load_material_profile(CONFIGS / "materials" / materials)
-    return SeatedMPV(spec, shell, profile, air)
+    return SeatedMPV(spec, shell, materials, air)
 
 
 @dataclass(frozen=True, eq=False)
@@ -449,6 +453,15 @@ def main(argv: list[str] | None = None) -> None:
         help="compare two fixed trim profiles with measured microphone responses",
     )
     modes.add_argument(
+        "--compare-profiles",
+        type=Path,
+        nargs=2,
+        action="append",
+        metavar=("REFERENCE", "CANDIDATE"),
+        help="compare two saved material JSONs on the same fabric MPV without occupants "
+        "(1500–4000 Hz design band)",
+    )
+    modes.add_argument(
         "--cpu-rays",
         type=int,
         nargs="+",
@@ -493,9 +506,13 @@ def main(argv: list[str] | None = None) -> None:
             compare_rays, seeds=args.cpu_rays or args.pool_rays, pool=bool(args.pool_rays)
         )
         description = "Forward mouths. Translated points, resampled and filtered recordings."
-    elif args.compare_trim:
-        from _trim_arrivals import compare as command
+    elif args.compare_trim or args.compare_profiles:
+        from _trim_arrivals import compare as compare_profiles
 
+        if args.compare_profiles and len(args.compare_profiles) != 1:
+            parser.error("supply --compare-profiles only once")
+        paths = tuple(args.compare_profiles[0]) if args.compare_profiles else None
+        command = partial(compare_profiles, paths=paths)
         description = "Fixed fabric MPV. Released microphone signs and native measurement clock."
     elif args.scattering_limit:
         from _scattering_arrivals import compare as command

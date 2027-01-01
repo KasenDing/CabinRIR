@@ -101,6 +101,21 @@ How much depends on one site? Remove each of the six microphone pairs (M1–2 th
 
 These comparisons reuse the same recording set. A small change in the average cannot identify the installed materials. The three specimens come from different studies. Check the mounting and microphone registration independently before tuning reflections.
 
+### Compare two saved material profiles
+
+Pass a reference and a candidate in that order. For example, keep the [C4 carpet](../specs/material_impedance_spec.md#separate-the-backing-from-the-carpet) and its exposed surface fixed and add 30 mm of air behind it.
+
+```bash
+out=$(mktemp -d)
+python scripts/check_material_evidence.py --export-carpets "$out/carpets"
+python scripts/compare_measured_early.py --compare-profiles \
+    "$out/carpets/flush/C4.json" "$out/carpets/gap-30mm/C4.json"
+```
+
+The same placements, direct control and site omissions apply. Sources for each reflected surface must cover 1500–4000 Hz. The report identifies each loaded profile by SHA-256 over its compact, sorted-key JSON including sources. Only a change to the model or scattering enters the surface table. Each of the 112 pairs counts once per surface if any path through the indicated order hits it. A hit alone says nothing about reflected level. Occupant and leather changes reach zero pairs in this empty fabric MPV.
+
+Carpet reflections reach 72–78 pairs through order two and 101–104 through order three. The gap lowers mean spatial loss in **10 of 12** comparisons. At 1.27 m with all microphones through order three, loss falls from 0.715889 to 0.712963. It rises slightly for Common through order two at 1.24 and 1.21 m. Both increases fall among the five comparisons where omitting one site can reverse the result. Direct sound alone still wins at every seat. These recordings cannot establish the carpet mounting.
+
 ## Can changing scattering close the energy gap?
 
 **Through two reflections, the answer is no for the median paired difference.** Through three reflections the median test is inconclusive. Some individual channels still fall short at every placement and split. Use the same local archive and environment as [above](#reproduce-the-comparison).

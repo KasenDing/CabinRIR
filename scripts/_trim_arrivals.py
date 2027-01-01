@@ -1,7 +1,10 @@
-"""Compare fixed trim profiles with the same measured array and visible direct sound."""
+"""Compare material profiles with the same measured array and visible direct sound."""
 
+import json
 from collections.abc import Iterable
 from dataclasses import replace
+from hashlib import sha256
+from pathlib import Path
 
 import numpy as np
 from check_measured_peaks import SITES
@@ -11,13 +14,14 @@ from numpy.typing import NDArray
 
 from cabinrir.calibration.mcvampire import SAMPLE_RATE_HZ, MeasuredResponse
 from cabinrir.calibration.spatial import spatial_loss
-from cabinrir.materials import load_material_profile
+from cabinrir.materials import MaterialProfile, load_material_profile
 from cabinrir.rendering import EarlyBandResponse
 from cabinrir.solvers.early_frequencies import passband_hz
 
 DESIGN = (1500, 4000)
 LOW, HIGH = passband_hz(DESIGN)
 BAND = (FREQUENCIES >= LOW) & (FREQUENCIES <= HIGH)
+Run = tuple[float, EarlyBandResponse, EarlyBandResponse]
 
 
 def _scores(
@@ -44,18 +48,19 @@ def _scores(
 
 
 def summarize(
-    measured: Complex, runs: list[tuple[float, EarlyBandResponse, EarlyBandResponse]]
+    measured: Complex, runs: list[Run], *, labels: tuple[str, str] = ("Illustrative", "Trim")
 ) -> str:
     """Use the same direct visibility intersection across both profiles and all heights."""
+    reference, candidate = labels
     common = np.logical_and.reduce([a.path_counts[..., 0] > 0 for _, a, _ in runs])
     rows = [
         f"Mean spatial loss at {LOW}–{HIGH} Hz. Lower is better. "
         f"Common direct visibility for {common.sum()} of {common.size} pairs.",
-        "Count a seat as improved when Trim beats Illustrative and as a direct win when "
-        "Direct beats both. Δ is trim minus illustrative "
+        f"Count a seat as improved when {candidate} beats {reference} and as a direct win when "
+        f"Direct beats both. Δ is {candidate.lower()} minus {reference.lower()} "
         "after dropping one microphone site at a time.",
         "",
-        "| Z (m) | Mics | Order | Direct | Illustrative | Trim | Improved | Min Δ | Max Δ | Direct wins |",
+        f"| Z (m) | Mics | Order | Direct | {reference} | {candidate} | Improved | Min Δ | Max Δ | Direct wins |",
         "| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for z, a, b in runs:
@@ -75,18 +80,69 @@ def summarize(
     return "\n".join(rows)
 
 
-def compare(responses: Iterable[MeasuredResponse]) -> str:
-    mouths = [r for r in responses if r.mouth_angle_deg == 0]
-    mpv = seated_mpv()
-    profile = load_material_profile(CONFIGS / "materials/trim_comparison.json")
-    original, trim = (
-        experiment(mouths, mpv=scene, max_order=3, design_band_hz=DESIGN)
-        for scene in (mpv, replace(mpv, profile=profile))
+def _coverage(reference: MaterialProfile, candidate: MaterialProfile, runs: list[Run]) -> str:
+    """Count each affected pair once per tag, irrespective of path gain or bounce count."""
+    rows = []
+    for tag, a in sorted(reference.surfaces.items()):
+        b = candidate.surfaces[tag]
+        changed = [key for key in ("model", "scattering") if getattr(a, key) != getattr(b, key)]
+        if not changed:
+            continue
+        for z, first, second in runs:
+            counts = first.surface_path_counts[tag]
+            if not np.array_equal(counts, second.surface_path_counts[tag]):
+                raise ValueError(f"expected identical reflection counts on {tag}")
+            pairs = [np.any(counts[..., 1 : n + 1], axis=-1).sum() for n in (2, 3)]
+            rows.append(f"| {tag} | {', '.join(changed)} | {z:.2f} | {pairs[0]} | {pairs[1]} |")
+    if not rows:
+        return "No changes to surface models or scattering."
+    return "\n".join(
+        [
+            "Pairs with reflections on changed surfaces. No occupants or leather seats.",
+            "| Surface | Changed | Z (m) | Through order 2 | Through order 3 |",
+            "| --- | --- | ---: | ---: | ---: |",
+            *rows,
+        ]
     )
+
+
+def compare(
+    responses: Iterable[MeasuredResponse], *, paths: tuple[Path, Path] | None = None
+) -> str:
+    labels = ("Reference", "Candidate") if paths else ("Illustrative", "Trim")
+    files = paths or (
+        CONFIGS / "materials/illustrative_cabin.json",
+        CONFIGS / "materials/trim_comparison.json",
+    )
+    profiles = []
+    inputs = []
+    for label, path in zip(labels, files, strict=True):
+        try:
+            profile = load_material_profile(path)
+        except (ValueError, OSError) as exc:
+            raise ValueError(f"{label} {path}: {exc}") from exc
+        profiles.append(profile)
+        if paths:
+            data = json.dumps(profile.to_dict(), sort_keys=True, separators=(",", ":"))
+            inputs.append(f"{label} | {path} | Profile SHA-256 {sha256(data.encode()).hexdigest()}")
+
+    mouths = [r for r in responses if r.mouth_angle_deg == 0]
+    mpv = seated_mpv(materials=profiles[0])
+    experiments = []
+    for label, profile in zip(labels, profiles, strict=True):
+        try:
+            scene = replace(mpv, profile=profile)
+            experiments.append(experiment(mouths, mpv=scene, max_order=3, design_band_hz=DESIGN))
+        except ValueError as exc:
+            raise ValueError(f"{label}: {exc}") from exc
+    original, trim = experiments
     measured = spectrum(original.raw, SAMPLE_RATE_HZ)[..., BAND]
     runs = []
     for (shift, _, a), (other, _, b) in zip(original.runs, trim.runs, strict=True):
         if not np.array_equal(shift, other):
             raise ValueError("expected matching MPV placements")
         runs.append((shift[2], a, b))
-    return summarize(measured, runs)
+    scores = summarize(measured, runs, labels=labels)
+    if paths is None:
+        return scores
+    return "\n".join(inputs) + "\n\n" + _coverage(*profiles, runs) + "\n\n" + scores
