@@ -22,8 +22,14 @@ from cabinrir.geometry import (
     resolve_transducers,
 )
 from cabinrir.materials import load_material_profile
-from cabinrir.rendering import DirectPath, MaterialPatch, device_positions, early_rir_tensor
-from cabinrir.solvers.rir_tensor import RIRTensor, load_hdf5
+from cabinrir.rendering import (
+    DirectPath,
+    MaterialPatch,
+    device_positions,
+    early_rir_tensor,
+    verify_early_rir_tensor,
+)
+from cabinrir.solvers.rir_tensor import RIRTensor, load_hdf5, save_hdf5
 
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
 CABIN = CONFIGS / "vehicles/hatchback.json"
@@ -310,6 +316,66 @@ def test_invalid_first_order_patterns_leave_no_file(
         assert error.value.code == 2 and not output.exists()
         assert "alpha" in message and "unrecognized arguments" not in message
         assert "Traceback" not in message
+
+
+def test_verify_early_from_saved_inputs_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "saved.h5"
+    _simulate(
+        monkeypatch,
+        path,
+        *(
+            "--occupants --device-mic 0 0.01 0 0 --sample-rate 48000 --source-alpha 0.7 "
+            "--receiver-alpha 0.4 --air 1.22 330 --extended-reaction carpet --path-duration-s 0.12"
+        ).split(),
+    )
+    original = path.read_bytes()
+    capsys.readouterr()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["cabinrir", "verify-early", path.name])
+    main()
+    assert "Early replay matched | (4, 3, 5760) at 48000 Hz" in capsys.readouterr().out
+    assert path.read_bytes() == original
+
+    changed = tmp_path / "changed.h5"
+    tensor = load_hdf5(path)
+    tensor.rirs[2, 1, 90] += 0.125
+    save_hdf5(changed, tensor)
+    monkeypatch.setattr(sys, "argv", ["cabinrir", "verify-early", changed.name])
+    with pytest.raises(SystemExit) as exc:
+        main()
+    result = capsys.readouterr()
+    assert exc.value.code == 2 and not result.out
+    assert "source 2, receiver 1, sample 90" in result.err
+
+
+def test_verify_early_checks_renderer_metadata(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "direct.h5"
+    _simulate(monkeypatch, path, "--max-order", "0")
+    tensor = load_hdf5(path)
+    meta = tensor.metadata
+    for change, message in (
+        ({"solver_version": "other"}, "forward cabinrir.early.v1"),
+        ({"direction": "reciprocal"}, "forward cabinrir.early.v1"),
+        ({"air": []}, "expected an object for air"),
+        ({"source_orientations_deg": [[0, 0, 0]]}, "source_orientations_deg must contain 4"),
+        ({"receiver_sofa_sha256": []}, "receiver_sofa_sha256 must contain 2"),
+        ({"path_counts": []}, "differs in path_counts"),
+        ({"latency_samples": 0}, "differs in latency_samples"),
+    ):
+        with pytest.raises(ValueError, match=message):
+            verify_early_rir_tensor(replace(tensor, metadata={**meta, **change}))
+    with pytest.raises(ValueError, match="missing early metadata field 'build'"):
+        verify_early_rir_tensor(
+            replace(tensor, metadata={k: v for k, v in meta.items() if k != "build"})
+        )
+    legacy = {
+        k: v for k, v in meta.items() if k not in ("source_normalization", "surface_path_counts")
+    }
+    verify_early_rir_tensor(replace(tensor, metadata={**legacy, "descriptors": {"run": 2}}))
 
 
 def test_third_order_occupied_array(
@@ -683,9 +749,11 @@ def test_material_patch_selection_and_replay(
     )
     if second:
         settings["design_band_hz"] = (1500, 4000)
-    replay = early_rir_tensor(spec, material_patch=patch, **settings)
-    assert replay.metadata == saved.metadata
-    np.testing.assert_array_equal(replay.rirs, saved.rirs)
+    verify_early_rir_tensor(saved)
+    if second:
+        legacy = dict(saved.metadata)
+        del legacy["patch_area_m2"], legacy["patch_surface_area_m2"]
+        verify_early_rir_tensor(replace(saved, metadata=legacy))
     baseline = early_rir_tensor(spec, **settings)
     assert (
         "material_patch" not in baseline.metadata and "patch_path_counts" not in baseline.metadata

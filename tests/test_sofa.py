@@ -30,6 +30,7 @@ from cabinrir.rendering import (
     early_rir_tensor,
     load_sofa_directivity,
     render_microphones,
+    verify_early_rir_tensor,
 )
 from cabinrir.solvers.rir_tensor import load_hdf5, save_hdf5
 
@@ -270,6 +271,19 @@ def test_cli_assigns_patterns_in_physical_order(
     }
     assert np.asarray(saved.metadata["path_counts"])[..., 1].any()
     np.testing.assert_array_equal(saved.rirs, replay.rirs)
+    # One original per digest, independent of filename, order and channel count.
+    renamed = src.rename(tmp_path / "relocated.sofa")
+    with pytest.raises(ValueError, match="missing SOFA file for source 1"):
+        verify_early_rir_tensor(saved, sofa_files=[mic])
+    with pytest.raises(ValueError, match="unused SOFA file"):
+        verify_early_rir_tensor(saved, sofa_files=[mic, renamed, output])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["cabinrir", "verify-early", str(output), "--sofa", str(mic), "--sofa", str(renamed)],
+    )
+    main()
+    assert "Early replay matched" in capsys.readouterr().out
 
 
 def test_tensor_requires_one_file_per_device(tmp_path: Path, cabin: dict[str, Any]) -> None:
@@ -348,6 +362,7 @@ def test_mix_ideal_and_file_patterns_without_losing_provenance(
     assert loaded.metadata["receiver_sofa_sha256"] == [None]
     assert loaded.metadata["source_alpha"] == [None, 0.0]
     assert loaded.metadata["receiver_alpha"] == [0.0]
+    verify_early_rir_tensor(loaded, sofa_files=[source])
     np.testing.assert_array_equal(loaded.rirs[0], -0.25 * ref.rirs[0])
     np.testing.assert_array_equal(loaded.rirs[1], ref.rirs[1])
     for bad in ([0], [None, False], [0, 0.5], "00", 0.5):

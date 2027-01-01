@@ -548,6 +548,9 @@ python -m cabinrir simulate-early "$d/array.json" --occupants --seed 19 --max-or
     --source-sofa 0 "$d/patterns/source.sofa" \
     --receiver-sofa 1 "$d/patterns/mic.sofa" --receiver-sofa 2 "$d/patterns/mic.sofa"
 
+python -m cabinrir verify-early "$d/early.h5" \
+    --sofa "$d/patterns/mic.sofa" --sofa "$d/patterns/source.sofa"
+
 python - "$d/early.h5" <<'PY'
 import sys
 import numpy as np
