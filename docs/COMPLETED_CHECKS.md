@@ -239,6 +239,7 @@ Find an experiment by topic. Follow the linked specification or study for its in
 - [x] Build a [filtered early RIRTensor and replay a directional array](specs/rendering.md#render-an-array-through-directional-hdf5). Preserve the common filter delay and compare the microphone mix to direct convolution at both rates ([#13](https://github.com/KasenDing/CabinRIR/issues/13)).
 - [x] [Hold out 36 horizontal bearings per measured ear](specs/rendering.md#hold-out-measured-receiver-bearings) and check the MIT KEMAR SOFA mirror convention against all 710 source directions ([#187](https://github.com/KasenDing/CabinRIR/issues/187)).
 - [x] Offer [bounded SOFA interpolation](specs/rendering.md#interpolate-between-measured-bearings) on early paths ([#418](https://github.com/KasenDing/CabinRIR/issues/418)). On [six withheld elevation rings](specs/rendering.md#hold-out-entire-elevation-rings), median complex error fell and 95th percentile level error rose relative to nearest lookup.
+- [x] [Align SOFA interpolation to a known phase center](specs/rendering.md#align-a-known-phase-center) per channel ([#460](https://github.com/KasenDing/CabinRIR/issues/460)). Check the sign against both measured ears and keep the elevation results separate.
 
 ### Noise, nonlinear playback and adaptive echo cancellation
 

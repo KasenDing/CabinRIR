@@ -144,6 +144,23 @@ def test_whole_rings_are_held_out_of_both_estimates(cli: ModuleType) -> None:
     assert result.count("| 180.0000/180.0000 | 0/186813 |") == 2
 
 
+@pytest.mark.parametrize("elevations", [False, True])
+def test_ear_alignment_uses_only_training_directions(cli: ModuleType, elevations: bool) -> None:
+    directions = cli._directions()
+    if elevations:
+        held = cli.HELD
+    else:
+        directions = directions[cli.ELEVATION == 0]
+        held = np.arange(72) % 2 == 1
+    f = np.arange(400, 6001, 10 if elevations else 1)
+    for ear, side in (("L", 1), ("R", -1)):
+        advance = side * 0.09 * directions[:, 1] / 343
+        measured = np.exp(2j * np.pi * f * advance[:, None])
+        result = cli.phase_center_predictions(measured[~held], ear, elevations=elevations)
+        np.testing.assert_allclose(result["Aligned"], measured[held], atol=1e-13)
+        assert abs(result["Reversed"] - measured[held]).max() > 1
+
+
 def test_wrapped_phase_and_floor_keep_all_bins_in_complex_error(cli: ModuleType) -> None:
     truth = np.array([[np.exp(1j * np.deg2rad(179)), 1, 0.001]])
     estimate = np.array([[2 * truth[0, 0] * np.exp(1j * np.deg2rad(2)), 0, 1]])
