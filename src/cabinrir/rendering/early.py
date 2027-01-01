@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
-from math import hypot, isclose
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -14,6 +13,7 @@ from numpy.typing import ArrayLike, NDArray
 from ..geometry import CabinSpec, DeviceSpec
 from ..materials import Air, MaterialProfile
 from ..solvers._arrays import finite_numbers
+from ..solvers._directivity import FirstOrderDirectivity as FirstOrderDirectivity
 from ..solvers._specular import Reflection, trace, trace_pairs, trace_triples
 from .devices import _rotation
 from .direct import DirectPath, _transfer
@@ -23,30 +23,6 @@ if TYPE_CHECKING:
 
 Vector = tuple[float, float, float]
 Gain = Callable[[Vector, NDArray[np.float64]], ArrayLike]
-
-
-@dataclass(frozen=True)
-class FirstOrderDirectivity:
-    """Ideal plane-wave pressure pattern about a device's local +X axis."""
-
-    alpha: float = 0.5
-
-    def __post_init__(self) -> None:
-        weight = finite_numbers(self.alpha, "alpha")
-        if weight.ndim or not 0 <= weight <= 1:
-            raise ValueError("alpha must be a scalar between zero and one")
-        object.__setattr__(self, "alpha", float(weight))
-
-    def gain(self, bearing_xyz: ArrayLike, frequencies_hz: ArrayLike) -> float:
-        """Return a signed, frequency-independent pressure gain for one local bearing."""
-        vector = finite_numbers(bearing_xyz, "bearing_xyz")
-        if vector.shape != (3,) or not isclose(length := hypot(*vector), 1, abs_tol=1e-8):
-            raise ValueError("bearing_xyz must be a local unit vector")
-        f = finite_numbers(frequencies_hz, "frequencies_hz")
-        if f.ndim != 1 or not f.size or np.any(f <= 0):
-            raise ValueError("frequencies_hz must be a nonempty vector of positive frequencies")
-        cosine = float(vector[0]) / length
-        return self.alpha + (1 - self.alpha) * cosine
 
 
 @dataclass(frozen=True, eq=False)

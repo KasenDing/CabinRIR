@@ -1,10 +1,11 @@
 # CPU ray tracing on a closed cabin mesh
 
 The [adapter](../../src/cabinrir/solvers/pra_adapter.py) runs a **forward**
-simulation from omnidirectional point sources to omnidirectional receivers.
+simulation from point sources to omnidirectional receivers. Sources are
+omnidirectional by default and can use [first-order patterns](#rotate-a-ray-source).
 It returns an [RIRTensor](rir_tensor.md) ordered by source, receiver and sample.
 This is a geometric acoustics baseline. It models direct sound, reflections
-and scattering. It omits diffraction, low-frequency cabin modes, transducer
+and scattering. It omits diffraction, low-frequency cabin modes, measured
 directivity and the wave-solver crossover.
 
 ## Run a synthetic example
@@ -51,11 +52,23 @@ python -m cabinrir simulate-rays configs/vehicles/hatchback.json \
     --materials configs/materials/synthetic_jca.json --occupants --seed 19 --output rays.h5
 ```
 
-The occupied hatchback gives 4 × 2 × 1920 samples at 16 kHz. Add `--sample-rate 48000` for 5760 samples per path. Seats are always present. Omit `--occupants` to leave them unoccupied. Append [device microphones](rendering.md#add-device-microphones-to-the-installed-array) with `--device-mic`. All points are omnidirectional. The command traces forward with [Green's function gain](#compare-direct-gains-across-solvers) and stores the mesh, configuration, material inputs and ray settings in [HDF5](rir_tensor.md#cpu-ray-scattering).
+The occupied hatchback gives 4 × 2 × 1920 samples at 16 kHz. Add `--sample-rate 48000` for 5760 samples per path. Seats are always present. Omit `--occupants` to leave them unoccupied. Append [device microphones](rendering.md#add-device-microphones-to-the-installed-array) with `--device-mic`. The command traces forward with [Green's function gain](#compare-direct-gains-across-solvers) and stores the mesh, configuration, material inputs and ray settings in [HDF5](rir_tensor.md#cpu-ray-scattering).
 
 The array command defaults to `--n-rays 8192 --receiver-radius-m 0.03`. The coupe's overhead microphones have about 0.035 m clearance at seed 19. The Python adapter's 0.08 m default would cross a surface there. Smaller collection spheres generally need more rays. Vary the seed and ray count before interpreting the [stochastic tail](#timing-and-reproducibility). In the [hatchback check](https://github.com/KasenDing/CabinRIR/issues/444), energy from 25 to 120 ms varied by up to 3.82 dB across four seeds with 8192 rays per speaker.
 
 The control uses one synthetic foam at 80 mm on seats, 15 mm on the roof, 10 mm on the floor and 25 mm on occupants. Leather adds a 0.5 kg/m² limp sheet. Glass and hard trim use fixed resistances. All tags scatter 0.2. The 125–16000 Hz interval covers the native octave centers by design. These assumptions have no installed-vehicle validation. Reflections use energy at normal incidence and omit phase and low-frequency modes. The [minivan comparison](../context/EARLY_WINDOWS.md#do-cpu-rays-close-the-energy-gap) uses this profile to check early energy at measured microphone positions across ray seeds and receiver radii.
+
+### Rotate a ray source
+
+To give each speaker a cardioid, repeat the command above with `--source-alpha 0.5` and a new output path. The hatchback speakers face inward along +Y on the left and −Y on the right. To turn a speaker, change its [explicit pose](parametric_cabin_spec.md#resolve-channel-counts) and rerun the trace.
+
+For individual sources, pass two additional keywords to `simulate_rir`. For example, `source_orientations_deg=[(0, 0, 90), (0, 0, -90)]` and `source_alpha=[0.5, None]` give a cardioid facing +Y and an omnidirectional source. Supply one roll, pitch, yaw triple per source whenever you pass weights. Positive pitch turns local +X downward. Roll leaves this axis fixed.
+
+The [first-order gain](early_reflections.md#rotate-ideal-early-patterns) is `g = alpha + (1 - alpha) cos(θ)`, measured from local +X. Direct pressure uses signed *g*. A dipole (0) reverses polarity to the rear. A cardioid (0.5) has a rear null. Omnidirectional sources (1 or `None`) keep unit gain.
+
+Each [launched ray](https://github.com/LCAV/pyroomacoustics/blob/v0.11.1/pyroomacoustics/directivities/analytic.py#L233-L244) carries *g²* times its omnidirectional energy in every scattering pass. This keeps on-axis gain fixed. The spherical mean of *g²* is `alpha² + (1 - alpha)² / 3`, so a cardioid emits one third of the omnidirectional power at the same drive. The stochastic tail loses individual reflection phases.
+
+**A microphone in the rear null can still receive reflections.** In the [box test](../../tests/test_pra_adapter.py), making only the wall in front of the cardioid reflective restores energy behind it at both sample rates. Scaling a finished response by the direct gain would silence that return.
 
 ## Compare two hatchback configurations
 
@@ -174,7 +187,7 @@ This integer-delay check leaves fractional arrivals and reflected paths open.
 The adapter reverses triangle corners for pyroomacoustics and uses image
 order zero for line of sight. Ray tracing supplies all reflections, avoiding
 duplicate image paths across coplanar triangles. It uses 2 ms energy bins
-and a stochastic pressure tail. Direct paths obey point-source reciprocity.
+and a stochastic pressure tail. Omnidirectional direct paths obey point-source reciprocity.
 Individual stochastic tails can differ after exchanging the endpoints.
 
 In pyroomacoustics 0.11.1, changing the seed alone preserves the initial

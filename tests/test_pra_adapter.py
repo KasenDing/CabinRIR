@@ -62,6 +62,51 @@ def test_forward_timing_reciprocity_and_spreading(rate: int) -> None:
 
 
 @pytest.mark.parametrize("rate", [16000, 48000])
+def test_rotated_source_pressure_and_omni_control(rate: int) -> None:
+    args = _box(rate, absorption=1.0)
+    # Co-locate the four sources and put receivers 1 ms away along ±X, ±Y and ±Z.
+    origin = np.array([1, 0, 0.6])
+    axes = np.vstack((np.eye(3), -np.eye(3)))
+    args.update(source_positions=[origin] * 4, receiver_positions=origin + 0.343 * axes)
+    poses = [(30, 0, 90), (90, 90, 70), (0, 0, 180), (0, 0, 0)]
+    omni = simulate_rir(**args)
+    result = simulate_rir(**args, source_orientations_deg=poses, source_alpha=[0.5, 0, None, 1])
+    # Roll leaves the +Y cardioid unchanged. Positive pitch points the dipole down.
+    gains = np.array([0.5 + 0.5 * axes[:, 1], -axes[:, 2], np.ones(6), np.ones(6)])
+    sample = rate // 1000
+    ratios = result.rirs[:, :, sample] / omni.rirs[:, :, sample]
+    np.testing.assert_allclose(ratios, gains, atol=1e-6)
+    np.testing.assert_array_equal(result.rirs[2:], omni.rirs[2:])
+    assert result.metadata["source_alpha"] == [0.5, 0, 1, 1]
+
+
+@pytest.mark.parametrize("rate", [16000, 48000])
+def test_cardioid_rear_null_still_receives_reflected_energy(rate: int) -> None:
+    args = _box(rate, absorption=1.0)
+    args.update(
+        source_positions=[[1, -0.1, 0.6]],
+        receiver_positions=[[0.314, -0.1, 0.6]],
+        source_orientations_deg=[(0, 0, 0)],
+        source_alpha=[0.5],
+    )
+    assert not simulate_rir(**args).rirs.any()
+    # Only the plane in front of the source at X = 2 m returns energy.
+    args["tags"] = ["door_panel"] * 12
+    args["tags"][6:8] = ["carpet", "carpet"]
+    wall = args["materials"]["carpet"]
+    wall["absorption"] = [0.3] * len(wall["absorption"])
+    result = simulate_rir(**args)
+    assert np.any(result.rirs[..., rate // 250 :])
+    np.testing.assert_array_equal(result.rirs, simulate_rir(**args).rirs)
+    args.pop("source_alpha")
+    args.pop("source_orientations_deg")
+    omni = simulate_rir(**args)
+    explicit = simulate_rir(**args, source_alpha=[1], source_orientations_deg=[(0, 30, 90)])
+    np.testing.assert_array_equal(omni.rirs, explicit.rirs)
+    assert "source_alpha" not in explicit.metadata
+
+
+@pytest.mark.parametrize("rate", [16000, 48000])
 def test_green_scales_complete_seeded_response_once(rate: int, tmp_path: Path) -> None:
     args = _box(rate)
     native = simulate_rir(**args)
@@ -180,6 +225,14 @@ def test_occluded_and_visible_receivers() -> None:
         ("receiver_positions", [[1.2, 0, 1.15]], "receiver sphere"),
         ("receiver_positions", [1, 0, 0.5], "XYZ"),
         ("source_positions", [[1.2, True, 0.4]], "source_positions"),
+        ("source_alpha", [0.5, None], "source_orientations_deg"),
+        ("source_alpha", [0], "per source"),
+        ("source_alpha", [True, None], "alpha"),
+        ("source_alpha", [0.5, 1.1], "alpha"),
+        ("source_alpha", [np.nan, None], "alpha"),
+        ("source_orientations_deg", [[0, 0, 0]], "per source"),
+        ("source_orientations_deg", [[0, 0, 0], [0, 91, 0]], "orientation_deg"),
+        ("source_orientations_deg", [[0, 0, 0], [0, 0, True]], "orientation"),
         ("sample_rate_hz", 44100, "sample_rate_hz"),
         ("seed", True, "seed"),
         ("n_rays", 0, "n_rays"),
@@ -268,11 +321,14 @@ def test_absorbed_octaves_cannot_redirect_the_reflected_octave(rate: int) -> Non
 
 
 @pytest.mark.parametrize("rate", [16000, 48000])
+@pytest.mark.parametrize("directional", [False, True])
 def test_scattering_groups_match_independent_traces(
-    rate: int, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    rate: int, directional: bool, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     args = _box(rate)
     args.update(n_rays=128, duration_s=0.04)
+    if directional:
+        args.update(source_orientations_deg=[(0, 0, 0), (0, 0, 90)], source_alpha=[None, 0.25])
     table = args["materials"]
     n = len(table["carpet"]["absorption"])
     table["carpet"]["absorption"] = np.linspace(0.1, 0.8, n).tolist()
@@ -285,11 +341,16 @@ def test_scattering_groups_match_independent_traces(
     def count(room: pra.Room) -> None:
         nonlocal traces
         traces += 1
+        if directional:
+            # The second source faces +Y. Check launch energy on every pass.
+            assert room.sources[0].directivity is None
+            rays, energy = room.sources[1].directivity.sample_rays(args["n_rays"])
+            np.testing.assert_allclose(energy[:, 0], (0.25 + 0.75 * rays[:, 1]) ** 2)
         trace(room)
 
     def capture(room: pra.Room) -> None:
         compute(room)
-        # Omnidirectional, one histogram per receiver/source pair. Ignore trailing empty bins.
+        # One histogram per receiver/source pair. Ignore trailing empty bins.
         histograms.append(
             [[np.trim_zeros(row, "b") for row in h[0]] for mic in room.rt_histograms for h in mic]
         )
@@ -327,6 +388,11 @@ def test_scattering_groups_match_independent_traces(
     ]
     restored = saved.metadata["material_spec"]["surfaces"]
     assert restored == table
+    if directional:
+        assert saved.metadata["directivity"] == "first_order_local_+X"
+        assert saved.metadata["source_alpha"] == [1.0, 0.25]
+        for key in ("source_alpha", "source_orientations_deg"):
+            args[key] = saved.metadata[key]
     replay = simulate_rir(**{**args, "materials": restored})
     assert saved.metadata == replay.metadata
     np.testing.assert_array_equal(saved.rirs, replay.rirs)
