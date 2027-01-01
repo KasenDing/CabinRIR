@@ -8,7 +8,7 @@ The six published sweeps allow a [passive surface fit](../specs/material_impedan
 
 Andrés Prieto, Jesús Carbajo, Jaime Ramis and Laura del Río (2019), [*Surface impedance of porous multilayers*, Figshare v2](https://doi.org/10.6084/m9.figshare.7898003.v2). The [versioned DataCite record](https://api.datacite.org/dois/10.6084/m9.figshare.7898003.v2) specifies [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The calculations below transform the authors' complex impedances to reflection coefficients and report aggregate errors. CabinRIR distributes no measurements or fitted coefficients.
 
-Run the [synthetic tests](../../tests/test_tube_impedance.py) offline. To reproduce the tables, optionally download the four original CSVs to a fresh directory outside the repository. The [checker](../../scripts/check_tube_impedance.py) verifies each file's SHA-256 and the common frequency grid before fitting. It makes no network requests.
+Run the [synthetic tests](../../tests/test_tube_impedance.py) offline. To reproduce the tables, optionally download the four original CSVs to a fresh directory outside the repository. The [checker](../../scripts/archive/check_tube_impedance.py) verifies each file's SHA-256 and the common frequency grid before fitting. It makes no network requests.
 
 ```sh
 python -m pip install -e ".[dev,calibration]"
@@ -22,7 +22,7 @@ fetch_tube_csv 14706971 sample_1
 fetch_tube_csv 14706962 sample_4
 fetch_tube_csv 14706965 samples_14
 fetch_tube_csv 14706968 samples_41
-OPENBLAS_NUM_THREADS=1 python scripts/check_tube_impedance.py "$data"
+OPENBLAS_NUM_THREADS=1 python scripts/archive/check_tube_impedance.py "$data"
 ```
 
 ### Specimens and conventions
@@ -55,7 +55,7 @@ from pathlib import Path
 
 import numpy as np
 
-from scripts.check_tube_impedance import read_sweeps
+from scripts.archive.check_tube_impedance import read_sweeps
 
 data = Path(sys.argv[1])
 f, z = read_sweeps(data)
@@ -82,7 +82,7 @@ done
 | Rigid | 17.963 | 0.016891 | 0.058174 | 371.448 | 0.016474 |
 | 20 mm air gap | 265.702 | 0.592175 | 0.762426 | 1921.838 | 0.096906 |
 
-The fitted profile covers 312.231–1948.755 Hz. Its digest identifies the converted three-column `full.csv`. The [checker](../../scripts/check_tube_impedance.py) verifies the four original files separately. In a synthetic array check the default 200–7000 Hz interval was rejected. Using `--design-band 313 1948` gave a usable 513–1748 Hz passband.
+The fitted profile covers 312.231–1948.755 Hz. Its digest identifies the converted three-column `full.csv`. The [checker](../../scripts/archive/check_tube_impedance.py) verifies the four original files separately. In a synthetic array check the default 200–7000 Hz interval was rejected. Using `--design-band 313 1948` gave a usable 513–1748 Hz passband.
 
 The rigid result reproduces the withheld maximum above. Using the same model with the gap sweep raises RMS reflection error by a factor of about 35. This is a deliberate mounting mismatch. The fitted impedance represents the full rigid-backed assembly. Its coefficients alone cannot predict the effect of changing the gap.
 
@@ -95,7 +95,7 @@ python - "$data" <<'PY'
 import sys
 from pathlib import Path
 import numpy as np
-from scripts.check_tube_impedance import read_sweeps
+from scripts.archive.check_tube_impedance import read_sweeps
 
 data = Path(sys.argv[1])
 f, z = read_sweeps(data)
@@ -157,11 +157,11 @@ Freeze the full-band layers selected on the rigid mount above. Use the 152 odd r
 Use the four [verified CSVs](#reproduce-locally) in `$data` from the repository root.
 
 ```sh
-PYTHONPATH=scripts python - "$data" <<'PY'
+python - "$data" <<'PY'
 import sys
 from pathlib import Path
 
-from check_tube_impedance import AIR, fit_layer, read_sweeps, reflection
+from scripts.archive.check_tube_impedance import AIR, fit_layer, read_sweeps, reflection
 from cabinrir.materials._backing import backing_errors, shared_gap_bounds
 
 f, z = read_sweeps(Path(sys.argv[1]))
@@ -222,12 +222,12 @@ The fitted fronts, bands and measurements overlap across rows. These counts desc
 For stack 41, keep the 45 mm front layer fitted to rigid-backed specimen 4. It reaches the lower grid limit above. Replace the rear Miki layer with a [passive termination](../specs/material_impedance_spec.md#specify-the-load-behind-a-lining) fitted to specimen 1. The two single-specimen fits use even rows. Compare against the same 152 odd rows of 41 without tuning on the stack.
 
 ```sh
-PYTHONPATH=scripts OPENBLAS_NUM_THREADS=1 python - "$data" <<'PY'
+OPENBLAS_NUM_THREADS=1 python - "$data" <<'PY'
 import sys
 from pathlib import Path
 
 import numpy as np
-from check_tube_impedance import AIR, fit_layer, read_sweeps, reflection
+from scripts.archive.check_tube_impedance import AIR, fit_layer, read_sweeps, reflection
 
 from cabinrir.calibration.impedance import fit_impedance
 from cabinrir.materials import PorousStack
@@ -305,7 +305,7 @@ These results support a test of the fitting code and mounting assumptions. They 
 
 ### Reproduce the repeat check
 
-Bifa Chen and Haoyu Ren (2026), [*Normal-incidence acoustic data for perforated plates with stepwise apertures backed by TPMS cores*, Zenodo v2.0](https://doi.org/10.5281/zenodo.23494742), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The [checker](../../scripts/check_tube_repeats.py) verifies the archive digest, reads the individual spectra locally and computes the exclusions, fits and peak differences below. No external code runs. The [offline tests](../../tests/test_tube_repeats.py) use synthetic signals.
+Bifa Chen and Haoyu Ren (2026), [*Normal-incidence acoustic data for perforated plates with stepwise apertures backed by TPMS cores*, Zenodo v2.0](https://doi.org/10.5281/zenodo.23494742), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The [checker](../../scripts/archive/check_tube_repeats.py) verifies the archive digest, reads the individual spectra locally and computes the exclusions, fits and peak differences below. No external code runs. The [offline tests](../../tests/test_tube_repeats.py) use synthetic signals.
 
 ```sh
 python -m pip install -e ".[dev,calibration]"
@@ -313,7 +313,7 @@ python -m pytest tests/test_tube_repeats.py
 data=$(mktemp -d)
 archive="$data/TPMS_PPSA_dataset_v2.0.zip"
 curl -fL https://zenodo.org/api/records/23494742/files/TPMS_PPSA_dataset_v2.0.zip/content -o "$archive"
-OPENBLAS_NUM_THREADS=1 python scripts/check_tube_repeats.py "$archive"
+OPENBLAS_NUM_THREADS=1 python scripts/archive/check_tube_repeats.py "$archive"
 ```
 
 - Use the 100 mm B&K 4206 tube, front face, exp(+*jωt*) and recommended 340–1600 Hz range (README §§3, 5). The software defaults in `acquisition_settings.csv` give 1.202 kg/m³ and 343.24 m/s, hence 412.57448 Pa·s/m (listed as 412.6). Actual air conditions were unmeasured.
@@ -418,7 +418,7 @@ Choose the limit and primary run before inspecting the repeats. These values tes
 Reuse the [same archive, exclusions and frequency grid](#reproduce-the-repeat-check). Keep r1 as the primary run. From the repository root, run
 
 ```sh
-OPENBLAS_NUM_THREADS=1 python scripts/check_tube_repeats.py "$archive" --all-angles
+OPENBLAS_NUM_THREADS=1 python scripts/archive/check_tube_repeats.py "$archive" --all-angles
 ```
 
 The first two columns freeze each original normal fit. At each frequency compare its reflection with that predicted from each measured impedance under the same [local reaction assumption](../specs/material_impedance_spec.md#check-a-fit-at-oblique-incidence). For angles from normal to 60°, constrain the maximizing cosine to [0.5, 1]. For all angles use 0 < *u* ≤ 1. Each column reports the largest absolute complex difference over all three sweeps.
@@ -546,14 +546,14 @@ The stationary sheet gave a smaller complex reflection error than the moving she
 
 ### Reproduce the screen comparison
 
-M. Gaborit, L. Jaouen, O. Dazel and P. Göransson (2019), [*Statistical characterisation and responses of acoustics screens and two-layers systems*](https://doi.org/10.5281/zenodo.3358921), [Zenodo version 1.0](https://doi.org/10.5281/zenodo.3967083), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The [checker](../../scripts/check_screen_backings.py) verifies the SHA-256 of the local archive, reads the original measurements and computes the comparisons below. The [offline tests](../../tests/test_screen_backings.py) use synthetic data.
+M. Gaborit, L. Jaouen, O. Dazel and P. Göransson (2019), [*Statistical characterisation and responses of acoustics screens and two-layers systems*](https://doi.org/10.5281/zenodo.3358921), [Zenodo version 1.0](https://doi.org/10.5281/zenodo.3967083), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The [checker](../../scripts/archive/check_screen_backings.py) verifies the SHA-256 of the local archive, reads the original measurements and computes the comparisons below. The [offline tests](../../tests/test_screen_backings.py) use synthetic data.
 
 ```bash
 python -m pip install -e ".[dev,calibration,yaml]"
 python -m pytest tests/test_screen_backings.py
 data=$(mktemp -d)
 curl -fL https://zenodo.org/api/records/3967083/files/dataset.zip/content -o "$data/dataset.zip"
-OPENBLAS_NUM_THREADS=1 python scripts/check_screen_backings.py "$data/dataset.zip"
+OPENBLAS_NUM_THREADS=1 python scripts/archive/check_screen_backings.py "$data/dataset.zip"
 ```
 
 ### What stays out of the fit?
@@ -608,13 +608,13 @@ Moving the reference plane in lossless air changes only the phase of the reflect
 Run from the repository root with `data` set as in the [download instructions](#reproduce-the-screen-comparison). This example exercises the CSV reader directly. It uses temporary files and leaves the archive unchanged.
 
 ```bash
-PYTHONPATH=scripts python - "$data/dataset.zip" <<'PY'
+python - "$data/dataset.zip" <<'PY'
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 import numpy as np
-from check_screen_backings import F, check_digest, read_sweep
+from scripts.archive.check_screen_backings import F, check_digest, read_sweep
 from cabinrir.materials._report import SweepReference
 
 path = Path(sys.argv[1])

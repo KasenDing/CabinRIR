@@ -1,0 +1,24 @@
+# Scripts
+
+Run commands from the repository root. Each guide lists the required Python extras and explains the results.
+
+| Task | Command |
+| --- | --- |
+| [Compare vehicle dimensions](../docs/context/VEHICLE_CHECKS.md) | `python scripts/check_vehicle_evidence.py` |
+| [Check the material models](../docs/context/MATERIAL_CHECKS.md#automotive-seat-cutouts) | `python scripts/check_material_evidence.py` |
+| [Check wave-grid dispersion](../docs/specs/wave_grid.md#run-the-analytical-check) | `python scripts/check_wave_grid.py` |
+| [Simulate two microphones](../README.md#simulate-two-microphones-on-cpu) | `python scripts/simulate_hatchback.py --output vacant.h5` |
+| [Inspect the measurement download offline](../docs/context/IN_CAR_MCVAMPIRE.md#download-and-inspect) | `python scripts/download_mcvampire.py --dry-run` |
+
+Files starting with `_` support the scripts that import them. Keep reusable library code in [`src/cabinrir/`](../src/cabinrir/).
+
+## Reproduce a published experiment
+
+For these four scripts, replace `scripts/` with `scripts/archive/` in older commands. Arguments are unchanged. Each script verifies the local files against the pinned dataset version. Keep external data outside Git.
+
+| Experiment and setup | Script |
+| --- | --- |
+| [Porous layer order and backing](../docs/context/TUBE_IMPEDANCE.md#reproduce-locally) | [`check_tube_impedance.py`](archive/check_tube_impedance.py) |
+| [Repeated tube measurements](../docs/context/TUBE_IMPEDANCE.md#reproduce-the-repeat-check) | [`check_tube_repeats.py`](archive/check_tube_repeats.py) |
+| [Screens over measured backings](../docs/context/TUBE_IMPEDANCE.md#reproduce-the-screen-comparison) | [`check_screen_backings.py`](archive/check_screen_backings.py) |
+| [Held-out KEMAR bearings](../docs/specs/rendering.md#hold-out-measured-receiver-bearings) | [`check_receiver_bearings.py`](archive/check_receiver_bearings.py) |
