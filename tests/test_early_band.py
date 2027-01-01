@@ -256,6 +256,11 @@ def test_default_order_and_silent_channels(shell: CabinShell) -> None:
     )
     np.testing.assert_array_equal(poses.by_order, first.by_order)
     np.testing.assert_array_equal(poses.path_counts, first.path_counts)
+    extended = early_impulses(shell, **BATCH, path_duration_s=0.2)
+    assert extended.by_order.shape == (1, 3, 2, 3200)
+    np.testing.assert_array_equal(extended.path_counts, first.path_counts)
+    np.testing.assert_array_equal(extended.by_order[..., :1280], first.by_order)
+    assert not extended.samples[0, 2].any()
 
 
 def test_worker_result_serialization(shell: CabinShell) -> None:

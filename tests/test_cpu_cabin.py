@@ -255,6 +255,13 @@ def test_ray_source_file_on_one_channel(
     assert not output.exists()
 
     flags = "--sofa-max-angle-deg 65 --source-ring-axis 1 x --source-phase-center 1 0.01 0 0 344"
+    flags += " --path-duration-s 0.2"
+    monkeypatch.setattr(sys, "argv", cmd + flags.split())
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 2 and "duration_s must cover" in capsys.readouterr().err
+    assert not output.exists()
+    flags += " --duration-s 0.22"
     monkeypatch.setattr(sys, "argv", cmd + flags.split())
     main()
     assert "400–6000 Hz | filter delay 240 samples" in capsys.readouterr().out
@@ -274,4 +281,5 @@ def test_ray_source_file_on_one_channel(
         None,
     ]
     assert meta["time_origin"] == "digital_drive_start"
-    assert result.rirs.shape == (4, 2, 1920)
+    assert meta["path_duration_s"] == 0.2 and meta["ray_tracing"]["time_thres"] == 0.22
+    assert result.rirs.shape == (4, 2, 3520)

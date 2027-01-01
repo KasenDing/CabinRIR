@@ -190,6 +190,8 @@ def _array_response(
             seed=args.seed,
             sample_rate_hz=args.sample_rate,
             n_rays=args.n_rays,
+            duration_s=args.duration_s,
+            path_duration_s=args.path_duration_s,
             receiver_radius_m=args.receiver_radius_m,
             source_normalization="green",
         )
@@ -258,6 +260,7 @@ def _array_response(
     return early_rir_tensor(
         spec,
         **settings,
+        path_duration_s=args.path_duration_s,
         sofa_max_angle_deg=args.sofa_max_angle_deg,
         air=_air(args),
         extended_reaction_tags=args.extended_reaction or (),
@@ -1263,11 +1266,25 @@ def main() -> None:
         "simulate-rays",
         help="Write CPU ray array responses to HDF5 (geometry and solvers-cpu extras)",
         description="Trace forward from the configured speakers with seats installed. "
-        "First-order or SOFA sources, omnidirectional receivers, 1/(4πr) on axis, 120 ms capture. "
+        "First-order or SOFA sources, omnidirectional receivers, 1/(4πr) on axis, default 120 ms capture. "
         "Using SOFA gives every channel a 400–6000 Hz passband and 15 ms filter delay. "
         "Exposed materials must cover every native octave center.",
     )
     _sofa_options(rays, ("source",))
+    for command in (early, rays):
+        command.add_argument(
+            "--path-duration-s",
+            type=float,
+            default=0.08,
+            help="Filtered pressure record from drive start in seconds (default 0.08, below 0.5). "
+            "For rays this applies to direct sound with SOFA sources only.",
+        )
+    rays.add_argument(
+        "--duration-s",
+        type=float,
+        default=0.12,
+        help="Total ray capture in seconds (default 0.12). Must cover the SOFA direct record.",
+    )
     rays.add_argument(
         "--n-rays", type=int, default=8192, help="Rays per source (default %(default)s)"
     )

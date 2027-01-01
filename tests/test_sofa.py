@@ -170,6 +170,7 @@ def test_directional_batch_preserves_order_phase_and_nulls(
     checksum = sha256(capsule.read_bytes()).hexdigest()
     assert meta["receiver_sofa_sha256"] == [None, checksum, checksum]
     assert "sofa_interpolation" not in meta
+    assert "path_duration_s" not in meta
     np.testing.assert_array_equal(meta["path_counts"], np.ones((2, 3, 1)))
     actual = np.fft.rfft(stored.rirs.astype(float), rate)[..., lo : hi + 1] * (4 * np.pi * r)
     np.testing.assert_allclose(actual, target, atol=1e-4, rtol=0)
@@ -236,6 +237,7 @@ def test_cli_assigns_patterns_in_physical_order(
     )
     if front:
         options += " --source-ring-axis 1 x --receiver-ring-axis 0 x --receiver-ring-axis 2 x"
+        options += " --path-duration-s 0.2"
     monkeypatch.setattr(sys, "argv", command + options.split())
     main()
     saved = load_hdf5(output)
@@ -250,6 +252,7 @@ def test_cli_assigns_patterns_in_physical_order(
         sample_rate_hz=16000,
         seed=19,
         design_band_hz=(500, 4000),
+        path_duration_s=saved.metadata.get("path_duration_s", 0.08),
         sofa_max_angle_deg=65,
         source_sofa=[None, src, None, None],
         receiver_sofa=[mic, None, mic],
@@ -260,6 +263,7 @@ def test_cli_assigns_patterns_in_physical_order(
     )
     if front:
         assert saved.metadata["sofa_interpolation"]["receiver_ring_axes"] == ["x", None, "x"]
+        assert saved.metadata["path_duration_s"] == 0.2 and saved.rirs.shape[-1] == 3200
     assert saved.metadata == {
         **replay.metadata,
         "device_mics": [{"receiver_index": 2, "device_index": 0, "offset_m": [0.01, 0, 0]}],

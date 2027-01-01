@@ -230,6 +230,7 @@ def simulate_rir(
     sofa_max_angle_deg: float | None = None,
     source_phase_centers: PhaseCenters | None = None,
     source_ring_axes: RingAxes | None = None,
+    path_duration_s: float = signal.DEFAULT_PATH_DURATION_S,
 ) -> RIRTensor:
     """Trace from source to receiver using inward triangles and native octave energy bands.
 
@@ -244,6 +245,8 @@ def simulate_rir(
     Supplying a SOFA file on any source selects the 400–6000 Hz response
     with 15 ms of common filter latency for the entire physical array.
     Use "x" in source_ring_axes for front-pole rings (default "z").
+    For longer direct filters, extend path_duration_s from 0.08 and
+    provide enough duration_s to capture the full direct response.
     See docs/specs/cpu_ray_tracing.md for timing, random state and limitations.
     """
     if not isinstance(source_normalization, str) or source_normalization not in ("pra", "green"):
@@ -251,6 +254,7 @@ def simulate_rir(
     if type(seed) is not int or seed < 0:
         raise ValueError("seed must be a nonnegative integer")
     centers = octave_centers(sample_rate_hz)
+    direct_samples = signal.path_samples(path_duration_s, sample_rate_hz)
     if type(n_rays) is not int or n_rays <= 0:
         raise ValueError("n_rays must be a positive integer")
     for name, value in (
@@ -295,8 +299,15 @@ def simulate_rir(
         raise ValueError("sources must lie outside every receiver sphere")
     arrivals = distances * sample_rate_hz / c0
     samples = round(duration_s * sample_rate_hz)
-    if "source_sofa_sha256" in directivity and samples < round(signal.OUTPUT_S * sample_rate_hz):
-        raise ValueError("SOFA ray arrays require at least 80 ms for the filtered direct response")
+    if "source_sofa_sha256" in directivity:
+        if samples < direct_samples:
+            raise ValueError(
+                f"duration_s must cover path_duration_s ({1000 * direct_samples / sample_rate_hz:g} ms)"
+            )
+        if path_duration_s != signal.DEFAULT_PATH_DURATION_S:
+            directivity["path_duration_s"] = path_duration_s
+    elif path_duration_s != signal.DEFAULT_PATH_DURATION_S:
+        raise ValueError("extended path_duration_s requires a SOFA source for ray tracing")
     if duration_s < _HIST_BIN_S or samples <= np.ceil(arrivals.max()):
         raise ValueError("duration_s must cover a histogram bin and all direct arrivals")
 
@@ -372,7 +383,7 @@ def simulate_rir(
             )
             try:
                 rirs[i, j] = launch.render(
-                    rirs[i, j], receiver, bool(room.visibility[i][j].any()), c0
+                    rirs[i, j], receiver, bool(room.visibility[i][j].any()), c0, path_duration_s
                 )
             except ValueError as exc:
                 raise ValueError(f"source {i}, receiver {j}: {exc}") from exc

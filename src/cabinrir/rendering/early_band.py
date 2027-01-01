@@ -78,8 +78,9 @@ def early_impulses(
     extended_reaction_tags: Sequence[str] = (),
     material_patch: MaterialPatch | None = None,
     design_band_hz: tuple[int, int] = signal.DESIGN_BAND_HZ,
+    path_duration_s: float = signal.DEFAULT_PATH_DURATION_S,
 ) -> EarlyBandResponse:
-    """Render 80 ms of early sound for omnidirectional points at 16 or 48 kHz.
+    """Render early sound for omnidirectional points at 16 or 48 kHz (default 80 ms).
 
     Positions are rows of XYZ coordinates in meters. The default 200–7000 Hz
     design interval gives a 400–6000 Hz passband. Each reflection requires
@@ -104,6 +105,7 @@ def early_impulses(
         extended_reaction_tags=extended_reaction_tags,
         material_patch=material_patch,
         design_band_hz=design_band_hz,
+        path_duration_s=path_duration_s,
     )
 
 
@@ -161,13 +163,15 @@ def directional_impulses(
     extended_reaction_tags: Sequence[str] = (),
     material_patch: MaterialPatch | None = None,
     design_band_hz: tuple[int, int] = signal.DESIGN_BAND_HZ,
+    path_duration_s: float = signal.DEFAULT_PATH_DURATION_S,
 ) -> EarlyBandResponse:
     """Render early sound forward from ordered source poses to receiver poses.
 
     Supply FirstOrderDirectivity or a role-matched SOFA pattern per device in
     physical channel order. None selects omnidirectional gain for a channel or
     a whole group. SOFA needs exact bearings and every integer Hz in design_band_hz.
-    The 80 ms result includes 15 ms of latency. The passband starts 200 Hz
+    The record starts at the digital drive and includes 15 ms of latency.
+    Increase path_duration_s from 0.08 for longer filters. The passband starts 200 Hz
     above the lower edge and ends 200 Hz below the upper edge or at 6000 Hz,
     whichever is lower.
     """
@@ -176,6 +180,7 @@ def directional_impulses(
     tags = _check_settings(profile, air, max_order, extended_reaction_tags, material_patch)
     if type(sample_rate_hz) is not int or sample_rate_hz not in (16000, 48000):
         raise ValueError("sample_rate_hz must be 16000 or 48000")
+    samples = signal.path_samples(path_duration_s, sample_rate_hz)
     f = signal.frequencies_hz(design_band_hz)
     source_gains = _gains(sources, source_patterns, "source")
     receiver_gains = _gains(receivers, receiver_patterns, "receiver")
@@ -185,7 +190,7 @@ def directional_impulses(
     counts = np.zeros((len(sources), len(receivers), max_order + 1), dtype=np.int64)
     by_surface = {tag: np.zeros_like(counts) for tag in sorted(profile.surfaces)}
     patched = np.zeros_like(counts) if material_patch is not None else None
-    weights = np.zeros((*counts.shape, round(signal.OUTPUT_S * sample_rate_hz)))
+    weights = np.zeros((*counts.shape, samples))
 
     for i, source in enumerate(sources):
         for j, receiver in enumerate(receivers):
@@ -206,7 +211,12 @@ def directional_impulses(
                 order = len(path.reflections)
                 try:
                     impulse = signal.synthesize(
-                        path.transfer, path.delay_s, path.distance_m, sample_rate_hz, design_band_hz
+                        path.transfer,
+                        path.delay_s,
+                        path.distance_m,
+                        sample_rate_hz,
+                        design_band_hz,
+                        path_duration_s=path_duration_s,
                     )
                 except ValueError as exc:
                     route = tuple(hit.tag for hit in path.reflections)
