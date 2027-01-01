@@ -792,7 +792,7 @@ For a [comparison with measured microphone responses](../context/EARLY_WINDOWS.m
 
 #### Check a scattering fraction against paired losses
 
-Use the `materials` extra. Supply one UTF-8 CSV with three columns per row and no header. Keep one specimen, mounting and random-incidence protocol. Use strictly increasing positive frequencies in Hz, total absorption α and apparent specular absorption α_spec. The last column measures the fraction of incident energy missing from the specular reflection, including both absorption and scattering.
+Use the `materials` extra. Supply one or more headerless UTF-8 CSVs for the same specimen, mounting and random-incidence protocol. Each row gives frequency in Hz, total absorption α and apparent specular absorption α_spec. The last column includes both absorption and scattering. Frequencies must be positive and strictly increasing within each file. Files can overlap or use different grids.
 
 Try this synthetic example with the illustrative door panel.
 
@@ -803,7 +803,15 @@ python -m cabinrir check-scattering configs/materials/illustrative_cabin.json \
     door_panel "$out/loss.csv" --max-specular-error 0.01
 ```
 
-The profile's *s* = 0.10 passes. At 1 kHz the reading implies *s* = 0.20, but only 10% of incident energy is reflected. The difference costs 0.01 of **incident** energy. The allowed interval across both rows is [0.10, 0.12]. The command includes the scattering source, its declared frequency limits and a SHA-256 of the input bytes. The comparison uses measured total absorption throughout. Impedance and backing bands play no role here.
+The profile's *s* = 0.10 passes. At 1 kHz the reading implies *s* = 0.20, but only 10% of incident energy is reflected. The difference costs 0.01 of **incident** energy. The allowed interval across both rows is [0.10, 0.12].
+
+For a second synthetic measurement, run the following in the same shell. The expected exit status is 2. At 500 Hz the second file requires *s* ≥ 0.12 and the first requires *s* ≤ 0.12. Only 0.12 fits both, so the supplied 0.10 fails.
+
+```bash
+printf '500,0.75,0.79\n' > "$out/second.csv"
+python -m cabinrir check-scattering configs/materials/illustrative_cabin.json \
+    door_panel "$out/loss.csv" "$out/second.csv" --max-specular-error 0.01
+```
 
 For reflected energy *B* = 1 − α, scattered energy *D* = α_spec − α and a supplied error limit ε in [0, 1],
 
@@ -816,7 +824,9 @@ allowed s for B > 0 = [(D − ε) / B, (D + ε) / B]
 
 Intersect these intervals with the profile range [0.1, 1]. A positive error means the profile leaves too much energy in the specular direction. Enter the losses as decimal fractions with 0 ≤ α ≤ α_spec ≤ 1. The check preserves readings below the profile minimum and compares the decimal inputs before rounding ratios for display. A fully absorbing row contributes no constraint. If all rows absorb completely there is no evidence for *s*.
 
-A profile miss exits with status 2. Read the interval on stderr to distinguish a different feasible scalar from incompatible rows. An empty interval identifies the conflicting limits. Invalid partitions or rows outside the scattering source band also stop the check. Unknown source bands stay unchecked. No rows are dropped, clipped or used to alter the profile.
+The report keeps each file's SHA-256 and checks every row without interpolation or averaging. `Best constant s` minimizes the largest |*D* − *B s*| across the files. The maximum of the lines ±(*D* − *B s*) reaches its minimum where it starts increasing or at the profile limit. Displayed ratios can be rounded. Only the supplied profile determines pass or fail. A miss exits with status 2 and reports the limiting rows on stderr.
+
+Invalid losses and frequencies outside the scattering source band stop the check. Unknown bands stay unchecked. The comparison uses measured total absorption throughout. Impedance and backing bands play no role. The command leaves the profile unchanged.
 
 Use α as the absorption input when checking the [energy split](#specular-pressure-gain-at-oblique-incidence). Supplying α_spec and then applying scattering again would remove the scattered share twice. This comparison gives no reflection phase or directional distribution. See the [separate rough-surface control](../context/MATERIAL_CHECKS.md#can-one-scattering-fraction-cover-the-band) before using chamber data.
 

@@ -1066,13 +1066,17 @@ def main() -> None:
     scattering = commands.add_parser(
         "check-scattering",
         help="Test one scattering fraction against paired energy measurements (materials extra)",
-        description="Compare random-incidence losses on the same assembly. "
-        "Use measured absorption and the profile's scattering fraction only.",
+        description="Check one scattering fraction across random-incidence loss tables "
+        "for the same specimen and mounting. Use measured absorption in each row.",
     )
     scattering.add_argument("path", type=Path, metavar="PROFILE", help="JSON material profile")
     scattering.add_argument("tag", choices=sorted(SURFACE_TAGS), metavar="TAG")
     scattering.add_argument(
-        "csv", type=Path, metavar="CSV", help="Headerless Hz, total absorption, specular loss"
+        "csv",
+        type=Path,
+        nargs="+",
+        metavar="CSV",
+        help="One or more headerless files of Hz, total absorption, specular loss",
     )
     scattering.add_argument(
         "--max-specular-error",
