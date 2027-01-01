@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
+from typing import BinaryIO
 
 from ..solvers._directivity import FirstOrderDirectivity, first_order_patterns
 from .early_band import Pattern
@@ -12,6 +13,13 @@ from .sofa import RingAxis, Role, SofaDirectivity, SofaPhaseCenter, load_sofa_di
 PatternFiles = Sequence[str | Path | None]
 PhaseCenters = Sequence[SofaPhaseCenter | None]
 RingAxes = Sequence[RingAxis | None]
+
+
+def sofa_checksum(stream: BinaryIO) -> str:
+    digest = sha256()
+    for block in iter(lambda: stream.read(1024 * 1024), b""):
+        digest.update(block)
+    return digest.hexdigest()
 
 
 def load_patterns(
@@ -72,16 +80,14 @@ def load_patterns(
             raise ValueError(f"{role} {i} cannot specify both SOFA and alpha")
         path = Path(entry)
         if path not in cache:
-            digest = sha256()
             with path.open("rb") as stream:
-                for block in iter(lambda: stream.read(1024 * 1024), b""):
-                    digest.update(block)
+                digest = sofa_checksum(stream)
                 stream.seek(0)
                 try:
                     pattern = load_sofa_directivity(stream, role=role, max_angle_deg=max_angle_deg)
                 except (OSError, ValueError) as exc:
                     raise ValueError(f"{role} {i} SOFA {path}: {exc}") from exc
-            cache[path] = pattern, digest.hexdigest()
+            cache[path] = pattern, digest
         pattern, checksum = cache[path]
         if center is not None or axis == "x":
             pattern = replace(pattern, phase_center=center, ring_axis=axis or "z")

@@ -21,6 +21,9 @@ def sedan() -> CabinSpec:
 def test_vehicle_files_round_trip(path: Path) -> None:
     spec = load_cabin_spec(path)
     assert spec.to_dict() == json.loads(path.read_text(encoding="utf-8"))
+    snapshot = spec.to_dict()
+    assert CabinSpec.from_dict(snapshot) == spec
+    assert snapshot == spec.to_dict()
 
 
 def test_sedan_baseline(sedan: CabinSpec) -> None:

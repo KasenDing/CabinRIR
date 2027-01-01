@@ -61,7 +61,7 @@ Direct paths 4/8 | No path 0/8 | array.h5
 
 The [HDF5 tensor](docs/specs/rir_tensor.md) is ordered by source, receiver and sample. Four of eight pairs have a direct path. All eight receive sound with one reflection. These 80 ms responses omit low-frequency modes, diffraction and the diffuse tail.
 
-Try `--max-order 0` to isolate direct sound or [`--show-surfaces`](docs/specs/early_reflections.md#which-paths-use-a-material) to inspect reflected paths. You can also [render a four-channel WAV](docs/specs/rendering.md#render-a-microphone-wav) through `array.h5` or [add phone microphones](docs/specs/rendering.md#add-device-microphones-to-the-installed-array).
+[Verify the saved array](docs/specs/rir_tensor.md#verify-a-saved-early-array) or [render a four-channel WAV](docs/specs/rendering.md#render-a-microphone-wav). Try `--max-order 0` for direct sound, [`--show-surfaces`](docs/specs/early_reflections.md#which-paths-use-a-material) for reflections or [add phone microphones](docs/specs/rendering.md#add-device-microphones-to-the-installed-array).
 
 ### Simulate two microphones on CPU
 

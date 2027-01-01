@@ -345,6 +345,25 @@ class CabinSpec:
         if self.transducers is not None:
             self.transducers.check_positions(self.envelope)
 
+    @staticmethod
+    def from_dict(raw: object) -> "CabinSpec":
+        """Validate a decoded configuration, including a saved cabin snapshot."""
+        data = _checked_fields(raw, CabinSpec)
+        for name, model in _SECTIONS.items():
+            if name not in data:
+                continue
+            section = _checked_fields(data[name], model)
+            if model is TransducerSpec:
+                for key, layout in section.items():
+                    if isinstance(layout, tuple):
+                        devices = []
+                        for index, entry in enumerate(layout):
+                            with _device_context(key, index):
+                                devices.append(DeviceSpec(**_checked_fields(entry, DeviceSpec)))
+                        section[key] = tuple(devices)
+            data[name] = model(**section)
+        return CabinSpec(**data)
+
     def to_dict(self) -> dict[str, Any]:
         """Return JSON-compatible fields, omitting absent sections and optional row data."""
         return asdict(
@@ -416,18 +435,4 @@ def load_cabin_spec(path: str | Path) -> CabinSpec:
         raw = _read_yaml(source)
     else:
         raw = json.loads(source, object_pairs_hook=unique_fields)
-    data = _checked_fields(raw, CabinSpec)
-    for name, model in _SECTIONS.items():
-        if name not in data:
-            continue
-        section = _checked_fields(data[name], model)
-        if model is TransducerSpec:
-            for key, layout in section.items():
-                if isinstance(layout, tuple):
-                    devices = []
-                    for index, entry in enumerate(layout):
-                        with _device_context(key, index):
-                            devices.append(DeviceSpec(**_checked_fields(entry, DeviceSpec)))
-                    section[key] = tuple(devices)
-        data[name] = model(**section)
-    return CabinSpec(**data)
+    return CabinSpec.from_dict(raw)

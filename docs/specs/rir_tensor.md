@@ -94,6 +94,20 @@ Use `receiver_positions` for the resolved cabin coordinates and `receiver_orient
 - `directivity` records local +X normalization and application per path. Do not apply the patterns again. `path_counts` holds visible counts by source, receiver and order from zero through `max_order`, including directional nulls. An order-three file has four counts per pair. The samples store the coherent sum over orders.
 - `passband_hz` and `design_band_hz` distinguish the usable band from the wider grid required to synthesize the transitions. Read both pairs from each file. For example, a [500–4000 Hz design](early_reflections.md#choose-a-smaller-design-interval) gives a 700–3800 Hz passband. The stored samples are digital pressure weights in 1/m.
 
+### Verify a saved early array
+
+With the `geometry` and `rendering` extras, check the [quickstart array](../../README.md#simulate-the-configured-array) from any directory. Supply the HDF5 path. The original JSON files are unnecessary.
+
+```bash
+python -m cabinrir verify-early array.h5
+```
+
+For [directional arrays](rendering.md#render-an-array-through-directional-hdf5), add `--sofa FILE` once per distinct SOFA file, in any order. The verifier matches checksums to channels, including shared patterns. It rejects missing or unused files. In Python call `verify_early_rir_tensor(tensor, sofa_files=paths)` from `cabinrir.rendering`. Omit `sofa_files` for arrays without measured patterns.
+
+The [verifier](../../src/cabinrir/rendering/replay.py) rebuilds a forward `cabinrir.early.v1` response from the saved cabin, materials, air and resolved poses. It checks the renderer metadata, path counts and every float32 sample without writing files. Older arrays can omit the normalization, per-material counts or both patch areas. The resolved channels already include device microphones. Separate annotations such as `device_mics` and `descriptors` are outside the check.
+
+A mismatch reports the field or the zero-based source, receiver and sample with the largest absolute error. Use the original software environment for exact comparisons. A match establishes numerical reproducibility only.
+
 ## Experimental hybrid responses
 
 The [CPU hybrid example](crossover.md#render-an-experimental-hybrid-array) writes `solver_version="cabinrir.hybrid.experimental.v1"` using the v1 layout. It stores 96 ms of digital pressure weights from `time_origin="digital_drive_start"`. The common `latency_samples` includes the shared 15 ms drive delay once and the 8 ms `crossover_latency_samples`. Preserve all samples on replay.

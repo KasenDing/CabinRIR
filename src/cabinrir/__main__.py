@@ -381,6 +381,20 @@ def _simulate_array(spec: CabinSpec, args: argparse.Namespace) -> None:
         print("Minimum overlap ratio unavailable")
 
 
+def _verify_early(args: argparse.Namespace) -> None:
+    try:
+        from .rendering import verify_early_rir_tensor
+        from .solvers.rir_tensor import load_hdf5
+
+        tensor = load_hdf5(args.path)
+        verify_early_rir_tensor(tensor, sofa_files=args.sofa)
+    except ImportError as exc:
+        raise ValueError(
+            f'{exc}. Install with python -m pip install -e ".[geometry,rendering]"'
+        ) from exc
+    print(f"Early replay matched | {tensor.rirs.shape} at {tensor.sample_rate_hz} Hz | {args.path}")
+
+
 def _render_mics(args: argparse.Namespace) -> None:
     try:
         from .rendering._wav import render_wav
@@ -1433,6 +1447,18 @@ def main() -> None:
         metavar="TAG",
         help="Use oblique waves in porous layers or outside a mass-law panel (repeat per tag)",
     )
+    verify = commands.add_parser(
+        "verify-early", help="Recompute a saved early array and check every sample"
+    )
+    verify.add_argument("path", type=Path, help="Early HDF5 RIR tensor")
+    verify.add_argument(
+        "--sofa",
+        type=Path,
+        action="append",
+        default=[],
+        metavar="FILE",
+        help="Original directivity file, matched by checksum (repeat for each distinct file)",
+    )
     render = commands.add_parser(
         "render-mics",
         help="Render synchronized WAV sources through an HDF5 array (rendering extra)",
@@ -1443,6 +1469,9 @@ def main() -> None:
     args = parser.parse_args()
 
     try:
+        if args.command == "verify-early":
+            _verify_early(args)
+            return
         if args.command == "render-mics":
             _render_mics(args)
             return
