@@ -140,8 +140,10 @@ class SofaDirectivity:
         if np.any(cKDTree(points).query(points, k=2)[0][:, 1] <= 2 * _TOL):
             raise ValueError("duplicate or indistinguishable SOFA directions")
 
-    def gain(self, bearing_xyz: ArrayLike, frequencies_hz: ArrayLike) -> NDArray[np.complex128]:
-        """Use a measured bearing if available. Frequencies must always match exactly."""
+    def _lookup(
+        self, bearing_xyz: ArrayLike, frequencies_hz: ArrayLike
+    ) -> tuple[list[tuple[int, float]], NDArray[np.float64], NDArray[np.intp]]:
+        """Share angular support and exact frequency checks between both lookups."""
         weights = _weights(self.directions_xyz, bearing_xyz, self.max_angle_deg, self.ring_axis)
         f = finite_numbers(frequencies_hz, "frequencies_hz")
         if f.ndim != 1 or f.size == 0:
@@ -151,6 +153,19 @@ class SofaDirectivity:
         if np.any(absent):
             missing = f[absent][0]
             raise ValueError(f"requested frequency is absent from the SOFA file ({missing} Hz)")
+        return weights, f, indices
+
+    def interpolated_magnitude(
+        self, bearing_xyz: ArrayLike, frequencies_hz: ArrayLike
+    ) -> NDArray[np.float64]:
+        """Average pressure magnitudes for ray launch, discarding phase before interpolation."""
+        weights, _, indices = self._lookup(bearing_xyz, frequencies_hz)
+        terms = [w * abs(self._ratios[i, indices]) for i, w in weights]
+        return np.sum(terms, axis=0)
+
+    def gain(self, bearing_xyz: ArrayLike, frequencies_hz: ArrayLike) -> NDArray[np.complex128]:
+        """Use a measured bearing if available. Frequencies must always match exactly."""
+        weights, f, indices = self._lookup(bearing_xyz, frequencies_hz)
         if len(weights) == 1:
             return self._ratios[weights[0][0], indices]
         terms = np.stack([w * self._ratios[i, indices] for i, w in weights])

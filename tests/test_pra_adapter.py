@@ -409,18 +409,22 @@ def test_scattering_groups_match_independent_traces(
 
 
 @pytest.mark.parametrize("rate", [16000, 48000])
+@pytest.mark.parametrize("method", ["pressure", "magnitude"])
 def test_sofa_energy_at_every_launch_and_direct_pressure(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rate: int
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rate: int, method: str
 ) -> None:
     args = _box(rate, absorption=1)
     path = ray_file(tmp_path)
+    angle = 3 * np.pi / 8
+    between = [1 + 0.343 * np.cos(angle), 0.343 * np.sin(angle), 0.6]
     args.update(
         source_positions=[[1, 0, 0.6]] * 3,
-        receiver_positions=[[1, 0.343, 0.6], [1, -0.343, 0.6], [1.343, 0, 0.6]],
+        receiver_positions=[[1, 0.343, 0.6], [1, -0.343, 0.6], [1.343, 0, 0.6], between],
         source_orientations_deg=[(-90, 0, 0), (0, 0, 0), (0, 0, 90)],
         source_sofa=[path, None, None],
         source_alpha=[None, None, 0.0],
         sofa_max_angle_deg=65,
+        sofa_ray_interpolation=method,
         source_normalization="green",
         n_rays=256,
     )
@@ -435,11 +439,20 @@ def test_sofa_energy_at_every_launch_and_direct_pressure(
         pattern = room.sources[0].directivity
         rays, energy = pattern.sample_rays(256)
         np.testing.assert_array_equal(rays, pra.doa.fibonacci_spherical_sampling(256).T)
-        # Roll -90 maps local +Z to cabin +Y. Interpolate pressure before squaring.
+        # Roll -90 maps local +Z to cabin +Y. The fixture samples five elevations.
         z = np.arcsin(rays[:, 1, None]) / (np.pi / 2)
-        expected = 1 - abs(z) - 0.5 * np.maximum(z, 0) * np.exp(-2j * np.pi * bands * 0.00025)
+        phase = np.exp(-2j * np.pi * bands * 0.00025)
+        expected = 1 - abs(z) - 0.5 * np.maximum(z, 0) * phase
+        if method == "magnitude":
+            knots = np.linspace(-1, 1, 5)[:, None]
+            values = abs(1 - abs(knots) - 0.5 * np.maximum(knots, 0) * phase)
+            expected = np.column_stack([np.interp(z[:, 0], knots[:, 0], v) for v in values.T])
         np.testing.assert_allclose(energy, abs(expected) ** 2, atol=1e-14)
         np.testing.assert_array_equal(room.sources[1].directivity.sample_rays(256)[1], 1)
+        dipole = room.sources[2].directivity.sample_rays(256)[1]
+        np.testing.assert_allclose(
+            dipole, np.broadcast_to(rays[:, 1, None] ** 2, energy.shape), atol=1e-14
+        )
         trace(room)
 
     monkeypatch.setattr(pra.Room, "ray_tracing", check)
@@ -453,9 +466,10 @@ def test_sofa_energy_at_every_launch_and_direct_pressure(
     ]
     assert result.metadata["source_alpha"] == [None, None, 0.0]
     assert result.metadata["directivity"] == "sofa_local_+X"
-    assert (
-        result.metadata["ray_tracing"]["source_energy"]
-        == "squared_pressure_ratio_at_octave_centers"
+    assert result.metadata["ray_tracing"]["source_energy"] == (
+        "squared_interpolated_magnitude_at_octave_centers"
+        if method == "magnitude"
+        else "squared_pressure_ratio_at_octave_centers"
     )
     assert result.metadata["sofa_interpolation"]["max_angle_deg"] == 65
     assert "path_duration_s" not in result.metadata
@@ -469,6 +483,10 @@ def test_sofa_energy_at_every_launch_and_direct_pressure(
     f = np.arange(400, 6001)
     reference = -0.5 * np.exp(-2j * np.pi * f * 0.01625)
     observed = np.fft.rfft(measured[0].astype(float), rate)[f] * (4 * np.pi * 0.343)
+    np.testing.assert_allclose(observed, reference, atol=1e-4, rtol=0)
+    # The visible path between rings keeps signed complex pressure in either mode.
+    reference = 0.25 * np.exp(-2j * np.pi * f * 0.016) + 0.75 * reference
+    observed = np.fft.rfft(measured[3].astype(float), rate)[f] * (4 * np.pi * 0.343)
     np.testing.assert_allclose(observed, reference, atol=1e-4, rtol=0)
     output = tmp_path / "rays.h5"
     save_hdf5(output, result)
@@ -537,6 +555,12 @@ def test_sofa_launch_and_visible_path_require_coverage(tmp_path: Path) -> None:
     for override, match in [
         ({"source_orientations_deg": None}, "requires source_orientations_deg"),
         ({"source_alpha": [1, None]}, "both SOFA and alpha"),
+        ({"sofa_ray_interpolation": "other"}, "sofa_ray_interpolation"),
+        (
+            {"sofa_ray_interpolation": "magnitude", "sofa_max_angle_deg": None},
+            "requires sofa_max_angle_deg",
+        ),
+        ({"sofa_ray_interpolation": "magnitude", "source_sofa": [None, None]}, "at least one SOFA"),
         ({"duration_s": 0.05}, "80 ms"),
         ({"path_duration_s": 0.2}, "duration_s must cover path_duration_s"),
         ({"path_duration_s": np.nan}, "path_duration_s"),

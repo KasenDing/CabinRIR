@@ -48,6 +48,21 @@ def test_signed_null_at_the_seam_and_farthest_support() -> None:
         replace(pattern, max_angle_deg=18).gain(_point(9, 0), [500])
 
 
+def test_magnitude_interpolation_uses_the_same_support_before_squaring() -> None:
+    pattern = _pattern((350, 0, -1j), (10, 0, 3j))
+    target = _point(0, 0)
+    # Opposite phases give |mean(g)|² = 1, mean(|g|)² = 4 and mean(|g|²) = 5.
+    np.testing.assert_allclose(abs(pattern.gain(target, [500])) ** 2, [1])
+    np.testing.assert_allclose(pattern.interpolated_magnitude(target, [500]) ** 2, [4])
+    aligned = replace(pattern, phase_center=SofaPhaseCenter((0.01, 0.1, 0.02)))
+    np.testing.assert_allclose(aligned.interpolated_magnitude(target, [800, 500, 800]), [2] * 3)
+    np.testing.assert_array_equal(aligned.interpolated_magnitude(_point(10, 0), [500]), [3])
+    with pytest.raises(ValueError, match="max_angle_deg"):
+        replace(pattern, max_angle_deg=18).interpolated_magnitude(_point(9, 0), [500])
+    with pytest.raises(ValueError, match="absent"):
+        pattern.interpolated_magnitude(target, [501])
+
+
 def test_known_delay_prevents_a_false_null_and_preserves_exact_samples() -> None:
     # At 800 Hz the two samples advance and lag by a quarter period.
     center = SofaPhaseCenter((0, 0.2, 0), c0=320)
