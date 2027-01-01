@@ -96,7 +96,7 @@ For a [longer SOFA direct response](early_reflections.md#extend-a-filtered-path)
 
 ### Choose how to interpolate ray energy
 
-By default, interpolate complex pressure ratios *g* and square the magnitude. For a measured grid with rapid phase changes, test `--sofa-ray-interpolation magnitude` or `sofa_ray_interpolation="magnitude"` in `simulate_rir`. This requires a SOFA source and an [angular limit](rendering.md#interpolate-between-measured-bearings). With weights *w*, each reflected launch uses (Σ *wᵢ* |*gᵢ*|)². Visible direct paths still interpolate complex pressure with any configured phase center. Ideal sources are unchanged.
+By default, interpolate complex pressure ratios *g* and square the magnitude. For a measured grid with rapid phase changes, test `--sofa-ray-interpolation magnitude` or `sofa_ray_interpolation="magnitude"` in `simulate_rir`. This requires a SOFA source and an [angular limit](rendering.md#interpolate-between-measured-bearings). With weights *w*, each reflected launch uses (Σ *wᵢ* |*gᵢ*|)². Visible direct paths still interpolate complex pressure with any configured phase center. Ideal sources keep their launch weights.
 
 Compare both methods on withheld directions. On the [BRAS release](https://doi.org/10.14279/depositonce-6726.3) (Aspöck et al., CC BY-SA 4.0), using 10° rings and 648 withheld cell centers, the relative L2 error of 8 kHz launch power fell from 44.87% to 3.75% for the Genelec 8020c and from 73.67% to 7.79% for the QSC K8. Some individual directions got worse. A real cancellation between samples can disappear. See [#506 for the split and checks](https://github.com/KasenDing/CabinRIR/issues/506) and [ADR-0036](../adr/0036-ray-magnitude.md) for the trade-off. Both releases use spherical harmonic interpolation. Verify [direct-path duration](early_reflections.md#extend-a-filtered-path) separately.
 
@@ -249,6 +249,13 @@ because pyroomacoustics uses package-wide NumPy and C++ random generators.
 The adapter reseeds both, runs one worker and restores the previous backend
 constants. Other users of pyroomacoustics in that process will see the changed
 random state. Use separate processes for independent concurrent runs.
+
+The seed reproduces a fixed configuration. Sources share random draws during
+[tail synthesis](https://github.com/LCAV/pyroomacoustics/blob/v0.11.1/pyroomacoustics/simulation/rt.py#L319-L374).
+In the [four-speaker check](https://github.com/KasenDing/CabinRIR/issues/506),
+changing interpolation for one source changed the other three waveforms even
+though their energy histograms stayed identical. Compare reflected energy
+over several seeds when changing configurations.
 
 Metadata records the original mesh and tags in `cabin_spec`, the resolved
 octave table in `material_spec`, positions, speed, seed, solver version and
