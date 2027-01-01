@@ -1,4 +1,4 @@
-"""Exercise fixed and sampled material exports from complete profiles."""
+"""Exercise fixed zone composition and sampling from complete profiles."""
 
 import hashlib
 import json
@@ -9,9 +9,23 @@ import pytest
 
 pytest.importorskip("numpy")
 from cabinrir.__main__ import main
-from cabinrir.materials import Air, MaterialBounds, load_material_profile, sample_material_profile
+from cabinrir.materials import (
+    Air,
+    MaterialBounds,
+    compose_material_profile,
+    load_material_profile,
+    sample_material_profile,
+)
 from cabinrir.solvers.energy_bands import octave_centers
 from cabinrir.surfaces import SURFACE_TAGS
+
+
+def _compose(
+    monkeypatch: pytest.MonkeyPatch, base: Path, donor: Path, output: Path, *args: str
+) -> None:
+    command = ["cabinrir", "compose-materials", str(base), str(donor), "--output", str(output)]
+    monkeypatch.setattr(sys, "argv", [*command, *args])
+    main()
 
 
 def test_compose_seats_across_the_cutout_band(
@@ -21,18 +35,15 @@ def test_compose_seats_across_the_cutout_band(
     base = folder / "illustrative_cabin.json"
     donor = folder / "trim_comparison.json"
     out = tmp_path / "seats.json"
-    cmd = ["cabinrir", "compose-materials", str(base), str(donor), "--output", str(out)]
     grid = ["--design-band", "500", "4000"]
     for zone in ("carpet", "headliner"):
-        monkeypatch.setattr(sys, "argv", [*cmd, "--zones", "seats", zone, *grid])
         with pytest.raises(SystemExit) as exc:
-            main()
+            _compose(monkeypatch, base, donor, out, "--zones", "seats", zone, *grid)
         error = capsys.readouterr().err
         assert exc.value.code == 2 and f"{zone} source" in error and "500 Hz" in error
         assert not out.exists()
 
-    monkeypatch.setattr(sys, "argv", [*cmd, "--zones", "seats", *grid])
-    main()
+    _compose(monkeypatch, base, donor, out, "--zones", "seats", *grid)
     assert "3501 frequencies" in capsys.readouterr().out
     profile = load_material_profile(out)
     assert profile.sources["p1.cutouts"].frequency_range_hz == (500, 4000)
@@ -60,6 +71,103 @@ def candidates(tmp_path: Path) -> tuple[Path, Path]:
         data = dict(surfaces=surfaces, sources=dict(base=source, foam=source))
         path.write_text(json.dumps(data), encoding="utf-8")
     return paths
+
+
+def test_contribute_one_zone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    configs = Path(__file__).resolve().parents[1] / "configs"
+    base = configs / "materials/illustrative_cabin.json"
+    donor = configs / "examples/dash_insulator.json"
+    output = tmp_path / "dash.json"
+    options = ["--zones", "dashboard_trim", "--design-band"]
+    with pytest.raises(SystemExit, match="2"):
+        _compose(monkeypatch, base, donor, output, *options, "499", "4000")
+    assert "p1.liner" in capsys.readouterr().err and not output.exists()
+    _compose(monkeypatch, base, donor, output, *options, "500", "4000")
+    dash = load_material_profile(output)
+    assert dash.surfaces["dashboard_trim"].scattering_source == "p1.car_simulation"
+    assert dash.sources["p1.car_simulation"] != dash.sources["p0.car_simulation"]
+    tau = dash.surfaces["dashboard_trim"].model.diffuse_transmission([1000])
+    assert tau[0] == pytest.approx(0.000387541057, rel=1e-7)
+    with pytest.raises(ValueError, match="missing surface"):
+        load_material_profile(donor)
+    with pytest.raises(SystemExit, match="2"):
+        _draw(
+            monkeypatch, (donor,), tmp_path / "draw.json", "--seed", "19", "--frequencies", "1000"
+        )
+    assert "missing surface" in capsys.readouterr().err and not (tmp_path / "draw.json").exists()
+
+
+def test_selected_zones_match_complete_donor(candidates: tuple[Path, Path], tmp_path: Path) -> None:
+    base, donor = map(load_material_profile, candidates)
+    data = donor.to_dict()
+    tags = ("seat_fabric", "seat_leather", "carpet")
+    data["surfaces"] = {tag: data["surfaces"][tag] for tag in tags}
+    path = tmp_path / "zones.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    zones = ["seats", "carpet"]
+    grid = [500, 1000]
+    actual = compose_material_profile(base, path, zones=zones, frequencies_hz=grid)
+    assert actual == compose_material_profile(base, donor, zones=zones, frequencies_hz=grid)
+    assert actual.surfaces["seat_leather"].backing_source == "p1.foam"
+    assert actual.sources["p1.foam"] == donor.sources["foam"]
+    assert actual.sources["p0.base"] == base.sources["base"]
+    with pytest.raises(ValueError, match="carpet"):
+        compose_material_profile(base, path, zones=["seats"], frequencies_hz=grid)
+
+
+@pytest.mark.parametrize(
+    "zone,tag,missing",
+    [("seats", "seat_fabric", "seat_leather"), ("glass", "glass_windshield", "glass_side_rear")],
+)
+def test_incomplete_zone_is_not_filled_from_base(
+    candidates: tuple[Path, Path], zone: str, tag: str, missing: str
+) -> None:
+    base, donor = candidates
+    data = load_material_profile(donor).to_dict()
+    data["surfaces"] = {tag: data["surfaces"][tag]}
+    donor.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match=missing):
+        compose_material_profile(
+            load_material_profile(base), str(donor), zones=[zone], frequencies_hz=[500]
+        )
+
+
+@pytest.mark.parametrize("problem", ["duplicate", "source", "leather", "unknown"])
+def test_invalid_donor_stops_export(
+    candidates: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    problem: str,
+) -> None:
+    base, donor = candidates
+    data = load_material_profile(donor).to_dict()
+    rows = {tag: data["surfaces"][tag] for tag in ("seat_leather", "seat_fabric")}
+    data["surfaces"] = rows
+    if problem == "source":
+        del data["sources"]["foam"]  # Present only in the base.
+    if problem == "leather":
+        rows["seat_leather"] = rows["seat_fabric"]
+    if problem == "unknown":
+        rows["typo"] = rows["seat_fabric"]
+    text = json.dumps(data)
+    if problem == "duplicate":
+        text = text.replace('"scattering":', '"scattering": 0.3, "scattering":')
+    donor.write_text(text, encoding="utf-8")
+    out = tmp_path / "out.json"
+    with pytest.raises(SystemExit, match="2"):
+        _compose(monkeypatch, base, donor, out, "--zones", "seats", "--frequencies", "500")
+    report = capsys.readouterr()
+    assert str(donor) in report.err and not report.out and not out.exists()
+    expected = dict(
+        duplicate="duplicate field",
+        source="unknown source",
+        leather="seat_leather requires",
+        unknown="typo",
+    )
+    assert expected[problem] in report.err
 
 
 def _draw(monkeypatch: pytest.MonkeyPatch, inputs: tuple[Path, ...], out: Path, *args: str) -> None:

@@ -529,7 +529,7 @@ def _export_materials(args: argparse.Namespace) -> None:
         grid = octave_centers(args.ray_rate)
 
     profiles = []
-    paths = (args.base, args.donor) if compose else args.profiles
+    paths = (args.base,) if compose else args.profiles
     for path in paths:
         try:
             profiles.append(load_material_profile(path))
@@ -537,7 +537,9 @@ def _export_materials(args: argparse.Namespace) -> None:
             raise ValueError(f"{path}: {exc}") from exc
 
     if compose:
-        profile = compose_material_profile(*profiles, zones=args.zones, frequencies_hz=grid)
+        profile = compose_material_profile(
+            profiles[0], args.donor, zones=args.zones, frequencies_hz=grid
+        )
         _write_profile(args.output, profile.to_dict())
         print(f"Replaced {', '.join(args.zones)} | {len(grid)} frequencies | {args.output}")
         return
@@ -1088,10 +1090,14 @@ def main() -> None:
     sample.add_argument("profiles", type=Path, nargs="+", help="Ordered JSON material profiles")
     sample.add_argument("--seed", type=int, required=True, help="Nonnegative sampling seed")
     compose = commands.add_parser(
-        "compose-materials", help="Replace whole zones from a second profile (materials extra)"
+        "compose-materials", help="Replace whole zones from a JSON file (materials extra)"
     )
     compose.add_argument("base", type=Path, help="Base JSON material profile")
-    compose.add_argument("donor", type=Path, help="JSON profile for the selected zones")
+    compose.add_argument(
+        "donor",
+        type=Path,
+        help="Complete profile or just the selected zones with their own sources",
+    )
     compose.add_argument(
         "--zones",
         required=True,

@@ -1207,18 +1207,18 @@ Transmission loss describes power reaching the other room. The remaining inciden
 | Lined steel, plot | 25 | 34 | 46 | 57 | 69 |
 | Lined steel, prediction | 24.1 | 34.1 | 44.5 | 57.0 | 70.9 |
 
-Assume compressed felt faces the cabin and nonwoven felt touches the steel. The text calls the two films PVC while Table 3 says PE. Use only the listed density and two 28 µm thicknesses to model one sealed sheet. Run with the `materials` extra.
+The [dash example](../../configs/examples/dash_insulator.json) assumes compressed felt faces the cabin and nonwoven felt touches the steel (7800 kg/m³ × 0.8 mm). The text calls the two films PVC while Table 3 says PE. Model one sealed sheet using 1400 kg/m³ × 2 × 28 µm. To reproduce the lined prediction, [replace one zone](../specs/material_impedance_spec.md#replace-selected-zones) with the `materials` extra.
 
 ```python
 import numpy as np
-from cabinrir.materials import JCAModel, LimpSheet, MassLawPanel, PorousStack
+from cabinrir.materials import compose_material_profile, load_material_profile
 
-f = np.array([500, 1000, 2000, 4000, 8000])
-front = JCAModel(0.95, 36000, 1.7, 16e-6, 180e-6, 0.010)
-rear = JCAModel(0.97, 15000, 1.1, 120e-6, 120e-6, 0.020)
-steel = MassLawPanel(7800 * 0.0008)
-film = LimpSheet(2 * 1400 * 28e-6)
-dash = PorousStack((front, film, rear), termination=steel)
+f = [500, 1000, 2000, 4000, 8000]
+base = load_material_profile("configs/materials/illustrative_cabin.json")
+profile = compose_material_profile(
+    base, "configs/examples/dash_insulator.json", zones=["dashboard_trim"], frequencies_hz=f
+)
+dash = profile.surfaces["dashboard_trim"].model
 print(-10 * np.log10(dash.diffuse_transmission(f)))
 ```
 

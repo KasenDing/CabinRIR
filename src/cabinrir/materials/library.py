@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass
 from math import fsum
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -222,8 +222,8 @@ class MaterialSpec:
 
 
 @dataclass(frozen=True, kw_only=True)
-class MaterialProfile:
-    """One material for each surface tag, including both seat trim choices."""
+class _MaterialRecords:
+    """Self-contained surface records, including all their source references."""
 
     sources: Mapping[str, MaterialSource]
     surfaces: Mapping[str, MaterialSpec]
@@ -237,8 +237,6 @@ class MaterialProfile:
                 raise ValueError(f"invalid source {key}")
         for tag in self.surfaces:
             _text(tag, "surface tag")
-        if missing := SURFACE_TAGS - self.surfaces.keys():
-            raise ValueError(f"missing surface tags: {', '.join(sorted(missing))}")
         if extra := self.surfaces.keys() - SURFACE_TAGS:
             raise ValueError(f"unknown surface tags: {', '.join(sorted(extra))}")
         for tag, spec in self.surfaces.items():
@@ -261,6 +259,16 @@ class MaterialProfile:
         # Snapshot input dictionaries so a caller cannot invalidate an existing profile.
         object.__setattr__(self, "sources", MappingProxyType(dict(self.sources)))
         object.__setattr__(self, "surfaces", MappingProxyType(dict(self.surfaces)))
+
+
+@dataclass(frozen=True, kw_only=True)
+class MaterialProfile(_MaterialRecords):
+    """One material for each surface tag, including both seat trim choices."""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if missing := SURFACE_TAGS - self.surfaces.keys():
+            raise ValueError(f"missing surface tags: {', '.join(sorted(missing))}")
 
     def exposed_tags(self, tags: Iterable[str]) -> list[str]:
         """Check the surface names and return one entry per exposed material."""
@@ -427,7 +435,7 @@ class MaterialProfile:
     @staticmethod
     def from_dict(data: dict[str, Any]) -> "MaterialProfile":
         """Validate a decoded JSON profile, including one saved in RIR metadata."""
-        return _read_profile(_object(data, "profile"))
+        return _read_records(data, MaterialProfile)
 
     def to_dict(self) -> dict[str, Any]:
         """Return a fresh JSON-compatible profile, including the backing model type."""
@@ -585,11 +593,34 @@ def _read_model(data: object, *, backing: bool = False) -> Boundary:
 
 def load_material_profile(path: str | Path) -> MaterialProfile:
     """Read a UTF-8 JSON material profile and validate every tag and source reference."""
+    return _load_records(path, MaterialProfile)
+
+
+_Records = TypeVar("_Records", bound=_MaterialRecords)
+
+
+def _load_records(path: str | Path, cls: type[_Records]) -> _Records:
     raw = json.loads(Path(path).read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
-    return MaterialProfile.from_dict(raw)
+    return _read_records(raw, cls)
 
 
-def _read_profile(raw: dict[str, Any]) -> MaterialProfile:
+def _load_donor(path: str | Path, selected: set[str]) -> _MaterialRecords:
+    """A smaller file must supply exactly the requested tags, with no implicit inheritance."""
+    try:
+        records = _load_records(path, _MaterialRecords)
+    except (ValueError, ArithmeticError) as exc:
+        raise ValueError(f"{path}: {exc}") from exc
+    tags = records.surfaces.keys()
+    if tags != SURFACE_TAGS:
+        if missing := selected - tags:
+            raise ValueError(f"{path}: missing selected surface tags: {', '.join(sorted(missing))}")
+        if extra := tags - selected:
+            raise ValueError(f"{path}: unselected surface tags: {', '.join(sorted(extra))}")
+    return records
+
+
+def _read_records(data: object, cls: type[_Records]) -> _Records:
+    raw = _object(data, "profile")
     if raw.keys() != {"sources", "surfaces"}:
         raise ValueError("profile must contain exactly sources and surfaces")
 
@@ -613,4 +644,4 @@ def _read_profile(raw: dict[str, Any]) -> MaterialProfile:
             surfaces[tag] = MaterialSpec(model=model, **fields)
         except (TypeError, ValueError) as exc:
             raise ValueError(f"surfaces.{tag}: {exc}") from exc
-    return MaterialProfile(sources=sources, surfaces=surfaces)
+    return cls(sources=sources, surfaces=surfaces)

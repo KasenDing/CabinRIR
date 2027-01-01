@@ -1,0 +1,47 @@
+{
+  "sources": {
+    "liner": {
+      "kind": "literature",
+      "reference": "S. K. Jain, P. Shravage and N. V. Karanth (2010). Sound Package Materials for Vehicle interior NVH refinement. Tables 2–3 and Fig. 13. https://www.alfaacoustics.com/downloads/Sound-Package-Materials-for-Vehicle-interior-NVH-refinement_19.08.10.pdf#page=6",
+      "conditions": "Dash insulator on steel. Compressed felt facing the cabin, two 28 µm films at 1400 kg/m³ treated as one sealed sheet, nonwoven against a limp steel panel. The paper calls the films PVC in the text and PE in Table 3. The comparison band and use on the entire dashboard are illustrative. Transmission loss does not verify cabin-side reflection.",
+      "frequency_range_hz": [500, 8000]
+    },
+    "car_simulation": {
+      "kind": "literature",
+      "reference": "D. Pinardi et al. (2021). Geometrical Acoustics Simulations for Ambisonics Auralization of a Car Sound System at High Frequency. Section VI.A. https://doi.org/10.1109/I3DA48870.2021.9610977",
+      "conditions": "Uniform scattering of 0.10 assumed in a simulation. No scattering measurement for this assembly."
+    }
+  },
+  "surfaces": {
+    "dashboard_trim": {
+      "model": {
+        "type": "porous_stack",
+        "layers": [
+          {
+            "type": "jca",
+            "porosity": 0.95,
+            "flow_resistivity": 36000,
+            "tortuosity": 1.7,
+            "viscous_length": 0.000016,
+            "thermal_length": 0.00018,
+            "thickness": 0.010
+          },
+          {"type": "limp_sheet", "surface_mass": 0.0784},
+          {
+            "type": "jca",
+            "porosity": 0.97,
+            "flow_resistivity": 15000,
+            "tortuosity": 1.1,
+            "viscous_length": 0.00012,
+            "thermal_length": 0.00012,
+            "thickness": 0.020
+          }
+        ],
+        "termination": {"type": "mass_law_panel", "surface_mass": 6.24}
+      },
+      "model_source": "liner",
+      "scattering": 0.1,
+      "scattering_source": "car_simulation"
+    }
+  }
+}

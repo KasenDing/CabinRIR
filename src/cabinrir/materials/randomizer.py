@@ -2,13 +2,21 @@
 
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from random import Random
 from types import MappingProxyType
 
 import numpy as np
 from numpy.typing import ArrayLike
 
-from .library import MaterialProfile, MaterialSource, MaterialSpec, _frequency_grid
+from .library import (
+    MaterialProfile,
+    MaterialSource,
+    MaterialSpec,
+    _frequency_grid,
+    _load_donor,
+    _MaterialRecords,
+)
 from .models import Air, _positive
 
 # Stable draw order. Surfaces in a row share one candidate, including its scattering.
@@ -262,7 +270,7 @@ def _check_profile_grid(profile: MaterialProfile, grid: ArrayLike, air: Air) -> 
 
 def compose_material_profile(
     base: MaterialProfile,
-    donor: MaterialProfile,
+    donor: MaterialProfile | str | Path,
     *,
     zones: Sequence[str],
     frequencies_hz: ArrayLike,
@@ -270,11 +278,14 @@ def compose_material_profile(
 ) -> MaterialProfile:
     """Take complete zones from donor (p1) and keep the others from base (p0).
 
+    A donor file can contain exactly the selected zones or a complete profile.
     Check every resulting surface on the grid. Unused constructions in either
     input need not cover the frequencies of this fixed comparison.
     """
-    if not isinstance(base, MaterialProfile) or not isinstance(donor, MaterialProfile):
-        raise ValueError("base and donor must be MaterialProfile instances")
+    if not isinstance(base, MaterialProfile):
+        raise ValueError("base must be a MaterialProfile")
+    if not isinstance(donor, (MaterialProfile, str, Path)):
+        raise ValueError("donor must be a MaterialProfile or a JSON file path")
     if not isinstance(air, Air):
         raise ValueError("air must be an Air instance")
     if not isinstance(zones, Sequence) or isinstance(zones, (str, bytes, bytearray)) or not zones:
@@ -286,7 +297,9 @@ def compose_material_profile(
         if indices[zone]:
             raise ValueError(f"repeated zone {zone!r}")
         indices[zone] = 1
-    result = _assemble_profile((base, donor), indices)
+    selected = {tag for tag, zone in _ZONE_FOR.items() if indices[zone]}
+    records = donor if isinstance(donor, MaterialProfile) else _load_donor(donor, selected)
+    result = _assemble_profile((base, records), indices)
     _check_profile_grid(result, _frequency_grid(frequencies_hz), air)
     return result
 
@@ -314,7 +327,7 @@ def sample_material_profile(seed: int, *, bounds: MaterialBounds) -> MaterialPro
 
 
 def _assemble_profile(
-    profiles: Sequence[MaterialProfile], indices: Mapping[str, int]
+    profiles: Sequence[_MaterialRecords], indices: Mapping[str, int]
 ) -> MaterialProfile:
     sources: dict[str, MaterialSource] = {}
     surfaces: dict[str, MaterialSpec] = {}
