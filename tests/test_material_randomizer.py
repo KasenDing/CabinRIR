@@ -205,6 +205,83 @@ def test_limit_snapshot_and_indexed_layer() -> None:
     assert bounds.limits == {key: (12000, 12000)}
     with pytest.raises(TypeError):
         bounds.limits[key] = (0, 1)
+    replace(bounds, allowed_combinations={(key, "carpet.model.air_gap"): [(12000, 0)]})
+
+
+def test_crossed_specimen_passes_individual_limits_only() -> None:
+    fields = ("occupant.model.thickness", "occupant.model.flow_resistivity")
+    rows = [[0.015, 10000], [0.025, 11000]]
+    limits = dict(zip(fields, zip(*rows), strict=True))
+    first, second = CANDIDATES
+    spec = second.surfaces["occupant"]
+    crossed = replace(spec, model=replace(spec.model, thickness=0.015))
+    profile = replace(second, surfaces={**second.surfaces, "occupant": crossed})
+    bounds = MaterialBounds(profiles=(first, profile), frequencies_hz=FREQUENCIES, limits=limits)
+    with pytest.raises(ValueError) as error:
+        replace(bounds, allowed_combinations={fields: rows})
+    assert all(s in str(error.value) for s in ("profiles[1]", *fields, "0.015", "11000"))
+
+    original = replace(bounds, profiles=(*CANDIDATES, first))
+    tables = {fields: [*rows, rows[0], [0.02, 10500]]}
+    checked = replace(original, allowed_combinations=tables)
+    tables.clear()
+    rows[0].clear()
+    assert (0.015, 10000) in checked.allowed_combinations[fields]
+    with pytest.raises(TypeError):
+        checked.allowed_combinations[fields] = ()
+    for seed in range(100):
+        assert sample_material_profile(seed, bounds=checked) == sample_material_profile(
+            seed, bounds=original
+        )
+
+
+def test_combination_must_survive_the_draw() -> None:
+    fields = ("seat_fabric.model.flow_resistivity", "seat_leather.model.backing.thickness")
+    rows = [(14000, 0.08), (15000, 0.05)]
+    bounds = MaterialBounds(
+        profiles=CANDIDATES, frequencies_hz=FREQUENCIES, allowed_combinations={fields: rows}
+    )
+    combined = {(*fields, "occupant.scattering"): [(14000, 0.08, 0.2), (15000, 0.05, 0.7)]}
+    with pytest.raises(ValueError, match="linked_zones"):
+        replace(bounds, allowed_combinations=combined)
+    linked = replace(bounds, allowed_combinations=combined, linked_zones=[["occupant", "seats"]])
+    with pytest.raises(ValueError, match="linked_zones"):
+        replace(linked, linked_zones=[])
+    with pytest.raises(ValueError, match=r"profiles\[1\].seat_leather.model.backing.porosity"):
+        replace(
+            bounds,
+            allowed_combinations={
+                (*fields, "seat_leather.model.backing.porosity"): [(14000, 0.08, 0.96)]
+            },
+        )
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        None,
+        [],
+        [(np.nextafter(0.2, 1), 10000)],
+        # A valid match cannot hide a malformed unused row.
+        [(0.2, 10000), "12"],
+        [(0.2, 10000), b"12"],
+        [(0.2, 10000), (1,)],
+        [(0.2, 10000), (0.2, 10000, 1)],
+        [(0.2, 10000), (False, 0)],
+        [(0.2, 10000), (0, -1)],
+        [(0.2, 10000), (0, np.inf)],
+        [(0.2, 10000), (0, np.nan)],
+        [(0.2, 10000), (0.2, "10000")],
+    ],
+)
+def test_invalid_combination_or_inexact_match(rows: object) -> None:
+    fields = ("occupant.scattering", "occupant.model.flow_resistivity")
+    with pytest.raises(ValueError):
+        MaterialBounds(
+            profiles=[CANDIDATES[0]],
+            frequencies_hz=FREQUENCIES,
+            allowed_combinations={fields: rows},
+        )
 
 
 @pytest.mark.parametrize("thickness", [80, np.nextafter(0.04, 0), np.nextafter(0.08, 1)])
