@@ -553,6 +553,32 @@ At each frequency let *z* = *Z* / (ρ₀*c*₀) and *u* = cos θ. The local plan
 
 The bound applies to the sampled frequencies and an incoherent plane-wave energy mixture. The experiment does not supply these weights. Coherent interference, near fields, finite panels and differences in the tested assemblies limit transfer to the car. Keep these readings separate from [same-site complex sweeps](../specs/material_impedance_spec.md#compare-sweeps-before-fitting).
 
+### Can incidence explain the dashboard trend?
+
+**No constant resistance can cover both the low and high readings if all waves arrive within 75° of normal.** This tests an assumed angle limit. [Treble's Volkswagen Passat study, Figs. 5–7](https://docs.treble.tech/validation/car-cabin#boundary-condition-acquisition) aimed for normal incidence but reports alignment difficulties. The probe was about 3 cm from each surface. The authors discarded negative absorption values before averaging across positions and found the impedance estimates too noisy to use.
+
+Read the open circles immediately left and right of each tick, ignoring fitted curves. These are two nearby frequencies per cell, not band averages or repeated sweeps. Allow ±0.03 for plot reading separately from experimental uncertainty.
+
+| Position averages | Near 500 Hz | Near 1000 Hz | Near 2000 Hz |
+| --- | ---: | ---: | ---: |
+| Passenger cushion (Fig. 5) | 0.45, 0.39 | 0.62, 0.43 | 0.58, 0.58 |
+| Dashboard (Fig. 6) | 0.15, 0.12 | 0.26, 0.22 | 0.63, 0.69 |
+| Front headrest (Fig. 7) | 0.45, 0.67 | 0.77, 0.75 | 0.15, 0.40 |
+
+Run `python scripts/check_material_evidence.py --topic installed`. Give each model the full [angle range](../specs/material_impedance_spec.md#specular-pressure-gain-at-oblique-incidence) at each of 129 frequencies per ideal third octave. The entries span the lowest and highest sampled α under local reaction.
+
+| Example, 0–75° | 500 Hz | 1000 Hz | 2000 Hz |
+| --- | ---: | ---: | ---: |
+| dashboard_trim | 0.054–0.192 | 0.054–0.192 | 0.054–0.192 |
+| seat_fabric | 0.683–0.926 | 0.782–0.982 | 0.709–0.975 |
+| seat_leather | 0.126–0.418 | 0.037–0.173 | 0.007–0.046 |
+
+To span α ≤ 0.18 and α ≥ 0.60, a fixed resistance needs angles ≥ 77.28°.
+
+To see why, the dashboard needs α ≤ 0.18 near 500 Hz and α ≥ 0.60 near 2 kHz even after widening the closest readings. For a fixed resistance *r*, set *x* = *r* cos θ / *Z*₀. The two solutions of α = 4*x*/(1 + *x*)² are *q*(α) = α/(1 + √(1 − α))² and its reciprocal. Even the closest pair requires a ratio of smaller to larger cosines at most *q*(0.18) / *q*(0.60) ≈ 0.220, below cos 75° ≈ 0.259. The same necessary limit holds for nonnegative mixtures because their average lies between the extremes.
+
+Near 2 kHz both seat regions fall between the two example ranges. Keep the cushion and headrest separate when measuring. Neither the angular distribution nor the actual trim construction is established here. The averages cannot set a complex boundary.
+
 ## When does the heavier pane transmit more sound?
 
 **At 1 kHz the heavier specimen blocks more sound. At 4 kHz the order reverses.** A [mass-law panel](../specs/material_impedance_spec.md#mass-law-panel) alone predicts the heavier pane will block more at every frequency for any common incidence angle.

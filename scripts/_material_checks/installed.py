@@ -211,7 +211,6 @@ def roof_support_comparison(profile: MaterialProfile) -> str:
 def cabin_angle_comparison(profile: MaterialProfile) -> str:
     """Check whether varying incidence could reach the in-car estimates in SAE 2009-01-2170."""
     centers = (500, 630, 1000, 2000)
-    offsets = np.exp2(np.linspace(-1 / 6, 1 / 6, 129))
     rows = [
         "| Surface | Center (Hz) | Normal α | Diffuse α | Largest sampled α over angles |",
         "| --- | ---: | ---: | ---: | ---: |",
@@ -225,15 +224,34 @@ def cabin_angle_comparison(profile: MaterialProfile) -> str:
     ):
         model = candidate.surfaces[tag].model
         for center in bands:
-            f = center * offsets
-            candidate.check_source_bands(tag, f, include_scattering=False)
-            z = model.surface_impedance(f) / Air().z0
-            # The sign of dα/du is the sign of 1 - u²|z|² for u = cos(theta).
-            u = np.minimum(1, 1 / np.abs(z))
-            peak = np.max(4 * u * z.real / np.abs(1 + u * z) ** 2)
-            normal = model.absorption([center])[0]
+            f, alpha = candidate.sample_absorption_band(
+                tag, center, width="third-octave", incidence="normal"
+            )
+            peak = candidate.absorption_range(tag, f)[:, 1].max()
+            normal = alpha[len(f) // 2]
             diffuse = model.diffuse_absorption([center])[0]
             rows.append(f"| {label} | {center} | {normal:.3f} | {diffuse:.3f} | {peak:.3f} |")
+    return "\n".join(rows)
+
+
+def front_trim_comparison(profile: MaterialProfile) -> str:
+    """Test an assumed 75° limit for the Passat dashboard and seat comparisons."""
+    rows = ["| Example, 0–75° | 500 Hz | 1000 Hz | 2000 Hz |", "| --- | ---: | ---: | ---: |"]
+    for tag in ("dashboard_trim", "seat_fabric", "seat_leather"):
+        cells = []
+        for center in (500, 1000, 2000):
+            f, _ = profile.sample_absorption_band(
+                tag, center, width="third-octave", incidence="normal"
+            )
+            low, high = profile.absorption_range(tag, f, max_angle_deg=75).T
+            cells.append(f"{low.min():.3f}–{high.max():.3f}")
+        rows.append(f"| {tag} | " + " | ".join(cells) + " |")
+    # Treble, Passat study, Fig. 6. Use the closest dashboard readings,
+    # widening both toward each other by 0.03 for graph reading.
+    alpha = np.array([0.15 + 0.03, 0.63 - 0.03])
+    q = alpha / (1 + np.sqrt(1 - alpha)) ** 2
+    angle = np.degrees(np.arccos(q[0] / q[1]))
+    rows += ["", f"To span α ≤ 0.18 and α ≥ 0.60, a fixed resistance needs angles ≥ {angle:.2f}°."]
     return "\n".join(rows)
 
 
@@ -246,4 +264,5 @@ def tables() -> tuple[str, ...]:
         installed_carpet_comparison(),
         assembly_comparison(example),
         cabin_angle_comparison(example),
+        front_trim_comparison(example),
     )

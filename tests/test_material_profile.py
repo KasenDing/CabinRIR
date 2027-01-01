@@ -17,13 +17,66 @@ from cabinrir.materials import (
     MassLawPanel,
     MikiModel,
     PorousStack,
+    ResistiveFacing,
     ResistiveMaterial,
+    RigidAirGap,
     load_material_profile,
 )
 from cabinrir.materials.library import _model_dict
 from cabinrir.surfaces import SURFACE_TAGS
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "configs/materials/illustrative_cabin.json"
+
+
+@pytest.mark.parametrize("angle", [0, 37, 75, 90])
+def test_absorption_range_matches_pressure_over_angles(angle: int) -> None:
+    profile = load_material_profile(EXAMPLE)
+    f = [2050, 500, 1000, 500]
+    air = Air(rho0=1.16, c0=351)
+    u = np.cos(np.deg2rad(np.linspace(0, angle, 32769)))
+    for tag in ("seat_fabric", "seat_leather", "headliner", "carpet", "dashboard_trim"):
+        z = profile.surfaces[tag].model.surface_impedance(f, air=air)[:, None] / air.z0
+        alpha = 1 - abs((z * u - 1) / (z * u + 1)) ** 2
+        result = profile.absorption_range(tag, f, air=air, max_angle_deg=angle)
+        expected = np.column_stack((alpha.min(axis=1), alpha.max(axis=1)))
+        np.testing.assert_allclose(result, expected, atol=1e-6, rtol=0)
+        if not angle:
+            np.testing.assert_array_equal(result[:, 0], result[:, 1])
+
+
+def test_absorption_range_resolves_grazing_peak_and_velocity_node() -> None:
+    profile = load_material_profile(EXAMPLE)
+    tag = "dashboard_trim"
+    air = Air()
+    for ratio in (0.5, 1, 2, 1e12):
+        panel = replace(profile.surfaces[tag], model=ResistiveMaterial(air.z0 * ratio))
+        candidate = replace(profile, surfaces={**profile.surfaces, tag: panel})
+        low, high = candidate.absorption_range(tag, [1000])[0]
+        assert low == 0
+        assert high == pytest.approx(1 if ratio >= 1 else 4 * ratio / (1 + ratio) ** 2)
+
+    gap = RigidAirGap(depth=air.c0 / 4000)
+    screen = replace(profile.surfaces[tag], model=ResistiveFacing(air.z0, gap))
+    candidate = replace(profile, surfaces={**profile.surfaces, tag: screen})
+    np.testing.assert_array_equal(candidate.absorption_range(tag, [1000, 2000]), [[0, 1], [0, 0]])
+    limited = candidate.absorption_range(tag, [1000, 2000], max_angle_deg=60)
+    np.testing.assert_allclose(limited, [[8 / 9, 1], [0, 0]])
+
+
+def test_absorption_range_checks_input_and_frequency_support() -> None:
+    profile = load_material_profile(EXAMPLE)
+    for invalid in (True, -1, 91, np.inf, np.nan, "75"):
+        with pytest.raises(ValueError, match="max_angle_deg"):
+            profile.absorption_range("carpet", [500], max_angle_deg=invalid)
+    with pytest.raises(ValueError, match="air"):
+        profile.absorption_range("carpet", [500], air=None)
+    with pytest.raises(ValueError, match="unknown surface"):
+        profile.absorption_range("floor", [500])
+    for bad in ([], [0], [100, True], [np.inf]):
+        with pytest.raises(ValueError):
+            profile.absorption_range("carpet", bad)
+    with pytest.raises(ValueError, match="Miki"):
+        profile.absorption_range("seat_fabric", [160])
 
 
 def test_sample_absorption_band_checks_backing_edges_before_scattering() -> None:
@@ -44,6 +97,10 @@ def test_sample_absorption_band_checks_backing_edges_before_scattering() -> None
     )
     np.testing.assert_allclose(f, np.geomspace(1000 / 2 ** (1 / 6), 1000 * 2 ** (1 / 6), 129))
     assert f[64] == 1000
+    # Use the full backing band even where the scattering source has no support.
+    profile.absorption_range(tag, [850, 1150], air=air)
+    with pytest.raises(ValueError, match=key):
+        profile.absorption_range(tag, [849, 1150], air=air)
     # Integrate projected power directly at the two edges and the center.
     assert isinstance(surface.model, LimpMembrane)
     stack = PorousStack((surface.model.backing,))

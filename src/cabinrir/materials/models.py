@@ -134,6 +134,16 @@ def _passive(impedance: NDArray[np.complex128]) -> NDArray[np.complex128]:
     return impedance
 
 
+def _local_absorption(
+    p: NDArray[np.complex128], v: float | NDArray[np.float64]
+) -> NDArray[np.float64]:
+    """Use pressure projected by cos(theta)/Z0 and real normal velocity."""
+    # |p+v|² = 4 v Re(p) + |p-v|². Keep α bounded near a perfect
+    # match and avoid dividing by v at a velocity node.
+    absorbed = 4 * p.real * v
+    return absorbed / (absorbed + np.abs(p - v) ** 2)
+
+
 class _Boundary(_PositiveParameters, ABC):
     @abstractmethod
     def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
@@ -152,11 +162,7 @@ class _Boundary(_PositiveParameters, ABC):
     def absorption(self, f_hz: ArrayLike, *, air: Air = Air()) -> NDArray[np.float64]:
         """Normal-incidence fraction lost from the cabin, including any transmission."""
         p, v = self._local_state(f_hz, air)
-        p = p / air.z0
-        # For real v, |p+v|² = 4 v Re(p) + |p-v|². Keep α bounded near a
-        # perfect match and avoid dividing by v at a velocity node.
-        absorbed = 4 * p.real * v
-        return absorbed / (absorbed + np.abs(p - v) ** 2)
+        return _local_absorption(p / air.z0, v)
 
     def diffuse_absorption(self, f_hz: ArrayLike, *, air: Air = Air()) -> NDArray[np.float64]:
         """Local-reaction energy loss averaged over isotropic incident intensity."""
@@ -167,9 +173,7 @@ class _Boundary(_PositiveParameters, ABC):
         cosine, weights = _diffuse_rule()
         projected = p[:, None] * cosine
         velocity = np.asarray(v)[..., None]
-        absorbed = 4 * projected.real * velocity
-        alpha = absorbed / (absorbed + np.abs(projected - velocity) ** 2)
-        return alpha @ weights
+        return _local_absorption(projected, velocity) @ weights
 
 
 class _EquivalentFluid(_Boundary):
