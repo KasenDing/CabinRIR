@@ -324,6 +324,54 @@ def test_absorption_band_report(
         assert exc.value.code == 2 and not result.out and error in result.err
 
 
+@pytest.mark.parametrize(
+    "incidence,low,high",
+    [
+        ("normal", 0.412863, 1.0),
+        ("diffuse", 0.411708, 0.994929),
+        ("extended-diffuse", 0.616526, 0.990695),
+    ],
+)
+def test_band_passive_load_keeps_the_saved_response(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    incidence: str,
+    low: float,
+    high: float,
+) -> None:
+    pytest.importorskip("numpy")
+    profile = SEDAN.parents[1] / "materials/illustrative_cabin.json"
+    args = ("--response", "headliner", "--frequencies", "4000", "--absorption-band", "third-octave")
+    _check_materials(monkeypatch, profile, *args, incidence)
+    original = capsys.readouterr().out.splitlines()[-1]
+    _check_materials(monkeypatch, profile, *args, incidence, "--fixed-layers", "1")
+    text = capsys.readouterr().out
+    assert "Passive load after layer 1 | Independent at each frequency and angle" in text
+    assert "Passive min | Passive max" in text
+    row, minimum, maximum = text.splitlines()[-1].rsplit(" | ", 2)
+    assert row == original
+    assert [float(minimum), float(maximum)] == pytest.approx([low, high], abs=1e-6)
+
+
+def test_band_backing_rejects_sweep_options_and_invalid_layers(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pytest.importorskip("numpy")
+    profile = SEDAN.parents[1] / "materials/illustrative_cabin.json"
+    args = "--frequencies 4000 --absorption-band third-octave diffuse --fixed-layers".split()
+    for tag, values, error in (
+        ("headliner", "1 --gap-range-m 0 0.05", "--gap-range-m"),
+        ("headliner", "1 --max-reflection-error 0.1", "--max-reflection-error"),
+        ("headliner", "1 --acquisition-log runs.csv", "--acquisition-log"),
+        ("headliner", "2", "at most 1"),
+        ("door_panel", "1", "requires a porous"),
+    ):
+        with pytest.raises(SystemExit) as exc:
+            _check_materials(monkeypatch, profile, "--response", tag, *args, *values.split())
+        result = capsys.readouterr()
+        assert exc.value.code == 2 and not result.out and error in result.err
+
+
 def test_jca_air_in_response_and_coefficients(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

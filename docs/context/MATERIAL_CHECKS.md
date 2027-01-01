@@ -629,6 +629,31 @@ The blue curve falls from 500 Hz to 2 kHz while the illustrative rigid-backed pa
 
 A separate [whole-vehicle experiment by J. Becker and M. Heppelter, DAGA 2002, p. 194, §2 and Fig. 1](https://pub.dega-akustik.de/DAGA_1999-2008/data/articles/000639.pdf) found an increase in 500 Hz octave T₃₀ from about 93 to 109 ms when the rear bench cushion **and** headliner were removed together (solid and dashed curves, roughly 2 ms reading precision). That change includes both parts and cannot isolate a roof coefficient.
 
+### Can a different backing explain both roof cover states?
+
+**Check the exposed layer and its coverage first.** At 4 and 8 kHz even the lowest sampled absorption for the example panel exceeds both chamber readings. Changing the rear gap alone cannot close that difference under either reaction assumption on this grid.
+
+[Aretz (2012), §9.2.3, Fig. 9.10](https://d-nb.info/1029471134/34#page=163) tested a complete headliner with metal roof sheeting in a damped rigid box with sealed edges. The reference was the same box closed by a rigid panel. Read the solid means and dashed standard errors for the sliding roof **cover** closed (red) and retracted (blue). Allow about 0.01 for plot reading separately. These are [diffuse third octaves](https://d-nb.info/1029471134/34#page=68). Keep the two configurations separate from each other and from the [in-car probe readings](#check-the-mounting-before-transferring-impedance).
+
+| Hz | Closed α | Retracted α | Local minimum | Extended minimum |
+| ---: | ---: | ---: | ---: | ---: |
+| 1000 | 0.36 ± 0.01 | 0.36 ± 0.01 | 0.157 | 0.285 |
+| 2000 | 0.27 ± 0.01 | 0.25 ± 0.01 | 0.265 | 0.448 |
+| 4000 | 0.31 ± 0.01 | 0.29 ± 0.02 | 0.412 | 0.617 |
+| 8000 | 0.46 ± 0.03 | 0.37 ± 0.03 | 0.614 | 0.789 |
+
+To reproduce the last two columns with the `materials` extra, read **Passive min** for each [reaction assumption](../specs/material_impedance_spec.md#bound-band-absorption-before-choosing-a-backing). Keep the [example Miki layer](#one-polyester-panel-two-orientations) over the whole face in default air. Allow any passive backing independently at each frequency and angle.
+
+```sh
+for incidence in diffuse extended-diffuse; do
+    python -m cabinrir check-materials configs/materials/illustrative_cabin.json \
+        --response headliner --frequencies 1000 2000 4000 8000 \
+        --absorption-band third-octave "$incidence" --fixed-layers 1
+done
+```
+
+At 1 kHz both means fall inside both sampled ranges. At 2 kHz the choice of reaction matters. At 4 kHz even the higher dashed curve plus 0.01 is below 0.34. Standard errors do not cover all measurement uncertainty. The finite assembly includes fittings and the sliding roof. Its facing, uniformity and chamber field remain uncertain. Record the cover position with the [setup](../specs/material_impedance_spec.md#match-sweeps-to-acquisition-records) before comparing runs. Neither curve supplies reflection phase.
+
 ## What changes in a headliner assembly
 
 K. Jagatheesan (2026), [*Development of Hemp/PLA based sustainable headliner for automotive interiors*](https://doi.org/10.56042/ijftr.v51i3.20383), [Sections 2.6, 2.7.8 and 3.7, Tables 3, 4 and 6](https://or.niscpr.res.in/index.php/IJFTR/article/download/20383/6561). From roof to cabin, the three bonded prototypes used a nominal 4 mm hemp/PLA board, 3 mm recycled PET and low-melt polyester nonwoven (70:30, 300 g/m²) and 2 mm knitted polyester facing (150 g/m²). Board serrations varied from one to three per 2 cm.

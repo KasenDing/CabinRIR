@@ -800,6 +800,14 @@ In Python, `f, alpha = profile.sample_absorption_band("carpet", 2000, width="oct
 
 Narrow resonances can fall between samples. These ranges show sensitivity to frequency. A measured average also depends on the filter and incident spectrum. Keep band readings out of the [pointwise interval check](#check-normal-absorption-intervals). See [two nonwoven mats](../context/MATERIAL_CHECKS.md#do-the-same-mats-match-both-tube-and-chamber-readings) for an example.
 
+##### Bound band absorption before choosing a backing
+
+Combine `--absorption-band` with `--fixed-layers N` to test whether a change behind the first N layers could explain a band reading. Try the [two roof cover states](../context/MATERIAL_CHECKS.md#can-a-different-backing-explain-both-roof-cover-states). Use a bare porous layer or a porous stack and count from the exposed face, including internal sheets and air layers.
+
+**Sampled min** and **Sampled max** still describe the saved construction. **Passive min** and **Passive max** span the [absorption limits](../adr/0032-band-absorption-bounds.md) over the same samples, allowing a different passive load at each frequency and angle. For either diffuse mode, integrate the lower and upper limits separately with projected flux weighting. Two successive refinements of both angular integrals must agree within 10⁻⁸ at each frequency. If either limit fails to settle by 256 panels of 32 nodes, the command reports the frequency and stops.
+
+A reading outside these limits challenges the fixed layers under the assumed field and frequency grid. Overlap does not verify any particular backing. To test [one cavity depth](#can-one-rear-gap-explain-the-whole-sweep), use a pointwise sweep and `--gap-range-m`. No phase is inferred from a band coefficient.
+
 #### Check normal absorption intervals
 
 **Use absorption to rule out a model when phase is missing.** For example, compare the saved C4 carpet to the [direct mounting in Figure 7e](../context/MATERIAL_CHECKS.md#compressed-carpets-with-and-without-a-rear-cavity). These intervals allow ±0.02 for reading the plot. The example uses illustrative air. Install the `materials` extra and run from the repository root.

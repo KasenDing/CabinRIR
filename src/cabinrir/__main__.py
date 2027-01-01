@@ -606,9 +606,15 @@ def _check_response_options(args: argparse.Namespace) -> None:
     if args.air is not None and args.response is None and not args.coefficients:
         raise ValueError("--air requires --response TAG or --coefficients")
     if not comparing:
+        if args.fixed_layers is not None and not args.absorption_band:
+            raise ValueError(
+                "--fixed-layers requires --response TAG and --compare-impedance, "
+                "--compare-absorption or --absorption-band"
+            )
+        if args.gap_range_m is not None:
+            raise ValueError("--gap-range-m requires --compare-impedance or --compare-absorption")
         for flag, value in (
             ("--acquisition-log", args.acquisition_log),
-            ("--fixed-layers", args.fixed_layers),
             ("--max-reflection-error", args.max_reflection_error),
         ):
             if value is not None:
@@ -1036,8 +1042,8 @@ def main() -> None:
         "--fixed-layers",
         type=int,
         metavar="N",
-        help="With either comparison, bound reflection errors for any passive load "
-        "behind the first N stack layers, counting internal air layers and sheets. "
+        help="Allow any passive load behind the first N layers, counting internal air layers "
+        "and sheets. Bound absorption with --absorption-band or reflection errors with a sweep. "
         "Complex sweeps also test a lossless air gap against a rigid wall.",
     )
     materials.add_argument(

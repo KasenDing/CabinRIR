@@ -1,6 +1,7 @@
 """Passive acoustic boundaries in SI units, with exp(+j omega t) time dependence."""
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass, fields
 from functools import cache
 from math import isfinite
@@ -82,6 +83,36 @@ def _diffuse_rule(
     return (t**2).ravel(), (2 * weights * t**3 / panels).ravel()
 
 
+def _integrate_diffuse(
+    f: NDArray[np.float64],
+    evaluate: Callable[[NDArray[np.float64], float], NDArray[np.float64]],
+    *,
+    columns: int,
+    max_panels: int = 64,
+) -> NDArray[np.float64]:
+    """Integrate one absorption value or both passive limits per frequency."""
+    # Two coarse rules can miss the same narrow sheet or cavity resonance.
+    # Require two consecutive refinements to agree in every column.
+    result = np.full((len(f), columns), np.inf)
+    pending = np.arange(len(f))
+    stable = np.zeros(len(f), dtype=bool)
+    panels = 1
+    while panels <= max_panels:
+        grid = f[pending]
+        estimate = np.zeros((len(grid), columns))
+        for cosine, weight in zip(*_diffuse_rule(order=32, panels=panels), strict=True):
+            estimate += weight * evaluate(grid, cosine)
+        close = np.all(np.abs(estimate - result[pending]) <= 1e-8, axis=1)
+        settled = stable[pending] & close
+        result[pending] = estimate
+        stable[pending] = close
+        pending = pending[~settled]
+        if not pending.size:
+            return result
+        panels *= 2
+    raise ValueError(f"diffuse absorption did not converge at {f[pending[0]]} Hz")
+
+
 def _frequencies(f_hz: ArrayLike) -> NDArray[np.float64]:
     # NumPy would promote True to 1 Hz in a mixed sequence.
     if isinstance(f_hz, (list, tuple)) and any(isinstance(f, (bool, np.bool_)) for f in f_hz):
@@ -149,6 +180,19 @@ class _EquivalentFluid(_Boundary):
         self, f: NDArray[np.float64], air: Air
     ) -> tuple[NDArray[np.complex128], NDArray[np.complex128]]:
         """Return characteristic impedance and wavenumber for forward propagation."""
+
+    def _normal_waves(
+        self, f: NDArray[np.float64], air: Air, cosine: float
+    ) -> tuple[NDArray[np.complex128], NDArray[np.complex128]]:
+        """Return p/v_normal and the normal wavenumber at a given incidence cosine."""
+        zc, k = self._waves(f, air)
+        if cosine == 1:
+            return zc, k
+        tangent = (2 * np.pi * f / air.c0) * np.sqrt((1 - cosine) * (1 + cosine))
+        # Forward waves exp(-j q x) must decay into the stack.
+        q = np.sqrt((k - tangent) * (k + tangent))
+        q = np.where(q.imag > 0, -q, q)
+        return zc * (k / q), q
 
     def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
         zc, k = self._waves(f, air)
@@ -357,29 +401,14 @@ class PorousStack(_Boundary):
         if not isinstance(air, Air):
             raise ValueError("air must be an Air instance")
         z0 = _positive("air.z0", air.z0)
-        f = _frequencies(f_hz)
-        result = np.full_like(f, np.inf)
-        pending = np.arange(f.size)
-        stable = np.zeros(f.size, dtype=bool)
-        # Two coarse rules can miss the same narrow sheet or cavity resonance.
-        # Require two consecutive refinements to agree at each frequency.
-        for panels in (1, 2, 4, 8, 16, 32, 64):
-            grid = f[pending]
-            estimate = np.zeros_like(grid)
-            cosines, weights = _diffuse_rule(order=32, panels=panels)
-            for cosine, weight in zip(cosines, weights, strict=True):
-                z = self._projected_impedance(grid, air, cosine, facing) / z0
-                # Evaluate 1 - |R|² without subtracting nearly equal numbers.
-                absorbed = 4 * z.real
-                estimate += weight * (absorbed / (absorbed + np.abs(z - 1) ** 2))
-            close = np.abs(estimate - result[pending]) <= 1e-8
-            settled = stable[pending] & close
-            stable[pending] = close
-            result[pending] = estimate
-            pending = pending[~settled]
-            if not pending.size:
-                return result
-        raise ValueError(f"extended diffuse absorption did not converge at {f[pending[0]]} Hz")
+
+        def absorption(grid: NDArray[np.float64], cosine: float) -> NDArray[np.float64]:
+            z = self._projected_impedance(grid, air, cosine, facing) / z0
+            # Evaluate 1 - |R|² without subtracting nearly equal numbers.
+            absorbed = 4 * z.real
+            return (absorbed / (absorbed + np.abs(z - 1) ** 2))[:, None]
+
+        return _integrate_diffuse(_frequencies(f_hz), absorption, columns=1)[:, 0]
 
     def _normal_impedance(
         self, f: NDArray[np.float64], air: Air, cosine: float
@@ -395,9 +424,6 @@ class PorousStack(_Boundary):
             # instead of its first column alone, which represents a rigid wall.
             z = self.termination.surface_impedance(f, air=air) / air.z0
             p, u = c * z + js, js * z + c
-        tangent = None
-        if cosine != 1:
-            tangent = (2 * np.pi * f / air.c0) * np.sqrt((1 - cosine) * (1 + cosine))
         for layer in reversed(self.layers):
             if isinstance(layer, InternalSheet):
                 # The pressure jump uses the continuous normal velocity here.
@@ -407,13 +433,7 @@ class PorousStack(_Boundary):
                 c, upper, lower = layer._transfer(f, air, cosine)
                 p, u = c * p + upper * u, lower * p + c * u
                 continue
-            zc, k = layer._waves(f, air)
-            if tangent is not None:
-                # Forward waves exp(-j q x) must decay into the stack. Project
-                # velocity onto the normal, so the impedance scales by k/q.
-                q = np.sqrt((k - tangent) * (k + tangent))
-                q = np.where(q.imag > 0, -q, q)
-                zc, k = zc * (k / q), q
+            zc, k = layer._normal_waves(f, air, cosine)
             z = zc / air.z0
             # Scale cos(kh) and j sin(kh) by exp(-jkh) to avoid exponential
             # growth in lossy media. The common scale cancels in the ratio.
