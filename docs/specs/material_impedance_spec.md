@@ -735,19 +735,24 @@ For a working [CPU array control](cpu_ray_tracing.md#trace-the-configured-array)
 
 #### Replace selected zones
 
-To compare [seat cutouts](../context/MATERIAL_CHECKS.md#how-seat-cutouts-change-the-early-response) at 500–4000 Hz, keep the original floor and roof. With the `materials` extra, write a new profile and inspect its coverage.
+Start with a complete base profile. The donor may be a complete profile or a JSON file containing exactly the selected [zones](#2-seven-zone-reference-material-table). Include the `surfaces` records and their own `sources` for the models, backing and scattering. Include both trims for `seats` and both glass tags for `glass`.
+
+With the `materials` extra, try the [single-zone dash insulator](../../configs/examples/dash_insulator.json) and the [seat cutouts](../context/MATERIAL_CHECKS.md#how-seat-cutouts-change-the-early-response) separately. The dash is a [sensitivity test](../context/MATERIAL_CHECKS.md#dashboard-transmission-and-reflection).
 
 ```bash
 out=$(mktemp -d)
+python -m cabinrir compose-materials configs/materials/illustrative_cabin.json \
+    configs/examples/dash_insulator.json --zones dashboard_trim \
+    --design-band 500 4000 --output "$out/dash.json"
 python -m cabinrir compose-materials configs/materials/illustrative_cabin.json \
     configs/materials/trim_comparison.json --zones seats \
     --design-band 500 4000 --output "$out/seats.json"
 python -m cabinrir check-materials "$out/seats.json"
 ```
 
-The first file supplies the base (`p0.`), the second the selected zones (`p1.`). Each [zone](#2-seven-zone-reference-material-table) carries its complete models, backing, scattering and referenced sources. The prefixes keep local source IDs distinct. `seats` includes both trims and `glass` both glass tags.
+The command keeps base (`p0.`) and donor (`p1.`) source IDs distinct and checks all nine output tags on the chosen [grid](#save-a-draw-for-an-array) before writing. Use the complete output for simulation or `sample-materials`. A partial file works only as the donor.
 
-Both inputs must be complete profiles. The command checks all nine **output** surfaces on the chosen [grid](#save-a-draw-for-an-array) before writing. Here the common interval is [500, 4000] Hz. Using `--zones seats carpet` fails at 500 Hz because the C4 source starts at 1500 Hz. Use the [Python API](../context/MATERIAL_CHECKS.md#can-we-add-the-effects-of-changing-three-surfaces) for other air conditions. For seeded draws, `sample-materials` still checks every input surface.
+The seats give a common interval of [500, 4000] Hz. Adding `carpet` fails at 500 Hz because the C4 source starts at 1500 Hz. Use the [Python API](../context/MATERIAL_CHECKS.md#can-we-add-the-effects-of-changing-three-surfaces) for other air conditions.
 
 #### Run the trim comparison
 
