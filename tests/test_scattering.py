@@ -2,7 +2,9 @@
 
 import json
 import sys
+from fractions import Fraction
 from hashlib import sha256
+from itertools import combinations_with_replacement
 from pathlib import Path
 
 import pytest
@@ -20,11 +22,13 @@ def _check(
     rows: str,
     budget: str,
     profile: Path = BASE,
+    *,
+    extra: tuple[Path, ...] = (),
 ) -> None:
     path = tmp_path / "loss.csv"
     path.write_bytes(rows.encode())
     command = ["cabinrir", "check-scattering", str(profile), "seat_fabric", str(path)]
-    monkeypatch.setattr(sys, "argv", [*command, "--max-specular-error", budget])
+    monkeypatch.setattr(sys, "argv", [*command, *map(str, extra), "--max-specular-error", budget])
     main()
 
 
@@ -63,6 +67,7 @@ def test_miss_with_and_without_a_feasible_constant(
         _check(tmp_path, monkeypatch, rows, "0.05")
     report = capsys.readouterr().err
     assert "Allowed constant s | [0.4, 0.4]" in report
+    assert "Best constant s 0.4 | Minimum peak error 0.05" in report
     assert "Peak error 0.125 at 1000 Hz" in report
     assert "unknown (unchecked)" in report
     with pytest.raises(SystemExit):
@@ -84,9 +89,85 @@ def test_low_scattering_and_total_absorption_are_distinct(
         _check(tmp_path, monkeypatch, rows, "0")
     report = capsys.readouterr().err
     assert "No allowed constant" in report and "profile minimum" in report
+    assert "Best constant s 0.1 | Minimum peak error 0.01" in report
     with pytest.raises(SystemExit):
         _check(tmp_path, monkeypatch, "500,1,1\n", "0.01")
     assert "no reflected energy" in capsys.readouterr().err
+
+
+def test_common_range_keeps_each_measurement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rows = "500,0.5,0.55\n1000,1,1\n"
+    other = tmp_path / "second.csv"
+    other.write_bytes(b"250,1,1\n500,0.75,0.79\n")
+    _check(tmp_path, monkeypatch, rows, "0.015", extra=(other,))
+    report = capsys.readouterr().out
+    for index, path in enumerate((tmp_path / "loss.csv", other), 1):
+        assert f"File {index} | {path}" in report
+        assert f"SHA-256 | {sha256(path.read_bytes()).hexdigest()}" in report
+    assert report.count("unidentifiable") == 2
+    assert "Allowed constant s | [0.1, 0.13]" in report
+    assert "Best constant s 0.12 | Minimum peak error 0.01" in report
+    assert "Peak error 0.015 at 500 Hz (file 2)" in report
+
+    # A different scalar works at this limit, but the supplied 0.1 fails.
+    with pytest.raises(SystemExit, match="2"):
+        _check(tmp_path, monkeypatch, rows, "0.01", extra=(other,))
+    report = capsys.readouterr().err
+    assert "Allowed constant s | [0.12, 0.12]" in report
+    assert "lower at 500 Hz (file 2) | upper at 500 Hz (file 1)" in report
+    with pytest.raises(SystemExit, match="2"):
+        _check(tmp_path, monkeypatch, rows, "0.009999999999999999", extra=(other,))
+    report = capsys.readouterr().err
+    assert "No allowed constant" in report
+    assert "at 500 Hz (file 2)" in report and "at 500 Hz (file 1)" in report
+
+
+def test_minimum_peak_with_parallel_and_inactive_constraints(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # At s=0.5 the first two rows leave errors of opposite sign and magnitude 0.3.
+    # The last row implies s=1, but has little reflected energy.
+    rows = "250,0,0.2\n500,0.25,0.925\n1000,0,0.4\n2000,0.9,1\n"
+    _check(tmp_path, monkeypatch, rows, "1")
+    assert "Best constant s 0.5 | Minimum peak error 0.3" in capsys.readouterr().out
+    _check(tmp_path, monkeypatch, "1000,0.9,1\n", "1")
+    assert "Best constant s 1 | Minimum peak error 0" in capsys.readouterr().out
+
+
+def test_minimum_peak_against_pairwise_interval_bounds() -> None:
+    from cabinrir.materials._scattering import _minimum_peak
+
+    grid = [(Fraction(b, 4), Fraction(d, 4)) for b in range(1, 5) for d in range(b + 1)]
+    for sample in combinations_with_replacement(grid, 3):
+        # The common interval first opens when every lower endpoint is at
+        # most every upper endpoint, including the profile floor of 0.1.
+        floor = max(b / 10 - d for b, d in sample)
+        pairs = max(abs(d * r - f * b) / (b + r) for b, d in sample for r, f in sample)
+        best, error = _minimum_peak(list(sample))
+        assert Fraction(1, 10) <= best <= 1
+        assert max(abs(d - best * b) for b, d in sample) == error == max(floor, pairs)
+
+
+@pytest.mark.parametrize(
+    "bad", [b"", b"500,0,0.1\n400,0,0.1\n", b"500,0.5,0.4", b"2001,0,0.1", b"\xff"]
+)
+def test_invalid_later_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], bad: bytes
+) -> None:
+    data = json.loads(BASE.read_text())
+    data["sources"]["car_simulation"]["frequency_range_hz"] = [125, 2000]
+    profile = tmp_path / "profile.json"
+    profile.write_text(json.dumps(data))
+    other = tmp_path / "second.csv"
+    other.write_bytes(bad)
+    with pytest.raises(SystemExit, match="2"):
+        _check(tmp_path, monkeypatch, "500,0,0.1\n", "0", profile, extra=(other,))
+    result = capsys.readouterr()
+    assert "second.csv" in result.err and "Traceback" not in result.err
+    assert "unrecognized arguments" not in result.err
+    assert not result.out
 
 
 def test_decimal_thresholds_remain_distinguishable(

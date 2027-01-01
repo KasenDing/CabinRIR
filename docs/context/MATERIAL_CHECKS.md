@@ -33,7 +33,7 @@ Use `S1_sine/S1_sine.diffuse.scattering_random.sofa` from `S1_sine.zip`. Keep th
 | 0 | 0.05020 | 0.40759 | 0.60259 | 0.47514 |
 | 1 | 0.05032 | 0.40761 | 0.60227 | 0.47484 |
 
-For row 0 and an illustrative error limit of 0.05 of incident energy, the lowest center allows *s* up to 0.10441. The highest needs at least 0.54970. The gaps between those requirements persist in row 1. The measured value near 2 kHz lies below the 0.10 modeling floor for unresolved cabin details. Raising it to that floor would hide a difference of about 0.046 of incident energy.
+At an illustrative error limit of 0.05 of incident energy, the lowest center in row 0 allows *s* up to 0.10441. The highest needs at least 0.54970. Across both rows the best constant is about 0.32982. It still misses by **0.25787** at those two centers, with opposite signs. Raising the measured value near 2 kHz to the 0.10 modeling floor would hide a difference of about 0.046 of incident energy.
 
 To reproduce, install `.[materials,rir]`, download the archive from the linked record and set `sofa` to the extracted file. The conversion rounds the two losses to eight decimal places for this comparison. The file's scattering column agrees with the energy identity on the same observations. This tests the convention only.
 
@@ -61,10 +61,10 @@ for i in (0, 1):
     np.savetxt(out / f"row{i}.csv", table[:7], delimiter=",", fmt="%.8f")
 PY
 python -m cabinrir check-scattering configs/materials/illustrative_cabin.json \
-    door_panel "$out/row0.csv" --max-specular-error 0.05
+    door_panel "$out/row0.csv" "$out/row1.csv" --max-specular-error 0.05
 ```
 
-The [scattering check](../specs/material_impedance_spec.md#check-a-scattering-fraction-against-paired-losses) should reject both files. Repeat the last command with `row1.csv`. Check mounting, support, usable bands and repeatability on the intended assembly before interpreting a fitted interval as a material range.
+The [scattering check](../specs/material_impedance_spec.md#check-a-scattering-fraction-against-paired-losses) should exit with status 2. Pass either file alone to inspect its row. Check mounting, support, usable bands and repeatability on the intended assembly before interpreting a feasible interval as a material range.
 
 ## Can we add the effects of changing three surfaces?
 
