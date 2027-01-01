@@ -23,6 +23,7 @@ from .models import (
     ResistiveMaterial,
     ResistiveSheet,
     RigidAirGap,
+    ThinPlate,
 )
 from .randomizer import MaterialBounds, compose_material_profile, sample_material_profile
 
@@ -46,6 +47,7 @@ __all__ = [
     "ResistiveMaterial",
     "ResistiveSheet",
     "RigidAirGap",
+    "ThinPlate",
     "compose_material_profile",
     "load_material_profile",
     "partitioned_absorption_area",
