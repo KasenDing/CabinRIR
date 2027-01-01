@@ -3,7 +3,13 @@
 from ..solvers._specular import Reflection
 from .devices import device_axis, device_positions
 from .direct import DirectPath
-from .early import EarlyResponse, FirstOrderDirectivity, PathContribution, early_response
+from .early import (
+    EarlyResponse,
+    FirstOrderDirectivity,
+    MaterialPatch,
+    PathContribution,
+    early_response,
+)
 from .early_band import EarlyBandResponse, directional_impulses, early_impulses
 from .early_tensor import early_rir_tensor
 from .hybrid_tensor import hybrid_rir_tensor
@@ -16,6 +22,7 @@ __all__ = [
     "EarlyBandResponse",
     "EarlyResponse",
     "FirstOrderDirectivity",
+    "MaterialPatch",
     "PathContribution",
     "Reflection",
     "SofaDirectivity",

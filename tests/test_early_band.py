@@ -16,6 +16,7 @@ from cabinrir.geometry.shell import CabinShell
 from cabinrir.materials import Air, MaterialProfile, load_material_profile
 from cabinrir.rendering import (
     FirstOrderDirectivity,
+    MaterialPatch,
     device_positions,
     directional_impulses,
     early_impulses,
@@ -211,6 +212,30 @@ def test_reflected_paths_need_the_full_design_band(shell: CabinShell) -> None:
             early_impulses(shell, extended_reaction_tags=["headliner"], **args)
         # Direct-only paths never evaluate the roof.
         assert early_impulses(shell, **args, max_order=0).samples.any()
+
+
+def test_patch_counts_paths_once_and_checks_only_applied_sources(shell: CabinShell) -> None:
+    glass = "glass_side_rear"
+    box = ((-1, -1, -1), (3, 1, 2))
+    patch = MaterialPatch(glass, "headliner", *box)
+    result = early_impulses(shell, material_patch=patch, max_order=2, **BATCH)
+    assert result.patch_path_counts[0, 0, 2] == 5  # Includes a path between two windows.
+    assert not result.patch_path_counts.flags.writeable
+    assert not result.surface_path_counts[glass].any()
+    assert result.surface_path_counts["headliner"][0, 0, 2] == 5
+
+    # The first receiver has no visible floor reflection at this order.
+    profile = _roof_band((500, 4000))
+    floor = replace(profile.sources["floor_foam"], frequency_range_hz=(500, 4000))
+    limited = dict(
+        BATCH,
+        receiver_positions=MICS[:1],
+        profile=replace(profile, sources={**profile.sources, "floor_foam": floor}),
+    )
+    covered = MaterialPatch("headliner", glass, *box)
+    assert early_impulses(shell, material_patch=covered, **limited).patch_path_counts.any()
+    with pytest.raises(ValueError, match="carpet.*floor_foam"):
+        early_impulses(shell, material_patch=replace(covered, material_tag="carpet"), **limited)
 
 
 def test_default_order_and_silent_channels(shell: CabinShell) -> None:

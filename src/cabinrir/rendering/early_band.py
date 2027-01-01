@@ -14,7 +14,7 @@ from ..materials import Air, MaterialProfile
 from ..solvers._arrays import xyz_rows
 from . import _early_signal as signal
 from .direct import DirectPath
-from .early import FirstOrderDirectivity, Gain, _check_settings, _evaluate_pair
+from .early import FirstOrderDirectivity, Gain, MaterialPatch, _check_settings, _evaluate_pair
 from .sofa import Role, SofaDirectivity
 
 if TYPE_CHECKING:
@@ -52,6 +52,7 @@ class EarlyBandResponse:
     latency_s: ClassVar[float] = signal.LATENCY_S
     design_band_hz: tuple[int, int] = signal.DESIGN_BAND_HZ
     surface_path_counts: Mapping[str, NDArray[np.int64]] = field(default_factory=dict)
+    patch_path_counts: NDArray[np.int64] | None = None
     direction: ClassVar[str] = "forward"
 
     @property
@@ -75,6 +76,7 @@ def early_impulses(
     air: Air = Air(),
     max_order: int = 1,
     extended_reaction_tags: Sequence[str] = (),
+    material_patch: MaterialPatch | None = None,
     design_band_hz: tuple[int, int] = signal.DESIGN_BAND_HZ,
 ) -> EarlyBandResponse:
     """Render 80 ms of early sound for omnidirectional points at 16 or 48 kHz.
@@ -100,6 +102,7 @@ def early_impulses(
         air=air,
         max_order=max_order,
         extended_reaction_tags=extended_reaction_tags,
+        material_patch=material_patch,
         design_band_hz=design_band_hz,
     )
 
@@ -140,6 +143,7 @@ def directional_impulses(
     air: Air = Air(),
     max_order: int = 1,
     extended_reaction_tags: Sequence[str] = (),
+    material_patch: MaterialPatch | None = None,
     design_band_hz: tuple[int, int] = signal.DESIGN_BAND_HZ,
 ) -> EarlyBandResponse:
     """Render early sound forward from ordered source poses to receiver poses.
@@ -153,7 +157,7 @@ def directional_impulses(
     """
     from ..solvers._cavity import verify_points
 
-    tags = _check_settings(profile, air, max_order, extended_reaction_tags)
+    tags = _check_settings(profile, air, max_order, extended_reaction_tags, material_patch)
     if type(sample_rate_hz) is not int or sample_rate_hz not in (16000, 48000):
         raise ValueError("sample_rate_hz must be 16000 or 48000")
     f = signal.frequencies_hz(design_band_hz)
@@ -164,6 +168,7 @@ def directional_impulses(
     )
     counts = np.zeros((len(sources), len(receivers), max_order + 1), dtype=np.int64)
     by_surface = {tag: np.zeros_like(counts) for tag in sorted(profile.surfaces)}
+    patched = np.zeros_like(counts) if material_patch is not None else None
     weights = np.zeros((*counts.shape, round(signal.OUTPUT_S * sample_rate_hz)))
 
     for i, source in enumerate(sources):
@@ -179,6 +184,7 @@ def directional_impulses(
                 source_gains[i],
                 receiver_gains[j],
                 extended_reaction_tags=tags,
+                material_patch=material_patch,
             )
             for path in response.paths:
                 order = len(path.reflections)
@@ -193,16 +199,23 @@ def directional_impulses(
                 counts[i, j, order] += 1
                 # Count visible paths, even at a directional null. A path may
                 # meet the same material several times, e.g. on opposite windows.
-                for tag in {hit.tag for hit in path.reflections}:
+                for tag in set(path.material_tags):
                     by_surface[tag][i, j, order] += 1
+                if patched is not None and path.material_tags != tuple(
+                    hit.tag for hit in path.reflections
+                ):
+                    patched[i, j, order] += 1
 
     counts.flags.writeable = weights.flags.writeable = False
     for values in by_surface.values():
         values.flags.writeable = False
+    if patched is not None:
+        patched.flags.writeable = False
     return EarlyBandResponse(
         weights,
         counts,
         sample_rate_hz,
         design_band_hz,
         surface_path_counts=by_surface,
+        patch_path_counts=patched,
     )
