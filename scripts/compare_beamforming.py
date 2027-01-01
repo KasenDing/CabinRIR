@@ -14,7 +14,7 @@ from numpy.typing import NDArray
 from cabinrir.calibration.mcvampire import MOUTH_ANGLES_DEG, SAMPLE_RATE_HZ, iter_responses
 
 if TYPE_CHECKING:
-    from compare_measured_early import Experiment
+    from _arrivals.early import Experiment
 
 FREQUENCIES = np.arange(500, 4001, 10)
 Complex = NDArray[np.complex128]
@@ -134,8 +134,8 @@ def free_controls(free: Complex) -> tuple[Complex, Complex]:
 
 def compare_positions(archive: ZipFile) -> str:
     """Use the hybrid comparison's placement and air for every mouth position."""
+    from _arrivals.early import experiment, seated_mpv
     from _steering_yaw import position_report
-    from compare_measured_early import experiment, seated_mpv
 
     from cabinrir.materials import Air
     from cabinrir.solvers.pffdtd_adapter import C0
@@ -161,7 +161,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     try:
         verify_archive(args.archive)
-        from compare_measured_early import experiment
+        from _arrivals.early import experiment
 
         with ZipFile(args.archive) as archive:
             if args.target_position:

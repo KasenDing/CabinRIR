@@ -135,7 +135,7 @@ def test_shared_layout_and_paired_scores_without_engine(
 
     pytest.importorskip("cadquery")
     pytest.importorskip("h5py")
-    import compare_measured_early as early
+    from _arrivals import early
 
     from cabinrir.solvers import pffdtd_adapter
 
@@ -222,7 +222,7 @@ def test_hybrid_uses_full_band_and_reverses_early_paths(
 
     pytest.importorskip("cadquery")
     pytest.importorskip("h5py")
-    import compare_measured_early as early
+    from _arrivals import early
 
     from cabinrir import rendering
 

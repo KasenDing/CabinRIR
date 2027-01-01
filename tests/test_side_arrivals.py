@@ -20,9 +20,9 @@ ROOT = Path(__file__).resolve().parents[1]
 @pytest.fixture
 def cli(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     monkeypatch.syspath_prepend(str(ROOT / "scripts"))
-    import _side_arrivals
+    from _arrivals import side
 
-    return _side_arrivals
+    return side
 
 
 def test_sloped_glass_and_rear_seam(cli: ModuleType) -> None:

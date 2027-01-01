@@ -21,9 +21,9 @@ ROOT = Path(__file__).resolve().parents[1]
 @pytest.fixture
 def cli(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     monkeypatch.syspath_prepend(str(ROOT / "scripts"))
-    import _blocked_arrivals
+    from _arrivals import blocked
 
-    return _blocked_arrivals
+    return blocked
 
 
 def test_visible_only_clock_and_fractional_flight(cli: ModuleType) -> None:

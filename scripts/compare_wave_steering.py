@@ -25,8 +25,8 @@ from cabinrir.calibration.mcvampire import SAMPLE_RATE_HZ, iter_responses
 from cabinrir.calibration.spatial import spatial_loss
 
 if TYPE_CHECKING:
+    from _arrivals.early import Experiment, SeatedMPV
     from _steering_overlap import Overlap
-    from compare_measured_early import Experiment, SeatedMPV
 
     from cabinrir.solvers.pffdtd_adapter import WaveBandResponse
 
@@ -183,7 +183,7 @@ def compare(
     yaw_csv: Path | None = None,
     spatial: bool = False,
 ) -> str:
-    from compare_measured_early import experiment, seated_mpv
+    from _arrivals.early import experiment, seated_mpv
 
     from cabinrir.materials import Air
     from cabinrir.solvers.pffdtd_adapter import C0

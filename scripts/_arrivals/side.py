@@ -3,14 +3,6 @@
 from collections.abc import Iterable
 
 import numpy as np
-from compare_measured_early import (
-    DROPS_M,
-    SeatedMPV,
-    _translation,
-    measured_arrivals,
-    ordered_mouths,
-    seated_mpv,
-)
 from scipy.signal import find_peaks
 
 from cabinrir.calibration.mcvampire import MOUTH_ANGLES_DEG, SAMPLE_RATE_HZ, MeasuredResponse
@@ -20,6 +12,15 @@ from cabinrir.materials import Air
 from cabinrir.solvers._cavity import verify_points
 from cabinrir.solvers._specular import trace, trace_pairs
 from cabinrir.solvers.pffdtd_adapter import C0
+
+from .early import (
+    DROPS_M,
+    SeatedMPV,
+    _translation,
+    measured_arrivals,
+    ordered_mouths,
+    seated_mpv,
+)
 
 ANGLES = len(MOUTH_ANGLES_DEG)
 SAMPLES_M = SAMPLE_RATE_HZ / C0

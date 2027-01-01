@@ -83,8 +83,8 @@ def _row(split: str, label: str, results: dict[str, Real]) -> str:
 
 
 def benchmark(archive: Path, clips: Path) -> str:
+    from _arrivals.early import experiment
     from compare_echo import LIBRITTS, prepare, read_speech
-    from compare_measured_early import experiment
 
     speech = {key: read_speech(clips, key) for key in LIBRITTS}
     verify_archive(archive)

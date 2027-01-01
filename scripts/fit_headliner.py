@@ -7,8 +7,8 @@ from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
 import numpy as np
+from _arrivals.early import DROPS_M, SeatedMPV, _translation, seated_mpv
 from compare_beamforming import FREQUENCIES, Complex, Real, spectrum
-from compare_measured_early import DROPS_M, SeatedMPV, _translation, seated_mpv
 from download_mcvampire import ARCHIVE, CREDIT, verify_archive
 
 from cabinrir.calibration.mcvampire import SAMPLE_RATE_HZ, MeasuredResponse, iter_responses
@@ -158,7 +158,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     args = parser.parse_args(argv)
     if args.arrivals:
-        from _roof_arrivals import compare as analyze
+        from _arrivals.roof import compare as analyze
     else:
         analyze = compare
     try:

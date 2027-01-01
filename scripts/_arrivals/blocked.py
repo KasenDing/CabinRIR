@@ -5,7 +5,6 @@ from itertools import pairwise
 from math import dist, inf
 
 import numpy as np
-from compare_measured_early import DROPS_M, Array, _translation, ordered_mouths, seated_mpv
 from numpy.typing import NDArray
 
 from cabinrir._arrays import finite_numbers
@@ -16,6 +15,8 @@ from cabinrir.solvers._cavity import verify_points
 from cabinrir.solvers._specular import Reflection, trace, trace_pairs, trace_triples
 from cabinrir.solvers.pffdtd_adapter import C0
 from cabinrir.solvers.visibility import direct_visibility
+
+from .early import DROPS_M, Array, _translation, ordered_mouths, seated_mpv
 
 Mask = NDArray[np.bool_]
 SAMPLES_M = SAMPLE_RATE_HZ / C0

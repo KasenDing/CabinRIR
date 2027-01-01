@@ -9,7 +9,6 @@ from pathlib import Path
 import numpy as np
 from check_measured_peaks import SITES
 from compare_beamforming import FREQUENCIES, Complex, spectrum
-from compare_measured_early import CONFIGS, experiment, seated_mpv
 from numpy.typing import NDArray
 
 from cabinrir.calibration.mcvampire import SAMPLE_RATE_HZ, MeasuredResponse
@@ -17,6 +16,8 @@ from cabinrir.calibration.spatial import spatial_loss
 from cabinrir.materials import MaterialProfile, load_material_profile
 from cabinrir.rendering import EarlyBandResponse
 from cabinrir.solvers.early_frequencies import passband_hz
+
+from .early import CONFIGS, experiment, seated_mpv
 
 DESIGN = (1500, 4000)
 LOW, HIGH = passband_hz(DESIGN)

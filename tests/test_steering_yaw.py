@@ -105,7 +105,7 @@ def test_signed_angle_order_per_seat(yaw: ModuleType) -> None:
         for i in range(8)
         for angle in (ANGLES if i % 2 else reversed(ANGLES))
     ]
-    from compare_measured_early import ordered_mouths
+    from _arrivals.early import ordered_mouths
 
     points = np.stack([r.source_m for r in ordered_mouths(records)]).reshape(8, len(ANGLES), 3)
     expected_y = np.arange(8)[:, None] - 0.07 * np.sin(np.deg2rad(ANGLES))

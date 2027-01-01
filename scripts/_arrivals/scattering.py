@@ -5,7 +5,15 @@ from dataclasses import replace
 from math import inf, log10, prod, sqrt
 
 import numpy as np
-from compare_measured_early import (
+
+from cabinrir._arrays import finite_numbers
+from cabinrir.calibration.mcvampire import MeasuredResponse
+from cabinrir.geometry import DeviceSpec
+from cabinrir.materials import MaterialProfile
+from cabinrir.rendering import PathContribution, early_response
+from cabinrir.rendering._early_signal import frequencies_hz, synthesize
+
+from .early import (
     DROPS_M,
     RATE,
     Array,
@@ -15,13 +23,6 @@ from compare_measured_early import (
     window_db,
     window_masks,
 )
-
-from cabinrir._arrays import finite_numbers
-from cabinrir.calibration.mcvampire import MeasuredResponse
-from cabinrir.geometry import DeviceSpec
-from cabinrir.materials import MaterialProfile
-from cabinrir.rendering import PathContribution, early_response
-from cabinrir.rendering._early_signal import frequencies_hz, synthesize
 
 SPLITS_MS = (2.5, 2.0, 3.0)
 ORDERS = (2, 3)

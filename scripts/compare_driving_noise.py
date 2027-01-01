@@ -97,7 +97,7 @@ def polarity_report(archive: ZipFile, models: dict[str, Complex], measured: Comp
 
 
 def compare(archive: ZipFile, *, polarity: bool = False) -> str:
-    from compare_measured_early import experiment
+    from _arrivals.early import experiment
 
     data = experiment(iter_responses(archive), drops_m=(0.0,))
     models = steering_models(data, placement=0)

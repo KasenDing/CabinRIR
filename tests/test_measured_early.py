@@ -39,11 +39,11 @@ def test_common_offset_per_sweep_retains_microphone_delays(cli: ModuleType) -> N
     onset = (expected + [0, 0, 10])[..., None]
     np.put_along_axis(samples, onset, -0.1, axis=-1)
     np.put_along_axis(samples, onset + 5, 1.0, axis=-1)
-    actual = cli.measured_arrivals(samples, flight / 24000)
+    actual = cli.early.measured_arrivals(samples, flight / 24000)
     np.testing.assert_allclose(actual * 24000, expected)
     samples[1, 0] = 0
     with pytest.raises(ValueError, match="non-silent"):
-        cli.measured_arrivals(samples, flight / 24000)
+        cli.early.measured_arrivals(samples, flight / 24000)
 
 
 def test_half_open_windows_and_latency(cli: ModuleType) -> None:
@@ -51,11 +51,11 @@ def test_half_open_windows_and_latency(cli: ModuleType) -> None:
     # The 15 ms latency puts the windows at [232, 280) and [280, 400).
     samples[0, [231, 232, 279, 280, 399, 400]] = [100, 3, -4, 6, -8, 100]
     arrival = np.zeros(1)
-    assert cli.window_db(samples, arrival, 2.5)[0] == pytest.approx(10 * np.log10(4))
+    assert cli.early.window_db(samples, arrival, 2.5)[0] == pytest.approx(10 * np.log10(4))
     with pytest.raises(ValueError, match="cover"):
-        cli.window_db(samples[:, :399], arrival, 2.5)
+        cli.early.window_db(samples[:, :399], arrival, 2.5)
     with pytest.raises(ValueError, match="positive"):
-        cli.window_db(samples * 0, arrival, 2.5)
+        cli.early.window_db(samples * 0, arrival, 2.5)
 
 
 def test_common_visibility_coherent_sum_and_paired_medians(cli: ModuleType) -> None:
@@ -71,7 +71,7 @@ def test_common_visibility_coherent_sum_and_paired_medians(cli: ModuleType) -> N
         counts = np.ones((1, 5, 3), dtype=np.int64)
         counts[0, blocked, 0] = 0
         runs.append((z, 0.03, EarlyBandResponse(by_order, counts, 16000)))
-    report = cli.summarize(measured, times, times, runs)
+    report = cli.early.summarize(measured, times, times, runs)
     assert "3 of 5 pairs" in report
     # The one-bounce paired median is +6.02 even though the group medians match.
     assert report.count("| +6.02 | +6.02 | +6.02 | +0.00 | +0.00 |") == 6
@@ -79,7 +79,7 @@ def test_common_visibility_coherent_sum_and_paired_medians(cli: ModuleType) -> N
     assert report.count("| +0.00 | +0.00 | 2 |") == 6
     counts[..., 0] = 0
     with pytest.raises(ValueError, match="no common"):
-        cli.summarize(measured, times, times, runs)
+        cli.early.summarize(measured, times, times, runs)
 
 
 def test_third_order_uses_signed_pressure_and_common_pairs(cli: ModuleType) -> None:
@@ -95,7 +95,7 @@ def test_third_order_uses_signed_pressure_and_common_pairs(cli: ModuleType) -> N
     counts = np.any(weights, axis=-1).astype(np.int64)
     runs = [(1.27, 0.03, EarlyBandResponse(weights, counts, 16000))]
     times = np.zeros((2, 3))
-    report = cli.summarize(measured, times, times, runs)
+    report = cli.early.summarize(measured, times, times, runs)
     assert "4 of 6 pairs" in report
     assert "| 1.27 | 2.5 | -3.522 | +0.000 | +3.522 | 4 | -6.021 |" in report
     assert "1.27 m, +3.522, +3.522" in report
@@ -105,11 +105,11 @@ def test_third_order_uses_signed_pressure_and_common_pairs(cli: ModuleType) -> N
     assert "| 1.27 | 6 | All | 0.333333 | 0.888889 | 0 |" in report
     counts[0, 1, 0] = 0
     with pytest.raises(ValueError, match="two common"):
-        cli.summarize(measured, times, times, runs)
+        cli.early.summarize(measured, times, times, runs)
 
 
 def test_trim_uses_signed_orders_and_omits_whole_sites(cli: ModuleType) -> None:
-    import _trim_arrivals
+    from _arrivals import trim
 
     # The measurement has the same relative delays on a different common clock.
     mics = np.arange(14)
@@ -138,7 +138,7 @@ def test_trim_uses_signed_orders_and_omits_whole_sites(cli: ModuleType) -> None:
     high = pair(1.27)
     weights[1, -2:] = 0
     counts[1, -2:] = 0
-    report = _trim_arrivals.summarize(measured, [high, pair(1.24)])
+    report = trim.summarize(measured, [high, pair(1.24)])
     # Seat 2 loses M13 and M14 in both common sets. In the full array its loss
     # is 1 − (10/14)² at the upper placement and 1 − 12/14 at the lower one.
     assert "| 1.27 | All | 2 | 0.244898 | 0.489796 | 0.244898 | 1 |" in report
@@ -149,12 +149,12 @@ def test_trim_uses_signed_orders_and_omits_whole_sites(cli: ModuleType) -> None:
     third = "| Common | 3 | 0.000000 | 0.000000 | 0.244898 | 0 | +0.000000 | +0.277778 | 0 |"
     assert report.count(second) == report.count(third) == 2
     z, original, _ = high
-    same = _trim_arrivals.summarize(measured, [(z, original, original)])
+    same = trim.summarize(measured, [(z, original, original)])
     assert same.count("| +0.000000 | +0.000000 | 1 |") == 2
 
 
 def test_trim_requires_matching_direct_paths_and_enough_mics(cli: ModuleType) -> None:
-    import _trim_arrivals
+    from _arrivals import trim
 
     measured = np.ones((1, 14, 211), dtype=complex)
     weights = np.zeros((1, 14, 4, 1280))
@@ -162,18 +162,18 @@ def test_trim_requires_matching_direct_paths_and_enough_mics(cli: ModuleType) ->
     counts = np.any(weights, axis=-1).astype(np.int64)
     response = EarlyBandResponse(weights, counts, 16000, (1500, 4000))
     with pytest.raises(ValueError, match="removing a site"):
-        _trim_arrivals.summarize(measured, [(1.27, response, response)])
+        trim.summarize(measured, [(1.27, response, response)])
     with pytest.raises(ValueError, match="direct sound"):
-        _trim_arrivals.summarize(measured, [(1.27, response, replace(response, by_order=-weights))])
+        trim.summarize(measured, [(1.27, response, replace(response, by_order=-weights))])
 
 
 def test_spatial_bins_keep_the_filtered_tail(cli: ModuleType) -> None:
     taps = np.zeros(1840)
     taps[-1] = 0.5
     target = 0.5 * np.exp(-2j * np.pi * np.arange(500, 4001, 10) * 1839 / 16000)
-    np.testing.assert_allclose(cli._spectra(taps), target, atol=1e-12, rtol=0)
+    np.testing.assert_allclose(cli.early._spectra(taps), target, atol=1e-12, rtol=0)
     with pytest.raises(ValueError, match="200 ms"):
-        cli._spectra(np.zeros(3201))
+        cli.early._spectra(np.zeros(3201))
 
 
 def test_rigid_placement_and_filtering(cli: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -211,9 +211,9 @@ def test_rigid_placement_and_filtering(cli: ModuleType, monkeypatch: pytest.Monk
         return EarlyBandResponse(weights, np.ones((8, 14, 3), dtype=np.int64), 16000)
 
     box = trimesh.creation.box(extents=(3.4, 1.6, 1.6)).apply_translation([1.7, 0, 0.8])
-    monkeypatch.setattr(cli, "build_cabin", lambda spec, **kwargs: SimpleNamespace(mesh=box))
-    monkeypatch.setattr(cli, "early_impulses", render)
-    summarize = cli.summarize
+    monkeypatch.setattr(cli.early, "build_cabin", lambda spec, **kwargs: SimpleNamespace(mesh=box))
+    monkeypatch.setattr(cli.early, "early_impulses", render)
+    summarize = cli.early.summarize
 
     def check_taps(measured: np.ndarray, *args: Any) -> str:
         # At 1 kHz the echo 6 ms later adds in phase, as does the 15 ms filter delay.
@@ -222,8 +222,8 @@ def test_rigid_placement_and_filtering(cli: ModuleType, monkeypatch: pytest.Monk
         np.testing.assert_allclose(np.fft.rfft(measured, n=3200)[..., 200], expected, rtol=0.0025)
         return summarize(measured, *args)
 
-    monkeypatch.setattr(cli, "summarize", check_taps)
-    report = cli.compare(mouths)
+    monkeypatch.setattr(cli.early, "summarize", check_taps)
+    report = cli.early.compare(mouths)
     np.testing.assert_allclose(heights, [1.27, 1.24, 1.21])
     assert "112 of 112 pairs" in report
     row = next(line for line in report.splitlines() if line.startswith("| 2.5 | 1.27 |"))
@@ -264,8 +264,8 @@ def trim_scene(
     box = trimesh.creation.box()
     monkeypatch.setattr(cli, "verify_archive", lambda path: None)
     monkeypatch.setattr(cli, "iter_responses", lambda archive: iter(records))
-    monkeypatch.setattr(cli, "build_cabin", lambda spec, **kwargs: SimpleNamespace(mesh=box))
-    monkeypatch.setattr(cli, "early_impulses", render)
+    monkeypatch.setattr(cli.early, "build_cabin", lambda spec, **kwargs: SimpleNamespace(mesh=box))
+    monkeypatch.setattr(cli.early, "early_impulses", render)
     return archive, calls
 
 
@@ -288,7 +288,7 @@ def test_trim_cli_counts_pairs_once_per_changed_surface(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     archive, calls = trim_scene
-    first = cli.CONFIGS / "materials/illustrative_cabin.json"
+    first = cli.early.CONFIGS / "materials/illustrative_cabin.json"
     second = tmp_path / "candidate.json"
     data = json.loads(first.read_text(encoding="utf-8"))
     data["sources"]["other"] = data["sources"]["nonwoven"]
@@ -320,7 +320,11 @@ def test_trim_cli_rejects_ambiguous_or_invalid_inputs(
     archive, calls = trim_scene
     bad = tmp_path / "invalid.json"
     bad.write_text("{}")
-    pair = ["--compare-profiles", str(cli.CONFIGS / "materials/trim_comparison.json"), str(bad)]
+    pair = [
+        "--compare-profiles",
+        str(cli.early.CONFIGS / "materials/trim_comparison.json"),
+        str(bad),
+    ]
     for args, error in [
         (pair, f"Candidate {bad}"),
         (pair * 2, "only once"),
@@ -334,7 +338,7 @@ def test_trim_cli_rejects_ambiguous_or_invalid_inputs(
 
 
 def test_pool_window_energies_before_taking_ratios(cli: ModuleType) -> None:
-    import _ray_arrivals as rays
+    from _arrivals import rays
 
     # Opposite signs can cancel in pressure. Initial energies also differ across seeds.
     a, b = np.zeros((2, 2, 480))
@@ -377,7 +381,7 @@ def test_ray_cli_pairs_the_same_paths_across_seeds_and_heights(
         counts = np.ones((1, 5, 3), dtype=int)
         counts[0, blocked, 0] = 0
         runs.append((np.array([0.635, -0.42, z]), 0.006, EarlyBandResponse(taps, counts, 16000)))
-    data = cli.Experiment(np.zeros((1, 3)), mics, raw, np.ones(3), runs)
+    data = cli.early.Experiment(np.zeros((1, 3)), mics, raw, np.ones(3), runs)
     calls = []
 
     def trace(vertices, faces, tags, profile, sources, receivers, **kwargs):
@@ -400,8 +404,8 @@ def test_ray_cli_pairs_the_same_paths_across_seeds_and_heights(
     monkeypatch.setattr(cli, "verify_archive", lambda path: None)
     monkeypatch.setattr(cli, "iter_responses", lambda archive: iter(()))
     shell = SimpleNamespace(mesh=trimesh.creation.box(), tags=["carpet"] * 12)
-    monkeypatch.setattr(cli, "build_cabin", lambda spec, **kwargs: shell)
-    monkeypatch.setattr(cli, "experiment", lambda responses, *, mpv: data)
+    monkeypatch.setattr(cli.early, "build_cabin", lambda spec, **kwargs: shell)
+    monkeypatch.setattr(cli.early, "experiment", lambda responses, *, mpv: data)
     monkeypatch.setattr(pra, "simulate_rir", trace)
     option = "--pool-rays" if pool else "--cpu-rays"
     cli.main([str(archive), option, "2", option, "7"])
@@ -432,7 +436,7 @@ def test_ray_cli_pairs_the_same_paths_across_seeds_and_heights(
 
 @pytest.mark.parametrize("seeds", [[], [-1], [1, 2, 1]])
 def test_cpu_ray_seeds_must_be_distinct(cli: ModuleType, seeds: list[int]) -> None:
-    import _ray_arrivals as rays
+    from _arrivals import rays
 
     with pytest.raises(ValueError, match="distinct nonnegative"):
         rays.compare_rays([], seeds=seeds)
@@ -441,14 +445,14 @@ def test_cpu_ray_seeds_must_be_distinct(cli: ModuleType, seeds: list[int]) -> No
 
 
 def test_ray_pool_requires_multiple_seeds(cli: ModuleType) -> None:
-    import _ray_arrivals as rays
+    from _arrivals import rays
 
     with pytest.raises(ValueError, match="at least two"):
         rays.compare_rays([], seeds=[19], pool=True)
 
 
 def test_cpu_ray_extra_hint(cli: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
-    import _ray_arrivals as rays
+    from _arrivals import rays
 
     monkeypatch.setitem(sys.modules, "cabinrir.solvers.pra_adapter", None)
     with pytest.raises(ValueError, match="solvers-cpu"):
@@ -508,10 +512,12 @@ def test_clearance_keeps_signed_mouth_motion(
         gaps[88] = PointClearance("receiver", 0, required_clearance_m(10, fcc=True))
         return tuple(gaps)
 
-    monkeypatch.setattr(cli, "build_cabin", build)
-    monkeypatch.setattr(cli, "wave_clearance", check)
-    monkeypatch.setattr(cli, "early_impulses", lambda *a, **kw: pytest.fail("unexpected rendering"))
-    report = cli.clearance(iter([speaker, *mouths]))
+    monkeypatch.setattr(cli.early, "build_cabin", build)
+    monkeypatch.setattr(cli.early, "wave_clearance", check)
+    monkeypatch.setattr(
+        cli.early, "early_impulses", lambda *a, **kw: pytest.fail("unexpected rendering")
+    )
+    report = cli.early.clearance(iter([speaker, *mouths]))
     np.testing.assert_allclose(heights, [1.27, 1.24, 1.21])
     assert "| 8 PPW | 10 PPW | 12 PPW |" in report
     rows = report.splitlines()
@@ -523,14 +529,14 @@ def test_clearance_checks_every_sweep(cli: ModuleType) -> None:
     mouths = _mouth_sweeps()
     last = mouths[-1]
     with pytest.raises(ValueError, match="angles"):
-        cli.clearance(mouths[:-1])
+        cli.early.clearance(mouths[:-1])
     for bad, error in [
         (replace(last, mouth_angle_deg=mouths[-2].mouth_angle_deg), "angles"),
         (replace(last, center_m=last.center_m + [0.01, 0, 0]), "center"),
         (replace(last, microphones_m=last.microphones_m + [0, 0, 0.01]), "microphones"),
     ]:
         with pytest.raises(ValueError, match=error):
-            cli.clearance([*mouths[:-1], bad])
+            cli.early.clearance([*mouths[:-1], bad])
 
 
 def _speaker_sweeps() -> list[MeasuredResponse]:
@@ -572,8 +578,8 @@ def test_speaker_gaps_in_archive_order(
         pass
     monkeypatch.setattr(cli, "verify_archive", lambda path: None)
     monkeypatch.setattr(cli, "iter_responses", lambda archive: iter(responses))
-    monkeypatch.setattr(cli, "build_cabin", build)
-    monkeypatch.setattr(cli, "inspect_points", inspect)
+    monkeypatch.setattr(cli.early, "build_cabin", build)
+    monkeypatch.setattr(cli.early, "inspect_points", inspect)
     cli.main([str(archive), "--speaker-gaps"])
     report = capsys.readouterr().out
     assert cli.CREDIT in report and "resampled" not in report
@@ -599,16 +605,16 @@ def test_speaker_gaps_requires_complete_ordered_geometry(cli: ModuleType) -> Non
         ([*records[:6], *reversed(records[6:])], "mouths"),
     ]:
         with pytest.raises(ValueError, match=error):
-            cli.speaker_gaps(bad)
+            cli.early.speaker_gaps(bad)
     for i in (5, 13):
         bad = records.copy()
         bad[i] = replace(records[i], microphones_m=records[i].microphones_m + [0, 0, 0.01])
         with pytest.raises(ValueError, match="microphones"):
-            cli.speaker_gaps(bad)
+            cli.early.speaker_gaps(bad)
 
 
 def test_spatial_levels_use_only_common_mics_and_cancel_gains(cli: ModuleType) -> None:
-    import _ray_arrivals as rays
+    from _arrivals import rays
 
     common = np.array([[True, False, True], [False, True, True]])
     times = np.zeros(common.shape)
@@ -633,7 +639,7 @@ def test_spatial_levels_use_only_common_mics_and_cancel_gains(cli: ModuleType) -
 
 
 def test_crossed_cardioid_effects_average_both_controls(cli: ModuleType) -> None:
-    import _ray_arrivals as rays
+    from _arrivals import rays
 
     motion, rotation, joint = rays._effects(*np.array([[8, 1], [4, 5], [2, 0], [0, 2]]))
     np.testing.assert_array_equal(motion, [5, 2])
@@ -649,7 +655,7 @@ def test_turn_cli_crosses_points_and_axes_before_scoring(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     pytest.importorskip("pyroomacoustics")
-    import _ray_arrivals as rays
+    from _arrivals import rays
 
     from cabinrir.solvers import pra_adapter as pra
 
@@ -713,7 +719,7 @@ def test_turn_cli_crosses_points_and_axes_before_scoring(
     monkeypatch.setattr(cli, "verify_archive", lambda path: None)
     monkeypatch.setattr(cli, "iter_responses", lambda archive: iter(records))
     shell = SimpleNamespace(mesh=trimesh.creation.box(), tags=["carpet"] * 12)
-    monkeypatch.setattr(cli, "build_cabin", lambda spec, **kwargs: shell)
+    monkeypatch.setattr(cli.early, "build_cabin", lambda spec, **kwargs: shell)
     monkeypatch.setattr(rays, "direct_visibility", visibility)
     monkeypatch.setattr(pra, "simulate_rir", trace)
     cli.main([str(archive), "--ray-turns", "0", "7"])
