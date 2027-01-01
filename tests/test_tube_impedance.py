@@ -15,7 +15,7 @@ from cabinrir.materials import Air, MikiModel, PorousStack
 
 @pytest.fixture
 def tube(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
-    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts" / "archive"))
     import check_tube_impedance
 
     return check_tube_impedance

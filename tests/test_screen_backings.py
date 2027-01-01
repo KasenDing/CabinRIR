@@ -15,7 +15,7 @@ import numpy as np
 
 @pytest.fixture
 def screens(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
-    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts" / "archive"))
     import check_screen_backings
 
     return check_screen_backings

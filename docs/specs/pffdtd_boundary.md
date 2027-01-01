@@ -93,14 +93,14 @@ For a complete `PassiveImpedance`, a failed search can still leave a usable mode
 Try the covered specimen `woven_on_glasswool/12` from [Gaborit et al. (2019), CC BY 4.0](../context/TUBE_IMPEDANCE.md#reproduce-the-screen-comparison). Follow the linked setup for `$data/dataset.zip`. Here we fit the complete assembly using its own tube sweep. This exercise checks conversion to wave coefficients. The separate [screen prediction](../context/TUBE_IMPEDANCE.md#what-stays-out-of-the-fit) withholds the covered sweeps.
 
 ```bash
-OPENBLAS_NUM_THREADS=1 PYTHONPATH=scripts python - "$data/dataset.zip" <<'PY'
+OPENBLAS_NUM_THREADS=1 python - "$data/dataset.zip" <<'PY'
 import sys
 from pathlib import Path
 from zipfile import ZipFile
 
 import numpy as np
 
-from check_screen_backings import F, check_digest, read_sweep
+from scripts.archive.check_screen_backings import F, check_digest, read_sweep
 from cabinrir.calibration.impedance import fit_impedance
 from cabinrir.materials import Air
 from cabinrir.solvers.pffdtd_boundary import fit_boundary

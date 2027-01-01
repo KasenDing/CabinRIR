@@ -338,7 +338,7 @@ For example, a horizontal ring with samples at 0° and 10° gives the mean of th
 
 ### Hold out measured receiver bearings
 
-Can nearby samples predict the missing complex gain? The [offline comparison](../../scripts/check_receiver_bearings.py) uses the MIT KEMAR dummy head as a receiver with two different pinnae. It checks the file conversion first and scores only the independently measured ears. The experiment is separate from the exact-bearing renderer above.
+Can nearby samples predict the missing complex gain? The [offline comparison](../../scripts/archive/check_receiver_bearings.py) uses the MIT KEMAR dummy head as a receiver with two different pinnae. It checks the file conversion first and scores only the independently measured ears. The experiment is separate from the exact-bearing renderer above.
 
 **Data and credit.** Bill Gardner and Keith Martin, MIT Media Lab, [Technical Report 280 (1994)](https://sound.media.mit.edu/resources/KEMAR/hrtfdoc.txt), Table 1 and “The data”, and *HRTF measurements of a KEMAR*, JASA 97, 3907–3908 (1995). The [MIT terms](https://sound.media.mit.edu/resources/KEMAR/README) require credit for research or commercial use. The normal-pinna SOFA conversion is by Piotr Majdak and Michael Mihocic at the Acoustics Research Institute. Its license field requests the 1995 citation.
 
@@ -348,7 +348,7 @@ Optionally save these two files to a fresh directory outside the repository. Use
 d=$(mktemp -d)
 curl -fL https://sound.media.mit.edu/resources/KEMAR/full.zip -o "$d/full.zip"
 curl -fL https://sofacoustics.org/data/database/mit/mit_kemar_normal_pinna.sofa -o "$d/normal.sofa"
-python scripts/check_receiver_bearings.py "$d/full.zip" "$d/normal.sofa"
+python scripts/archive/check_receiver_bearings.py "$d/full.zip" "$d/normal.sofa"
 ```
 
 **Check the ears before scoring.** MIT used a source at 1.4 m and ER-11 microphones in a normal left pinna and a large right pinna. Azimuth starts in front and increases toward the listener's right in MIT filenames. SOFA increases toward the left. For all 710 positions, at SOFA azimuth φ, the two `SimpleFreeFieldHRIR` channels equal MIT **left** at −φ and MIT **left** at +φ respectively, modulo 360°. All 512 samples agree after PCM16 scaling by 1/32768. The second channel is a mirror for a symmetric normal-pinna head. Counting it as the original right ear would discard the measured asymmetry.
@@ -375,7 +375,7 @@ The mean reduced the 95th percentile phase error from about 52° to 8° on both 
 **Phase cancellation matters.** On the original MIT ears, linear interpolation reduces the median relative complex error but more than doubles the 95th percentile level error compared with the nearest measured bearing. Use the [same verified files and credits](#hold-out-measured-receiver-bearings) and run
 
 ```sh
-python scripts/check_receiver_bearings.py "$d/full.zip" "$d/normal.sofa" --elevations
+python scripts/archive/check_receiver_bearings.py "$d/full.zip" "$d/normal.sofa" --elevations
 ```
 
 Keep the original 512 taps at 44.1 kHz. Zero-pad to 4410 points and take 400–6000 Hz in 10 Hz steps, normalizing each ear to its own front measurement at zero elevation. The experiment builds direction and ratio arrays for `SofaDirectivity` from the two measured ears. The mirrored SOFA conversion checks coordinates only.
