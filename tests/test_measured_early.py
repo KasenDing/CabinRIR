@@ -1,5 +1,6 @@
 """Offline checks with invented responses and geometry only."""
 
+import sys
 from dataclasses import replace
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -266,6 +267,83 @@ def test_trim_cli_compares_native_records_on_the_shared_band(
     assert calls == ["nonwoven"] * 3 + ["pet"] * 3
     assert cli.CREDIT in report and "1700–3800 Hz" in report
     assert report.count("| 0.000000 | 0.000000 | 0.000000 | 0 |") == 12
+
+
+def test_ray_cli_pairs_the_same_paths_across_seeds_and_heights(
+    cli: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    pytest.importorskip("pyroomacoustics")
+    from cabinrir.solvers import pra_adapter as pra
+
+    # A 2 ms flight, a 6 ms echo and a common 10 ms recording delay.
+    mics = np.tile([0.686, 0, 0], (5, 1))
+    raw = np.zeros((1, 5, 2040))
+    raw[..., 288] = 1
+    raw[..., 432] = [1, 2, 0.5, 1, 1]
+    runs = []
+    for z, blocked in [(1.27, 3), (1.21, 4)]:
+        taps = np.zeros((1, 5, 3, 1280))
+        taps[..., 0, 272] = 1
+        taps[..., 1, 368] = 3
+        taps[..., 2, 368] = [-1, -2, -2, -2, -2]
+        counts = np.ones((1, 5, 3), dtype=int)
+        counts[0, blocked, 0] = 0
+        runs.append((np.array([0.635, -0.42, z]), 0.006, EarlyBandResponse(taps, counts, 16000)))
+    data = cli.Experiment(np.zeros((1, 3)), mics, raw, np.ones(3), runs)
+    calls = []
+
+    def trace(vertices, faces, tags, profile, sources, receivers, **kwargs):
+        assert profile.surfaces["seat_fabric"].model_source == "control"
+        shift = runs[len(calls) // 2][0]
+        np.testing.assert_allclose(sources, data.sources + shift)
+        np.testing.assert_allclose(receivers, mics + shift)
+        assert kwargs["source_normalization"] == "green" and kwargs["sample_rate_hz"] == 16000
+        assert kwargs["receiver_radius_m"] == 0.005 and kwargs["n_rays"] == 8192
+        calls.append(kwargs["seed"])
+        rays = np.zeros((1, 5, 1920), dtype=np.float32)
+        rays[..., 32] = 1
+        rays[..., 128] = [1 if calls[-1] == 2 else 0.25, 2, 2, 0, 0]
+        return SimpleNamespace(rirs=rays)
+
+    archive = tmp_path / "synthetic.zip"
+    with ZipFile(archive, "w"):
+        pass
+    monkeypatch.setattr(cli, "verify_archive", lambda path: None)
+    monkeypatch.setattr(cli, "iter_responses", lambda archive: iter(()))
+    shell = SimpleNamespace(mesh=trimesh.creation.box(), tags=["carpet"] * 12)
+    monkeypatch.setattr(cli, "build_cabin", lambda spec, **kwargs: shell)
+    monkeypatch.setattr(cli, "experiment", lambda responses, *, mpv: data)
+    monkeypatch.setattr(pra, "simulate_rir", trace)
+    cli.main([str(archive), "--cpu-rays", "2", "--cpu-rays", "7"])
+    report = capsys.readouterr().out
+    assert cli.CREDIT in report and "3 of 5 pairs" in report
+    assert calls == [2, 7, 2, 7]
+    # One pair always improves, one always worsens, one depends on seed.
+    assert report.count("| 1 to 2 | 1 | 1 |") == 6
+    assert "reduce median absolute error in 6 of 12 comparisons" in report
+    assert "always closer for 1 of 3 pairs and always farther for 1." in report
+    row = next(line for line in report.splitlines() if line.startswith("| 1.27 | 2.5 |"))
+    measured, signed, absolute, ray_signed, ray_abs = row.split("|")[3:8]
+    np.testing.assert_allclose(
+        [float(measured), float(signed), float(absolute)], [0, 6, 6], atol=0.1
+    )
+    np.testing.assert_allclose(np.fromstring(ray_signed, sep=" to "), [0, 0], atol=0.1)
+    np.testing.assert_allclose(np.fromstring(ray_abs, sep=" to "), [0, 12], atol=0.1)
+
+
+@pytest.mark.parametrize("seeds", [[], [-1], [1, 2, 1]])
+def test_cpu_ray_seeds_must_be_distinct(cli: ModuleType, seeds: list[int]) -> None:
+    with pytest.raises(ValueError, match="distinct nonnegative"):
+        cli.compare_rays([], seeds=seeds)
+
+
+def test_cpu_ray_extra_hint(cli: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "cabinrir.solvers.pra_adapter", None)
+    with pytest.raises(ValueError, match="solvers-cpu"):
+        cli.compare_rays([], seeds=[0])
 
 
 def test_reject_unverified_file(
