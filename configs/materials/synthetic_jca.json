@@ -1,0 +1,110 @@
+{
+  "sources": {
+    "control": {
+      "kind": "illustrative",
+      "reference": "CabinRIR CPU ray control, docs/specs/cpu_ray_tracing.md. Foam and sheet inputs from the synthetic seat in tests/test_energy_bands.py.",
+      "conditions": "One synthetic JCA foam at four thicknesses on rigid walls. Leather adds a limp sheet. Resistive trim and uniform scattering are assumed. The band is a design interval for solver comparisons. No measured vehicle or material data.",
+      "frequency_range_hz": [125, 16000]
+    }
+  },
+  "surfaces": {
+    "glass_windshield": {
+      "model": {"type": "resistive", "resistance": 41000},
+      "model_source": "control",
+      "scattering": 0.2,
+      "scattering_source": "control"
+    },
+    "glass_side_rear": {
+      "model": {"type": "resistive", "resistance": 41000},
+      "model_source": "control",
+      "scattering": 0.2,
+      "scattering_source": "control"
+    },
+    "seat_fabric": {
+      "model": {
+        "type": "jca",
+        "porosity": 0.96,
+        "flow_resistivity": 16000,
+        "tortuosity": 1.1,
+        "viscous_length": 0.0001,
+        "thermal_length": 0.0002,
+        "thickness": 0.08
+      },
+      "model_source": "control",
+      "scattering": 0.2,
+      "scattering_source": "control"
+    },
+    "seat_leather": {
+      "model": {
+        "type": "limp_membrane",
+        "surface_mass": 0.5,
+        "backing": {
+          "type": "jca",
+          "porosity": 0.96,
+          "flow_resistivity": 16000,
+          "tortuosity": 1.1,
+          "viscous_length": 0.0001,
+          "thermal_length": 0.0002,
+          "thickness": 0.08
+        }
+      },
+      "model_source": "control",
+      "scattering": 0.2,
+      "scattering_source": "control"
+    },
+    "headliner": {
+      "model": {
+        "type": "jca",
+        "porosity": 0.96,
+        "flow_resistivity": 16000,
+        "tortuosity": 1.1,
+        "viscous_length": 0.0001,
+        "thermal_length": 0.0002,
+        "thickness": 0.015
+      },
+      "model_source": "control",
+      "scattering": 0.2,
+      "scattering_source": "control"
+    },
+    "carpet": {
+      "model": {
+        "type": "jca",
+        "porosity": 0.96,
+        "flow_resistivity": 16000,
+        "tortuosity": 1.1,
+        "viscous_length": 0.0001,
+        "thermal_length": 0.0002,
+        "thickness": 0.01
+      },
+      "model_source": "control",
+      "scattering": 0.2,
+      "scattering_source": "control"
+    },
+    "dashboard_trim": {
+      "model": {"type": "resistive", "resistance": 30000},
+      "model_source": "control",
+      "scattering": 0.2,
+      "scattering_source": "control"
+    },
+    "door_panel": {
+      "model": {"type": "resistive", "resistance": 25000},
+      "model_source": "control",
+      "scattering": 0.2,
+      "scattering_source": "control"
+    },
+    "occupant": {
+      "model": {
+        "type": "jca",
+        "porosity": 0.96,
+        "flow_resistivity": 16000,
+        "tortuosity": 1.1,
+        "viscous_length": 0.0001,
+        "thermal_length": 0.0002,
+        "thickness": 0.025
+      },
+      "model_source": "control",
+      "scattering": 0.2,
+      "scattering_source": "control"
+    }
+  }
+}
