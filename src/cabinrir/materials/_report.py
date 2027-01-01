@@ -390,7 +390,40 @@ def _complex_sweep_bound(
     return rows, bound
 
 
-def repeat_report(
+def plane_tolerance(value: float | None, *, all_angles: bool) -> float:
+    if value is None:
+        return 0.0
+    tolerance = _positive("--plane-tolerance-m", value, allow_zero=True)
+    if all_angles:
+        raise ValueError("--plane-tolerance-m cannot be used with --all-angles")
+    return tolerance
+
+
+def _plane_report(
+    grid: list[float],
+    measured: NDArray[np.complex128],
+    predicted: NDArray[np.complex128],
+    air: Air,
+    tolerance: float,
+    *,
+    show_best: bool = False,
+) -> tuple[float, str]:
+    """Vary the measured round-trip phase after any known front-air correction."""
+    phase = 4 * np.pi * np.asarray(grid) * tolerance / air.c0
+    reference = (measured - air.z0) / (measured + air.z0)
+    model = (predicted - air.z0) / (predicted + air.z0)
+    error, peak = _describe_peak(grid, plane_errors(reference, model, phase))
+    text = f"Plane tolerance ±{tolerance} m | Worst peak |ΔR| {peak}"
+    if show_best:
+        lower, tested, fraction = shared_plane_bounds(reference, model, phase)
+        text += (
+            f"\nOne shared shift | Peak |ΔR| lower bound {lower} "
+            f"| At {fraction * tolerance} m | Peak |ΔR| {tested}"
+        )
+    return error, text
+
+
+def fit_check_report(
     paths: list[Path],
     first: _Sweep,
     model: PassiveImpedance,
@@ -398,15 +431,25 @@ def repeat_report(
     budget: float,
     *,
     all_angles: bool = False,
+    tolerance: float = 0.0,
     log: AcquisitionLog | None = None,
 ) -> str:
-    """Check every repeat against the same frozen model and primary sweep."""
+    """Check the frozen fit against the primary plane uncertainty and every repeat."""
     seen = [first]
     grid = first.grid
+    reports, diagnostics = [], []
 
     try:
         with np.errstate(over="raise", divide="raise", invalid="raise"):
             predicted = model.surface_impedance(grid)
+            if tolerance:
+                error, text = _plane_report(grid, first.impedance, predicted, plane.air, tolerance)
+                result = f"Primary | {text}"
+                if error <= budget:
+                    reports.append(result)
+                    diagnostics.append(f"{result} passed.")
+                else:
+                    diagnostics.append(f"{result} exceeds {budget}.")
     except ArithmeticError as exc:
         raise ValueError(f"primary reflection calculation failed ({exc})") from exc
 
@@ -417,19 +460,25 @@ def repeat_report(
             with np.errstate(over="raise", divide="raise", invalid="raise"):
                 error, model_peak = _peak(grid, repeat, predicted, plane.air.z0, all_angles)
                 _, spread = _peak(grid, repeat, first.impedance, plane.air.z0, all_angles)
+                if tolerance:
+                    error, text = _plane_report(grid, repeat, predicted, plane.air, tolerance)
         except ArithmeticError as exc:
             raise ValueError(f"{path}: repeat comparison failed ({exc})") from exc
         between = f"Between sweeps peak |ΔR| {spread}."
         fingerprint = f"Repeat CSV SHA-256 {run.digest}."
-        if error > budget:
+        if not tolerance and error > budget:
             return (
                 False,
                 f"repeat reflection error {model_peak} exceeds {budget}. {between} {fingerprint}",
             )
-        return True, f"{fingerprint} Repeat model peak |ΔR| {model_peak}. {between}"
+        report = f"{fingerprint} Repeat model peak |ΔR| {model_peak}. {between}"
+        if tolerance:
+            report += f" {text}"
+            if error > budget:
+                return False, f"{report} exceeds {budget}."
+        return True, report
 
     # Keep local file names in failure diagnostics only, never in the saved profile.
-    reports, diagnostics = [], []
     for number, path in enumerate(paths, 2):
         try:
             passed, report = compare(number, path)
@@ -443,7 +492,7 @@ def repeat_report(
             reports.append(report)
             report = f"passed. {report}"
         diagnostics.append(f"{path}: {report}")
-    if len(reports) != len(paths):
+    if len(reports) != len(diagnostics):
         raise ValueError("\n".join(diagnostics))
     return "\n".join(reports)
 
@@ -551,10 +600,7 @@ def response_report(
     """Validate the full selected grid before returning any output."""
     if budget is not None:
         budget = _positive("--max-reflection-error", budget)
-    if plane_tolerance_m is not None:
-        plane_tolerance_m = _positive("--plane-tolerance-m", plane_tolerance_m, allow_zero=True)
-        if all_angles:
-            raise ValueError("--plane-tolerance-m cannot be used with --all-angles")
+    plane_tolerance_m = plane_tolerance(plane_tolerance_m, all_angles=all_angles)
     air = plane.air
     z0 = air.z0
     surface = profile.surfaces[tag]
@@ -667,17 +713,10 @@ def response_report(
             scope = "All angles (local reaction)" if all_angles else "Normal incidence"
             rows.append(f"Saved model | {scope} | Peak |ΔR| {peak}")
             if plane_tolerance_m:
-                # A reference-plane shift changes round-trip phase at normal incidence.
-                phase = 4 * np.pi * np.asarray(grid) * plane_tolerance_m / air.c0
-                reference = (measured - z0) / (measured + z0)
-                model = (predicted - z0) / (predicted + z0)
-                error, peak = _describe_peak(grid, plane_errors(reference, model, phase))
-                rows.append(f"Plane tolerance ±{plane_tolerance_m} m | Worst peak |ΔR| {peak}")
-                lower, tested, fraction = shared_plane_bounds(reference, model, phase)
-                rows.append(
-                    f"One shared shift | Peak |ΔR| lower bound {lower} "
-                    f"| At {fraction * plane_tolerance_m} m | Peak |ΔR| {tested}"
+                error, text = _plane_report(
+                    grid, measured, predicted, air, plane_tolerance_m, show_best=True
                 )
+                rows.append(text)
     except ArithmeticError as exc:
         raise ValueError(f"{tag} impedance comparison failed ({exc})") from exc
 

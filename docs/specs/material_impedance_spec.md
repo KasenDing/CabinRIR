@@ -620,6 +620,10 @@ The first file alone determines the branches and band. The command checks every 
 - **Repeat model** compares the frozen prediction with the repeat. If any repeat exceeds `--max-reflection-error`, the command stops without writing a profile.
 - **Between sweeps** compares the primary measurement with that repeat. Inspect this spread separately. Two measurements can both fit the model within budget while differing from each other by up to twice that budget.
 
+To allow for uncertainty in the specimen face, add [`--plane-tolerance-m E`](#how-much-does-the-reference-plane-matter) to `fit-impedance`, with or without repeats. After correcting any known front air path, the command fits at the reported face and **freezes the model**. Export requires the worst normal-incidence peak over ±*E* meters to meet the same limit on every primary row (including withheld frequencies) and every repeat. The nominal errors and between-sweep differences stay unchanged. The source records each worst peak and its frequency. Omit the option or use zero for the nominal check. Run `--all-angles` separately.
+
+For example, a [fixed-mount tube repeat](../context/TUBE_IMPEDANCE.md#can-reference-plane-error-change-the-decision) passes at ±0.5 mm and fails at ±1 mm. Choose the tolerance from the fixture before reading the results.
+
 After a successful primary fit, the command checks all repeats in command order. If any fail, it writes the primary digest, limit and every run's result to standard error and exits with status 2. Each comparable repeat includes its path, digest and both peaks. Invalid inputs get a diagnostic instead of a score. No profile is written. On success, the source stores every file digest and each pair of peaks without local paths.
 
 A different frequency grid or a numerically identical copy of **any** earlier sweep is rejected. For `--pressure-velocity` and `--tube-transfer-m`, the repeat fails if either the entire input ratio (*p/u* or *H*) or the entire face impedance matches a previous sweep within eight float64 epsilons relative to each repeat value. Other formats use exact equality of face impedances.

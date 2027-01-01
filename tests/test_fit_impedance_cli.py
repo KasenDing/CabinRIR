@@ -38,6 +38,7 @@ def _fit(
     pressure_velocity: bool = False,
     explicit_air: bool = True,
     front_air_m: float | None = None,
+    tolerance: float | None = None,
     budget: float = 0.002,
     all_angles: bool = False,
 ) -> None:
@@ -73,6 +74,8 @@ def _fit(
         command.append("--all-angles")
     if front_air_m is not None:
         command += ["--front-air-m", str(front_air_m)]
+    if tolerance is not None:
+        command += ["--plane-tolerance-m", str(tolerance)]
     if repeat is not None:
         path = tmp_path / "repeat.csv"
         write_sweep(path, *repeat)
@@ -148,6 +151,53 @@ def test_repeat_checks_the_one_sweep_fit(
         match = re.search(rf"{label} peak \|ΔR\| (\S+) at {F[i]} Hz", report)
         assert match and match[0] in fitted.sources["myid"].conditions
         assert float(match[1]) == pytest.approx(delta[i], rel=1e-5)
+
+
+@pytest.mark.parametrize("bad_run", ["primary", "repeat"])
+def test_plane_tolerance_checks_held_out_rows_and_every_repeat(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    bad_run: str,
+) -> None:
+    # The known upstream air path is removed before testing the residual shift.
+    # An extra 0.05 rad on a withheld row passes nominally but fails at +1 mm.
+    front = 0.027
+    clean = 0.5 * np.exp(-4j * np.pi * F * front / 346)
+    shifted = clean * np.exp(0.05j * (F == 2100))
+    first, second = (shifted, clean) if bad_run == "primary" else (clean, shifted)
+    options = dict(
+        tag="door_panel",
+        reflection=True,
+        front_air_m=front,
+        budget=0.05,
+        primary=first,
+        repeat=(F, second),
+        extra_repeat=0.99 * clean,
+    )
+    with pytest.raises(SystemExit) as error:
+        _fit(monkeypatch, tmp_path, **options, tolerance=0.001)
+    result = capsys.readouterr()
+    assert error.value.code == 2 and not result.out and not (tmp_path / "new.json").exists()
+    lines = [s for s in result.err.splitlines() if "Worst peak" in s]
+    assert len(lines) == 3 and "passed" in lines[2]
+    failed = lines[0 if bad_run == "primary" else 1]
+    assert "at 2100 Hz exceeds 0.05" in failed
+    peak = float(failed.split("Worst peak |ΔR| ")[1].split()[0])
+    assert peak == pytest.approx(np.sin(0.025 + 2 * np.pi * 2100 * 0.001 / 346))
+
+    _fit(monkeypatch, tmp_path, **options, tolerance=0.0005)
+    saved = load_material_profile(tmp_path / "new.json")
+    conditions = saved.sources["myid"].conditions
+    assert str(tmp_path) not in conditions
+    assert conditions.count("Plane tolerance ±0.0005 m") == 3
+    assert conditions.count("Repeat model peak") == 2
+    assert conditions.count("Between sweeps peak") == 2
+    np.testing.assert_allclose(
+        saved.surfaces["door_panel"].model.surface_impedance(F), 3 * 1.17 * 346
+    )
+    for name in ("seat.csv", "repeat.csv", "additional.csv"):
+        assert hashlib.sha256((tmp_path / name).read_bytes()).hexdigest() in conditions
 
 
 def test_all_angles_reports_distinct_model_and_between_sweep_peaks(
@@ -485,6 +535,11 @@ def test_repeat_rejects_phase_only_error(
         ),
         (dict(front_air_m=-0.01), "--front-air-m"),
         (dict(front_air_m=1e308), "front air correction failed"),
+        (dict(tolerance=-0.001), "--plane-tolerance-m"),
+        (dict(tolerance=float("nan")), "--plane-tolerance-m"),
+        (dict(tolerance=float("inf")), "--plane-tolerance-m"),
+        (dict(tolerance=0.001, all_angles=True), "--all-angles"),
+        (dict(tolerance=0.001), "Primary | Plane tolerance"),
         (dict(source="trim"), "trim"),
         (dict(reference=" "), "reference"),
         (dict(conditions=" "), "conditions"),
