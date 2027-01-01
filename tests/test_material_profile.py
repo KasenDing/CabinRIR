@@ -13,8 +13,10 @@ from cabinrir.materials import (
     Air,
     JCALModel,
     JCAModel,
+    KelvinVoigtPlate,
     LimpMembrane,
     MassLawPanel,
+    MaterialProfile,
     MikiModel,
     PorousStack,
     ResistiveFacing,
@@ -471,6 +473,7 @@ def test_thin_plate_replay_and_diffuse_coincidence(tmp_path: Path) -> None:
     )
     areas = profile.absorption_areas({tag: 2.5}, f, extended_reaction_tags=[tag])
     np.testing.assert_allclose(areas[tag], 2.5 * expected, rtol=0, atol=1e-10)
+    np.testing.assert_allclose(plate.diffuse_transmission(f), expected, rtol=0, atol=1e-10)
     np.testing.assert_allclose(
         surface.diffuse_absorption(f), MassLawPanel(10).diffuse_absorption(f)
     )
@@ -488,6 +491,34 @@ def test_thin_plate_replay_and_diffuse_coincidence(tmp_path: Path) -> None:
     grid = np.geomspace(20000, 100000, 128)
     area = transparent.absorption_areas({tag: 1}, grid, extended_reaction_tags=[tag])
     np.testing.assert_allclose(area[tag], 1, atol=1e-14, rtol=0)
+
+
+def test_kelvin_voigt_plate_profile_separates_heat_from_transmission() -> None:
+    tag = "glass_windshield"
+    data = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    data["surfaces"][tag]["model"] = {
+        "type": "kelvin_voigt_plate",
+        "surface_mass": 10,
+        "flexural_rigidity": 400,
+        "bending_viscosity": 0.001,
+    }
+    profile = MaterialProfile.from_dict(data)
+    surface = profile.surfaces[tag]
+    plate = KelvinVoigtPlate(10, 400, 0.001)
+    assert surface.model == plate and profile.to_dict() == data
+    f = plate.critical_frequency_hz() * np.array([0.5, 1, 2, 4])
+    # Adaptive integration of outgoing flux and work of the bending moment
+    # separately, splitting at the coincidence angle.
+    transmission = np.array(
+        [0.00113283503169, 0.00847819275421, 0.00008635709992, 0.00000350541339]
+    )
+    heat = np.array([0.00016382356918, 0.02048958405175, 0.00478003498312, 0.00100061279260])
+    np.testing.assert_allclose(plate.diffuse_transmission(f), transmission, atol=1e-10, rtol=0)
+    area = profile.absorption_areas({tag: 2}, f, extended_reaction_tags=[tag])
+    np.testing.assert_allclose(area[tag], 2 * (transmission + heat), atol=1e-10, rtol=0)
+    np.testing.assert_allclose(
+        surface.diffuse_absorption(f), MassLawPanel(10).diffuse_absorption(f)
+    )
 
 
 def test_extended_reaction_uses_the_porous_stack_before_scattering() -> None:

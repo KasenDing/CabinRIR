@@ -126,6 +126,14 @@ At tangential wavenumber $k_\parallel = (\omega/c_0) \sin\theta$ the pressure ju
 
 Use `plate.plane_wave_reflection(f_hz, incidence_cosine=μ)` for 0 < μ ≤ 1. Select [extended reaction](early_reflections.md#compare-local-and-extended-reaction) on the tag for early paths and diffuse areas. Local reaction retains the mass-law result. See [ADR-0038](../adr/0038-thin-plate.md) for the wave and finite impulse limits.
 
+#### Viscous bending loss
+
+`KelvinVoigtPlate(surface_mass=10, flexural_rigidity=403.53, bending_viscosity=0.001)` adds a positive bending viscosity $B$ (N·m·s) to the thin plate. Replace $D$ by $D + j\omega B$. This adds $B k_\parallel^4$ to the pressure jump per velocity $Z_\Delta$. The elastic critical frequency still locates the onset of coincidence, but the resistance persists there at oblique incidence. Normal incidence and local reaction are unchanged.
+
+With $q = \mu Z_\Delta/(2 Z_0)$, pressure reflection is $R = q/(1+q)$ and transmission is $T = 1/(1+q)$. The incident power fractions transmitted and dissipated are $|T|^2$ and $2\operatorname{Re}(q)|T|^2$. Together they give $1-|R|^2$ before scattering.
+
+`plate.diffuse_transmission(f_hz)` integrates transmitted power with weight $2\mu\,d\mu$. Use this fraction for [transmission loss](../context/MATERIAL_CHECKS.md#where-does-a-single-pane-lose-insulation). `surface.diffuse_absorption(f_hz, extended_reaction=True)` includes both terms. See [ADR-0039](../adr/0039-plate-damping.md) for the frequency limits.
+
 ### 3.3 Equivalent fluids
 
 **Miki.** With *X* = 1000 *f* / σ, the [APMR transcription](https://apmr.matelys.com/PropagationModels/MotionlessSkeleton/DelanyBazleyMikiModel.html) of Y. Miki (1990), [Acoustical properties of porous materials – Modifications of Delany-Bazley models](https://doi.org/10.1250/ast.11.19), gives
@@ -450,6 +458,7 @@ A `limp_membrane`, `permeable_facing` or `resistive_facing` surface can also inc
 | `resistive` | `resistance` (Pa·s/m) |
 | [`mass_law_panel`](#mass-law-panel) | `surface_mass` (kg/m²). Standalone panel radiating into identical air. |
 | [`thin_plate`](#thin-plate) | `surface_mass` (kg/m²) and `flexural_rigidity` (N·m). Standalone elastic plate. |
+| [`kelvin_voigt_plate`](#viscous-bending-loss) | Same as `thin_plate` plus `bending_viscosity` (N·m·s). |
 | `passive_impedance` | [Continuous SI triples](#fit-a-complex-impedance-sweep) in `branches` and two inclusive limits in `frequency_range_hz`. Represents the whole boundary, the load behind a facing or the termination of a stack. |
 | `miki` | `flow_resistivity` (Pa·s/m²), `thickness` (m) |
 | `jca` | The Miki input names plus `porosity`, `tortuosity`, `viscous_length` (m) and `thermal_length` (m) |

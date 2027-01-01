@@ -16,6 +16,7 @@ from cabinrir.materials import (
     Air,
     JCALModel,
     JCAModel,
+    KelvinVoigtPlate,
     LimpMembrane,
     MassLawPanel,
     MikiModel,
@@ -74,6 +75,10 @@ def test_radiating_panel_uses_one_local_branch_when_accurate() -> None:
     assert direct.coefficients == ((10.1 / AIR.z0, 1.0, 0.0),)
     # The local solver sees normal incidence only. Bending needs tangential motion.
     assert fit_boundary(ThinPlate(10.1, 400), **SETTINGS).coefficients == direct.coefficients
+    assert (
+        fit_boundary(KelvinVoigtPlate(10.1, 400, 0.001), **SETTINGS).coefficients
+        == direct.coefficients
+    )
     # The same time step misses the oblique local error budget near grazing.
     with pytest.raises(ValueError, match="exceeds"):
         replace(direct, all_angles=True)

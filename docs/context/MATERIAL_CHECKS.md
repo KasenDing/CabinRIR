@@ -658,6 +658,22 @@ for h in (0.004, 0.008):
 
 For an [early response](../specs/early_reflections.md#compare-local-and-extended-reaction), repeat the hatchback check above with the 4 mm plate and a mass-law control of 10 kg/m². Over 700–2300 Hz the relative spectral difference is 0.059% at both rates. Extending the design band to 500–6000 Hz fails the [finite path check](../specs/early_reflections.md#locate-a-failed-finite-path) on S1→M1 near 5695 Hz. Use the frequency-domain response to inspect the coincidence peak.
 
+**How much power reaches the exterior?** Try [viscous bending loss](../specs/material_impedance_spec.md#viscous-bending-loss) on the 4 mm pane. The viscosity here is synthetic. [Sievi and Schröder (2023), §3.1](https://dael.euracoustics.org/confs/fa2023/data/articles/000881.pdf) measured temperature-dependent losses on other glass constructions.
+
+```python
+from cabinrir.materials import KelvinVoigtPlate, MaterialSpec
+
+plate = KelvinVoigtPlate(10, 72e9 * 0.004**3 / (12 * (1 - 0.22**2)), 0.001)
+surface = MaterialSpec(
+    model=plate, scattering=0.1, model_source="synthetic", scattering_source="example"
+)
+through = plate.diffuse_transmission([4000])
+lost = surface.diffuse_absorption([4000], extended_reaction=True)
+print(through, lost - through, lost)
+```
+
+At 4 kHz, 0.081% passes through and 1.337% dissipates in the plate. The transmitted fraction gives 30.94 dB of transmission loss. In the same 500–6000 Hz hatchback trial, 0.001 N·m·s passes the path checks at both rates. Reducing the viscosity to 0.0001 N·m·s still fails near 5695 Hz. Neither result establishes the damping of an installed windshield.
+
 ## How much does installing carpet change the level?
 
 **The same carpet set lowered the driver's outer-ear level by 2.7 to 6.4 dB at 250–1250 Hz, depending on the other trim.** This is one vehicle and one receiver. The comparison changes an installed assembly, including a damping layer under the rear seat.
