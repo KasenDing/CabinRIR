@@ -1,5 +1,6 @@
 """Offline checks with invented responses and geometry only."""
 
+import json
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -232,18 +233,16 @@ def test_rigid_placement_and_filtering(cli: ModuleType, monkeypatch: pytest.Monk
     assert 0 < measured - model < 0.15
 
 
-def test_trim_cli_compares_native_records_on_the_shared_band(
-    cli: ModuleType,
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
+@pytest.fixture
+def trim_scene(
+    cli: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> tuple[Path, list[str]]:
     # Matching relative delays of 1/8000 s per microphone at the two sample rates.
     mics = np.arange(14)
     raw = np.zeros((14, 2040))
     raw[mics, 1900 + 3 * mics] = 1
     records = [replace(r, rirs=raw) if r.mouth_angle_deg == 0 else r for r in _mouth_sweeps()]
-    calls = []
+    calls: list[str] = []
 
     def render(shell: Any, **kwargs: Any) -> EarlyBandResponse:
         assert kwargs["max_order"] == 3 and kwargs["design_band_hz"] == (1500, 4000)
@@ -252,7 +251,12 @@ def test_trim_cli_compares_native_records_on_the_shared_band(
         taps = np.zeros((8, 14, 4, 1280))
         taps[:, mics, 0, 240 + 2 * mics] = 1
         counts = np.any(taps, axis=-1).astype(np.int64)
-        return EarlyBandResponse(taps, counts, 16000, kwargs["design_band_hz"])
+        paths = {tag: np.zeros_like(counts) for tag in kwargs["profile"].surfaces}
+        paths["headliner"][0, 0, 1:] = [1, 3, 1]
+        paths["headliner"][0, 1, 3] = 2
+        return EarlyBandResponse(
+            taps, counts + paths["headliner"], 16000, kwargs["design_band_hz"], paths
+        )
 
     archive = tmp_path / "synthetic.zip"
     with ZipFile(archive, "w"):
@@ -262,11 +266,71 @@ def test_trim_cli_compares_native_records_on_the_shared_band(
     monkeypatch.setattr(cli, "iter_responses", lambda archive: iter(records))
     monkeypatch.setattr(cli, "build_cabin", lambda spec, **kwargs: SimpleNamespace(mesh=box))
     monkeypatch.setattr(cli, "early_impulses", render)
+    return archive, calls
+
+
+def test_trim_cli_compares_native_records_on_the_shared_band(
+    cli: ModuleType, trim_scene: tuple[Path, list[str]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    archive, calls = trim_scene
     cli.main([str(archive), "--compare-trim"])
     report = capsys.readouterr().out
     assert calls == ["nonwoven"] * 3 + ["pet"] * 3
     assert cli.CREDIT in report and "1700–3800 Hz" in report
+    assert "| Direct | Illustrative | Trim |" in report
     assert report.count("| 0.000000 | 0.000000 | 0.000000 | 0 |") == 12
+
+
+def test_trim_cli_counts_pairs_once_per_changed_surface(
+    cli: ModuleType,
+    trim_scene: tuple[Path, list[str]],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    archive, calls = trim_scene
+    first = cli.CONFIGS / "materials/illustrative_cabin.json"
+    second = tmp_path / "candidate.json"
+    data = json.loads(first.read_text(encoding="utf-8"))
+    data["sources"]["other"] = data["sources"]["nonwoven"]
+    surfaces = data["surfaces"]
+    surfaces["headliner"]["model_source"] = "other"
+    surfaces["headliner"]["model"]["thickness"] = 0.02
+    surfaces["headliner"]["scattering"] = 0.25
+    surfaces["occupant"]["scattering"] = 0.35
+    surfaces["door_panel"]["scattering_source"] = "scattering"
+    second.write_text(json.dumps(data))
+    cli.main([str(archive), "--compare-profiles", str(first), str(second)])
+    report = capsys.readouterr().out
+    assert calls == ["nonwoven"] * 3 + ["other"] * 3
+    assert f"Reference | {first} | Profile SHA-256" in report
+    assert f"Candidate | {second} | Profile SHA-256" in report
+    assert "| Direct | Reference | Candidate |" in report
+    assert "door_panel" not in report
+    for z in ("1.27", "1.24", "1.21"):
+        assert f"| headliner | model, scattering | {z} | 1 | 2 |" in report
+        assert f"| occupant | scattering | {z} | 0 | 0 |" in report
+
+
+def test_trim_cli_rejects_ambiguous_or_invalid_inputs(
+    cli: ModuleType,
+    tmp_path: Path,
+    trim_scene: tuple[Path, list[str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    archive, calls = trim_scene
+    bad = tmp_path / "invalid.json"
+    bad.write_text("{}")
+    pair = ["--compare-profiles", str(cli.CONFIGS / "materials/trim_comparison.json"), str(bad)]
+    for args, error in [
+        (pair, f"Candidate {bad}"),
+        (pair * 2, "only once"),
+        (pair + ["--compare-trim"], "not allowed"),
+    ]:
+        with pytest.raises(SystemExit) as exc:
+            cli.main([str(archive), *args])
+        output = capsys.readouterr()
+        assert exc.value.code == 2 and error in output.err and not output.out
+    assert not calls
 
 
 def test_pool_window_energies_before_taking_ratios(cli: ModuleType) -> None:
