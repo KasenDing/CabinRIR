@@ -26,9 +26,11 @@ from cabinrir.materials import (
     RigidAirGap,
     load_material_profile,
 )
-from cabinrir.materials._backing import backing_errors
+from cabinrir.materials._backing import _transfer, backing_errors
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "configs/materials/illustrative_cabin.json"
+# Aretz (2012), Fig. 9.11, red dashed in-car Z/Z0 at 1 and 2 kHz.
+ROOF_Z = np.array([3.4 - 4.4j, 0.6 - 2.4j])
 # Schulz & Andrä, CFA/DAGA 2004, Table 1. Assume the decoration faces the cabin.
 PET_HEADLINER = (
     MikiModel(flow_resistivity=48_000, thickness=0.003),
@@ -75,12 +77,22 @@ def cabin_trim_bands(profile: MaterialProfile) -> str:
     return _trim_bands(profile, ("carpet", "headliner"), (500, 1000, 2000, 4000), diffuse=False)
 
 
+def _reading_disk(
+    z: NDArray[np.complex128] | complex, radius: NDArray[np.float64] | float
+) -> tuple[NDArray[np.complex128], NDArray[np.float64]]:
+    """Map a normalized impedance disk through R = 1 - 2/(1 + z)."""
+    den = abs(z + 1) ** 2 - radius**2
+    if not np.all(den > 0):
+        raise ValueError("impedance disk includes the reflection pole")
+    return 1 - 2 * (z + 1).conjugate() / den, 2 * radius / den
+
+
 def installed_gap_comparison(profile: MaterialProfile) -> str:
     """Aretz (2012), Figs. 9.8 and 9.11, approximate normalized impedances at 1 kHz."""
     # Keep the in-car readings and tube results separate. The nominal roof
     # spacings test the same ideal rigid termination with the illustrative layer.
     cases = (
-        ("headliner", "Car", 3.4 - 4.4j, 0.050),
+        ("headliner", "Car", ROOF_Z[0], 0.050),
         ("headliner", "Tube", 3.0 + 3.8j, 0.048),
         ("carpet", "Car", 1.7 - 3.3j, None),
         ("carpet", "Tube", 3.8 - 2.2j, None),
@@ -106,9 +118,7 @@ def installed_gap_comparison(profile: MaterialProfile) -> str:
         # Enclose each component-wise reading box in a disk, then map it through
         # R = 1 - 2 / (1 + z). Distance to the gap circle can drop by at most r.
         q = np.sqrt(2) * np.array([0.0, 0.3, 0.5])
-        den = abs(z + 1) ** 2 - q**2
-        center = 1 - 2 * (z + 1).conjugate() / den
-        radius = 2 * q / den
+        center, radius = _reading_disk(z, q)
         _, passive, rigid = backing_errors((layer,), [1000] * len(q), center, air=air)
         bounds = np.maximum(0, rigid - radius)
         errors.extend(f"{v:.4f}" for v in (passive[0], *bounds))
@@ -169,22 +179,72 @@ def assembly_comparison(profile: MaterialProfile) -> str:
     )
 
 
-def panel_comparison() -> str:
+def _panel_models(profile: MaterialProfile) -> dict[str, MikiModel | JCALModel]:
     """Yang et al., sample 12. Use Table 1 thickness and intact Table 2 fits."""
-    headliner = load_material_profile(EXAMPLE).surfaces["headliner"].model
-    direct = JCALModel(0.998, 14535, 1, 76e-6, 383e-6, 0.01427, 4.03e-9)
-    reverse = JCALModel(0.998, 15004, 1, 87e-6, 159e-6, 0.01427, 3.58e-9)
+    headliner = profile.surfaces["headliner"].model
+    if not isinstance(headliner, MikiModel):
+        raise ValueError("expected the illustrative Miki headliner")
+    return {
+        "Example": headliner,
+        "JCAL direct": JCALModel(0.998, 14535, 1, 76e-6, 383e-6, 0.01427, 4.03e-9),
+        "JCAL reverse": JCALModel(0.998, 15004, 1, 87e-6, 159e-6, 0.01427, 3.58e-9),
+    }
+
+
+def panel_comparison() -> str:
     rows = [
         "| Rigid-backed prediction | 1 kHz | 2 kHz | 4 kHz |",
         "| --- | ---: | ---: | ---: |",
     ]
-    for label, model in (
-        ("Example", headliner),
-        ("JCAL direct", direct),
-        ("JCAL reverse", reverse),
-    ):
+    for label, model in _panel_models(load_material_profile(EXAMPLE)).items():
         alpha = model.absorption([1000, 2000, 4000])
         rows.append(f"| {label} | " + " | ".join(f"{x:.4f}" for x in alpha) + " |")
+    return "\n".join(rows)
+
+
+def _roof_reactance_bound(
+    layer: MikiModel | JCALModel, z: NDArray[np.complex128], error: float, plane_m: float
+) -> float:
+    """Upper bound on Im(L₂ − 2L₁) for normalized loads behind the exposed layer."""
+    air = Air()
+    f = np.array([1000.0, 2000.0])
+    k = 2 * np.pi * f / air.c0
+    # Cover each reading square with disks. Keep both bands in the same
+    # plane interval and cover its whole two-way phase arc by a chord bound.
+    n = 32
+    mid = np.arange(1 - n, n, 2) / n
+    offsets = error * (mid[:, None] + 1j * mid).reshape(-1, 1)
+    center, radius = _reading_disk(z + offsets, np.sqrt(2) * error / n)
+    plane = plane_m * mid[:, None, None] if plane_m else 0.0
+    radius = radius + 2 * abs(center) * np.sin(k * plane_m / n)
+    center = center * np.exp(2j * k * plane)
+
+    # Invert R = (aL + b)/(cL + d) on each disk, retaining its full radius.
+    a, b, c, d = _transfer((layer,), f, air).reshape(2, 4).T
+    u, v = b - d * center, c * center - a
+    den = abs(v) ** 2 - abs(c * radius) ** 2
+    if not np.all(den > 0):
+        raise ValueError("reflection disk includes the rigid-load pole")
+    x = (u * v.conj() + d * c.conj() * radius**2).imag / den
+    spread = abs(a * d - b * c) * radius / den
+    low = (x - spread)[..., 0].min(axis=-1)
+    high = (x + spread)[..., 1].max(axis=-1)
+    return float(np.max(high - 2 * low))
+
+
+def roof_support_comparison(profile: MaterialProfile) -> str:
+    """A single mass over a short rigid-backed gap requires X₂ − 2X₁ ≥ √3."""
+    profile.check_source_bands("headliner", [1000, 2000], include_scattering=False)
+    rows = [
+        "| Facing | Nominal | ±0.3 | ±0.5 | ±0.3 and ±1 mm | ±0.5 and ±1 mm |",
+        "| --- | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    cases = ((0, 0), (0.3, 0), (0.5, 0), (0.3, 0.001), (0.5, 0.001))
+    for label, model in _panel_models(profile).items():
+        bounds = [_roof_reactance_bound(model, ROOF_Z, e, plane) for e, plane in cases]
+        rows.append(
+            f"| {label} | " + " | ".join(f"{np.ceil(100 * x) / 100:.2f}" for x in bounds) + " |"
+        )
     return "\n".join(rows)
 
 
@@ -883,6 +943,7 @@ def main(argv: list[str] | None = None) -> None:
     example = load_material_profile(EXAMPLE)
     print(cabin_trim_bands(example))
     print("\n" + installed_gap_comparison(example))
+    print("\n" + roof_support_comparison(example))
     print("\n" + installed_carpet_comparison())
     print("\n" + assembly_comparison(example))
     print("\n" + cabin_angle_comparison(example))

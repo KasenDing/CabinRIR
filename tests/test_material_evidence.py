@@ -15,6 +15,7 @@ from cabinrir.__main__ import main
 from cabinrir.materials import (
     Air,
     JCAModel,
+    LimpSheet,
     MaterialBounds,
     MikiModel,
     PermeableFacing,
@@ -183,6 +184,64 @@ def test_panel_predictions() -> None:
     assert "0.2210 | 0.3804 | 0.6795" in table
     assert "0.1974 | 0.3662 | 0.6700" in table
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
+
+
+def test_roof_reactance_difference_is_independent_of_sheet_mass() -> None:
+    air = Air()
+    f = np.array([1000.0, 2000.0])
+    layer = load_material_profile(SCRIPT["EXAMPLE"]).surfaces["headliner"].model
+    bound = SCRIPT["_roof_reactance_bound"]
+    for depth in (0.01, 0.05, air.c0 / 6000, 0.08):
+        gap = -1 / np.tan(2 * np.pi * f * depth / air.c0)
+        expected = gap[1] - 2 * gap[0]
+        assert expected >= np.sqrt(3) - 1e-12
+        for mass in (0.03, 0.3):
+            stack = PorousStack((layer, LimpSheet(mass)), air_gap=depth)
+            z = stack.surface_impedance(f) / air.z0
+            assert bound(layer, z, 0, 0) == pytest.approx(expected, abs=1e-11)
+    with pytest.raises(ValueError, match="rigid-load pole"):
+        bound(layer, layer.surface_impedance(f) / air.z0, 0.01, 0)
+
+
+def test_roof_support_bounds_cover_plot_and_common_plane_changes() -> None:
+    profile = load_material_profile(SCRIPT["EXAMPLE"])
+    table = SCRIPT["roof_support_comparison"](profile)
+    assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
+    # Move pressure and velocity through air and the porous layer directly.
+    air = Air()
+    f = np.array([1000.0, 2000.0])
+    phase = 2 * np.pi * f * np.linspace(-0.001, 0.001, 21)[:, None, None] / air.c0
+    dz = np.array([a + 1j * b for a, b in product((-1, 0, 1), repeat=2)])[:, None]
+    for layer in SCRIPT["_panel_models"](profile).values():
+        zc, k = layer._waves(f, air)
+        t = 1j * np.tan(k * layer.thickness)
+        for error, plane in ((0, 0), (0.3, 0), (0.5, 0), (0.3, 0.001), (0.5, 0.001)):
+            z = np.array([3.4 - 4.4j, 0.6 - 2.4j]) + error * dz
+            angle = phase if plane else 0
+            p = z * np.cos(angle) - 1j * np.sin(angle)
+            u = np.cos(angle) - 1j * z * np.sin(angle)
+            x = ((p - t * zc / air.z0 * u) / (u - t * air.z0 / zc * p)).imag
+            peak = (x[..., 1].max(axis=-1) - 2 * x[..., 0].min(axis=-1)).max()
+            upper = SCRIPT["_roof_reactance_bound"](layer, SCRIPT["ROOF_Z"], error, plane)
+            assert peak <= upper + 1e-12
+            assert (upper < np.sqrt(3)) == (error < 0.5 or not plane)
+
+
+def test_damped_sheet_can_match_the_wider_roof_allowance() -> None:
+    # Synthetic forward example. Allow a 1 mm overcorrection at the front.
+    air = Air()
+    f = np.array([1000.0, 2000.0])
+    omega = 2 * np.pi * f
+    layer = SCRIPT["_panel_models"](load_material_profile(SCRIPT["EXAMPLE"]))["JCAL direct"]
+    zc, k = layer._waves(f, air)
+    rear = 1100 + 1j * (omega * 0.39 - air.z0 / np.tan(omega * 0.05 / air.c0))
+    t = 1j * np.tan(k * layer.thickness)
+    front = (rear + t * zc) / (1 + t * rear / zc) / air.z0
+    r = (front - 1) / (front + 1) * np.exp(2j * omega * 0.001 / air.c0)
+    z = (1 + r) / (1 - r)
+    np.testing.assert_allclose(z, [3.82 - 3.97j, 0.61 - 1.97j], atol=0.005)
+    error = z - SCRIPT["ROOF_Z"]
+    assert 0.3 < max(abs(error.real).max(), abs(error.imag).max()) < 0.5
 
 
 def test_pet_headliner_keeps_the_order_and_checks_the_band() -> None:
