@@ -22,7 +22,7 @@ from cabinrir.geometry import (
     pillar_microphones,
     resolve_transducers,
 )
-from cabinrir.materials import load_material_profile
+from cabinrir.materials import compose_material_profile, load_material_profile
 from cabinrir.rendering import (
     DirectPath,
     MaterialPatch,
@@ -846,6 +846,56 @@ def test_material_patch_selection_and_replay(
         np.testing.assert_array_equal(
             by_tag["headliner"] + counts, baseline.metadata["surface_path_counts"]["headliner"]
         )
+
+
+def test_patch_zone_matches_explicit_composition(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Select by applied material, even when the geometric tag differs.
+    zone = tmp_path / "lining.json"
+    zone.write_bytes((CONFIGS / "examples/dash_insulator.json").read_bytes())
+    base = load_material_profile(PROFILE)
+    composed = compose_material_profile(
+        base, zone, zones=["dashboard_trim"], frequencies_hz=[500, 6000]
+    )
+    full = tmp_path / "full.json"
+    full.write_text(json.dumps(composed.to_dict()))
+    box = "--material-patch headliner dashboard_trim 0.5 -0.5 1 1.1 0 1.4".split()
+    args = [*box, "--patch-reaction", "extended", "--design-band", "500", "6000"]
+    for source in (zone, full):
+        _simulate(monkeypatch, source.with_suffix(".h5"), *args, "--patch-materials", str(source))
+        source.unlink()
+    direct = load_hdf5(zone.with_suffix(".h5"))
+    previous = load_hdf5(full.with_suffix(".h5"))
+    np.testing.assert_array_equal(direct.rirs, previous.rirs)
+    assert direct.metadata == previous.metadata
+    assert direct.metadata["material_spec"] == base.to_dict()
+    assert direct.metadata["material_patch"]["profile"] == composed.to_dict()
+    assert np.asarray(direct.metadata["patch_path_counts"]).sum() == 2
+    verify_early_rir_tensor(direct)
+
+
+def test_patch_zone_checks_before_writing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    output = tmp_path / "patch.h5"
+    zone = CONFIGS / "examples/layered_headliner.json"
+    bad = tmp_path / "partial.json"
+    data = json.loads(PROFILE.read_text())
+    data["surfaces"] = {"seat_leather": data["surfaces"]["seat_leather"]}
+    bad.write_text(json.dumps(data))
+    for base, source, tag, problem in (
+        (zone, zone, "headliner", "missing surface tags"),
+        (PROFILE, bad, "seat_leather", "seat_fabric"),
+        (PROFILE, zone, "unknown", "unknown material patch tag"),
+        (PROFILE, zone, "carpet", "missing selected surface tags"),
+        (PROFILE, zone, "headliner", "outside [500, 2000]"),
+    ):
+        box = f"--material-patch headliner {tag} 0.5 -0.5 1 1.1 0 1.4".split()
+        with pytest.raises(SystemExit, match="2"):
+            _simulate(monkeypatch, output, *box, "--patch-materials", str(source), profile=base)
+        assert problem in capsys.readouterr().err
+        assert not output.exists()
 
 
 def test_patch_reaction_selection_and_replay(

@@ -37,6 +37,22 @@ def _load_for_surface(path: Path, tag: str) -> _MaterialRecords:
     return _load_donor(path, set(_ZONES[_ZONE_FOR[tag]]))
 
 
+def _load_patch_profile(base: MaterialProfile, path: Path, tag: str) -> MaterialProfile:
+    """Resolve a patch for replay. The renderer checks frequency limits at each hit."""
+    if tag not in _ZONE_FOR:
+        raise ValueError(f"unknown material patch tag {tag!r}")
+    try:
+        records = _load_for_surface(path, tag)
+    except (ValueError, ArithmeticError) as exc:
+        raise ValueError(f"{path}: {exc}") from exc
+    if records.surfaces.keys() == base.surfaces.keys():
+        # Keep full profiles intact, including their original source IDs.
+        return MaterialProfile(sources=records.sources, surfaces=records.surfaces)
+    indices = dict.fromkeys(_ZONES, 0)
+    indices[_ZONE_FOR[tag]] = 1
+    return _assemble_profile((base, records), indices)
+
+
 def _linked_zones(groups: Sequence[Sequence[str]]) -> tuple[tuple[str, ...], ...]:
     """Validate disjoint groups and put their members in the fixed draw order."""
     if not isinstance(groups, Sequence) or isinstance(groups, (str, bytes, bytearray)):

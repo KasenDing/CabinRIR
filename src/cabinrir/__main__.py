@@ -272,7 +272,11 @@ def _array_responses(
             x0, y0, z0, x1, y1, z1 = map(float, bounds)
         except ValueError as exc:
             raise ValueError("--material-patch requires two numeric XYZ triples in meters") from exc
-        patch_profile = _array_profile(args.patch_materials) if args.patch_materials else None
+        patch_profile = None
+        if args.patch_materials is not None:
+            from .materials.randomizer import _load_patch_profile
+
+            patch_profile = _load_patch_profile(profile, args.patch_materials, material)
         settings["material_patch"] = MaterialPatch(
             surface,
             material,
@@ -1571,7 +1575,7 @@ def main() -> None:
         "--patch-materials",
         type=Path,
         metavar="JSON",
-        help="Read MATERIAL for --material-patch from a second profile. "
+        help="Read MATERIAL for --material-patch from a second profile or its complete zone. "
         "Allows the same tag inside and outside the box.",
     )
     early.add_argument(
