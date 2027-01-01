@@ -16,6 +16,7 @@ from cabinrir.materials import (
     PorousStack,
     ResistiveMaterial,
     load_material_profile,
+    partitioned_absorption_area,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -46,6 +47,72 @@ def test_seat_areas_against_angle_integration() -> None:
         reflected = np.abs((z - air.z0) / (z + air.z0)) ** 2
         expected = area * step * ((1 - reflected) @ np.sin(2 * theta))
         np.testing.assert_allclose(contributions[tag], expected, atol=1e-9, rtol=0)
+
+
+@pytest.mark.parametrize("extended", [False, True])
+def test_carpet_patches_against_angle_integration(extended: bool) -> None:
+    air = Air(c0=350, rho0=1.17)
+    f = np.array([2000, 500, 1000, 500])
+    step = np.pi / (2 * 32768)
+    theta = (np.arange(32768) + 0.5) * step
+    u = np.cos(theta)[:, None]
+    expected = np.zeros(len(f))
+    patches = []
+    for fraction, depth in [(0.7, 0.010), (0.3, 0.040)]:
+        layer = MikiModel(15_000, depth)
+        carpet = replace(PROFILE.surfaces["carpet"], model=layer, scattering=1.0)
+        patches.append(
+            (fraction, replace(PROFILE, surfaces={**PROFILE.surfaces, "carpet": carpet}))
+        )
+        # Integrate absorbed power separately on each rigid-backed patch.
+        zc, k = layer._waves(f, air)
+        q = np.sqrt(k**2 - (2 * np.pi * f / air.c0) ** 2 * (1 - u**2)) if extended else k
+        z = -1j * u * zc * k / (q * np.tan(q * depth))
+        r = (z - air.z0) / (z + air.z0)
+        expected += 2.3 * fraction * step * np.sin(2 * theta) @ (1 - abs(r) ** 2)
+
+    actual = partitioned_absorption_area(
+        "carpet", 2.3, f, patches=patches, air=air, extended_reaction=extended
+    )
+    np.testing.assert_allclose(actual, expected, atol=1e-9, rtol=0)
+
+
+def test_patch_sources_checked_per_profile() -> None:
+    sources = dict(PROFILE.sources)
+    sources["trim"] = replace(sources["trim"], frequency_range_hz=(500, 2000))
+    sources["pvc_facing"] = replace(sources["pvc_facing"], frequency_range_hz=(250, 1000))
+    sources["car_simulation"] = replace(sources["car_simulation"], frequency_range_hz=(2000, 3000))
+    patches = [(0.99, PROFILE), (0.01, replace(PROFILE, sources=sources))]
+    for f, source in [(250, "trim"), (2000, "pvc_facing")]:
+        with pytest.raises(ValueError, match=rf"patch 2.*seat_leather source '{source}'"):
+            partitioned_absorption_area("seat_leather", 2, [f], patches=patches)
+    expected = PROFILE.absorption_areas({"seat_leather": 2}, [500])
+    actual = partitioned_absorption_area("seat_leather", 2, [500], patches=patches)
+    np.testing.assert_allclose(actual, expected["seat_leather"])
+
+
+@pytest.mark.parametrize(
+    "fractions",
+    [[], [0.48, 0.08, 0.15, 0.19], [0.9, 0.2], [1, 0], [-0.1, 1.1], [np.nan], [np.inf], [True]],
+)
+def test_invalid_patch_fractions(fractions: list[float]) -> None:
+    with pytest.raises(ValueError, match="fraction|patches"):
+        partitioned_absorption_area("carpet", 1, [500], patches=[(x, PROFILE) for x in fractions])
+
+
+def test_invalid_patch_inputs() -> None:
+    patches = [(1, PROFILE)]
+    for invalid in (None, "carpet", [1], [(1,)], [(1, PROFILE.surfaces["carpet"])]):
+        with pytest.raises(ValueError, match="patch"):
+            partitioned_absorption_area("carpet", 1, [500], patches=invalid)
+    with pytest.raises(ValueError, match="area"):
+        partitioned_absorption_area("carpet", 0, [500], patches=patches)
+    with pytest.raises(ValueError, match="unknown surface"):
+        partitioned_absorption_area("floor", 1, [500], patches=patches)
+    with pytest.raises(ValueError, match="boolean"):
+        partitioned_absorption_area("carpet", 1, [500], patches=patches, extended_reaction=1)
+    with pytest.raises(ValueError, match="patch 1.*door_panel.*porous"):
+        partitioned_absorption_area("door_panel", 1, [500], patches=patches, extended_reaction=True)
 
 
 def test_extended_seat_area_against_oblique_input_impedance() -> None:
