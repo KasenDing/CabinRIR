@@ -65,6 +65,8 @@ The [configured ray array](cpu_ray_tracing.md#trace-the-configured-array) stores
 
 With [directional sources](cpu_ray_tracing.md#rotate-a-ray-source), `directivity="first_order_local_+X"` and `source_alpha` stores the applied weights in source order, including 1 for any omnidirectional source. Replay with both `source_orientations_deg` and `source_alpha`. The samples already include the pattern. An all-omnidirectional array omits the weights. The CLI labels it `directivity="omnidirectional"`. The Python adapter omits the label when no poses were supplied.
 
+For a [SOFA source array](cpu_ray_tracing.md#trace-a-sofa-source), `directivity="sofa_local_+X"` and `ray_tracing.source_energy="squared_pressure_ratio_at_octave_centers"`. Reuse the [early metadata](#filtered-early-responses) for `source_sofa_sha256`, optional `sofa_interpolation` and any `source_alpha` entries. The original files stay external. Every channel uses `time_origin="digital_drive_start"`, `design_band_hz=[200, 7000]`, `passband_hz=[400, 6000]` and 15 ms of retained `latency_samples`. The 40 backend samples in `removed_delay_samples` have already been removed.
+
 For a [grouped octave simulation](cpu_ray_tracing.md#octave-dependent-scattering), `ray_tracing.scattering_groups_hz` lists the octave centers in each ray pass, in order of first occurrence. The original octave vectors stay in `material_spec.surfaces`. The stored `n_rays` is per source per pass. Single-pass files omit the grouping key. Older files with varying scattering and no groups used a shared direction for all octaves. Rerunning those tables can change the reflected field. Previously stored samples remain readable.
 
 ## Device microphone channels

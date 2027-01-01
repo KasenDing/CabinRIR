@@ -89,6 +89,33 @@ def _device_mics(
     return tuple(mics), mapping
 
 
+def _sofa_options(command: argparse.ArgumentParser, roles: tuple[str, ...]) -> None:
+    for role in roles:
+        command.add_argument(
+            f"--{role}-sofa",
+            action="append",
+            nargs=2,
+            metavar=("INDEX", "FILE"),
+            help=f"SOFA pattern for one zero-based {role} index (repeat for other channels, "
+            f"incompatible with --{role}-alpha). Device mics follow built-in receivers.",
+        )
+        command.add_argument(
+            f"--{role}-phase-center",
+            action="append",
+            nargs=5,
+            metavar=("INDEX", "DX", "DY", "DZ", "C0"),
+            help="Local offset in meters and measurement sound speed in m/s for one "
+            f"--{role}-sofa index (requires --sofa-max-angle-deg)",
+        )
+    command.add_argument(
+        "--sofa-max-angle-deg",
+        type=float,
+        metavar="DEG",
+        help="Allow angular interpolation within this limit (0 < DEG < 90). "
+        "Default requires exact measured bearings.",
+    )
+
+
 def _sofa_channels(
     args: argparse.Namespace, role: str, count: int
 ) -> tuple[list[Path | None], list["SofaPhaseCenter | None"]]:
@@ -130,6 +157,7 @@ def _array_response(
         from .geometry.interior import build_cabin
         from .solvers.pra_adapter import simulate_rir
 
+        files, centers = _sofa_channels(args, "source", len(sources))
         cabin = build_cabin(spec, seats=True, occupants=args.occupants, seed=args.seed)
         poses = [list(s.orientation_deg) for s in sources]
         tensor = simulate_rir(
@@ -140,6 +168,9 @@ def _array_response(
             source_positions=[s.position_m for s in sources],
             receiver_positions=[r.position_m for r in receivers],
             source_orientations_deg=poses,
+            source_sofa=files,
+            source_phase_centers=centers,
+            sofa_max_angle_deg=args.sofa_max_angle_deg,
             source_alpha=None if args.source_alpha is None else [args.source_alpha] * len(sources),
             seed=args.seed,
             sample_rate_hz=args.sample_rate,
@@ -253,7 +284,9 @@ def _simulate_array(spec: CabinSpec, args: argparse.Namespace) -> None:
     shape = f"{tensor.rirs.shape} at {tensor.sample_rate_hz} Hz"
     if args.command == "simulate-rays":
         pattern = "omnidirectional"
-        if "source_alpha" in meta:
+        if "source_sofa_sha256" in meta:
+            pattern = f"SOFA sources | 400–6000 Hz | filter delay {meta['latency_samples']} samples"
+        elif "source_alpha" in meta:
             pattern = f"source alpha {args.source_alpha:g} | omnidirectional receivers"
         print(f"CPU rays | {shape} | forward | {pattern} | green")
         print(f"{args.n_rays} rays per source | radius {args.receiver_radius_m} m | {args.output}")
@@ -1201,30 +1234,7 @@ def main() -> None:
         "Early sound only, without low-frequency modes or a diffuse tail.",
     )
     _air_options(early, "the cabin and early paths (default 1.204 343)")
-    for role in ("source", "receiver"):
-        early.add_argument(
-            f"--{role}-sofa",
-            action="append",
-            nargs=2,
-            metavar=("INDEX", "FILE"),
-            help=f"SOFA pattern for one zero-based {role} index (repeat for other channels, "
-            f"incompatible with --{role}-alpha). Device mics follow built-in receivers.",
-        )
-        early.add_argument(
-            f"--{role}-phase-center",
-            action="append",
-            nargs=5,
-            metavar=("INDEX", "DX", "DY", "DZ", "C0"),
-            help="Local offset in meters and measurement sound speed in m/s for one "
-            f"--{role}-sofa index (requires --sofa-max-angle-deg)",
-        )
-    early.add_argument(
-        "--sofa-max-angle-deg",
-        type=float,
-        metavar="DEG",
-        help="Allow angular interpolation for both roles within this limit (0 < DEG < 90). "
-        "Default requires exact measured bearings.",
-    )
+    _sofa_options(early, ("source", "receiver"))
     hybrid = commands.add_parser(
         "simulate-hybrid",
         help="Write experimental hybrid responses with an external CPU trial",
@@ -1237,9 +1247,11 @@ def main() -> None:
         "simulate-rays",
         help="Write CPU ray array responses to HDF5 (geometry and solvers-cpu extras)",
         description="Trace forward from the configured speakers with seats installed. "
-        "Optional first-order sources, omnidirectional receivers, 1/(4πr) on axis, 120 ms capture. "
+        "First-order or SOFA sources, omnidirectional receivers, 1/(4πr) on axis, 120 ms capture. "
+        "Using SOFA gives every channel a 400–6000 Hz passband and 15 ms filter delay. "
         "Exposed materials must cover every native octave center.",
     )
+    _sofa_options(rays, ("source",))
     rays.add_argument(
         "--n-rays", type=int, default=8192, help="Rays per source (default %(default)s)"
     )

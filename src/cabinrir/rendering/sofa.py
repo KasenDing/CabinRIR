@@ -133,10 +133,10 @@ class SofaDirectivity:
         if f.ndim != 1 or f.size == 0:
             raise ValueError("frequencies_hz must be a nonempty vector")
         indices = np.searchsorted(self.frequencies_hz, f)
-        if np.any(indices == self.frequencies_hz.size) or not np.array_equal(
-            self.frequencies_hz[indices], f
-        ):
-            raise ValueError("requested frequency is absent from the SOFA file")
+        absent = self.frequencies_hz[indices.clip(max=self.frequencies_hz.size - 1)] != f
+        if np.any(absent):
+            missing = f[absent][0]
+            raise ValueError(f"requested frequency is absent from the SOFA file ({missing} Hz)")
         if len(weights) == 1:
             return self._ratios[weights[0][0], indices]
         terms = np.stack([w * self._ratios[i, indices] for i, w in weights])

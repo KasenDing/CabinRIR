@@ -10,6 +10,7 @@ pytest.importorskip("cadquery")
 pytest.importorskip("pyroomacoustics", minversion="0.11.1")
 pytest.importorskip("h5py")
 import numpy as np
+from sofa_fixture import ray_file
 
 from cabinrir.__main__ import main
 from cabinrir.geometry import DeviceSpec, load_cabin_spec, resolve_transducers
@@ -235,3 +236,41 @@ def test_hatchback_example(tmp_path: Path, device_mics: bool) -> None:
     assert scene["configuration"]["body_class"] == "hatchback"
     assert len(result.metadata["descriptors"]["channels"]) == 2
     assert result.metadata["descriptors"]["msc"]["pairs"][0]["channels"] == [0, 1]
+
+
+def test_ray_source_file_on_one_channel(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from hashlib import sha256
+
+    pattern = ray_file(tmp_path)
+    output = tmp_path / "array.h5"
+    cmd = ["cabinrir", "simulate-rays", str(ROOT / "configs/vehicles/hatchback.json")]
+    cmd += ["--materials", str(CONTROL), "--output", str(output), "--seed", "19"]
+    cmd += ["--source-sofa", "1", str(pattern), "--n-rays", "128"]
+    monkeypatch.setattr(sys, "argv", cmd)
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 2 and "source 1: ray 0" in capsys.readouterr().err
+    assert not output.exists()
+
+    flags = "--sofa-max-angle-deg 65 --source-phase-center 1 0.01 0 0 344"
+    monkeypatch.setattr(sys, "argv", cmd + flags.split())
+    main()
+    assert "400–6000 Hz | filter delay 240 samples" in capsys.readouterr().out
+    result = load_hdf5(output)
+    meta = result.metadata
+    assert meta["source_sofa_sha256"] == [
+        None,
+        sha256(pattern.read_bytes()).hexdigest(),
+        None,
+        None,
+    ]
+    assert meta["sofa_interpolation"]["source_phase_centers"] == [
+        None,
+        {"offset_m": [0.01, 0, 0], "c0": 344.0},
+        None,
+        None,
+    ]
+    assert meta["time_origin"] == "digital_drive_start"
+    assert result.rirs.shape == (4, 2, 1920)
