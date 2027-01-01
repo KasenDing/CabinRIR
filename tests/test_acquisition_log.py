@@ -1,0 +1,208 @@
+"""Membership checks for repeat acquisitions, with invented data only."""
+
+import sys
+from hashlib import sha256
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("numpy")
+
+from cabinrir.__main__ import main
+from cabinrir.materials import load_material_profile
+
+BASE = Path(__file__).resolve().parents[1] / "configs/materials/illustrative_cabin.json"
+
+
+def _log(directory: Path, paths: list[Path]) -> Path:
+    log = directory / "record.csv"
+    rows = ["run,specimen,mounting,site,setup,sha256"]
+    for i, path in enumerate(paths, 1):
+        digest = sha256(path.read_bytes()).hexdigest().upper()
+        rows.append(f"r{i},panel-2,install-A,roof.3,probe_1,{digest}")
+    log.write_bytes(("\ufeff" + "\r\n".join(rows) + "\r\n").encode())
+    return log
+
+
+@pytest.fixture
+def measurements(tmp_path: Path) -> list[Path]:
+    paths = [tmp_path / name for name in ("primary.csv", "second.csv", "third.csv")]
+    for i, path in enumerate(paths):
+        path.write_bytes("".join(f"{f},{400 + i},0\n" for f in range(300, 2301, 100)).encode())
+    return paths
+
+
+def _command(monkeypatch: pytest.MonkeyPatch, *args: str | Path) -> None:
+    monkeypatch.setattr(sys, "argv", ["cabinrir", *map(str, args)])
+    main()
+
+
+def _fit(monkeypatch: pytest.MonkeyPatch, paths: list[Path], log: Path, output: Path) -> None:
+    pytest.importorskip("scipy")
+    repeats = [arg for path in paths[1:] for arg in ("--repeat", path)]
+    _command(
+        monkeypatch,
+        "fit-impedance",
+        BASE,
+        "headliner",
+        paths[0],
+        *repeats,
+        "--air",
+        "1.2",
+        "340",
+        "--source-id",
+        "panel",
+        "--kind",
+        "illustrative",
+        "--reference",
+        "Synthetic inputs",
+        "--conditions",
+        "Rigid support",
+        "--max-reflection-error",
+        "0.01",
+        "--acquisition-log",
+        log,
+        "--output",
+        output,
+    )
+
+
+def test_keep_acquisition_identity_without_local_paths(
+    measurements: list[Path],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    log = _log(tmp_path, measurements)
+    measurements[1] = measurements[1].rename(tmp_path / "moved.csv")
+    _command(
+        monkeypatch,
+        "compare-sweeps",
+        *measurements,
+        "--air",
+        "1.2",
+        "340",
+        "--acquisition-log",
+        log,
+    )
+    comparison = capsys.readouterr().out
+    output = tmp_path / "profile.json"
+    _fit(monkeypatch, measurements, log, output)
+    conditions = load_material_profile(output).sources["panel"].conditions
+    for text in (comparison, capsys.readouterr().out, conditions):
+        assert sha256(log.read_bytes()).hexdigest() in text
+        assert "specimen=panel-2, mounting=install-A, site=roof.3, setup=probe_1" in text
+        assert "r1, r2, r3" in text
+        for path in measurements:
+            assert sha256(path.read_bytes()).hexdigest() in text
+    assert not any(path.name in conditions for path in [log, *measurements])
+    assert conditions.count("Repeat model peak") == 2
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "error"),
+    [
+        (0, "r1", "duplicate run"),
+        (1, "panel-3", "changed specimen"),
+        (2, "install-B", "changed mounting"),
+        (3, "roof.4", "changed site"),
+        (4, "probe_2", "changed setup"),
+        (4, "", "setup ID"),
+        (0, "/tmp/file", "run ID"),
+        (5, "g" * 64, "invalid SHA-256"),
+    ],
+)
+def test_reject_unrelated_or_incomplete_run(
+    field: int,
+    value: str,
+    error: str,
+    measurements: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    log = _log(tmp_path, measurements)
+    rows = log.read_text().splitlines()
+    last = rows[-1].split(",")
+    last[field] = value
+    rows[-1] = ",".join(last)
+    log.write_text("\n".join(rows))
+    with pytest.raises(SystemExit, match="2"):
+        _command(
+            monkeypatch,
+            "compare-sweeps",
+            *measurements,
+            "--air",
+            "1.2",
+            "340",
+            "--acquisition-log",
+            log,
+        )
+    diagnostic = capsys.readouterr().err
+    assert "line 4" in diagnostic and error in diagnostic
+
+
+@pytest.mark.parametrize(
+    ("case", "expected"),
+    [
+        ("primary", "sweep 1 does not match acquisition r1"),
+        ("omitted", "3 runs for 2 sweeps"),
+        ("edited", "sweep 2 does not match acquisition r2"),
+        ("substituted", "sweep 2 does not match acquisition r2"),
+        ("copy", "identical impedance values"),
+        ("different", "repeat reflection error"),
+        ("duplicate", "duplicate sweep digest"),
+    ],
+)
+def test_log_and_measurements_must_both_pass_before_export(
+    case: str,
+    expected: str,
+    measurements: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    first, second, third = measurements
+    if case == "copy":
+        second.write_bytes(first.read_bytes().replace(b"\n", b"\r\n"))
+    if case == "different":
+        second.write_bytes(second.read_bytes().replace(b",401,", b",801,"))
+    if case == "duplicate":
+        second.write_bytes(first.read_bytes())
+    log = _log(tmp_path, measurements)
+    if case == "primary":
+        measurements = [second, first, third]
+    if case == "omitted":
+        measurements.pop()
+    if case == "substituted":
+        measurements[1] = third
+    if case == "edited":
+        second.write_bytes(second.read_bytes().replace(b"\n", b"\r\n"))
+    output = tmp_path / "blocked.json"
+    with pytest.raises(SystemExit, match="2"):
+        _fit(monkeypatch, measurements, log, output)
+    error = capsys.readouterr().err
+    assert expected in error and not output.exists()
+    if case in ("copy", "different", "edited", "substituted"):
+        assert f"{third}: passed" in error
+
+
+@pytest.mark.parametrize("absorption", [False, True])
+def test_comparison_checks_every_digest(
+    absorption: bool,
+    measurements: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    options = ["--absorption"] if absorption else ["--air", "1.2", "340"]
+    if absorption:
+        for i, path in enumerate(measurements):
+            path.write_text(f"Hz,alpha_min,alpha_max\n500,0.{i},0.5\n")
+    log = _log(tmp_path, measurements)
+    _command(monkeypatch, "compare-sweeps", *measurements, *options, "--acquisition-log", log)
+    assert "r1, r2, r3" in capsys.readouterr().out
+    measurements[2].write_bytes(measurements[2].read_bytes().replace(b"\n", b"\r\n"))
+    with pytest.raises(SystemExit, match="2"):
+        _command(monkeypatch, "compare-sweeps", *measurements, *options, "--acquisition-log", log)
+    assert "sweep 3 does not match acquisition r3" in capsys.readouterr().err
