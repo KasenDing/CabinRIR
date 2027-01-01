@@ -1,6 +1,6 @@
-"""Check two routes through the CCSA / FHWA Camry v5a reference elements."""
+"""Check floor and shelf passages in the CCSA / FHWA Camry v5a reference elements."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 from math import inf, isfinite
@@ -10,11 +10,14 @@ Gap = tuple[float, int]  # conservative clearance in metres and limiting part
 # BEAM's third node sets orientation. Only the first two define its axis.
 _CORNERS = {b"*ELEMENT_SHELL": 4, b"*ELEMENT_SOLID": 8, b"*ELEMENT_BEAM": 2}
 _V5A_ELEMENTS = 2_032_594 + 218_785 + 5_886  # shells, solids and beams
-HALF_WIDTH_M = 0.015
+HALF_WIDTH_M = {"floor": 0.015, "shelf": 0.050}
+ABOVE_SHELF_M = 1.110
+IN_TRUNK_M = 0.700
 
 
 @dataclass(frozen=True)
 class Passage:
+    panel: str
     side: str
     x_m: float
     y_m: float
@@ -23,24 +26,30 @@ class Passage:
     @property
     def clear(self) -> bool:
         # Treat roundoff at contact as unresolved.
-        return min(gap for gap, _ in self.gaps) > HALF_WIDTH_M + 1e-12
+        return min(gap for gap, _ in self.gaps) > HALF_WIDTH_M[self.panel] + 1e-12
 
 
 def trace(
     lines: Iterable[bytes],
     nodes: dict[int, Point],
-    route: tuple[Point, ...],
+    routes: Sequence[tuple[Point, ...]],
     *,
     expected_elements: int | None = None,
-) -> tuple[Gap, ...]:
-    """Minimum L-infinity separation from each axial leg to any element box."""
-    if len(route) < 2 or any(len(p) != 3 or not all(map(isfinite, p)) for p in route):
-        raise ValueError("expected a finite route in three dimensions")
-    legs = []
-    for a, b in pairwise(route):
-        if sum(x != y for x, y in zip(a, b, strict=True)) != 1:
-            raise ValueError("expected nonzero axis-aligned segments")
-        legs.append(tuple((min(x, y), max(x, y)) for x, y in zip(a, b, strict=True)))
+) -> tuple[tuple[Gap, ...], ...]:
+    """Find minimum L-infinity gaps for all routes in a single pass over the elements."""
+    if not routes:
+        raise ValueError("expected at least one route")
+    # Both trunk routes follow the same legs over the rear seats.
+    indices: dict[tuple[Point, Point], int] = {}
+    for route in routes:
+        if len(route) < 2 or any(len(p) != 3 or not all(map(isfinite, p)) for p in route):
+            raise ValueError("expected a finite route in three dimensions")
+        for a, b in pairwise(route):
+            if sum(x != y for x, y in zip(a, b, strict=True)) != 1:
+                raise ValueError("expected nonzero axis-aligned segments")
+            indices.setdefault((a, b), len(indices))
+
+    legs = [tuple((min(x, y), max(x, y)) for x, y in zip(a, b, strict=True)) for a, b in indices]
 
     best = [(inf, 0)] * len(legs)
     seen = 0
@@ -66,32 +75,39 @@ def trace(
                     best[j] = gap, int(row[8:16])
     if not seen or (expected_elements is not None and seen != expected_elements):
         raise ValueError(f"incomplete Camry reference elements (read {seen})")
-    return tuple(best)
+    return tuple(tuple(best[indices[leg]] for leg in pairwise(route)) for route in routes)
 
 
 def passages(
     lines: Iterable[bytes], nodes: dict[int, Point], x0: float, y0: float
 ) -> tuple[Passage, ...]:
-    """Trace from below the roof out through each footwell in one element pass."""
-    if any(abs(p[1] - y0) >= 1.10 - HALF_WIDTH_M for p in nodes.values()):
+    """Trace from below the roof to the exterior and into the trunk."""
+    if any(abs(p[1] - y0) >= 1.10 - HALF_WIDTH_M["floor"] for p in nodes.values()):
         raise ValueError("expected both route exits beyond the vehicle")
-    stations = (("Left", 0.737, -0.596), ("Right", 0.736, 0.591))
-    routes = []
-    for _, dx, dy in stations:
-        x, y = x0 + dx, y0 + dy
-        routes.append(
-            (
-                (x0 + 1.0, y0, 1.130),
-                (x, y0, 1.130),
-                (x, y, 1.130),
-                (x, y, 0.050),
-                (x, y0 + (1.10 if dy > 0 else -1.10), 0.050),
-            )
-        )
-    # Walk from the left exit through the common start to the right exit.
-    left, right = routes
-    gaps = trace(lines, nodes, left[:0:-1] + right, expected_elements=_V5A_ELEMENTS)
-    return (
-        Passage(*stations[0], gaps[:4][::-1]),
-        Passage(*stations[1], gaps[4:]),
+    start = (x0 + 1.0, y0, 1.130)
+    stations = (
+        ("floor", "Left", 0.737, -0.596),
+        ("floor", "Right", 0.736, 0.591),
+        ("shelf", "Left", 2.795, -0.395),
+        ("shelf", "Right", 2.795, 0.385),
     )
+    routes: list[tuple[Point, ...]] = []
+    for panel, _, dx, dy in stations:
+        x, y = x0 + dx, y0 + dy
+        if panel == "floor":
+            exit_y = y0 + (1.10 if dy > 0 else -1.10)
+            routes.append((start, (x, y0, 1.130), (x, y, 1.130), (x, y, 0.050), (x, exit_y, 0.050)))
+        else:
+            routes.append(
+                (
+                    start,
+                    (start[0], y0, 1.200),
+                    (x0 + 2.650, y0, 1.200),
+                    (x0 + 2.650, y0, ABOVE_SHELF_M),
+                    (x, y0, ABOVE_SHELF_M),
+                    (x, y, ABOVE_SHELF_M),
+                    (x, y, IN_TRUNK_M),
+                )
+            )
+    gaps = trace(lines, nodes, routes, expected_elements=_V5A_ELEMENTS)
+    return tuple(Passage(*station, result) for station, result in zip(stations, gaps, strict=True))

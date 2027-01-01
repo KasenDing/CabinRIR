@@ -247,21 +247,33 @@ def check_glazing() -> str:
 
 
 def opening_table(routes: tuple["Passage", ...]) -> str:
-    """Report a bound for each leg in order from the cabin to the exterior."""
+    """Report each route from the cabin to the exterior or the trunk."""
     from _camry_openings import HALF_WIDTH_M
 
     rows = [
         "Camry main file only. Gaps in m to shell, solid and beam axis boxes (part ID).",
         "Excludes shell thickness, beam sections and missing trim. No inference about real leaks.",
-        "",
-        "| Side | X offset | Y offset | Forward | Sideways | Down | Out | "
-        f"{HALF_WIDTH_M:g} m half-width |",
-        "| --- | ---: | ---: | --- | --- | --- | --- | --- |",
     ]
-    for route in routes:
-        status = "clear" if route.clear else "unresolved"
-        cells = " | ".join(f"{gap:.7f} ({part})" for gap, part in route.gaps)
-        rows.append(f"| {route.side} | {route.x_m:.3f} | {route.y_m:+.3f} | {cells} | {status} |")
+    for panel, labels in (
+        ("floor", ("Forward", "Sideways", "Down", "Out")),
+        ("shelf", ("Up", "Over seats", "Lower", "Over shelf", "Sideways", "Into trunk")),
+    ):
+        group = [route for route in routes if route.panel == panel]
+        if not group:
+            continue
+        rows.extend(
+            [
+                "",
+                f"| Side | X offset | Y offset | {' | '.join(labels)} | {HALF_WIDTH_M[panel]:g} m half-width |",
+                "| --- | ---: | ---: |" + " --- |" * (len(labels) + 1),
+            ]
+        )
+        for route in group:
+            status = "clear" if route.clear else "unresolved"
+            cells = " | ".join(f"{gap:.7f} ({part})" for gap, part in route.gaps)
+            rows.append(
+                f"| {route.side} | {route.x_m:.3f} | {route.y_m:+.3f} | {cells} | {status} |"
+            )
     return "\n".join(rows)
 
 
@@ -298,7 +310,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--openings",
         action="store_true",
-        help="with --camry, check both routes against main-file shells, solids and beam axes",
+        help="with --camry, check footwell and trunk routes against shells, solids and beam axes",
     )
     parser.add_argument(
         "--glazing", action="store_true", help="check MPV glass projections with the geometry extra"

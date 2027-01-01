@@ -37,7 +37,7 @@ The [project setup](COMPLETED_CHECKS.md#project-setup) includes the [engineering
 
 All six vehicle classes have [watertight, tagged cabin presets](COMPLETED_CHECKS.md#cabin-geometry). [#15](https://github.com/KasenDing/CabinRIR/issues/15) tracks registration and comparison with real vehicles.
 
-- [ ] Locate the exposed glass and carpet relative to the [Camry structural reference](context/VEHICLE_CHECKS.md#how-far-behind-the-glass-are-the-front-headrests). Document [footwell closures](context/VEHICLE_CHECKS.md#does-the-camry-mesh-enclose-passenger-air), trunk separation and retained solids before comparing enclosed air volumes.
+- [ ] Locate the exposed glass and carpet relative to the [Camry structural reference](context/VEHICLE_CHECKS.md#how-far-behind-the-glass-are-the-front-headrests). Document closures at the [footwells](context/VEHICLE_CHECKS.md#does-the-camry-mesh-enclose-passenger-air) and [rear shelf](context/VEHICLE_CHECKS.md#does-the-rear-shelf-separate-the-trunk) and list retained solids before comparing air volumes.
 
 ## Phase 2 — Causal Acoustic Material Library & Calibration
 

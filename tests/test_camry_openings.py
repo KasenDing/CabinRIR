@@ -46,8 +46,8 @@ def test_nearest_part_per_leg(openings: ModuleType) -> None:
     ]
     # The first leg clears the shell by 1/8 in y and 1/16 in z. Take the larger.
     expected = ((0.125, 11), (0.25, 22), (0.0625, 33))
-    assert openings.trace(iter(lines), nodes, route) == expected
-    assert openings.trace(iter(lines), nodes, route[::-1]) == expected[::-1]
+    paths = (route, route[::-1])
+    assert openings.trace(iter(lines), nodes, paths) == (expected, expected[::-1])
 
 
 @pytest.mark.parametrize("x", [0.5, 1.0])
@@ -56,27 +56,31 @@ def test_crossing_and_endpoint_contact(openings: ModuleType, x: float) -> None:
     route = ((0, 0, -0.5), (1, 0, -0.5))
     for face in ((1, 2, 3, 4), (4, 3, 2, 1)):
         lines = [b"*ELEMENT_SHELL\n", _row(1, 42, *face)]
-        assert openings.trace(lines, nodes, route) == ((0.0, 42),)
+        assert openings.trace(lines, nodes, [route]) == (((0.0, 42),),)
 
 
 @pytest.mark.parametrize("end", [(0, 0, 0), (1, 1, 0)])
 def test_reject_invalid_leg(openings: ModuleType, end: tuple[int, int, int]) -> None:
     lines = [b"*ELEMENT_BEAM\n", _row(1, 11, 1, 2)]
     with pytest.raises(ValueError, match="axis-aligned"):
-        openings.trace(lines, {1: (0, 1, 0), 2: (1, 1, 0)}, ((0, 0, 0), end))
+        openings.trace(lines, {1: (0, 1, 0), 2: (1, 1, 0)}, [((0, 0, 0), end)])
 
 
 def test_reject_incomplete_geometry(openings: ModuleType) -> None:
     route = ((0, 0, 0), (1, 0, 0))
     nodes = {1: (0, 1, 0), 2: (1, 1, 0), 3: (float("nan"), 0, 0)}
     beam = [b"*ELEMENT_BEAM\n", _row(1, 11, 1, 2)]
+    with pytest.raises(ValueError, match="route"):
+        openings.trace(beam, nodes, [])
+    with pytest.raises(ValueError, match="finite route"):
+        openings.trace(beam, nodes, [route, ((0, 0, 1),)])
     for bad_id in (3, 4):
         with pytest.raises(ValueError):
-            openings.trace([*beam, _row(2, 22, 1, bad_id)], nodes, route)
+            openings.trace([*beam, _row(2, 22, 1, bad_id)], nodes, [route])
     with pytest.raises(ValueError, match="elements"):
-        openings.trace([b"*ELEMENT_MASS\n", _row(1, 11, 1)], nodes, route)
+        openings.trace([b"*ELEMENT_MASS\n", _row(1, 11, 1)], nodes, [route])
     with pytest.raises(ValueError, match="elements"):
-        openings.trace(beam, nodes, route, expected_elements=2)
+        openings.trace(beam, nodes, [route], expected_elements=2)
 
 
 @pytest.mark.parametrize("offset, clear", [(0.0, False), (0.015, False), (0.020, True)])
@@ -94,7 +98,7 @@ def test_paired_passages(
     }
     lines = [b"*ELEMENT_BEAM\n", _row(1, 11, 1, 2), _row(2, 22, 3, 4)]
     monkeypatch.setattr(openings, "_V5A_ELEMENTS", 2)
-    left, right = openings.passages(iter(lines), nodes, x0, y0)
+    left, right = openings.passages(iter(lines), nodes, x0, y0)[:2]
     assert left.gaps[2] == (0.0, 11)
     assert right.gaps[2] == (pytest.approx(offset), 22)
     assert not left.clear and right.clear is clear
@@ -106,3 +110,37 @@ def test_paired_passages(
     nodes[5] = (x0, y0 + 1.09, 0.2)
     with pytest.raises(ValueError, match="exits"):
         openings.passages(lines, nodes, x0, y0)
+
+
+@pytest.mark.parametrize("offset, clear", [(0.0, False), (0.05, False), (0.06, True)])
+def test_trunk_passages_share_the_cabin_approach(
+    openings: ModuleType, monkeypatch: pytest.MonkeyPatch, offset: float, clear: bool
+) -> None:
+    from check_vehicle_evidence import opening_table
+
+    x0, y0 = -1.9, 0.13
+    x = x0 + 2.795
+    nodes = {
+        1: (x0 + 2.3, y0, 1.1),
+        2: (x0 + 2.3, y0, 1.14),
+        3: (x + offset, y0 - 0.395, 0.9),
+        4: (x + offset, y0 - 0.395, 1.0),
+    }
+    lines = [b"*ELEMENT_BEAM\n", _row(1, 11, 1, 2), _row(2, 22, 3, 4)]
+    monkeypatch.setattr(openings, "_V5A_ELEMENTS", 2)
+    routes = openings.passages(iter(lines), nodes, x0, y0)
+    left, right = routes[2:]
+    assert left.gaps[:4] == right.gaps[:4]
+    assert left.gaps[1] == (pytest.approx(0.06), 11)
+    assert left.gaps[5] == (pytest.approx(offset), 22)
+    assert left.clear is clear and right.clear
+    rows = opening_table(routes).splitlines()
+    assert "0.05 m half-width" in rows[-4]
+    assert rows[-2].endswith("| clear |" if clear else "| unresolved |")
+    assert rows[-1].endswith("| clear |")
+
+    # A barrier across the shared approach affects both exits to the trunk.
+    nodes[2] = (x0 + 2.3, y0, 1.21)
+    front_l, front_r, left, right = openings.passages(iter(lines), nodes, x0, y0)
+    assert front_l.clear and front_r.clear
+    assert not left.clear and not right.clear
