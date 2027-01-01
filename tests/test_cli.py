@@ -86,6 +86,7 @@ def test_cli_reports_bad_files(tmp_path: Path, content: str | None) -> None:
         ("check-materials", ["--response", "door_panel", "--frequencies", "500"]),
         ("check-materials", ["--response", "door_panel", "--compare-impedance", "sweep.csv"]),
         ("check-scattering", ["door_panel", "loss.csv", "--max-specular-error", "0.02"]),
+        ("check-probe", ["--distance-m", "0.26", "--air", "1.2", "340"]),
         ("compare-sweeps", ["other.csv", "--air", "1.204", "343"]),
         ("sample-materials", []),
         ("compose-materials", ["donor.json", "--zones", "seats", "--frequencies", "1000"]),

@@ -1,10 +1,7 @@
 """CLI reports for normal-incidence sweeps and local reflection before ray scattering."""
 
-import csv
 from collections.abc import Callable
 from dataclasses import dataclass
-from hashlib import sha256
-from io import StringIO
 from itertools import combinations
 from math import cos, hypot, isfinite, sin
 from pathlib import Path
@@ -16,6 +13,7 @@ from numpy.typing import NDArray
 from ._absorption import absorption_bounds, band_report, common_absorption_bound
 from ._acquisitions import AcquisitionLog
 from ._backing import ROUND_OFF, Layers, backing_errors, shared_gap_report
+from ._measurements import PROBE_COLUMNS, pressure_velocity, read_complex_csv
 from ._reflection import (
     covering_radius,
     oblique_radius,
@@ -169,12 +167,9 @@ class SweepReference:
     def parse_row(self, row: list[str]) -> tuple[float, complex]:
         """Read the tube pressure ratio or specific impedance at the reported plane."""
         if self.sweep_format == "pressure-velocity":
-            hz, pr, pi, ur, ui = map(float, row)
-            if not all(map(isfinite, (pr, pi, ur, ui))):
-                raise ValueError("expected finite pressure and velocity")
-            velocity = complex(ur, ui)
-            if not velocity:
-                raise ValueError("normal particle velocity must be nonzero")
+            hz, pressure, velocity = pressure_velocity(row)
+            pr, pi = pressure.real, pressure.imag
+            ur, ui = velocity.real, velocity.imag
             # A purely reactive pair can round to a small positive resistance
             # in complex division. Check active power separately, scaling both
             # channels to avoid overflow or underflow in the products.
@@ -184,7 +179,7 @@ class SweepReference:
                 or (pr / p_scale) * (ur / u_scale) + (pi / p_scale) * (ui / u_scale) <= 0
             ):
                 raise ValueError("expected positive resistance from pressure and velocity")
-            return hz, complex(pr, pi) / velocity
+            return hz, pressure / velocity
 
         hz, real, imag = map(float, row)
         value = complex(real, imag)
@@ -205,36 +200,26 @@ class SweepReference:
         """Keep the observed channel ratios as well as the face impedance for repeat checks."""
         columns = {
             "reflection": "Hz, Re R, Im R",
-            "pressure-velocity": "Hz, Re p, Im p, Re u, Im u",
+            "pressure-velocity": PROBE_COLUMNS,
             "tube-transfer": "Hz, Re H, Im H",
         }.get(self.sweep_format, "Hz, Re Z, Im Z")
-        raw = path.read_bytes()
-        frequencies: list[float] = []
-        values: list[complex] = []
         transfers: list[complex] = []
-        reader = csv.reader(StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
-        try:
-            for row in reader:
-                hz, z = self.parse_row(row)
-                if self.tube_spacing_m is not None:
-                    transfers.append(z)
-                    z = _tube_impedance(self.air, hz, self.tube_spacing_m, z)
-                if not isfinite(z.real) or not isfinite(z.imag) or z.real <= 0:
-                    raise ValueError("expected finite values and positive resistance")
-                if not isfinite(hz) or hz <= 0 or (frequencies and hz <= frequencies[-1]):
-                    raise ValueError("expected strictly increasing positive frequencies")
-                frequencies.append(hz)
-                values.append(z)
-        except (ValueError, csv.Error) as exc:
-            raise ValueError(f"{path} line {reader.line_num}: expected {columns} ({exc})") from exc
-        if not frequencies:
-            raise ValueError(f"{path}: empty impedance sweep")
-        z = np.asarray(values)
+
+        def impedance(row: list[str]) -> tuple[float, complex]:
+            hz, z = self.parse_row(row)
+            if self.tube_spacing_m is not None:
+                transfers.append(z)
+                z = _tube_impedance(self.air, hz, self.tube_spacing_m, z)
+            if not isfinite(z.real) or not isfinite(z.imag) or z.real <= 0:
+                raise ValueError("expected finite values and positive resistance")
+            return hz, z
+
+        frequencies, z, digest = read_complex_csv(path, columns, impedance)
         ratio = z if self.sweep_format == "pressure-velocity" else None
         if transfers:
             ratio = np.asarray(transfers)
         face = self._face_impedance(path, frequencies, z)
-        return _Sweep(frequencies, face, sha256(raw).hexdigest(), ratio)
+        return _Sweep(frequencies, face, digest, ratio)
 
     def _face_impedance(
         self, path: Path, frequencies: list[float], z: NDArray[np.complex128]

@@ -807,6 +807,17 @@ def _compare_sweeps(args: argparse.Namespace) -> None:
     )
 
 
+def _check_probe(args: argparse.Namespace) -> None:
+    try:
+        from .materials._measurements import probe_report
+    except ImportError as exc:
+        raise ValueError(
+            f'could not load materials ({exc}). Install with python -m pip install -e ".[materials]"'
+        ) from exc
+
+    print(probe_report(args.csv, _air(args), args.distance_m, args.max_deviation))
+
+
 def _check_scattering(args: argparse.Namespace) -> None:
     try:
         from .materials._scattering import scattering_report
@@ -1128,12 +1139,28 @@ def main() -> None:
         help="Check normal absorption intervals with header Hz,alpha_min,alpha_max. "
         "Use instead of --air. No phase, reference-plane correction or angular prediction.",
     )
-    for command in (fit, inputs):
+    probe = commands.add_parser(
+        "check-probe",
+        help="Check a free-field pressure and velocity reference (materials extra)",
+        description="Compare co-located channels with an outgoing monopole in free air. "
+        "Use exp(+jωt) and velocity positive away from the source. "
+        "C is measured p/u divided by the predicted free-field p/u.",
+    )
+    probe.add_argument(
+        "csv", type=Path, metavar="CSV", help="Headerless Hz, Re p, Im p, Re u, Im u (Pa and m/s)"
+    )
+    probe.add_argument(
+        "--distance-m", type=float, required=True, help="Source-to-probe distance in meters"
+    )
+    probe.add_argument(
+        "--max-deviation", type=float, help="Reject a peak |C - 1| above this dimensionless limit"
+    )
+    for command in (fit, inputs, probe):
         command.add_argument(
             "--air",
             nargs=2,
             type=float,
-            required=command is fit,
+            required=command is not inputs,
             metavar=("RHO0", "C0"),
             help="Measurement air density (kg/m³) and sound speed (m/s)",
         )
@@ -1627,6 +1654,9 @@ def main() -> None:
             return
         if args.command == "compare-sweeps":
             _compare_sweeps(args)
+            return
+        if args.command == "check-probe":
+            _check_probe(args)
             return
         if args.command in ("sample-materials", "compose-materials"):
             _export_materials(args)
