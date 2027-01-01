@@ -1175,7 +1175,7 @@ In Python, pass `allowed_combinations={("headliner.model.thickness", "headliner.
 
 ### Save a draw for an array
 
-With the `materials` extra, run `python -m cabinrir sample-materials` with one or more ordered JSON profiles, a nonnegative `--seed`, a new `--output` file and one grid option. The command uses default `Air()`. Use Python for other air conditions.
+With the `materials` extra, run `python -m cabinrir sample-materials` with one or more ordered JSON profiles, a nonnegative `--seed`, a new `--output` file and one grid option. The grid check uses default `Air()`. Use Python for other simulation air conditions.
 
 | Grid option | Frequencies checked on every candidate |
 | --- | --- |
@@ -1211,6 +1211,25 @@ For this input order, the carpet draws are C3, C4 and C5 respectively. The geome
 **What to expect.** The occupied hatchback has 4 direct, 29 first-order and 69 second-order paths at these settings. None of the first-order reflections hit carpet, so stopping at order one gives identical waveforms. Five second-order paths involve carpet, three before the dashboard and two after the headliner. Only those five channel pairs change.
 
 Following the [seat comparison](../context/MATERIAL_CHECKS.md#how-seat-cutouts-change-the-early-response), take the complex DFT of each 80 ms record and compute ‖*Y* − *X*‖₂ / ‖*X*‖₂ over all eight channels from 1700 through 3800 Hz inclusive. Use C3 at the same gap as *X*. Repeat with `chosen="$d/carpets/gap-30mm"`. Mixing one of those profiles into the flush draw fails before sampling, even if the seed would skip it.
+
+#### Check each candidate against its own measurement
+
+**Seed 19 selects C3, but C5 rules out the full set at a 0.10 reflection error limit.** After [exporting the carpets](#save-a-draw-for-an-array), run this example expecting exit status 2 and no output file.
+
+```bash
+chosen="$d/carpets/flush"
+python -m cabinrir sample-materials "$chosen/C3.json" "$chosen/C4.json" "$chosen/C5.json" \
+    --allowed-combinations "$chosen/allowed.csv" --design-band 1500 4000 \
+    --response carpet --air 1.204 343 --max-reflection-error 0.10 \
+    --compare-absorption "$chosen/C3.csv" --compare-absorption "$chosen/C4.csv" \
+    --compare-absorption "$chosen/C5.csv" --seed 19 --output "$d/checked.json"
+```
+
+All three pass the SI table. The [absorption intervals](#check-normal-absorption-intervals) give peak lower bounds on |ΔR| of 0.0344, 0.0659 and 0.1110 respectively. All peak at the 4 kHz design edge, outside the flat passband. The first two leave the limit possible. Their reflection phase remains unknown. With `chosen="$d/carpets/gap-30mm"`, all three exceed the limit.
+
+For one surface, supply one CSV **per profile in the same order**. Use either absorption intervals or [complex sweeps](#compare-a-profile-with-a-local-sweep) with repeated `--compare-impedance`. Use one input convention and one positive error limit. The explicit `--air` applies to the measurements only. Each file uses its own frequency grid. Check the printed pairs and digests against your specimen and mounting records.
+
+Checking only the selected carpet would miss the flush C5 failure in **62 of 100 draws** (seeds 0–99). Any failed comparison blocks the entire draw and sends all results to standard error. A passing set preserves the candidate order, weights and seeded output. Keep [repeat sweeps](#check-a-second-measurement-before-export) with the same specimen and test them separately.
 
 #### Separate the backing from the carpet
 

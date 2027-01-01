@@ -2,6 +2,7 @@
 
 import argparse
 import os
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -301,6 +302,62 @@ def _read_combination_tables(paths: list[Path]) -> dict[tuple[str, ...], list[tu
     return tables
 
 
+def _comparison_batch(
+    paths: list[Path],
+    report: Callable[[int, Path], str],
+    candidates: list[Path] | None = None,
+) -> str:
+    """Buffer all results so a later failure never leaves a partial success on stdout."""
+    rows = []
+    failed = 0
+    for i, path in enumerate(paths):
+        label = f"Comparison {i + 1}/{len(paths)}"
+        if candidates is not None:
+            label = f"profiles[{i}] {candidates[i]}"
+        rows.append(f"{label} | {path}")
+        try:
+            rows.append(report(i, path))
+        except (OSError, ValueError) as exc:
+            failed += 1
+            rows.append(str(exc))
+    if failed:
+        rows.append(f"{failed} of {len(paths)} comparisons failed.")
+        raise ValueError("\n".join(rows))
+    return "\n".join(rows)
+
+
+def _candidate_checks(args: argparse.Namespace, profiles: Sequence["MaterialProfile"]) -> str:
+    """Pair one measurement with each candidate, independent of the requested draw."""
+    paths = args.compare_impedance or args.compare_absorption
+    _check_sweep_options(args)
+    if not paths:
+        if args.response or args.air or args.max_reflection_error is not None:
+            raise ValueError("candidate checks require --compare-impedance or --compare-absorption")
+        return ""
+    if not args.response or not args.air or args.max_reflection_error is None:
+        raise ValueError("candidate checks require --response, --air and --max-reflection-error")
+    if len(paths) != len(profiles):
+        raise ValueError(
+            f"expected one CSV per profile in order, got {len(paths)} for {len(profiles)}"
+        )
+    from .materials._report import response_report
+
+    plane = _sweep_reference(args)
+
+    def report(i: int, path: Path) -> str:
+        return response_report(
+            profiles[i],
+            args.response,
+            plane,
+            frequencies=None,
+            sweep=path if args.compare_impedance else None,
+            absorption=path if args.compare_absorption else None,
+            budget=args.max_reflection_error,
+        )
+
+    return _comparison_batch(paths, report, args.profiles)
+
+
 def _sample_materials(args: argparse.Namespace) -> None:
     """Validate the full candidate set before writing a single replayable draw."""
     try:
@@ -342,8 +399,11 @@ def _sample_materials(args: argparse.Namespace) -> None:
         linked_zones=args.link_zones,
         allowed_combinations=_read_combination_tables(args.allowed_combinations),
     )
+    checks = _candidate_checks(args, bounds.profiles)
     draw = sample_material_profile(args.seed, bounds=bounds)
     _write_profile(args.output, draw.to_dict())
+    if checks:
+        print(checks)
     print(f"Seed {args.seed} | {len(profiles)} profiles | {len(grid)} frequencies | {args.output}")
 
 
@@ -496,6 +556,17 @@ def _check_scattering(args: argparse.Namespace) -> None:
     print(scattering_report(profile, args.tag, args.csv, args.max_specular_error))
 
 
+def _check_sweep_options(args: argparse.Namespace) -> None:
+    if args.compare_impedance is None or args.air is None:
+        for flag, used in (
+            (f"--{args.sweep_format}", args.sweep_format),
+            ("--tube-transfer-m", args.tube_transfer_m),
+            ("--front-air-m", args.front_air_m is not None),
+        ):
+            if used:
+                raise ValueError(f"{flag} requires --compare-impedance CSV and --air RHO0 C0")
+
+
 def _check_response_options(args: argparse.Namespace) -> None:
     """Keep phase-dependent operations exclusive to complex measurements."""
     comparing = args.compare_impedance is not None or args.compare_absorption is not None
@@ -522,15 +593,9 @@ def _check_response_options(args: argparse.Namespace) -> None:
             )
     if args.all_angles and args.compare_impedance is None:
         raise ValueError("--all-angles requires --response TAG and --compare-impedance CSV")
-    if args.compare_impedance is None or args.air is None:
-        for flag, used in (
-            (f"--{args.sweep_format}", args.sweep_format),
-            ("--tube-transfer-m", args.tube_transfer_m),
-            ("--front-air-m", args.front_air_m is not None),
-            ("--plane-tolerance-m", args.plane_tolerance_m is not None),
-        ):
-            if used:
-                raise ValueError(f"{flag} requires --compare-impedance CSV and --air RHO0 C0")
+    _check_sweep_options(args)
+    if args.plane_tolerance_m is not None and (args.compare_impedance is None or args.air is None):
+        raise ValueError("--plane-tolerance-m requires --compare-impedance CSV and --air RHO0 C0")
     if args.air is None and args.max_reflection_error is not None:
         raise ValueError("--max-reflection-error requires --air RHO0 C0")
 
@@ -572,20 +637,7 @@ def _check_materials(args: argparse.Namespace) -> None:
             print(report(paths[0] if paths else None))
             return
 
-        # Buffer the batch so a later failure never leaves a partial success on stdout.
-        rows = []
-        failed = 0
-        for i, path in enumerate(paths, 1):
-            rows.append(f"Comparison {i}/{len(paths)} | {path}")
-            try:
-                rows.append(report(path))
-            except (OSError, ValueError) as exc:
-                failed += 1
-                rows.append(str(exc))
-        if failed:
-            rows.append(f"{failed} of {len(paths)} comparisons failed.")
-            raise ValueError("\n".join(rows))
-        print("\n".join(rows))
+        print(_comparison_batch(paths, lambda _, path: report(path)))
         return
     requested = octave_centers(args.ray_rate) if args.ray_rate else args.frequencies
     grid = [] if requested is None else _frequency_grid(requested).tolist()
@@ -776,7 +828,13 @@ def main() -> None:
             help="Check run,specimen,mounting,site,setup,sha256 against every sweep in input "
             "order. Use one row per run after the header, primary first.",
         )
-    for parser_with_sweep in (materials, fit, sweeps):
+    sample = commands.add_parser(
+        "sample-materials", help="Draw one profile from supplied candidates (materials extra)"
+    )
+    sample.add_argument("profiles", type=Path, nargs="+", help="Ordered JSON material profiles")
+    sample.add_argument("--seed", type=int, required=True, help="Nonnegative sampling seed")
+    sample.add_argument("--output", type=Path, required=True, help="New JSON material profile")
+    for parser_with_sweep in (materials, fit, sweeps, sample):
         formats = parser_with_sweep.add_mutually_exclusive_group()
         formats.add_argument(
             "--normalized",
@@ -845,12 +903,6 @@ def main() -> None:
     )
     fit.add_argument("--max-branches", type=int, default=8, help="Branch limit, 1–12 (default 8)")
     fit.add_argument("--output", type=Path, required=True, help="New JSON material profile")
-    sample = commands.add_parser(
-        "sample-materials", help="Draw one profile from supplied candidates (materials extra)"
-    )
-    sample.add_argument("profiles", type=Path, nargs="+", help="Ordered JSON material profiles")
-    sample.add_argument("--seed", type=int, required=True, help="Nonnegative sampling seed")
-    sample.add_argument("--output", type=Path, required=True, help="New JSON material profile")
     sample.add_argument(
         "--link-zones",
         nargs="+",
@@ -878,6 +930,39 @@ def main() -> None:
         help="Require every candidate to match an exact SI row. Header names two or more "
         "fields drawn together, using --limit paths. Repeat for other field groups.",
     )
+    sample.add_argument(
+        "--response",
+        choices=sorted(SURFACE_TAGS),
+        metavar="TAG",
+        help="Check this surface against one normal-incidence CSV per profile before sampling",
+    )
+    sample.add_argument(
+        "--air",
+        nargs=2,
+        type=float,
+        metavar=("RHO0", "C0"),
+        help="Density (kg/m³) and sound speed (m/s) for candidate measurements only",
+    )
+    sample.add_argument(
+        "--max-reflection-error",
+        type=float,
+        metavar="B",
+        help="Reject the entire set if a candidate exceeds this peak reflection error. "
+        "Absorption alone tests only a lower bound.",
+    )
+    comparisons = sample.add_mutually_exclusive_group()
+    for option, description in (
+        ("--compare-impedance", "Complex sweeps (default Hz, Re Z, Im Z in Pa·s/m)."),
+        ("--compare-absorption", "Normal absorption intervals with header Hz,alpha_min,alpha_max."),
+    ):
+        comparisons.add_argument(
+            option,
+            type=Path,
+            action="append",
+            metavar="CSV",
+            help=f"{description} Repeat once per profile in input order. "
+            "Requires --response, --air and --max-reflection-error.",
+        )
     sample_grid = sample.add_mutually_exclusive_group(required=True)
     check_grid = materials.add_mutually_exclusive_group()
     materials.add_argument(
