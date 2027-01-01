@@ -70,6 +70,13 @@ def window_db(samples: Array, arrival_s: Array, split_ms: float, *, rate: int = 
     return 10 * np.log10(second / first)
 
 
+def _common_direct(responses: Iterable[EarlyBandResponse]) -> NDArray[np.bool_]:
+    common = np.logical_and.reduce([r.path_counts[..., 0] > 0 for r in responses])
+    if not common.any():
+        raise ValueError("no common direct paths")
+    return common
+
+
 def summarize(
     measured: Array,
     arrival_s: Array,
@@ -77,9 +84,7 @@ def summarize(
     runs: list[tuple[float, float, EarlyBandResponse]],
 ) -> str:
     """Keep the same pairs across all heights, split times and reflection orders."""
-    common = np.logical_and.reduce([r.path_counts[..., 0] > 0 for _, _, r in runs])
-    if not common.any():
-        raise ValueError("no common direct paths")
+    common = _common_direct(r for _, _, r in runs)
     rows = [
         f"Common direct visibility for {common.sum()} of {common.size} pairs.",
         "",
@@ -197,10 +202,10 @@ class SeatedMPV:
     air: Air
 
 
-def seated_mpv(air: Air = AIR) -> SeatedMPV:
+def seated_mpv(air: Air = AIR, *, materials: str = "illustrative_cabin.json") -> SeatedMPV:
     spec = load_cabin_spec(CONFIGS / "vehicles/mpv_3row.json")
     shell = build_cabin(spec, seats=True, occupants=False, c0=air.c0)
-    profile = load_material_profile(CONFIGS / "materials/illustrative_cabin.json")
+    profile = load_material_profile(CONFIGS / "materials" / materials)
     return SeatedMPV(spec, shell, profile, air)
 
 
@@ -397,6 +402,96 @@ def compare(responses: Iterable[MeasuredResponse], *, max_order: int = 2) -> str
     )
 
 
+def compare_rays(responses: Iterable[MeasuredResponse], *, seeds: list[int]) -> str:
+    """Pair each stochastic realization with the same measured and specular paths."""
+    if not seeds or min(seeds) < 0 or len(set(seeds)) != len(seeds):
+        raise ValueError("provide distinct nonnegative ray seeds")
+    try:
+        from cabinrir.solvers.pra_adapter import simulate_rir
+    except ImportError as exc:
+        raise ValueError(f'{exc}. Install with python -m pip install -e ".[solvers-cpu]"') from exc
+
+    mpv = seated_mpv(materials="synthetic_jca.json")
+    data = experiment(responses, mpv=mpv)
+    common = _common_direct(r for _, _, r in data.runs)
+    flight = np.linalg.norm(data.sources[:, None] - data.microphones, axis=-1) / data.c0
+    measured, arrival = filtered_recordings(data.raw, flight)
+    splits = (2.5, 2.0, 3.0)
+
+    def levels(samples: Array, times: Array) -> Array:
+        return np.stack([window_db(samples, times, split) for split in splits])
+
+    # Align the full sweep before masking. Only the measured clock needs an offset.
+    reference = levels(measured[common], arrival[common])
+    taps = _bandpass(RATE)[None, :]
+    # The front array has only 5.61 mm clearance at the highest placement.
+    radius, rays = 0.005, 8192
+    rows = [
+        f"Common direct visibility for {common.sum()} of {common.size} pairs. "
+        f"Synthetic JCA, {rays} rays per source, radius {radius} m, seeds {seeds}.",
+        "Δ is the median of model minus measurement in dB. Abs is the median absolute error. "
+        "Ranges span seeds. Closer counts pairs with smaller absolute error for rays.",
+        "",
+        "| M1 Z (m) | Split (ms) | Measured | Specular Δ | Specular abs | Ray Δ | Ray abs "
+        "| Closer | Always closer | Always farther |",
+        "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    changes = []
+    improved = 0
+    mesh = mpv.shell.mesh
+    for shift, _, response in data.runs:
+        specular = levels(response.samples[common], flight[common]) - reference
+        errors = []
+        for seed in seeds:
+            tensor = simulate_rir(
+                mesh.vertices,
+                mesh.faces,
+                mpv.shell.tags,
+                mpv.profile,
+                data.sources + shift,
+                data.microphones + shift,
+                seed=seed,
+                sample_rate_hz=RATE,
+                c0=data.c0,
+                n_rays=rays,
+                receiver_radius_m=radius,
+                source_normalization="green",
+            )
+            # The CPU adapter removes its latency. Apply the analysis FIR once,
+            # matching the measured and already band-limited specular responses.
+            filtered = fftconvolve(tensor.rirs[common].astype(float), taps, axes=-1)
+            errors.append(levels(filtered, flight[common]) - reference)
+        for split, target, base, ray in zip(
+            splits, reference, specular, np.stack(errors, axis=1), strict=True
+        ):
+            signed = np.median(ray, axis=1)
+            absolute = np.median(np.abs(ray), axis=1)
+            baseline = np.median(np.abs(base))
+            improved += np.count_nonzero(absolute < baseline)
+            change = np.abs(ray) - np.abs(base)
+            changes.append(change)
+            closer = np.sum(change < 0, axis=1)
+            rows.append(
+                f"| {shift[2]:.2f} | {split:.1f} | {np.median(target):+.2f} "
+                f"| {np.median(base):+.2f} | {baseline:.2f} "
+                f"| {signed.min():+.2f} to {signed.max():+.2f} "
+                f"| {absolute.min():.2f} to {absolute.max():.2f} "
+                f"| {closer.min()} to {closer.max()} | {np.all(change < 0, axis=0).sum()} "
+                f"| {np.all(change > 0, axis=0).sum()} |"
+            )
+    combined = np.concatenate(changes)
+    rows.extend(
+        [
+            "",
+            f"Rays reduce median absolute error in {improved} of {len(combined)} comparisons. "
+            f"Across all heights, splits and seeds, rays are always closer for "
+            f"{np.all(combined < 0, axis=0).sum()} of {common.sum()} pairs and always farther "
+            f"for {np.all(combined > 0, axis=0).sum()}.",
+        ]
+    )
+    return "\n".join(rows)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", nargs="?", type=Path, default=Path("data/mcvampire") / ARCHIVE)
@@ -437,12 +532,24 @@ def main(argv: list[str] | None = None) -> None:
         help="compare two fixed trim profiles with measured microphone responses",
     )
     modes.add_argument(
+        "--cpu-rays",
+        type=int,
+        nargs="+",
+        action="extend",
+        metavar="SEED",
+        help="compare CPU rays with up to two specular reflections for each ray seed "
+        "(solvers-cpu extra, put the archive path first)",
+    )
+    modes.add_argument(
         "--third-order",
         action="store_true",
         help="add a third reflection and compare window errors and spatial loss",
     )
     args = parser.parse_args(argv)
-    if args.compare_trim:
+    if args.cpu_rays:
+        command = partial(compare_rays, seeds=args.cpu_rays)
+        description = "Forward mouths. Translated points, resampled and filtered recordings."
+    elif args.compare_trim:
         from _trim_arrivals import compare as command
 
         description = "Fixed fabric MPV. Released microphone signs and native measurement clock."

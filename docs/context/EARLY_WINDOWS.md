@@ -128,6 +128,34 @@ Across the nine combinations of height and split, **43 of 90 pairs** fall short 
 
 All limits are finite here. An upper limit above a measurement does not establish that any scattering fraction can reproduce it. The result applies only to these specular paths. Scattered energy returning to the array, higher orders, diffraction, source directivity and changes in impedance or placement lie outside this test.
 
+## Do CPU rays close the energy gap?
+
+```bash
+python -m pip install -e ".[geometry,rendering,calibration,solvers-cpu]"
+python scripts/compare_measured_early.py --cpu-rays 19 20 21 22
+```
+
+Put an optional ZIP path before `--cpu-rays`. For a shorter run, give one seed. Each seed traces 8192 rays per mouth at each of the three placements. The 5 mm receiver radius fits the 5.61 mm minimum gap.
+
+Keep the [same 90 pairs, clock and 400–6000 Hz filter](#timing-and-energy). Recompute the direct and first two specular orders with the [synthetic JCA profile](../specs/cpu_ray_tracing.md#trace-the-configured-array) so both models use the same material inputs. The illustrative seat and headliner models above cannot cover the 125 Hz ray band. The [ray adapter](../specs/cpu_ray_tracing.md#timing-and-reproducibility) removes its own latency before the analysis filter runs.
+
+At the 2.5 ms split, the measured median ratio is −0.81 dB. Errors below are medians across pairs in dB. Δ uses model minus measurement. Absolute errors use the magnitude of each difference before taking the median. Ranges span the four seeds. The last two columns count pairs with strictly smaller or larger absolute ray errors in **every** seed.
+
+| Mic 1 Z (m) | Specular Δ | Specular absolute | Ray Δ | Ray absolute | Always closer | Always farther |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1.27 | −6.83 | 6.83 | −4.47 to −3.55 | 4.67 to 5.39 | 32 | 17 |
+| 1.24 | −5.64 | 5.64 | −5.01 to −3.76 | 5.07 to 5.72 | 28 | 22 |
+| 1.21 | −5.53 | 5.53 | −4.80 to −3.66 | 4.61 to 5.31 | 33 | 18 |
+
+Across three heights, three splits (2.0, 2.5 and 3.0 ms) and four seeds, the median signed ray error stays negative. The median absolute error decreases in **35 of 36 comparisons**. Only **12 of 90 pairs** improve in all 36. Two pairs get worse every time.
+
+Two [sampling checks](https://github.com/KasenDing/CabinRIR/issues/446) at the 2.5 ms split show why individual channels need care.
+
+- Increase the radius to 14 mm only at the two lower placements. The closest microphones are 30 mm apart. The median absolute ray error falls to 3.56–4.03 dB at 1.24 m and 3.39–4.25 dB at 1.21 m.
+- At 1.27 m, keep 5 mm and seed 19. Increasing the ray count to 32768 lowers the median absolute error from 4.67 to 4.09 dB. The median absolute change in each pair's predicted ratio is 3.83 dB. This single rerun cannot establish convergence.
+
+The ray model changes several things at once. It collects higher orders and scattered returns, uses normal-incidence octave energies and synthesizes pressure from 2 ms bins. The comparison cannot isolate scattering, verify reflection phase or identify installed materials.
+
 ## Compare the wave and geometric predictions on a shared band
 
 At a 2.5 ms split the wave response brings **55 of 90 paths at 10 PPW** and **53 at 12 PPW** closer to the measured energy ratio than the two-reflection MPV at the same height. Changing the assumed height by 60 mm brings 54 paths closer without changing solver. Threshold crossings in the filtered responses move considerably when the threshold changes.

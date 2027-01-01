@@ -55,7 +55,7 @@ The occupied hatchback gives 4 × 2 × 1920 samples at 16 kHz. Add `--sample-rat
 
 The array command defaults to `--n-rays 8192 --receiver-radius-m 0.03`. The coupe's overhead microphones have about 0.035 m clearance at seed 19. The Python adapter's 0.08 m default would cross a surface there. Smaller collection spheres generally need more rays. Vary the seed and ray count before interpreting the [stochastic tail](#timing-and-reproducibility). In the [hatchback check](https://github.com/KasenDing/CabinRIR/issues/444), energy from 25 to 120 ms varied by up to 3.82 dB across four seeds with 8192 rays per speaker.
 
-The control uses one synthetic foam at 80 mm on seats, 15 mm on the roof, 10 mm on the floor and 25 mm on occupants. Leather adds a 0.5 kg/m² limp sheet. Glass and hard trim use fixed resistances. All tags scatter 0.2. The 125–16000 Hz interval covers the native octave centers by design. These assumptions have no installed-vehicle validation. Reflections use energy at normal incidence and omit phase and low-frequency modes.
+The control uses one synthetic foam at 80 mm on seats, 15 mm on the roof, 10 mm on the floor and 25 mm on occupants. Leather adds a 0.5 kg/m² limp sheet. Glass and hard trim use fixed resistances. All tags scatter 0.2. The 125–16000 Hz interval covers the native octave centers by design. These assumptions have no installed-vehicle validation. Reflections use energy at normal incidence and omit phase and low-frequency modes. The [minivan comparison](../context/EARLY_WINDOWS.md#do-cpu-rays-close-the-energy-gap) uses this profile to check early energy at measured microphone positions across ray seeds and receiver radii.
 
 ## Compare two hatchback configurations
 
