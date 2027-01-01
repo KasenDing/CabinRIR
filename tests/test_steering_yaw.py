@@ -19,13 +19,13 @@ from cabinrir.calibration.mcvampire import MeasuredResponse
 @pytest.fixture
 def yaw(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
-    import _steering_yaw
+    from _steering import yaw
 
-    return _steering_yaw
+    return yaw
 
 
 def test_angles_are_independent_and_forward_slice_is_unchanged(yaw: ModuleType) -> None:
-    from compare_beamforming import evaluate
+    from _steering.weights import evaluate
 
     rng = np.random.default_rng(19)
     shape = (3, len(ANGLES), 4, 5)
@@ -145,7 +145,7 @@ def test_no_overwrite_or_output_for_unverified_archive(
 
 
 def test_target_position_changes_only_the_beam(yaw: ModuleType) -> None:
-    from compare_beamforming import evaluate
+    from _steering.weights import evaluate
 
     rng = np.random.default_rng(223)
     shape = (3, len(ANGLES), 4, 5)

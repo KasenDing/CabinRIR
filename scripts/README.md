@@ -12,7 +12,7 @@ Run commands from the repository root. Each guide lists the required Python extr
 | [Inspect the measurement download offline](../docs/context/IN_CAR_MCVAMPIRE.md#download-and-inspect) | `python scripts/download_mcvampire.py --dry-run` |
 | [Compare measured early energy](../docs/context/EARLY_WINDOWS.md#reproduce-the-comparison) with the local ZIP | `python scripts/compare_measured_early.py` |
 
-Omit `--topic` for the full [material report](_material_checks/). The [arrival checks](_arrivals/) share the [minivan setup and energy windows](_arrivals/early.py). Files and directories starting with `_` support the commands above and other scripts. Keep reusable library code in [`src/cabinrir/`](../src/cabinrir/).
+Omit `--topic` for the full [material report](_material_checks/). The [arrival checks](_arrivals/) share the [minivan setup and energy windows](_arrivals/early.py). The [steering checks](_steering/) share [frequency bins and beam weights](_steering/weights.py). Files and directories starting with `_` support the commands above and other scripts. Keep reusable library code in [`src/cabinrir/`](../src/cabinrir/).
 
 ## Reproduce a published experiment
 

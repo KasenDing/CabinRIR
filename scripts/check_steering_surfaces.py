@@ -7,7 +7,7 @@ from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
 import numpy as np
-from compare_beamforming import (
+from _steering.weights import (
     FREQUENCIES,
     Complex,
     Real,

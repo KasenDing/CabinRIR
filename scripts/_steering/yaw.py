@@ -6,9 +6,10 @@ import csv
 from pathlib import Path
 
 import numpy as np
-from compare_beamforming import Complex, Real, gains_db, improvements, unit_weights
 
 from cabinrir.calibration.mcvampire import MOUTH_ANGLES_DEG, MeasuredResponse
+
+from .weights import Complex, Real, gains_db, improvements, unit_weights
 
 
 def ordered_sweeps(records: list[MeasuredResponse]) -> Real:
