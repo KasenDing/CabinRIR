@@ -7,7 +7,15 @@ import pytest
 pytest.importorskip("numpy")
 import numpy as np
 
-from cabinrir.materials import Air, JCALModel, JCAModel, LimpMembrane, MikiModel, ResistiveMaterial
+from cabinrir.materials import (
+    Air,
+    JCALModel,
+    JCAModel,
+    LimpMembrane,
+    MassLawPanel,
+    MikiModel,
+    ResistiveMaterial,
+)
 from cabinrir.materials.models import PorousLayer
 
 MIKI = MikiModel(16_000, 0.08)
@@ -157,6 +165,30 @@ def test_numpy_scalar_parameters() -> None:
     np.testing.assert_allclose(
         JCA.surface_impedance([1000], air=air), JCA.surface_impedance([1000])
     )
+
+
+@pytest.mark.parametrize("mu", [1, 0.7, 0.1, 1e-12])
+def test_mass_panel_conserves_flux_and_matches_normal_velocity(mu: float) -> None:
+    air = Air(rho0=1.13, c0=352)
+    panel = MassLawPanel(6.6)
+    f = np.array([4000, 20, 1000, 4000])
+    r = panel.plane_wave_reflection(f, incidence_cosine=mu, air=air)
+    # Unit incident pressure. The transmitted wave carries all missing energy.
+    v = (1 - r) * mu / air.z0
+    t = v * air.z0 / mu
+    np.testing.assert_allclose(abs(r) ** 2 + abs(t) ** 2, 1, atol=1e-14, rtol=0)
+    np.testing.assert_allclose(1 + r - t, 2j * np.pi * f * 6.6 * v, atol=1e-12, rtol=0)
+    if mu == 1:
+        np.testing.assert_allclose(panel.surface_impedance(f, air=air), (1 + r) / v)
+        np.testing.assert_allclose(panel.absorption(f, air=air), abs(t) ** 2)
+
+
+@pytest.mark.parametrize("bad", [True, 0, -1.0, np.nan, np.inf])
+def test_mass_panel_inputs(bad: float) -> None:
+    with pytest.raises(ValueError, match="surface_mass"):
+        MassLawPanel(bad)
+    with pytest.raises(ValueError, match="incidence_cosine"):
+        MassLawPanel(1).plane_wave_reflection([500], incidence_cosine=bad)
 
 
 def test_resistance_and_air_properties() -> None:

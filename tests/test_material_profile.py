@@ -14,6 +14,7 @@ from cabinrir.materials import (
     JCALModel,
     JCAModel,
     LimpMembrane,
+    MassLawPanel,
     MikiModel,
     PorousStack,
     ResistiveMaterial,
@@ -290,6 +291,51 @@ def test_reject_unknown_and_duplicate_tags(tmp_path: Path) -> None:
     path.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ValueError, match="unknown surface tags.*hood"):
         load_material_profile(path)
+
+
+def test_panel_radiation_and_profile_replay(tmp_path: Path) -> None:
+    tag = "glass_windshield"
+    data = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    data["surfaces"][tag]["model"] = {"type": "mass_law_panel", "surface_mass": 10.1}
+    path = tmp_path / "glass.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    profile = load_material_profile(path)
+    assert profile.to_dict() == data
+    surface = profile.surfaces[tag]
+    assert surface.model == MassLawPanel(10.1) and surface.supports_extended_reaction
+
+    f = np.array([1000, 1, 250, 1000])
+    air = Air(c0=339)
+    local = surface.specular_gain(f, incidence_cosine=1, air=air)
+    normal = surface.specular_gain(f, incidence_cosine=1, air=air, extended_reaction=True)
+    np.testing.assert_allclose(normal, local)
+    mu = 0.02
+    r = surface.specular_gain(f, incidence_cosine=mu, air=air, extended_reaction=True)
+    mass = 2j * np.pi * f * 10.1
+    np.testing.assert_allclose(r, np.sqrt(0.9) * mass / (mass + 2 * air.z0 / mu))
+    assert not np.allclose(r, surface.specular_gain(f, incidence_cosine=mu, air=air))
+
+    # Integrate the outgoing power over the incident hemisphere independently.
+    roots, weights = np.polynomial.legendre.leggauss(128)
+    u = (roots + 1) / 2
+    t = 2 * air.z0 / (2 * air.z0 + mass[:, None] * u)
+    expected = (abs(t) ** 2) @ (u * weights)
+    areas = profile.absorption_areas({tag: 1.5}, f, air=air, extended_reaction_tags=[tag])
+    np.testing.assert_allclose(areas[tag], 1.5 * expected, rtol=1e-10)
+    for mass_limit, loss in ((1e-200, 1), (1e200, 0)):
+        limit = replace(surface, model=MassLawPanel(mass_limit))
+        np.testing.assert_array_equal(limit.diffuse_absorption(f, extended_reaction=True), loss)
+
+    # The exterior air occupies the full rear half-space.
+    panel = data["surfaces"][tag]["model"]
+    for invalid in (
+        dict(type="porous_stack", layers=[panel]),
+        dict(type="limp_membrane", surface_mass=0.2, backing=panel),
+    ):
+        data["surfaces"][tag]["model"] = invalid
+        path.write_text(json.dumps(data), encoding="utf-8")
+        with pytest.raises(ValueError, match=tag):
+            load_material_profile(path)
 
 
 def test_extended_reaction_uses_the_porous_stack_before_scattering() -> None:

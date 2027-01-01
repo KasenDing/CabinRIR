@@ -20,6 +20,7 @@ from .models import (
     JCAModel,
     LimpMembrane,
     LimpSheet,
+    MassLawPanel,
     MikiModel,
     PassiveImpedance,
     PermeableFacing,
@@ -31,11 +32,17 @@ from .models import (
     RigidAirGap,
     StackLayer,
     _frequency_band,
+    _incidence_cosine,
     _positive,
 )
 
 Facing = LimpMembrane | PermeableFacing | ResistiveFacing
-Boundary = FacingBacking | Facing | ResistiveMaterial
+Boundary = FacingBacking | Facing | ResistiveMaterial | MassLawPanel
+_ExtendedModel = MassLawPanel | tuple[PorousStack, Facing | None]
+_EXTENDED_ERROR = (
+    "extended reaction requires a porous layer or stack with a rigid termination "
+    "or a mass-law panel"
+)
 _INTERNAL = {"air_layer": AirLayer, "limp_sheet": LimpSheet, "resistive_sheet": ResistiveSheet}
 _MODELS = {
     "miki": MikiModel,
@@ -43,6 +50,7 @@ _MODELS = {
     "jcal": JCALModel,
     "porous_stack": PorousStack,
     "resistive": ResistiveMaterial,
+    "mass_law_panel": MassLawPanel,
     "passive_impedance": PassiveImpedance,
     "limp_membrane": LimpMembrane,
     "permeable_facing": PermeableFacing,
@@ -141,7 +149,9 @@ class MaterialSpec:
             ids.append(self.backing_source)
         return tuple(ids)
 
-    def _continuous_layers(self) -> tuple[PorousStack, Facing | None] | None:
+    def _extended_model(self) -> _ExtendedModel | None:
+        if isinstance(self.model, MassLawPanel):
+            return self.model
         facing = self.model if isinstance(self.model, Facing) else None
         body = facing.backing if facing is not None else self.model
         if isinstance(body, PorousLayer):
@@ -152,29 +162,29 @@ class MaterialSpec:
 
     @property
     def supports_extended_reaction(self) -> bool:
-        """Only a porous body with known internal waves can propagate along the face."""
-        return self._continuous_layers() is not None
+        """The body or its exterior load has a known oblique plane-wave response."""
+        return self._extended_model() is not None
 
-    def _reaction_layers(self, extended_reaction: bool) -> tuple[PorousStack, Facing | None] | None:
+    def _reaction_model(self, extended_reaction: bool) -> _ExtendedModel | None:
         if type(extended_reaction) is not bool:
             raise ValueError("extended_reaction must be a boolean")
         if not extended_reaction:
             return None
-        layers = self._continuous_layers()
-        if layers is None:
-            raise ValueError(
-                "extended reaction requires a porous layer or stack with a rigid termination"
-            )
-        return layers
+        model = self._extended_model()
+        if model is None:
+            raise ValueError(_EXTENDED_ERROR)
+        return model
 
     def diffuse_absorption(
         self, f_hz: ArrayLike, *, air: Air = Air(), extended_reaction: bool = False
     ) -> NDArray[np.float64]:
-        """Fraction of diffuse incident energy absorbed before any scattering split."""
-        layers = self._reaction_layers(extended_reaction)
-        if layers is None:
+        """Diffuse energy lost from the cabin before any scattering split."""
+        model = self._reaction_model(extended_reaction)
+        if model is None:
             return self.model.diffuse_absorption(f_hz, air=air)
-        body, facing = layers
+        if isinstance(model, MassLawPanel):
+            return model._extended_diffuse(f_hz, air)
+        body, facing = model
         return body._extended_diffuse(f_hz, air, facing)
 
     def specular_gain(
@@ -185,15 +195,17 @@ class MaterialSpec:
         air: Air = Air(),
         extended_reaction: bool = False,
     ) -> NDArray[np.complex128]:
-        """Complex pressure gain after scattering, with optional propagation along the layers."""
-        layers = self._reaction_layers(extended_reaction)
-        if layers is not None:
-            body, facing = layers
+        """Complex pressure gain after scattering, with optional extended reaction."""
+        model = self._reaction_model(extended_reaction)
+        if isinstance(model, MassLawPanel):
+            reflection = model.plane_wave_reflection(
+                f_hz, incidence_cosine=incidence_cosine, air=air
+            )
+        elif model is not None:
+            body, facing = model
             reflection = body._reflection(f_hz, incidence_cosine, air, facing)
         else:
-            cosine = _positive("incidence_cosine", incidence_cosine)
-            if cosine > 1:
-                raise ValueError("incidence_cosine must be at most 1")
+            cosine = _incidence_cosine(incidence_cosine)
             if not isinstance(air, Air):
                 raise ValueError("air must be an Air instance")
             z0 = _positive("air.z0", air.z0)
@@ -290,9 +302,7 @@ class MaterialProfile:
             raise ValueError("duplicate surface in extended_reaction_tags")
         for tag in selected:
             if not self.surfaces[tag].supports_extended_reaction:
-                raise ValueError(
-                    f"{tag}: extended reaction requires a porous layer or stack with a rigid termination"
-                )
+                raise ValueError(f"{tag}: {_EXTENDED_ERROR}")
         return tuple(selected)
 
     def absorption_areas(

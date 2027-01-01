@@ -14,6 +14,7 @@ from numpy.typing import ArrayLike, NDArray
 
 from ..materials import (
     Air,
+    MassLawPanel,
     MaterialProfile,
     PassiveImpedance,
     PorousStack,
@@ -226,6 +227,13 @@ def fit_boundary(
 
     if isinstance(model, ResistiveMaterial):
         return checked(np.array([[0.0, model.resistance / air.z0, 0.0]]))
+    if isinstance(model, MassLawPanel):
+        # One branch gives the continuous local impedance exactly. If time
+        # discretization exceeds the error budget, try the usual fit below.
+        try:
+            return checked(np.array([[model.surface_mass / air.z0, 1.0, 0.0]]))
+        except _BudgetExceeded:
+            pass
 
     f = np.geomspace(low, high, 121)
     y = air.z0 / model.surface_impedance(f, air=air)

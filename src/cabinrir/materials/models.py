@@ -25,6 +25,13 @@ def _positive(name: str, value: float, *, allow_zero: bool = False) -> float:
     return value
 
 
+def _incidence_cosine(value: float) -> float:
+    cosine = _positive("incidence_cosine", value)
+    if cosine > 1:
+        raise ValueError("incidence_cosine must be at most 1")
+    return cosine
+
+
 def _frequency_band(value: ArrayLike) -> tuple[float, float]:
     band = np.asarray(value, dtype=object)
     if np.ma.isMaskedArray(value) or band.shape != (2,):
@@ -112,7 +119,7 @@ class _Boundary(_PositiveParameters, ABC):
         return self.surface_impedance(f_hz, air=air), 1.0
 
     def absorption(self, f_hz: ArrayLike, *, air: Air = Air()) -> NDArray[np.float64]:
-        """Normal-incidence absorbed energy fraction in the original frequency order."""
+        """Normal-incidence fraction lost from the cabin, including any transmission."""
         p, v = self._local_state(f_hz, air)
         p = p / air.z0
         # For real v, |p+v|² = 4 v Re(p) + |p-v|². Keep α bounded near a
@@ -327,9 +334,7 @@ class PorousStack(_Boundary):
     ) -> NDArray[np.complex128]:
         if self.termination is not None:
             raise ValueError("extended reaction requires a rigid termination")
-        cosine = _positive("incidence_cosine", incidence_cosine)
-        if cosine > 1:
-            raise ValueError("incidence_cosine must be at most 1")
+        cosine = _incidence_cosine(incidence_cosine)
         if not isinstance(air, Air):
             raise ValueError("air must be an Air instance")
         z0 = _positive("air.z0", air.z0)
@@ -571,6 +576,40 @@ class PermeableFacing(_Facing):
         # The pressure drop drives sheet motion and flow through the fabric in parallel.
         mass = 2j * np.pi * f * self.surface_mass
         return 1 / (1 / mass + 1 / self.specific_resistance)
+
+
+@dataclass(frozen=True)
+class MassLawPanel(_Boundary):
+    """Infinite limp panel radiating into identical air. All lost energy is transmitted."""
+
+    surface_mass: float  # kg/m²
+
+    def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
+        if not isinstance(air, Air):
+            raise ValueError("air must be an Air instance")
+        return _positive("air.z0", air.z0) + 2j * np.pi * f * self.surface_mass
+
+    def plane_wave_reflection(
+        self, f_hz: ArrayLike, *, incidence_cosine: float, air: Air = Air()
+    ) -> NDArray[np.complex128]:
+        """Pressure reflection with an outgoing plane wave on the far side."""
+        cosine = _incidence_cosine(incidence_cosine)
+        # Both air half-spaces present Z0 / cosine to the normal velocity.
+        mass = self.surface_impedance(f_hz, air=air).imag
+        jump = 0.5j * mass * cosine / air.z0
+        return jump / (1 + jump)
+
+    def _extended_diffuse(self, f_hz: ArrayLike, air: Air) -> NDArray[np.float64]:
+        # Integrate 2u / (1 + x² u²) from grazing to normal incidence.
+        x = 0.5 * self.surface_impedance(f_hz, air=air).imag / air.z0
+        # log1p preserves the transparent limit. Avoid squaring a large mass.
+        result = np.ones_like(x)
+        small = x <= 1
+        y = x[small] ** 2
+        result[small] = np.divide(np.log1p(y), y, out=np.ones_like(y), where=y > 0)
+        large = x[~small]
+        result[~small] = 2 * np.log(np.hypot(1, large)) / large / large
+        return result
 
 
 @dataclass(frozen=True)

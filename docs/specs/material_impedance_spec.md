@@ -16,7 +16,7 @@ These shares describe specific modeled boundaries and the assumed field. They ca
 
 | Zone | Surface | Normal α | Diffuse α | *s* | Evidence to check before use in a vehicle |
 | --- | --- | ---: | ---: | ---: | --- |
-| glass | `glass_windshield` | 0.03949 | 0.07390 | 0.10 | The windscreen shares a synthetic resistance with the side glass. Check each mounting. |
+| glass | `glass_windshield` | 0.03949 | 0.07390 | 0.10 | The example uses a synthetic resistance. [Pane mass alone](../context/MATERIAL_CHECKS.md#when-does-the-heavier-pane-transmit-more-sound) misses the high-frequency reversal. |
 | glass | `glass_side_rear` | 0.03949 | 0.07390 | 0.10 | [Side-window readings](../context/MATERIAL_CHECKS.md#can-the-angle-of-incidence-explain-the-in-car-absorption) admit several incident fields. |
 | seats | `seat_fabric` | 0.93798 | 0.93345 | 0.10 | The [bare foam](#31-reproduce-the-fabric-seat-example) omits the [cover](../context/MATERIAL_CHECKS.md#automotive-seat-cutouts). |
 | seats | `seat_leather` | 0.04466 | 0.07618 | 0.10 | Only the [facing mass](../context/MATERIAL_CHECKS.md#automotive-synthetic-leather) comes from the PVC study. Check leakage and backing. |
@@ -87,9 +87,17 @@ Rθ = (μ Zₙ − Z₀) / (μ Zₙ + Z₀)
 G  = sqrt(1 − s) Rθ
 ```
 
-The method returns *G*, retaining reflection phase. The scattering coefficient *s* diverts a fraction of **reflected energy**. The incident energy splits into absorption 1 − |Rθ|², diffuse reflection *s*|Rθ|² and specular reflection |G|². For example, a resistance equal to *Z*₀ gives zero reflection at normal incidence and *R*θ = −1/3 at μ = 0.5.
+The method returns *G*, retaining reflection phase. The scattering coefficient *s* diverts a fraction of **reflected energy**. The incident energy splits into cabin loss 1 − |Rθ|², diffuse reflection *s*|Rθ|² and specular reflection |G|². For example, a resistance equal to *Z*₀ gives zero reflection at normal incidence and *R*θ = −1/3 at μ = 0.5.
 
 This approximation omits propagation along the surface and angle-dependent wave motion inside the layer. It supplies no diffuse field, propagation delay or spreading loss. The [analytical tests](../../tests/test_specular_gain.py) check phase and energy partition on synthetic boundaries.
+
+#### Mass-law panel
+
+Use `MassLawPanel(surface_mass=6.6)` as a control for an infinite, limp, impervious pane with identical air on both sides. Enter positive mass per area in kg/m². Under exp(+*jωt*), the pressure jump is *jωm′v* at the common normal velocity *v*. At normal incidence the outgoing wave contributes *Z*₀, giving the passive load *Z*ₙ = *Z*₀ + *jωm′*. The local model above holds this load fixed at every angle.
+
+With `panel.plane_wave_reflection(f_hz, incidence_cosine=μ)`, the outgoing wave presents *Z*₀ / μ. For *x* = π*f m′* / *Z*₀, pressure reflection is *R* = *j x*μ / (1 + *j x*μ) and transmission is *T* = 1 − *R*. The cabin loss 1 − |*R*|² equals |*T*|². All of it travels into the exterior. The panel itself dissipates zero power.
+
+Select [extended reaction](early_reflections.md#compare-local-and-extended-reaction) to use that angular response. The hemispherical mean transmission integrates 2μ / (1 + *x*²μ²) from 0 to 1, giving ln(1 + *x*²) / *x*². See the [laminate comparison](../context/MATERIAL_CHECKS.md#when-does-the-heavier-pane-transmit-more-sound) and [limits](../adr/0031-mass-law-panel.md) before using a pane mass.
 
 ### 3.3 Equivalent fluids
 
@@ -325,7 +333,7 @@ The [carpet comparison](../context/MATERIAL_CHECKS.md#does-the-incidence-angle-m
 
 For a **contact sheet**, calculate the pressure jump at the same normal velocity as the porous backing. Add the sheet impedance to the angle-dependent backing impedance, then apply μ to the sum once. The sheet law remains local. This applies to a limp membrane, a stationary resistive facing or a mobile permeable facing. It excludes tension, bending and propagation along the sheet. Internal limp sheets also keep normal velocity continuous.
 
-To retain the scattering split, call `MaterialSpec.specular_gain(..., extended_reaction=True)`. Check `surface.supports_extended_reaction` for a Miki, JCA, JCAL or porous stack body, bare or covered. A single layer uses a one-layer stack. A standalone resistor or a fitted load, even behind a facing, supplies no internal propagation model. The [early renderer](early_reflections.md#compare-local-and-extended-reaction) and [diffuse area estimate](#diffuse-absorption-area) accept selected tags. Wave boundary export retains its local model.
+To retain the scattering split, call `MaterialSpec.specular_gain(..., extended_reaction=True)`. Check `surface.supports_extended_reaction` for a [mass-law panel](#mass-law-panel) or a Miki, JCA, JCAL or porous stack body, bare or covered. A single layer uses a one-layer stack. A standalone resistor or a fitted load, even behind a facing, supplies no internal propagation model. The [early renderer](early_reflections.md#compare-local-and-extended-reaction) and [diffuse area estimate](#diffuse-absorption-area) accept selected tags. Wave boundary export retains its local model.
 
 #### Fit a complex impedance sweep
 
@@ -413,6 +421,7 @@ A `limp_membrane`, `permeable_facing` or `resistive_facing` surface can also inc
 | Type | Required inputs |
 | :--- | :--- |
 | `resistive` | `resistance` (Pa·s/m) |
+| [`mass_law_panel`](#mass-law-panel) | `surface_mass` (kg/m²). Standalone panel radiating into identical air. |
 | `passive_impedance` | [Continuous SI triples](#fit-a-complex-impedance-sweep) in `branches` and two inclusive limits in `frequency_range_hz`. Represents the whole boundary, the load behind a facing or the termination of a stack. |
 | `miki` | `flow_resistivity` (Pa·s/m²), `thickness` (m) |
 | `jca` | The Miki input names plus `porosity`, `tortuosity`, `viscous_length` (m) and `thermal_length` (m) |
@@ -1103,9 +1112,9 @@ Only model and backing source bands constrain this estimate. Scattering redistri
 
 For a fixed geometry, changing a single surface shifts the cabin mean by its fraction of exposed area times the change in diffuse absorption. [Compare two sedan trims](../context/MATERIAL_CHECKS.md#can-seat-area-explain-the-sedan-trim-difference) to see how matching the difference can hide errors in both means. The measurements describe whole cars and cannot supply individual seat impedances.
 
-For an individual `MaterialSpec`, call `surface.diffuse_absorption([1000, 2000], extended_reaction=True)` to recompute *z* at each angle using [continuous layers](#plane-waves-in-continuous-porous-layers). Only a profile has the source records to check declared bands. Use `profile.absorption_areas(..., extended_reaction_tags=...)` to select each exposed tag at most once. Each selected surface needs a porous body and rigid termination. An air gap and contact facing are optional. Both methods accept `air=Air(...)` and default to local reaction. See [ADR 0024](../adr/0024-diffuse-extended-reaction.md) and the [automotive pad comparison](../context/MATERIAL_CHECKS.md#diffuse-absorption-of-automotive-pads).
+For an individual `MaterialSpec`, call `surface.diffuse_absorption([1000, 2000], extended_reaction=True)` to recompute *z* at each angle using [continuous layers](#plane-waves-in-continuous-porous-layers). Only a profile has the source records to check declared bands. Use `profile.absorption_areas(..., extended_reaction_tags=...)` to select each exposed tag at most once. Select a porous body with rigid termination (optional gap and facing) or a [mass-law panel](#mass-law-panel). The latter uses the analytic mean transmission. Both methods accept `air=Air(...)` and default to local reaction. See [ADR 0024](../adr/0024-diffuse-extended-reaction.md) and the [automotive pad comparison](../context/MATERIAL_CHECKS.md#diffuse-absorption-of-automotive-pads).
 
-**Numerical limit.** For extended reaction, integrate with 32 Gauss–Legendre points per equal interval of *t*. Double the number of intervals from 1 to 64. At each frequency require two consecutive refinements with absolute changes at most 10⁻⁸. This tests stability between refinements and cannot guarantee accuracy for an arbitrarily narrow peak. If any frequency remains unresolved, the call raises `ValueError` with the first such frequency. The [tests](../../tests/test_absorption_areas.py) cover a 200 mm rear gap and two sheet resonances that reach this limit.
+**Numerical limit.** For extended reaction in porous layers, integrate with 32 Gauss–Legendre points per equal interval of *t*. Double the number of intervals from 1 to 64. At each frequency require two consecutive refinements with absolute changes at most 10⁻⁸. This tests stability between refinements and cannot guarantee accuracy for an arbitrarily narrow peak. If any frequency remains unresolved, the call raises `ValueError` with the first such frequency. The [tests](../../tests/test_absorption_areas.py) cover a 200 mm rear gap and two sheet resonances that reach this limit.
 
 #### Does extended reaction always increase the total?
 
