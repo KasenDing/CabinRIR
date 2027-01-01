@@ -22,6 +22,7 @@ from cabinrir.materials import (
     MikiModel,
     PorousStack,
     ResistiveMaterial,
+    compose_material_profile,
     load_material_profile,
     sample_material_profile,
 )
@@ -81,6 +82,27 @@ def _construction(profile: MaterialProfile, tag: str) -> tuple:
         profile.sources[spec.backing_source] if spec.backing_source is not None else None,
         profile.sources[spec.scattering_source],
     )
+
+
+def test_compose_keeps_whole_zones_and_distinct_local_sources() -> None:
+    result = compose_material_profile(
+        *CANDIDATES, zones=["seats", "glass"], frequencies_hz=FREQUENCIES
+    )
+    for tag in SURFACE_TAGS:
+        index = int(tag in ZONES[0] + ZONES[1])
+        assert _construction(result, tag) == _construction(CANDIDATES[index], tag)
+        sources = result.surfaces[tag].source_ids()
+        assert all(key.startswith(f"p{index}.") for key in sources)
+    assert result == compose_material_profile(
+        *CANDIDATES, zones=("glass", "seats"), frequencies_hz=FREQUENCIES
+    )
+    assert MaterialProfile.from_dict(result.to_dict()) == result
+
+
+@pytest.mark.parametrize("zones", [[], "seats", ["seat_fabric"], ["glass", "glass"], [None]])
+def test_compose_rejects_ambiguous_or_unknown_zones(zones: object) -> None:
+    with pytest.raises(ValueError, match="zone"):
+        compose_material_profile(*CANDIDATES, zones=zones, frequencies_hz=FREQUENCIES)
 
 
 def test_seven_independent_choices_and_replay(tmp_path: Path) -> None:
@@ -461,6 +483,12 @@ def test_check_each_source_before_sampling(field: str) -> None:
     MaterialBounds(profiles=(first, second), frequencies_hz=(250, 6400))
     with pytest.raises(ValueError, match=r"profiles\[1\]\.seat_leather.*limited.*8000 Hz"):
         MaterialBounds(profiles=(first, second), frequencies_hz=FREQUENCIES)
+    # The limited seat is irrelevant only when neither selected nor retained.
+    compose_material_profile(first, second, zones=["glass"], frequencies_hz=FREQUENCIES)
+    with pytest.raises(ValueError, match=r"seat_leather.*p1\.limited.*8000 Hz"):
+        compose_material_profile(first, second, zones=["seats"], frequencies_hz=FREQUENCIES)
+    with pytest.raises(ValueError, match=r"seat_leather.*p0\.limited.*8000 Hz"):
+        compose_material_profile(second, first, zones=["glass"], frequencies_hz=FREQUENCIES)
 
 
 @pytest.mark.parametrize(

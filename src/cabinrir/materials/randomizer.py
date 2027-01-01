@@ -1,4 +1,4 @@
-"""Draw complete, frequency-checked constructions from a finite set of profiles."""
+"""Select complete, frequency-checked constructions from material profiles."""
 
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -239,21 +239,56 @@ class MaterialBounds:
                         raise ValueError(
                             f"profiles[{index}]: {row} is not an allowed combination for {fields}"
                         )
-            for tag, surface in profile.surfaces.items():
-                try:
-                    profile.check_source_bands(tag, grid)
-                except ValueError as exc:
-                    raise ValueError(f"profiles[{index}].{exc}") from exc
-                try:
-                    alpha = surface.model.absorption(grid, air=self.air)
-                    if not np.all((0 <= alpha) & (alpha <= 1)):
-                        raise ValueError("absorption must be finite and in [0, 1]")
-                except (ArithmeticError, ValueError) as exc:
-                    raise ValueError(f"profiles[{index}].{tag}: {exc}") from exc
+            try:
+                _check_profile_grid(profile, grid, self.air)
+            except ValueError as exc:
+                raise ValueError(f"profiles[{index}].{exc}") from exc
         object.__setattr__(self, "limits", MappingProxyType(limits))
         object.__setattr__(self, "allowed_combinations", tables)
         object.__setattr__(self, "profiles", profiles)
         object.__setattr__(self, "frequencies_hz", tuple(grid.tolist()))
+
+
+def _check_profile_grid(profile: MaterialProfile, grid: ArrayLike, air: Air) -> None:
+    for tag, surface in profile.surfaces.items():
+        profile.check_source_bands(tag, grid)
+        try:
+            alpha = surface.model.absorption(grid, air=air)
+            if not np.all((0 <= alpha) & (alpha <= 1)):
+                raise ValueError("absorption must be finite and in [0, 1]")
+        except (ArithmeticError, ValueError) as exc:
+            raise ValueError(f"{tag}: {exc}") from exc
+
+
+def compose_material_profile(
+    base: MaterialProfile,
+    donor: MaterialProfile,
+    *,
+    zones: Sequence[str],
+    frequencies_hz: ArrayLike,
+    air: Air = Air(),
+) -> MaterialProfile:
+    """Take complete zones from donor (p1) and keep the others from base (p0).
+
+    Check every resulting surface on the grid. Unused constructions in either
+    input need not cover the frequencies of this fixed comparison.
+    """
+    if not isinstance(base, MaterialProfile) or not isinstance(donor, MaterialProfile):
+        raise ValueError("base and donor must be MaterialProfile instances")
+    if not isinstance(air, Air):
+        raise ValueError("air must be an Air instance")
+    if not isinstance(zones, Sequence) or isinstance(zones, (str, bytes, bytearray)) or not zones:
+        raise ValueError("zones must be a nonempty sequence of zone names")
+    indices = dict.fromkeys(_ZONES, 0)
+    for zone in zones:
+        if not isinstance(zone, str) or zone not in _ZONES:
+            raise ValueError(f"unknown zone {zone!r}. Choose from {', '.join(_ZONES)}")
+        if indices[zone]:
+            raise ValueError(f"repeated zone {zone!r}")
+        indices[zone] = 1
+    result = _assemble_profile((base, donor), indices)
+    _check_profile_grid(result, _frequency_grid(frequencies_hz), air)
+    return result
 
 
 def sample_material_profile(seed: int, *, bounds: MaterialBounds) -> MaterialProfile:
@@ -275,12 +310,17 @@ def sample_material_profile(seed: int, *, bounds: MaterialBounds) -> MaterialPro
     for group in bounds.linked_zones:
         for zone in group[1:]:
             indices[zone] = indices[group[0]]
+    return _assemble_profile(bounds.profiles, indices)
 
+
+def _assemble_profile(
+    profiles: Sequence[MaterialProfile], indices: Mapping[str, int]
+) -> MaterialProfile:
     sources: dict[str, MaterialSource] = {}
     surfaces: dict[str, MaterialSpec] = {}
     for zone, tags in _ZONES.items():
         index = indices[zone]
-        profile = bounds.profiles[index]
+        profile = profiles[index]
         # A local source ID can denote different records in different profiles.
         prefix = f"p{index}."
         for tag in tags:

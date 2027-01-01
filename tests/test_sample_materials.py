@@ -1,4 +1,4 @@
-"""Exercise the material sampler CLI with two ordered synthetic profiles."""
+"""Exercise fixed and sampled material exports from complete profiles."""
 
 import hashlib
 import json
@@ -12,6 +12,36 @@ from cabinrir.__main__ import main
 from cabinrir.materials import Air, MaterialBounds, load_material_profile, sample_material_profile
 from cabinrir.solvers.energy_bands import octave_centers
 from cabinrir.surfaces import SURFACE_TAGS
+
+
+def test_compose_seats_across_the_cutout_band(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = Path(__file__).resolve().parents[1] / "configs/materials"
+    base = folder / "illustrative_cabin.json"
+    donor = folder / "trim_comparison.json"
+    out = tmp_path / "seats.json"
+    cmd = ["cabinrir", "compose-materials", str(base), str(donor), "--output", str(out)]
+    grid = ["--design-band", "500", "4000"]
+    for zone in ("carpet", "headliner"):
+        monkeypatch.setattr(sys, "argv", [*cmd, "--zones", "seats", zone, *grid])
+        with pytest.raises(SystemExit) as exc:
+            main()
+        error = capsys.readouterr().err
+        assert exc.value.code == 2 and f"{zone} source" in error and "500 Hz" in error
+        assert not out.exists()
+
+    monkeypatch.setattr(sys, "argv", [*cmd, "--zones", "seats", *grid])
+    main()
+    assert "3501 frequencies" in capsys.readouterr().out
+    profile = load_material_profile(out)
+    assert profile.sources["p1.cutouts"].frequency_range_hz == (500, 4000)
+    assert "p1.pet" not in profile.sources and "p1.lupescu" not in profile.sources
+    assert profile.surfaces["carpet"].model == load_material_profile(base).surfaces["carpet"].model
+    before = out.read_bytes()
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 2 and out.read_bytes() == before
 
 
 @pytest.fixture

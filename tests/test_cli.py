@@ -88,6 +88,7 @@ def test_cli_reports_bad_files(tmp_path: Path, content: str | None) -> None:
         ("check-scattering", ["door_panel", "loss.csv", "--max-specular-error", "0.02"]),
         ("compare-sweeps", ["other.csv", "--air", "1.204", "343"]),
         ("sample-materials", []),
+        ("compose-materials", ["donor.json", "--zones", "seats", "--frequencies", "1000"]),
         (
             "fit-impedance",
             "seat_leather sweep.csv --source-id sample --kind illustrative --reference test "
@@ -102,7 +103,7 @@ def test_optional_materials_install_hint(command: str, extra: list[str], tmp_pat
     out = tmp_path / "draw.json"
     if command == "sample-materials":
         args.extend(["--seed", "19", "--output", str(out), "--design-band", "500", "4000"])
-    elif command == "fit-impedance":
+    elif command in ("fit-impedance", "compose-materials"):
         args.extend(["--output", str(out)])
     result = subprocess.run(
         args,
