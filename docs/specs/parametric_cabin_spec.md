@@ -349,9 +349,12 @@ Every exported cavity mesh must assign each face/triangle to exactly one semanti
 Before any generated mesh enters a solver, the geometry test suite must assert:
 
 - `is_watertight == True` (zero boundary/open edges, zero non-manifold edges).
+- Every vertex belongs to a triangle. All triangles connect through shared edges and the surface has Euler characteristic 2. Two closed shells touching at two vertices can pass the Euler check alone.
 - Consistent inward-facing normals pointing into the air cavity.
 - Positive enclosed air volume within expected bounds (1.5 m³ ≤ *V* ≤ 7.0 m³).
 - Every triangle carries a valid tag from Section 4.
 - Resolved features, air gaps and minimum mesh edges meet the floor in Section 1.
 
-The [mesh checks](../../src/cabinrir/geometry/verify.py) require the six shell tags for both empty cabins and fixed trim. With `seats=True` or `occupants=True`, they also require the configured upholstery. The `occupant` tag is required only when `occupants=True` and the mask includes a person. Extra tags are rejected. All builds require one connected closed surface, consistent winding and negative signed volume for inward normals. Reported air volume is its positive magnitude and must agree with the CadQuery solid. Both builders check the roof rise, shortest mesh edge and smallest triangle altitude against the unrounded floor. An envelope can pass input validation and still fail at the requested resolution.
+The [mesh checks](../../src/cabinrir/geometry/verify.py) require the six shell tags for both empty cabins and fixed trim. With `seats=True` or `occupants=True`, they also require the configured upholstery. The `occupant` tag is required only when `occupants=True` and the mask includes a person. Extra tags are rejected.
+
+Inward winding gives negative signed volume. Its magnitude must agree with the CadQuery solid. Both builders check the roof rise, shortest mesh edge and smallest triangle altitude against the unrounded floor. An envelope can pass input validation and still fail at the requested resolution.

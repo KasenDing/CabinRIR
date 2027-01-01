@@ -20,6 +20,24 @@ class ShellReport:
     minimum_altitude_m: float
 
 
+def check_cavity_boundary(mesh: trimesh.Trimesh) -> None:
+    """Check topology and orientation without changing the input triangles."""
+    if not mesh.is_watertight or mesh.euler_number != 2:
+        raise ValueError("expected one closed watertight shell without handles")
+    if not mesh.referenced_vertices.all():
+        raise ValueError("cabin mesh contains unused vertices")
+
+    # A vertex graph can join separate cavities at their tips. Walk between faces
+    # only across shared edges, including every face in the component count.
+    labels = trimesh.graph.connected_component_labels(
+        mesh.face_adjacency, node_count=len(mesh.faces)
+    )
+    if not (labels == labels[0]).all():
+        raise ValueError("all cabin faces must be connected through shared edges")
+    if not mesh.is_winding_consistent or mesh.volume >= 0:
+        raise ValueError("triangle winding must consistently face inward")
+
+
 def verify_shell(
     mesh: trimesh.Trimesh,
     tags: Sequence[str],
@@ -36,10 +54,7 @@ def verify_shell(
         raise ValueError("occupants must be a boolean")
     if mesh.is_empty or not np.isfinite(mesh.vertices).all():
         raise ValueError("expected a nonempty mesh with finite vertices")
-    if not mesh.is_watertight or mesh.euler_number != 2 or mesh.body_count != 1:
-        raise ValueError("expected one watertight manifold shell")
-    if not mesh.is_winding_consistent or mesh.volume >= 0:
-        raise ValueError("triangle winding must consistently face inward")
+    check_cavity_boundary(mesh)
 
     # Inward winding gives negative signed volume in a right-handed frame.
     volume = -float(mesh.volume)

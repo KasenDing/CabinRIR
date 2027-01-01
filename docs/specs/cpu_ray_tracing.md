@@ -113,8 +113,10 @@ The [integration test](../../tests/test_cpu_cabin.py) isolates line of sight wit
 ## Inputs and conventions
 
 - Use rows of XYZ coordinates in **meters** in the [cabin frame](../adr/0002-cabin-coordinate-frame.md).
-  Each face contains three zero-based vertex indices. The adapter checks
-  closure, connectivity, winding, nondegenerate triangles and volume sign.
+  Each face contains three zero-based vertex indices. Use every vertex and
+  connect all faces through shared edges. The adapter checks this boundary
+  after rounding coordinates to float32, including closure, winding,
+  nondegenerate triangles and volume sign.
   It expects an air cavity with no handles or self-intersections. It cannot
   detect all intersections. Apply the [geometry checks](parametric_cabin_spec.md#5-automated-watertightness-verification-gate)
   before simulation to enforce the feature floor and clearances.

@@ -14,6 +14,7 @@ from numpy.typing import ArrayLike, NDArray
 from pyroomacoustics.directivities import CardioidFamily, DirectionVector
 
 from ..geometry import DeviceSpec
+from ..geometry.verify import check_cavity_boundary
 from ..materials import Air, MaterialProfile
 from ..rendering import _early_signal as signal
 from ..rendering._patterns import (
@@ -80,10 +81,7 @@ def _mesh(xyz: NDArray[np.float64], faces: ArrayLike) -> trimesh.Trimesh:
     mesh = trimesh.Trimesh(xyz.astype(np.float32), indices, process=False)
     if not np.isfinite(mesh.vertices).all() or not mesh.nondegenerate_faces().all():
         raise ValueError("vertices must define nondegenerate triangles at float32 precision")
-    if not mesh.is_watertight or mesh.body_count != 1 or mesh.euler_number != 2:
-        raise ValueError("expected one closed manifold cabin mesh")
-    if not mesh.is_winding_consistent or mesh.volume >= 0:
-        raise ValueError("faces must be consistently wound inward")
+    check_cavity_boundary(mesh)
     return mesh
 
 
