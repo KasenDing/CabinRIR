@@ -124,6 +124,7 @@ def _source_patterns(
     ring_axes: RingAxes | None,
     rate: int,
     n_rays: int,
+    interpolate_magnitude: bool,
 ) -> tuple[list[CardioidFamily | RayLaunch | None], dict[str, object]]:
     """Resolve the physical axes once for every scattering pass."""
     patterns, ids = load_patterns(
@@ -163,7 +164,15 @@ def _source_patterns(
         )
         for i, device in enumerate(devices):
             try:
-                gains.append(RayLaunch(device, patterns[i], rate, n_rays))
+                gains.append(
+                    RayLaunch(
+                        device,
+                        patterns[i],
+                        rate,
+                        n_rays,
+                        interpolate_magnitude=interpolate_magnitude,
+                    )
+                )
             except ValueError as exc:
                 raise ValueError(f"source {i}: {exc}") from exc
         return gains, metadata
@@ -231,6 +240,7 @@ def simulate_rir(
     source_phase_centers: PhaseCenters | None = None,
     source_ring_axes: RingAxes | None = None,
     path_duration_s: float = signal.OUTPUT_S,
+    sofa_ray_interpolation: Literal["pressure", "magnitude"] = "pressure",
 ) -> RIRTensor:
     """Trace from source to receiver using inward triangles and native octave energy bands.
 
@@ -245,12 +255,23 @@ def simulate_rir(
     Supplying a SOFA file on any source selects the 400–6000 Hz response
     with 15 ms of common filter latency for the entire physical array.
     Use "x" in source_ring_axes for front-pole rings (default "z").
+    With sofa_max_angle_deg, choose sofa_ray_interpolation="magnitude" to
+    interpolate pressure magnitudes before squaring for reflected rays only.
+    Direct paths always retain complex pressure.
     For longer direct filters, extend path_duration_s from 0.08 and
     provide enough duration_s to capture the full direct response.
     See docs/specs/cpu_ray_tracing.md for timing, random state and limitations.
     """
     if not isinstance(source_normalization, str) or source_normalization not in ("pra", "green"):
         raise ValueError("source_normalization must be 'pra' or 'green'")
+    if not isinstance(sofa_ray_interpolation, str) or sofa_ray_interpolation not in (
+        "pressure",
+        "magnitude",
+    ):
+        raise ValueError("sofa_ray_interpolation must be 'pressure' or 'magnitude'")
+    interpolate_magnitude = sofa_ray_interpolation == "magnitude"
+    if interpolate_magnitude and sofa_max_angle_deg is None:
+        raise ValueError("magnitude interpolation requires sofa_max_angle_deg")
     if type(seed) is not int or seed < 0:
         raise ValueError("seed must be a nonnegative integer")
     centers = octave_centers(sample_rate_hz)
@@ -293,6 +314,7 @@ def simulate_rir(
         source_ring_axes,
         sample_rate_hz,
         n_rays,
+        interpolate_magnitude,
     )
     distances = np.linalg.norm(sources[:, None, :] - receivers[None, :, :], axis=2)
     if np.any(distances <= receiver_radius_m):
@@ -399,7 +421,11 @@ def simulate_rir(
         "removed_delay_samples": delay,
     }
     if "source_sofa_sha256" in directivity:
-        tracing["source_energy"] = "squared_pressure_ratio_at_octave_centers"
+        tracing["source_energy"] = (
+            "squared_interpolated_magnitude_at_octave_centers"
+            if interpolate_magnitude
+            else "squared_pressure_ratio_at_octave_centers"
+        )
     if len(groups) > 1:
         tracing["scattering_groups_hz"] = [[centers[b] for b in group] for group in groups]
     return RIRTensor(

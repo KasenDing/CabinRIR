@@ -21,7 +21,13 @@ class RayLaunch(Directivity):
     filter_len_ir = 1
 
     def __init__(
-        self, source: DeviceSpec, pattern: Pattern, sample_rate_hz: int, n_rays: int
+        self,
+        source: DeviceSpec,
+        pattern: Pattern,
+        sample_rate_hz: int,
+        n_rays: int,
+        *,
+        interpolate_magnitude: bool = False,
     ) -> None:
         self.source = source
         self.pattern = pattern
@@ -37,10 +43,12 @@ class RayLaunch(Directivity):
             gain = pattern.alpha + (1 - pattern.alpha) * local[:, 0]
             self.energy[:] = gain[:, None] ** 2
             return
+        # Keep self.pattern unchanged for complex pressure on visible direct paths.
+        gain_at = pattern.interpolated_magnitude if interpolate_magnitude else pattern.gain
         for i, bearing in enumerate(local):
             try:
                 with np.errstate(over="raise", invalid="raise"):
-                    power = abs(pattern.gain(bearing, centers)) ** 2
+                    power = abs(gain_at(bearing, centers)) ** 2
                 if not np.all(np.isfinite(power) & (power <= np.finfo(np.float32).max)):
                     raise ValueError("energy outside float32 range")
             except (ArithmeticError, ValueError) as exc:

@@ -186,6 +186,7 @@ def _array_response(
             source_phase_centers=centers,
             source_ring_axes=axes,
             sofa_max_angle_deg=args.sofa_max_angle_deg,
+            sofa_ray_interpolation=args.sofa_ray_interpolation,
             source_alpha=None if args.source_alpha is None else [args.source_alpha] * len(sources),
             seed=args.seed,
             sample_rate_hz=args.sample_rate,
@@ -1271,6 +1272,13 @@ def main() -> None:
         "Exposed materials must cover every native octave center.",
     )
     _sofa_options(rays, ("source",))
+    rays.add_argument(
+        "--sofa-ray-interpolation",
+        choices=("pressure", "magnitude"),
+        default="pressure",
+        help="Interpolate complex pressure (default) or magnitude before squaring for reflected "
+        "SOFA rays. Magnitude requires --sofa-max-angle-deg. Direct pressure keeps phase.",
+    )
     for command in (early, rays):
         command.add_argument(
             "--path-duration-s",
