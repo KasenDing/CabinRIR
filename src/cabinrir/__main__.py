@@ -595,6 +595,8 @@ def _check_sweep_options(args: argparse.Namespace) -> None:
 def _check_response_options(args: argparse.Namespace) -> None:
     """Keep phase-dependent operations exclusive to complex measurements."""
     comparing = args.compare_impedance is not None or args.compare_absorption is not None
+    if args.absorption_band and (args.response is None or args.frequencies is None):
+        raise ValueError("--absorption-band requires --response TAG and --frequencies")
     if args.gap_range_m is not None and args.fixed_layers is None:
         raise ValueError("--gap-range-m requires --fixed-layers N")
     if args.response is None and comparing:
@@ -654,6 +656,7 @@ def _check_materials(args: argparse.Namespace) -> None:
                 args.frequencies,
                 path if args.compare_impedance else None,
                 absorption=path if args.compare_absorption else None,
+                absorption_band=tuple(args.absorption_band) if args.absorption_band else None,
                 fixed_layers=args.fixed_layers,
                 gap_range_m=tuple(args.gap_range_m) if args.gap_range_m is not None else None,
                 all_angles=args.all_angles,
@@ -792,7 +795,15 @@ def main() -> None:
         "--response",
         choices=sorted(SURFACE_TAGS),
         metavar="TAG",
-        help="Inspect one surface at normal incidence before scattering",
+        help="Inspect one surface before scattering (default normal incidence)",
+    )
+    materials.add_argument(
+        "--absorption-band",
+        nargs=2,
+        metavar=("WIDTH", "INCIDENCE"),
+        help="Sample absorption across each band. Choose octave or third-octave and normal, "
+        "diffuse (local) or extended-diffuse. Requires --response TAG and --frequencies "
+        "with the band centers in Hz.",
     )
     view.add_argument(
         "--coefficients",

@@ -488,6 +488,7 @@ def response_report(
     sweep: Path | None,
     *,
     absorption: Path | None = None,
+    absorption_band: tuple[str, str] | None = None,
     fixed_layers: int | None = None,
     gap_range_m: tuple[float, float] | None = None,
     all_angles: bool = False,
@@ -505,8 +506,9 @@ def response_report(
     air = plane.air
     z0 = air.z0
     surface = profile.surfaces[tag]
+    scope = "Normal incidence" if absorption_band is None else "Band absorption"
     rows = [
-        f"{tag} | {_model_kind(surface.model)} | Normal incidence before scattering | exp(+jωt)",
+        f"{tag} | {_model_kind(surface.model)} | {scope} before scattering | exp(+jωt)",
         f"Air | {plane.air_description()} | Z0 = {str(z0).removesuffix('.0')} Pa·s/m",
     ]
     for role, key in (("Model", surface.model_source), ("Backing", surface.backing_source)):
@@ -524,6 +526,20 @@ def response_report(
                 f"Conditions | {source.conditions}",
             ]
         )
+
+    if absorption_band is not None:
+        width, incidence = absorption_band
+        rows.append(f"Ideal {width} | {incidence} | Log-spaced samples, no band averaging")
+        rows.append("Center Hz | Low Hz | High Hz | Samples | Center α | Sampled min | Sampled max")
+        for center in frequencies or []:
+            grid, alpha = profile.sample_absorption_band(
+                tag, center, width=width, incidence=incidence, air=air
+            )
+            rows.append(
+                f"{_hz(center)} | {_hz(grid[0])} | {_hz(grid[-1])} | {len(grid)} | "
+                f"{alpha[len(grid) // 2]:.9g} | {alpha.min():.9g} | {alpha.max():.9g}"
+            )
+        return "\n".join(rows)
 
     layers = None if fixed_layers is None else _fixed_layers(surface.model, fixed_layers)
     if absorption is not None:

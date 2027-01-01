@@ -218,6 +218,10 @@ def test_repeated_grid_rejected_before_loading_extras(
     [
         ("--air", "compare-sweeps a.csv b.csv --air 1.202 343.24 --air 1.204 343"),
         (
+            "--absorption-band",
+            "check-materials p.json --absorption-band octave normal --absorption-band octave diffuse",
+        ),
+        (
             "--front-air-m",
             "compare-sweeps a.csv b.csv --air 1.202 343.24 --front-air-m 0 --front-air-m=.005",
         ),
@@ -289,6 +293,35 @@ def _check_materials(monkeypatch: pytest.MonkeyPatch, path: Path, *args: str) ->
 
     monkeypatch.setattr(sys, "argv", ["cabinrir", "check-materials", str(path), *args])
     main()
+
+
+def test_absorption_band_report(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pytest.importorskip("numpy")
+    profile = SEDAN.parents[1] / "materials/illustrative_cabin.json"
+    args = "--response carpet --absorption-band octave normal --frequencies 2000 500".split()
+    _check_materials(monkeypatch, profile, *args)
+    text = capsys.readouterr().out
+    assert "Ideal octave | normal" in text and "Re Z" not in text
+    first, second = [line.split(" | ") for line in text.splitlines()[-2:]]
+    assert first[0] == "2000" and second[0] == "500"
+    assert list(map(float, second[1:])) == pytest.approx(
+        [500 / 2**0.5, 500 * 2**0.5, 257, 0.236322, 0.168367, 0.334352], abs=1e-6
+    )
+    # A later band that crosses the Miki lower limit invalidates the entire report.
+    for command, error in (
+        ("--response headliner --frequencies 1000 200", "Miki"),
+        ("--coefficients --frequencies 500", "requires --response"),
+        ("--response carpet --compare-absorption missing.csv", "requires --response"),
+        ("--response carpet --compare-impedance missing.csv", "requires --response"),
+    ):
+        with pytest.raises(SystemExit) as exc:
+            _check_materials(
+                monkeypatch, profile, *command.split(), "--absorption-band", "octave", "normal"
+            )
+        result = capsys.readouterr()
+        assert exc.value.code == 2 and not result.out and error in result.err
 
 
 def test_jca_air_in_response_and_coefficients(

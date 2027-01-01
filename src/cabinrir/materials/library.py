@@ -291,6 +291,51 @@ class MaterialProfile:
                     f"[{_hz(low)}, {_hz(high)}] Hz"
                 )
 
+    def sample_absorption_band(
+        self,
+        tag: str,
+        center_hz: float,
+        *,
+        width: str,
+        incidence: str,
+        air: Air = Air(),
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Return frequencies and absorption before scattering, including both band edges.
+
+        Choose octave or third-octave and normal, diffuse or extended-diffuse.
+        The samples describe variation within an ideal base-two band. No
+        measurement filter or spectral weighting is assumed.
+        """
+        center = _positive("center_hz", center_hz)
+        if not isinstance(width, str) or width not in ("octave", "third-octave"):
+            raise ValueError("width must be octave or third-octave")
+        if not isinstance(incidence, str) or incidence not in (
+            "normal",
+            "diffuse",
+            "extended-diffuse",
+        ):
+            raise ValueError("incidence must be normal, diffuse or extended-diffuse")
+        if not isinstance(air, Air):
+            raise ValueError("air must be an Air instance")
+        half, count = (0.5, 257) if width == "octave" else (1 / 6, 129)
+        with np.errstate(over="ignore"):
+            grid = center * np.exp2(np.linspace(-half, half, count))
+        self.check_source_bands(tag, grid, include_scattering=False)
+        surface = self.surfaces[tag]
+        try:
+            with np.errstate(over="raise", divide="raise", invalid="raise"):
+                if incidence == "normal":
+                    alpha = surface.model.absorption(grid, air=air)
+                else:
+                    alpha = surface.diffuse_absorption(
+                        grid, air=air, extended_reaction=incidence == "extended-diffuse"
+                    )
+            if not np.all((0 <= alpha) & (alpha <= 1)):
+                raise ValueError("absorption must be finite and in [0, 1]")
+        except (ArithmeticError, ValueError) as exc:
+            raise ValueError(f"{tag} {width} at {_hz(center)} Hz ({exc})") from exc
+        return grid, alpha
+
     def _extended_tags(self, tags: Sequence[str]) -> tuple[str, ...]:
         """Check the same continuous-layer selection for area estimates and early paths."""
         if isinstance(tags, (str, bytes)) or not isinstance(tags, Sequence):
