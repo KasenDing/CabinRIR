@@ -270,6 +270,8 @@ def test_trim_cli_compares_native_records_on_the_shared_band(
 
 
 def test_pool_window_energies_before_taking_ratios(cli: ModuleType) -> None:
+    import _ray_arrivals as rays
+
     # Opposite signs can cancel in pressure. Initial energies also differ across seeds.
     a, b = np.zeros((2, 2, 480))
     a[0, [240, 280, 368]] = [1, 3, 2]
@@ -280,10 +282,10 @@ def test_pool_window_energies_before_taking_ratios(cli: ModuleType) -> None:
     splits = (2.5, 3.0)
     # The middle pulse moves into the first window at the later split.
     expected = 10 * np.log10([[26 / 10, 18 / 20], [8 / 28, 10 / 28]])
-    np.testing.assert_allclose(cli._pooled_levels(iter([a, b]), times, splits), expected)
-    np.testing.assert_allclose(cli._pooled_levels([b, a], times, splits), expected)
+    np.testing.assert_allclose(rays._pooled_levels(iter([a, b]), times, splits), expected)
+    np.testing.assert_allclose(rays._pooled_levels([b, a], times, splits), expected)
     with pytest.raises(ValueError, match="finite positive"):
-        cli._pooled_levels([a, b * 0], times, splits)
+        rays._pooled_levels([a, b * 0], times, splits)
 
 
 @pytest.mark.parametrize("pool", [False, True])
@@ -366,21 +368,27 @@ def test_ray_cli_pairs_the_same_paths_across_seeds_and_heights(
 
 @pytest.mark.parametrize("seeds", [[], [-1], [1, 2, 1]])
 def test_cpu_ray_seeds_must_be_distinct(cli: ModuleType, seeds: list[int]) -> None:
+    import _ray_arrivals as rays
+
     with pytest.raises(ValueError, match="distinct nonnegative"):
-        cli.compare_rays([], seeds=seeds)
+        rays.compare_rays([], seeds=seeds)
     with pytest.raises(ValueError, match="distinct nonnegative"):
-        cli.compare_rays([], seeds=seeds, pool=True)
+        rays.compare_rays([], seeds=seeds, pool=True)
 
 
 def test_ray_pool_requires_multiple_seeds(cli: ModuleType) -> None:
+    import _ray_arrivals as rays
+
     with pytest.raises(ValueError, match="at least two"):
-        cli.compare_rays([], seeds=[19], pool=True)
+        rays.compare_rays([], seeds=[19], pool=True)
 
 
 def test_cpu_ray_extra_hint(cli: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
+    import _ray_arrivals as rays
+
     monkeypatch.setitem(sys.modules, "cabinrir.solvers.pra_adapter", None)
     with pytest.raises(ValueError, match="solvers-cpu"):
-        cli.compare_rays([], seeds=[0])
+        rays.compare_rays([], seeds=[0])
 
 
 def test_reject_unverified_file(
@@ -533,3 +541,125 @@ def test_speaker_gaps_requires_complete_ordered_geometry(cli: ModuleType) -> Non
         bad[i] = replace(records[i], microphones_m=records[i].microphones_m + [0, 0, 0.01])
         with pytest.raises(ValueError, match="microphones"):
             cli.speaker_gaps(bad)
+
+
+def test_spatial_levels_use_only_common_mics_and_cancel_gains(cli: ModuleType) -> None:
+    import _ray_arrivals as rays
+
+    common = np.array([[True, False, True], [False, True, True]])
+    times = np.zeros(common.shape)
+    samples = np.zeros((*common.shape, 480))
+    samples[..., [231, 280]] = 100
+    samples[..., 232] = [[2, 0, 1], [0, 1, 2]]
+    samples[..., 279] = samples[..., 232]
+    baseline = np.zeros_like(samples)
+    baseline[..., 240] = 1
+
+    def contrast(gain: np.ndarray) -> np.ndarray:
+        plus = rays._spatial_levels(samples * gain * np.array([2, 7])[:, None, None], times, common)
+        minus = rays._spatial_levels(baseline * gain, times, common)
+        return plus - minus
+
+    expected = 10 * np.log10([2, 0.5, 0.5, 2])
+    np.testing.assert_allclose(contrast(np.ones((3, 1))), expected)
+    np.testing.assert_allclose(contrast(np.array([[0.01], [3], [20]])), expected)
+    samples[0, 0, 232:280] = 0
+    with pytest.raises(ValueError, match="positive"):
+        contrast(np.ones((3, 1)))
+
+
+def test_crossed_cardioid_effects_average_both_controls(cli: ModuleType) -> None:
+    import _ray_arrivals as rays
+
+    motion, rotation, joint = rays._effects(*np.array([[8, 1], [4, 5], [2, 0], [0, 2]]))
+    np.testing.assert_array_equal(motion, [5, 2])
+    np.testing.assert_array_equal(rotation, [3, -3])
+    np.testing.assert_array_equal(joint, [8, -1])
+    np.testing.assert_array_equal(motion + rotation, joint)
+
+
+def test_turn_cli_crosses_points_and_axes_before_scoring(
+    cli: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    pytest.importorskip("pyroomacoustics")
+    import _ray_arrivals as rays
+
+    from cabinrir.solvers import pra_adapter as pra
+
+    # Use equal flights within each sweep and a different recording delay for each turn.
+    sign = np.repeat([1, -1], 6)
+    records = []
+    for record in _mouth_sweeps():
+        r = replace(record, microphones_m=np.zeros((14, 3)))
+        raw = np.zeros((14, 2040))
+        plus = r.mouth_angle_deg == 90
+        onset = round(np.linalg.norm(r.source_m) * 24000 / 343) + (120 if plus else 240)
+        raw[:12, onset] = 2.0 ** (3 * sign if plus else 0)
+        raw[12:, onset] = 100 if plus else 1
+        records.append(replace(r, rirs=raw))
+
+    points = {
+        angle: np.stack([r.source_m for r in records if r.mouth_angle_deg == angle])
+        for angle in (90, -90)
+    }
+    views = []
+
+    def visibility(shell: Any, **kwargs: Any) -> SimpleNamespace:
+        shift = kwargs["receiver_positions"][0]
+        views.append(shift)
+        np.testing.assert_allclose(
+            kwargs["source_positions"], np.vstack(list(points.values())) + shift
+        )
+        visible = np.ones((16, 14), dtype=bool)
+        if len(views) == 1:
+            visible[:8, 12] = False
+        if len(views) == 3:
+            visible[8:, 13] = False
+        return SimpleNamespace(visible=visible)
+
+    calls = []
+
+    def trace(vertices, faces, tags, profile, sources, receivers, **kwargs):
+        shift = receivers[0]
+        point = 90 if np.allclose(sources, points[90] + shift) else -90
+        np.testing.assert_allclose(sources, points[point] + shift)
+        assert kwargs["n_rays"] == 8192 and kwargs["receiver_radius_m"] == 0.005
+        assert kwargs["source_normalization"] == "green" and kwargs["sample_rate_hz"] == 16000
+        poses = kwargs["source_orientations_deg"]
+        if poses is None:
+            assert kwargs["source_alpha"] is None
+            yaw = 0
+            exponent = -int(point == 90)
+        else:
+            yaw = poses[0][2]
+            assert poses == [(0, 0, yaw)] * 8 and kwargs["source_alpha"] == [0.5] * 8
+            exponent = int(point == 90) + 2 * int(yaw == -90)
+        calls.append((round(shift[2], 2), kwargs["seed"], point, yaw))
+        taps = np.zeros((8, 14, 1920))
+        delay = np.rint(np.linalg.norm(points[point], axis=1) * 16000 / 343).astype(int)
+        taps[np.arange(8), :12, delay] = 2.0 ** (exponent * sign)
+        return SimpleNamespace(rirs=taps)
+
+    archive = tmp_path / "synthetic.zip"
+    with ZipFile(archive, "w"):
+        pass
+    monkeypatch.setattr(cli, "verify_archive", lambda path: None)
+    monkeypatch.setattr(cli, "iter_responses", lambda archive: iter(records))
+    shell = SimpleNamespace(mesh=trimesh.creation.box(), tags=["carpet"] * 12)
+    monkeypatch.setattr(cli, "build_cabin", lambda spec, **kwargs: shell)
+    monkeypatch.setattr(rays, "direct_visibility", visibility)
+    monkeypatch.setattr(pra, "simulate_rir", trace)
+    cli.main([str(archive), "--ray-turns", "0", "7"])
+    report = capsys.readouterr().out
+    assert cli.CREDIT in report and "96 of 112 pairs" in report
+    assert report.count("| 18.06 | 24.08 | 12.04 | 6.02 | 0.00 | 96 | 0 |") == 6
+    assert sorted(calls) == [
+        (z, seed, point, yaw)
+        for z in (1.21, 1.24, 1.27)
+        for seed in (0, 7)
+        for point in (-90, 90)
+        for yaw in (-90, 0, 90)
+    ]
