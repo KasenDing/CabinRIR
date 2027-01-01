@@ -1195,7 +1195,7 @@ def main() -> None:
         "--extended-reaction",
         action="append",
         metavar="TAG",
-        help="Allow lateral propagation in porous layers, including under a facing (repeat per tag)",
+        help="Use oblique waves in porous layers or outside a mass-law panel (repeat per tag)",
     )
     render = commands.add_parser(
         "render-mics",

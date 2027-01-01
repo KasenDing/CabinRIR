@@ -535,6 +535,35 @@ At each frequency let *z* = *Z* / (ρ₀*c*₀) and *u* = cos θ. The local plan
 
 The bound applies to the sampled frequencies and an incoherent plane-wave energy mixture. The experiment does not supply these weights. Coherent interference, near fields, finite panels and differences in the tested assemblies limit transfer to the car. Keep these readings separate from [same-site complex sweeps](../specs/material_impedance_spec.md#compare-sweeps-before-fitting).
 
+## When does the heavier pane transmit more sound?
+
+**At 1 kHz the heavier specimen blocks more sound. At 4 kHz the order reverses.** A [mass-law panel](../specs/material_impedance_spec.md#mass-law-panel) alone predicts the heavier pane will block more at every frequency for any common incidence angle.
+
+J. Lu (2017), *Sound insulation panels having high interlayer thickness factors*, US 9,812,111 B1, [Example 1](https://patentimages.storage.googleapis.com/3a/a8/d8/dc8d3faf7ac88f/US9812111.pdf#page=19) and [Table 2](https://patentimages.storage.googleapis.com/3a/a8/d8/dc8d3faf7ac88f/US9812111.pdf#page=20). Both 500 × 800 mm specimens used 0.84 mm acoustic PVB between glass sheets. ASTM E90 measurements at 20 °C covered 200–10,000 Hz. Read the long dashes (C-LG5) and solid line (C-LG7) in [Fig. 4](https://patentimages.storage.googleapis.com/3a/a8/d8/dc8d3faf7ac88f/US9812111.pdf#page=4) to about 0.5 dB. Use the plotted bands here because the table and accompanying text disagree on C-LG7's loss at coincidence.
+
+| Panel | Glass plies (mm) | Mass (kg/m²) | Measured loss at 1 / 4 kHz (dB) | Ideal diffuse loss at 1 / 4 kHz (dB) |
+| --- | --- | ---: | ---: | ---: |
+| C-LG5 | 1.6 + 0.7 | 6.6 | ≈31 / 38 | 25.08 / 35.80 |
+| C-LG7 | 3.0 + 0.7 | 10.1 | ≈34 / 34.5 | 28.32 / 39.16 |
+
+Use default air and evaluate at band centers. Average transmitted **power** over incident directions before converting to decibels. Scattering affects only the reflected part.
+
+```python
+import numpy as np
+from cabinrir.materials import MassLawPanel, MaterialSpec
+
+for mass in (6.6, 10.1):
+    pane = MaterialSpec(
+        model=MassLawPanel(mass), scattering=0.1, model_source="Lu", scattering_source="example"
+    )
+    tau = pane.diffuse_absorption([1000, 4000], extended_reaction=True)
+    print(mass, -10 * np.log10(tau))
+```
+
+The 1 kHz *difference* is close despite an error of about 6 dB for each pane. The reversal near coincidence calls for bending and damping data. Room-to-room loss through a finite panel cannot establish the installed glass impedance or distinguish reflection from dissipation.
+
+For a [hatchback sensitivity check](../specs/early_reflections.md#compare-local-and-extended-reaction), change only the illustrative `glass_windshield` model and its source. Use each mass with `--extended-reaction glass_windshield --design-band 500 2500`. Keep seed 19, occupants and third-order reflections. Over 700–2300 Hz, ‖C-LG7 − C-LG5‖ / ‖C-LG5‖ for the eight complex spectra is 0.453% at both sample rates. Seven pairs have windshield paths. S3→M2 has none and stays identical. These are simulated early responses.
+
 ## How much does installing carpet change the level?
 
 **The same carpet set lowered the driver's outer-ear level by 2.7 to 6.4 dB at 250–1250 Hz, depending on the other trim.** This is one vehicle and one receiver. The comparison changes an installed assembly, including a damping layer under the rear seat.

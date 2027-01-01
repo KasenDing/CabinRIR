@@ -17,6 +17,7 @@ from cabinrir.materials import (
     JCALModel,
     JCAModel,
     LimpMembrane,
+    MassLawPanel,
     MikiModel,
     PassiveImpedance,
     PorousStack,
@@ -66,6 +67,17 @@ def test_exact_resistor_and_supported_range() -> None:
             fit.reflection(frequencies)
 
 
+def test_radiating_panel_uses_one_local_branch_when_accurate() -> None:
+    panel = MassLawPanel(10.1)
+    direct = fit_boundary(panel, **SETTINGS)
+    assert direct.coefficients == ((10.1 / AIR.z0, 1.0, 0.0),)
+    # The same time step misses the oblique local error budget near grazing.
+    with pytest.raises(ValueError, match="exceeds"):
+        replace(direct, all_angles=True)
+    refined = fit_boundary(panel, all_angles=True, **SETTINGS)
+    assert refined.max_error <= SETTINGS["max_reflection_error"]
+
+
 @pytest.mark.parametrize(
     ("model", "low", "dt"),
     [
@@ -73,10 +85,14 @@ def test_exact_resistor_and_supported_range() -> None:
         (JCA, 20, DT / np.sqrt(3)),
         (JCAL, 20, DT),
         (LimpMembrane(0.765, MIKI), 200, DT),
+        (MassLawPanel(6.6), 200, DT),
     ],
 )
 def test_layer_response_and_saved_states(
-    tmp_path: Path, model: MikiModel | JCAModel | JCALModel | LimpMembrane, low: int, dt: float
+    tmp_path: Path,
+    model: MikiModel | JCAModel | JCALModel | LimpMembrane | MassLawPanel,
+    low: int,
+    dt: float,
 ) -> None:
     band = (low, 2000)
     fit = fit_boundary(
