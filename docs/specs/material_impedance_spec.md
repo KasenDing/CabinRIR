@@ -1173,6 +1173,8 @@ For an individual `MaterialSpec`, call `surface.diffuse_absorption([1000, 2000],
 
 For a tag with exposed area *S*, use `partitioned_absorption_area` to compute *S* ∑ᵢ *pᵢ αᵢ* assuming equal diffuse flux and independent patches. Pass positive area fractions *pᵢ* summing to one (absolute tolerance 10⁻¹² for roundoff). Each profile supplies that tag's model, backing and source limits. Set `extended_reaction=True` only if every patch supports it. The result gives an energy loss in equivalent m². For coherent early reflections, [select a profile at each hit](early_reflections.md#change-the-carpet-in-one-footwell). Both comparisons omit edge coupling.
 
+For the [footwell example](early_reflections.md#change-the-carpet-in-one-footwell), read *S* = `patch_surface_area_m2` and *p* = `patch_area_m2` / *S* from the [array metadata](rir_tensor.md#filtered-early-responses). For partial coverage use `partitioned_absorption_area("carpet", S, [2000], patches=[(1 - p, base), (p, patch.profile)])` with the two saved profiles. For zero or full coverage use the applicable profile alone. An absent surface has zero area and no defined fraction.
+
 Run from the repository root with the `materials` extra. Use the [four design depths and area shares](../context/MATERIAL_CHECKS.md#how-much-of-a-floor-has-each-carpet-thickness) on 1 m² of **synthetic foam**. Hold the foam properties and volume fixed. This control omits the PET/EVA/PUF layering.
 
 ```python

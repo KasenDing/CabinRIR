@@ -344,6 +344,12 @@ def _simulate_array(spec: CabinSpec, args: argparse.Namespace) -> None:
                 f"Patch on {patch['surface_tag']} using {patch['material_tag']}{origin} | "
                 f"{touched}/{len(pairs)} pairs"
             )
+            if args.show_surfaces:
+                print(
+                    f"Exposed {patch['surface_tag']} area | "
+                    f"{meta['patch_area_m2']:.9g} m² in patch | "
+                    f"{meta['patch_surface_area_m2']:.9g} m² total"
+                )
         return
 
     print(
@@ -1419,7 +1425,7 @@ def main() -> None:
     early.add_argument(
         "--show-surfaces",
         action="store_true",
-        help="Report how many pairs have a visible reflection on each material",
+        help="Report pairs with visible reflections per material and any patch coverage in m²",
     )
     early.add_argument(
         "--extended-reaction",

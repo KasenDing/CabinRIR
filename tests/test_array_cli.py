@@ -657,10 +657,15 @@ def test_material_patch_selection_and_replay(
             _simulate(monkeypatch, path, *bad)
         assert exc.value.code == 2 and message in capsys.readouterr().err
         assert not path.exists()
-    _simulate(monkeypatch, path, *args)
+    _simulate(monkeypatch, path, *args, "--show-surfaces")
     origin = " from second profile" if second else ""
-    assert f"Patch on headliner using {tag}{origin} | 2/8 pairs" in capsys.readouterr().out
+    report = capsys.readouterr().out
+    assert f"Patch on headliner using {tag}{origin} | 2/8 pairs" in report
     saved = load_hdf5(path)
+    area = saved.metadata["patch_area_m2"]
+    total = saved.metadata["patch_surface_area_m2"]
+    assert 0 < area < total
+    assert f"Exposed headliner area | {area:.9g} m² in patch | {total:.9g} m² total" in report
     patch = MaterialPatch.from_dict(saved.metadata["material_patch"])
     profile = load_material_profile(option[1]) if second else None
     assert patch == MaterialPatch("headliner", tag, (0.5, -0.5, 1), (1.1, 0, 1.4), profile=profile)
@@ -684,6 +689,10 @@ def test_material_patch_selection_and_replay(
     baseline = early_rir_tensor(spec, **settings)
     assert (
         "material_patch" not in baseline.metadata and "patch_path_counts" not in baseline.metadata
+    )
+    assert (
+        "patch_area_m2" not in baseline.metadata
+        and "patch_surface_area_m2" not in baseline.metadata
     )
     assert saved.metadata["path_counts"] == baseline.metadata["path_counts"]
     counts = np.asarray(saved.metadata["patch_path_counts"])

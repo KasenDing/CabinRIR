@@ -133,4 +133,8 @@ def early_rir_tensor(
         assert response.patch_path_counts is not None
         metadata["material_patch"] = material_patch.to_dict()
         metadata["patch_path_counts"] = response.patch_path_counts.tolist()
+        metadata["patch_area_m2"] = material_patch.area_m2(shell, spec=spec, c0=air.c0)
+        metadata["patch_surface_area_m2"] = shell.report.area_by_tag_m2.get(
+            material_patch.surface_tag, 0.0
+        )
     return RIRTensor(response.samples.astype(np.float32), sample_rate_hz, metadata)
