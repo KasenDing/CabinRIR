@@ -33,6 +33,7 @@ from .models import (
     StackLayer,
     _frequency_band,
     _incidence_cosine,
+    _local_absorption,
     _positive,
 )
 
@@ -290,6 +291,43 @@ class MaterialProfile:
                     f"{tag} source {key!r}: {_hz(outside[0])} Hz outside "
                     f"[{_hz(low)}, {_hz(high)}] Hz"
                 )
+
+    def absorption_range(
+        self,
+        tag: str,
+        frequencies_hz: ArrayLike,
+        *,
+        max_angle_deg: float = 90,
+        air: Air = Air(),
+    ) -> NDArray[np.float64]:
+        """Minimum and maximum α per frequency from normal to max_angle_deg.
+
+        Each row covers all angles in the interval under local reaction, before
+        scattering. At 90 degrees use the grazing limit.
+        """
+        angle = _positive("max_angle_deg", max_angle_deg, allow_zero=True)
+        if angle > 90:
+            raise ValueError("max_angle_deg must be at most 90")
+        if not isinstance(air, Air):
+            raise ValueError("air must be an Air instance")
+        grid = _frequency_grid(frequencies_hz)
+        self.check_source_bands(tag, grid, include_scattering=False)
+        edge = np.sin(np.deg2rad(90 - angle))  # Exact zero at grazing incidence.
+        try:
+            with np.errstate(over="raise", divide="raise", invalid="raise"):
+                p, v = self.surfaces[tag].model._local_state(grid, air)
+                p = p / _positive("air.z0", air.z0)
+                # With u = cos(theta), the derivative has the sign of v² - |u p|².
+                # At a velocity node all angles give zero. Evaluate at u = 1 there.
+                size = np.abs(p)
+                peak = np.divide(v, size, out=np.ones_like(size), where=(size > v) & (v > 0))
+                high = _local_absorption(p * np.maximum(edge, peak), v)
+                low = np.zeros_like(high)
+                if edge > 0:
+                    low = np.minimum(_local_absorption(p, v), _local_absorption(p * edge, v))
+        except ArithmeticError as exc:
+            raise ValueError(f"{tag}: absorption range calculation failed ({exc})") from exc
+        return np.column_stack((low, high))
 
     def sample_absorption_band(
         self,

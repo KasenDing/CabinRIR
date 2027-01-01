@@ -197,6 +197,27 @@ def test_in_car_angle_envelope_matches_independent_pressure_sweep() -> None:
         installed.cabin_angle_comparison(replace(profile, sources=sources))
 
 
+def test_front_trim_ranges_and_constant_resistance_limit() -> None:
+    profile = load_material_profile(EXAMPLE)
+    report = installed.front_trim_comparison(profile)
+    assert report in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
+    u = np.cos(np.deg2rad(np.linspace(0, 75, 2049)))
+    for tag in ("dashboard_trim", "seat_fabric", "seat_leather"):
+        row = f"| {tag} |"
+        for center in (500, 1000, 2000):
+            f = np.geomspace(center / 2 ** (1 / 6), center * 2 ** (1 / 6), 129)
+            z = profile.surfaces[tag].model.surface_impedance(f)[:, None] / Air().z0
+            alpha = 1 - abs((z * u - 1) / (z * u + 1)) ** 2
+            row += f" {alpha.min():.3f}–{alpha.max():.3f} |"
+        assert row in report
+
+    # Solve α(1+x)² = 4x for both sides of the perfect match, x = R cos(θ)/Z0.
+    roots = [np.roots([a, 2 * a - 4, a]) for a in (0.18, 0.60)]
+    best = max(min(x, y) / max(x, y) for x, y in product(*roots))
+    angle = np.degrees(np.arccos(best))
+    assert angle > 75 and f"{angle:.2f}°" in report
+
+
 def test_sheet_motion_over_an_air_space() -> None:
     table = textiles.sheet_comparison()
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")

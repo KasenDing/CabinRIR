@@ -22,7 +22,7 @@ These shares describe specific modeled boundaries and the assumed field. They ca
 | seats | `seat_leather` | 0.04466 | 0.07618 | 0.10 | Only the [facing mass](../context/MATERIAL_CHECKS.md#automotive-synthetic-leather) comes from the PVC study. Check leakage and backing. |
 | headliner | `headliner` | 0.16524 | 0.21041 | 0.10 | Check [screen placement](../context/MATERIAL_CHECKS.md#which-side-of-the-foam-holds-the-screen), adhesive and [installed gap](#what-the-example-establishes). |
 | carpet | `carpet` | 0.47793 | 0.47754 | 0.30 | The [cab foam](#what-the-example-establishes) omits the [mat and backing](../context/MATERIAL_CHECKS.md#check-the-mounting-before-transferring-impedance). |
-| dashboard_trim | `dashboard_trim` | 0.05358 | 0.09859 | 0.10 | [Assembled dashboard](../context/MATERIAL_CHECKS.md#assembled-roof-doors-and-dashboard) measurements vary with frequency. |
+| dashboard_trim | `dashboard_trim` | 0.05358 | 0.09859 | 0.10 | Check [incident angles in the car](../context/MATERIAL_CHECKS.md#can-incidence-explain-the-dashboard-trend) separately from [chamber measurements](../context/MATERIAL_CHECKS.md#assembled-roof-doors-and-dashboard). |
 | door_panel | `door_panel` | 0.06395 | 0.11631 | 0.10 | Check the [complete door](../context/MATERIAL_CHECKS.md#assembled-roof-doors-and-dashboard) across bands before using a constant resistance. |
 | occupant | `occupant` | 0.38424 | 0.39500 | 0.75 | The [clothing layer](../context/MATERIAL_CHECKS.md#worn-clothing-and-the-occupant-layer) is synthetic. Absorption area per person in m² cannot serve as α. |
 
@@ -107,6 +107,8 @@ G  = sqrt(1 − s) Rθ
 The method returns *G*, retaining reflection phase. The scattering coefficient *s* diverts a fraction of **reflected energy**. The incident energy splits into cabin loss 1 − |Rθ|², diffuse reflection *s*|Rθ|² and specular reflection |G|². For example, a resistance equal to *Z*₀ gives zero reflection at normal incidence and *R*θ = −1/3 at μ = 0.5.
 
 This approximation omits propagation along the surface and angle-dependent wave motion inside the layer. It supplies no diffuse field, propagation delay or spreading loss. The [analytical tests](../../tests/test_specular_gain.py) check phase and energy partition on synthetic boundaries.
+
+When the direction is uncertain, `profile.absorption_range(tag, frequencies_hz, max_angle_deg=75, air=Air())` returns one [minimum, maximum] pair per frequency in input order. It checks model and backing bands before scattering. Angles run from normal to the chosen limit in degrees (default 90°, including the grazing limit). Under local reaction, evaluate 1 − |Rθ|² at both endpoints and at μ = *Z*₀/|*Z*ₙ| if inside. A velocity node gives zero throughout. See the [dashboard example](../context/MATERIAL_CHECKS.md#can-incidence-explain-the-dashboard-trend).
 
 #### Mass-law panel
 
