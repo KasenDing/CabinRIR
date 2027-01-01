@@ -322,18 +322,18 @@ Use this approximation for a thin, stationary screen with negligible pore inerti
 
 #### Specify the load behind a lining
 
-Use `termination` on a `PorousStack` when the support has a known [passive impedance](#fit-a-complex-impedance-sweep). Start at the support face with the state (*Z*<sub>load</sub> / *Z*₀, 1). Propagate through the rear air space and then the layers as above. A final sheet in direct contact adds its pressure jump at the load velocity.
+Set `termination` on a `PorousStack` at the far side of the optional rear air gap. For a [passive fit](#fit-a-complex-impedance-sweep), start at the support face with the state (*Z*<sub>load</sub> / *Z*₀, 1). Propagate through the gap and then the layers. A final sheet in direct contact adds its pressure jump at the load velocity.
 
 For example, compare a rigid wall with a freely moving sheet radiating into matched air behind the **same** lining. These are synthetic inputs. The mounting details in [the passenger-car roof study](../context/MATERIAL_CHECKS.md#check-the-mounting-before-transferring-impedance) leave the tube termination uncertain.
 
 ```python
 from dataclasses import replace
 import numpy as np
-from cabinrir.materials import Air, LimpSheet, MikiModel, PassiveImpedance, PorousStack
+from cabinrir.materials import Air, LimpSheet, MassLawPanel, MikiModel, PorousStack
 
 air = Air()
 lining = PorousStack((MikiModel(16000, 0.004), LimpSheet(0.1)), air_gap=0.048)
-panel = PassiveImpedance(branches=((3.9, air.z0, 0),), frequency_range_hz=(200, 4000))
+panel = MassLawPanel(surface_mass=3.9)
 for stack in (lining, replace(lining, termination=panel)):
     z = stack.surface_impedance([250, 1000], air=air)
     print(np.angle((z - air.z0) / (z + air.z0), deg=True))
@@ -341,7 +341,11 @@ for stack in (lining, replace(lining, termination=panel)):
 # Moving sheet  −21.28°, +99.05°
 ```
 
-For a measured support, record the load plane and the fit's band, air and mounting in the stack source. If the measurement already includes the gap, leave `air_gap` at zero. The [tube example](../context/TUBE_IMPEDANCE.md#where-does-the-rear-load-start) checks how adding a second air space affects the result. Energy leaving the cabin can include transmission through the support. The reflection alone cannot separate it from heat loss.
+For a [mass-law panel](#mass-law-panel) with identical air outside, set unit outgoing pressure just behind the sheet. At incidence cosine μ this gives $(p,Z_0v)=(1+j\omega m'\mu/Z_0,\mu)$ on its inner face. At the front of the lining divide the outgoing pressure by the incident pressure $(p+Z_0v/\mu)/2$, retaining every common scale factor. The result is `stack.plane_wave_transmission(f_hz, incidence_cosine=μ)`, the complex pressure ratio *T*.
+
+`stack.diffuse_transmission(f_hz)` integrates |*T*|² with weight 2μ dμ from 0 to 1. Use this power fraction for [transmission loss](../context/MATERIAL_CHECKS.md#dashboard-transmission-and-reflection). The stack dissipates 1 − |*R*|² − |*T*|² at each angle. Both methods cover the stack itself, excluding any separate facing wrapped around it. They require the [radiating panel](../adr/0040-lined-panel.md).
+
+For a measured support, record the load plane and the fit's band, air and mounting in the stack source. If the measurement already includes the gap, leave `air_gap` at zero. The [tube example](../context/TUBE_IMPEDANCE.md#where-does-the-rear-load-start) checks how adding a second air space affects the result.
 
 When the support is unknown, first check whether any passive rear load can reproduce the measurement. In the [four-layer headliner](../context/MATERIAL_CHECKS.md#can-a-different-backing-recover-the-headliner-peak), the modeled front two layers limit normal-incidence absorption to 0.473 at 800 Hz even if the foams and support can all change.
 
@@ -349,7 +353,7 @@ A terminal fit supplies no propagation constant or incidence-angle data. Keep it
 
 #### Plane waves in continuous porous layers
 
-Use `PorousStack.plane_wave_reflection` to check how [local reaction](#specular-pressure-gain-at-oblique-incidence) affects the complex pressure reflection. The method models laterally infinite, parallel, isotropic layers and a rigid wall. It returns the reflection coefficient at the exposed face **before scattering**. Wrap a single equivalent fluid in a one-layer stack. A fitted surface impedance alone cannot supply the internal wavenumber.
+Use `PorousStack.plane_wave_reflection` to check how [local reaction](#specular-pressure-gain-at-oblique-incidence) affects the complex pressure reflection. The method models laterally infinite, parallel, isotropic layers backed by a rigid wall or mass-law panel. It returns the reflection coefficient at the exposed face **before scattering**. Wrap a single equivalent fluid in a one-layer stack. A fitted surface impedance alone cannot supply the internal wavenumber.
 
 ```python
 from cabinrir.materials import Air, MikiModel, PorousStack
@@ -456,14 +460,14 @@ A `limp_membrane`, `permeable_facing` or `resistive_facing` surface can also inc
 | Type | Required inputs |
 | :--- | :--- |
 | `resistive` | `resistance` (Pa·s/m) |
-| [`mass_law_panel`](#mass-law-panel) | `surface_mass` (kg/m²). Standalone panel radiating into identical air. |
+| [`mass_law_panel`](#mass-law-panel) | `surface_mass` (kg/m²). Radiates into identical air, alone or behind a stack. |
 | [`thin_plate`](#thin-plate) | `surface_mass` (kg/m²) and `flexural_rigidity` (N·m). Standalone elastic plate. |
 | [`kelvin_voigt_plate`](#viscous-bending-loss) | Same as `thin_plate` plus `bending_viscosity` (N·m·s). |
 | `passive_impedance` | [Continuous SI triples](#fit-a-complex-impedance-sweep) in `branches` and two inclusive limits in `frequency_range_hz`. Represents the whole boundary, the load behind a facing or the termination of a stack. |
 | `miki` | `flow_resistivity` (Pa·s/m²), `thickness` (m) |
 | `jca` | The Miki input names plus `porosity`, `tortuosity`, `viscous_length` (m) and `thermal_length` (m) |
 | `jcal` | All `jca` fields plus `thermal_permeability` (m²) |
-| `porous_stack` | A nonempty `layers` array of `miki`, `jca` or `jcal` fluids with optional [`air_layer`](#place-air-between-layers), [`limp_sheet`](#put-a-barrier-behind-the-exposed-layer) or [`resistive_sheet`](#place-a-resistive-screen-inside-the-lining) elements in cabin-to-wall order. Optional `air_gap` (m) defaults to zero. For a [finite rear load](#specify-the-load-behind-a-lining), set `termination` to a `passive_impedance` object. Omit it for a rigid wall. |
+| `porous_stack` | A nonempty `layers` array of `miki`, `jca` or `jcal` fluids with optional [`air_layer`](#place-air-between-layers), [`limp_sheet`](#put-a-barrier-behind-the-exposed-layer) or [`resistive_sheet`](#place-a-resistive-screen-inside-the-lining) elements in cabin-to-wall order. Optional `air_gap` (m) defaults to zero. Set [`termination`](#specify-the-load-behind-a-lining) to a `passive_impedance` or `mass_law_panel` object. Omit it for a rigid wall. |
 | `rigid_air_gap` | Finite positive `depth` (m). Only as the [entire backing of a permeable textile](#textile-over-a-rigid-air-gap). |
 | `permeable_facing` | `surface_mass` (kg/m²), `specific_resistance` (Pa·s/m) and `backing`, a complete `miki`, `jca`, `jcal`, `porous_stack`, `passive_impedance` or `rigid_air_gap` model |
 | `resistive_facing` | `specific_resistance` (Pa·s/m) and the same `backing` choices as `permeable_facing`. The sheet is stationary. |
@@ -1205,7 +1209,7 @@ Only model and backing source bands constrain this estimate. Scattering redistri
 
 For a fixed geometry, changing a single surface shifts the cabin mean by its fraction of exposed area times the change in diffuse absorption. [Compare two sedan trims](../context/MATERIAL_CHECKS.md#can-seat-area-explain-the-sedan-trim-difference) to see how matching the difference can hide errors in both means. The measurements describe whole cars and cannot supply individual seat impedances.
 
-For an individual `MaterialSpec`, call `surface.diffuse_absorption([1000, 2000], extended_reaction=True)` to recompute *z* at each angle using [continuous layers](#plane-waves-in-continuous-porous-layers). Only a profile has the source records to check declared bands. Use `profile.absorption_areas(..., extended_reaction_tags=...)` to select each exposed tag at most once. Select a porous body with rigid termination (optional gap and facing) or a [mass-law panel](#mass-law-panel). The latter uses the analytic mean transmission. Both methods accept `air=Air(...)` and default to local reaction. See [ADR 0024](../adr/0024-diffuse-extended-reaction.md) and the [automotive pad comparison](../context/MATERIAL_CHECKS.md#diffuse-absorption-of-automotive-pads).
+For an individual `MaterialSpec`, call `surface.diffuse_absorption([1000, 2000], extended_reaction=True)` to recompute *z* at each angle using [continuous layers](#plane-waves-in-continuous-porous-layers). Only a profile has the source records to check declared bands. Use `profile.absorption_areas(..., extended_reaction_tags=...)` to select each exposed tag at most once. Select a porous body with a rigid or mass-law termination (optional gap and facing), a standalone [mass-law panel](#mass-law-panel) or a [thin plate](#thin-plate). Both methods accept `air=Air(...)` and default to local reaction. See [ADR 0024](../adr/0024-diffuse-extended-reaction.md) and the [automotive pad comparison](../context/MATERIAL_CHECKS.md#diffuse-absorption-of-automotive-pads).
 
 **Numerical limit.** For extended reaction in porous layers, integrate with 32 Gauss–Legendre points per equal interval of *t*. Double the number of intervals from 1 to 64. At each frequency require two consecutive refinements with absolute changes at most 10⁻⁸. This tests stability between refinements and cannot guarantee accuracy for an arbitrarily narrow peak. If any frequency remains unresolved, the call raises `ValueError` with the first such frequency. The [tests](../../tests/test_absorption_areas.py) cover a 200 mm rear gap and two sheet resonances that reach this limit.
 

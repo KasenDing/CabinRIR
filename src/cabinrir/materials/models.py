@@ -89,8 +89,9 @@ def _integrate_diffuse(
     *,
     columns: int,
     max_panels: int = 64,
+    transmission: bool = False,
 ) -> NDArray[np.float64]:
-    """Integrate one absorption value or both passive limits per frequency."""
+    """Integrate the requested power fractions or bounds per frequency."""
     # Two coarse rules can miss the same narrow sheet or cavity resonance.
     # Require two consecutive refinements to agree in every column.
     result = np.full((len(f), columns), np.inf)
@@ -102,7 +103,9 @@ def _integrate_diffuse(
         estimate = np.zeros((len(grid), columns))
         for cosine, weight in zip(*_diffuse_rule(order=32, panels=panels), strict=True):
             estimate += weight * evaluate(grid, cosine)
-        close = np.all(np.abs(estimate - result[pending]) <= 1e-8, axis=1)
+        # A small transmitted fraction can still give a large error in decibels.
+        tolerance = 1e-8 * np.abs(estimate) if transmission else 1e-8
+        close = np.all(np.abs(estimate - result[pending]) <= tolerance, axis=1)
         settled = stable[pending] & close
         result[pending] = estimate
         stable[pending] = close
@@ -110,7 +113,8 @@ def _integrate_diffuse(
         if not pending.size:
             return result
         panels *= 2
-    raise ValueError(f"diffuse absorption did not converge at {f[pending[0]]} Hz")
+    quantity = "transmission" if transmission else "absorption"
+    raise ValueError(f"diffuse {quantity} did not converge at {f[pending[0]]} Hz")
 
 
 def _frequencies(f_hz: ArrayLike) -> NDArray[np.float64]:
@@ -343,7 +347,7 @@ class PorousStack(_Boundary):
 
     layers: tuple[StackLayer, ...]
     air_gap: float = 0.0  # m
-    termination: "PassiveImpedance | None" = None
+    termination: "PassiveImpedance | MassLawPanel | None" = None
 
     def __post_init__(self) -> None:
         if (
@@ -353,8 +357,11 @@ class PorousStack(_Boundary):
         ):
             raise ValueError("layers must be a tuple starting with a porous layer")
         object.__setattr__(self, "air_gap", _positive("air_gap", self.air_gap, allow_zero=True))
-        if self.termination is not None and type(self.termination) is not PassiveImpedance:
-            raise ValueError("stack termination must be a PassiveImpedance")
+        if self.termination is not None and type(self.termination) not in (
+            PassiveImpedance,
+            MassLawPanel,
+        ):
+            raise ValueError("stack termination must be a PassiveImpedance or MassLawPanel")
         for i, layer in enumerate(self.layers):
             if type(layer) is AirLayer:
                 if i == len(self.layers) - 1:
@@ -385,14 +392,41 @@ class PorousStack(_Boundary):
     def _reflection(
         self, f_hz: ArrayLike, incidence_cosine: float, air: Air, facing: "_Facing | None"
     ) -> NDArray[np.complex128]:
-        if self.termination is not None:
-            raise ValueError("extended reaction requires a rigid termination")
+        if isinstance(self.termination, PassiveImpedance):
+            raise ValueError("extended reaction requires a rigid or mass-law termination")
         cosine = _incidence_cosine(incidence_cosine)
         if not isinstance(air, Air):
             raise ValueError("air must be an Air instance")
         z0 = _positive("air.z0", air.z0)
         z = self._projected_impedance(_frequencies(f_hz), air, cosine, facing)
         return (z - z0) / (z + z0)
+
+    def plane_wave_transmission(
+        self, f_hz: ArrayLike, *, incidence_cosine: float, air: Air = Air()
+    ) -> NDArray[np.complex128]:
+        """Outgoing pressure just behind a mass-law panel per unit incident front pressure."""
+        cosine = _incidence_cosine(incidence_cosine)
+        if not isinstance(air, Air):
+            raise ValueError("air must be an Air instance")
+        if not isinstance(self.termination, MassLawPanel):
+            raise ValueError("transmission requires a mass-law panel termination")
+        p, u, transmitted = self._front_state(_frequencies(f_hz), air, cosine)
+        # The incident pressure is (p + Z0 v / cosine) / 2 in the same scale.
+        incident = cosine * p + u
+        t = 2 * cosine * transmitted / incident
+        r = (cosine * p - u) / incident
+        if not np.all(np.abs(r) ** 2 + np.abs(t) ** 2 <= 1 + 1e-12):
+            raise ValueError("stack reflection and transmission must conserve energy")
+        return t
+
+    def diffuse_transmission(self, f_hz: ArrayLike, *, air: Air = Air()) -> NDArray[np.float64]:
+        """Fraction of diffuse incident power transmitted into identical exterior air."""
+
+        def power(grid: NDArray[np.float64], cosine: float) -> NDArray[np.float64]:
+            t = self.plane_wave_transmission(grid, incidence_cosine=cosine, air=air)
+            return (np.abs(t) ** 2)[:, None]
+
+        return _integrate_diffuse(_frequencies(f_hz), power, columns=1, transmission=True)[:, 0]
 
     def _projected_impedance(
         self, f: NDArray[np.float64], air: Air, cosine: float, facing: "_Facing | None"
@@ -422,12 +456,26 @@ class PorousStack(_Boundary):
     def _normal_impedance(
         self, f: NDArray[np.float64], air: Air, cosine: float
     ) -> NDArray[np.complex128]:
+        p, u, _ = self._front_state(f, air, cosine)
+        return air.z0 * (p / u)
+
+    def _front_state(
+        self, f: NDArray[np.float64], air: Air, cosine: float
+    ) -> tuple[NDArray[np.complex128], NDArray[np.complex128], NDArray[np.complex128] | float]:
         # Propagate (pressure, Z0 * normal velocity) from the rear load. Keeping both
         # components avoids divisions at pressure or velocity nodes in the gap.
         phase = 2 * np.pi * f * self.air_gap / air.c0 * cosine
         c, js = np.cos(phase), 1j * np.sin(phase)
+        transmitted: NDArray[np.complex128] | float = 0.0
         if self.termination is None:
             p, u = c, cosine * js
+        elif isinstance(self.termination, MassLawPanel):
+            # Unit outgoing pressure sets Z0 v = cosine. Add the sheet jump
+            # before propagating through the gap. Never divide by a grazing cosine.
+            transmitted = 1.0
+            jump = self.termination.surface_impedance(f, air=air).imag
+            rear = 1 + 1j * cosine * jump / air.z0
+            p, u = c * rear + js, cosine * (js * rear + c)
         else:
             # Normal incidence only. Apply the gap matrix to (Z_load / Z0, 1)
             # instead of its first column alone, which represents a rigid wall.
@@ -451,7 +499,10 @@ class PorousStack(_Boundary):
             p, u = c * p + js * z * u, js * p / z + c * u
             scale = np.maximum(np.abs(p), np.abs(u))
             p, u = p / scale, u / scale
-        return air.z0 * (p / u)
+            if isinstance(self.termination, MassLawPanel):
+                # Keep the same complex scale on the exterior pressure.
+                transmitted = transmitted * np.exp(-1j * k * layer.thickness) / scale
+        return p, u, transmitted
 
 
 @dataclass(frozen=True, kw_only=True)
