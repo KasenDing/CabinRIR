@@ -1,6 +1,7 @@
 """Render a configured array through the CLI and inspect the saved physical channels."""
 
 import json
+import platform
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -340,6 +341,16 @@ def test_verify_early_from_saved_inputs_only(
 
     changed = tmp_path / "changed.h5"
     tensor = load_hdf5(path)
+    versions = tensor.metadata["software_versions"]
+    assert versions == {
+        "python": platform.python_version(),
+        **{
+            name: sys.modules[name].__version__
+            for name in ("numpy", "scipy", "cadquery", "trimesh", "h5py")
+        },
+    }
+    versions["numpy"] = "previous"
+    verify_early_rir_tensor(tensor)
     tensor.rirs[2, 1, 90] += 0.125
     save_hdf5(changed, tensor)
     monkeypatch.setattr(sys, "argv", ["cabinrir", "verify-early", changed.name])
@@ -347,7 +358,11 @@ def test_verify_early_from_saved_inputs_only(
         main()
     result = capsys.readouterr()
     assert exc.value.code == 2 and not result.out
+    assert f"1/{tensor.rirs.size} samples" in result.err
+    assert "peak absolute error" in result.err
     assert "source 2, receiver 1, sample 90" in result.err
+    assert f"numpy 'previous' -> '{np.__version__}'" in result.err
+    assert "scipy" not in result.err
 
 
 def test_verify_early_checks_renderer_metadata(
@@ -363,7 +378,10 @@ def test_verify_early_checks_renderer_metadata(
         ({"air": []}, "expected an object for air"),
         ({"source_orientations_deg": [[0, 0, 0]]}, "source_orientations_deg must contain 4"),
         ({"receiver_sofa_sha256": []}, "receiver_sofa_sha256 must contain 2"),
-        ({"path_counts": []}, "differs in path_counts"),
+        (
+            {"path_counts": [], "software_versions": {"numpy": "old", "scipy": None}},
+            r"differs in path_counts\n.*numpy 'old'",
+        ),
         ({"latency_samples": 0}, "differs in latency_samples"),
     ):
         with pytest.raises(ValueError, match=message):
@@ -372,9 +390,8 @@ def test_verify_early_checks_renderer_metadata(
         verify_early_rir_tensor(
             replace(tensor, metadata={k: v for k, v in meta.items() if k != "build"})
         )
-    legacy = {
-        k: v for k, v in meta.items() if k not in ("source_normalization", "surface_path_counts")
-    }
+    omitted = {"source_normalization", "surface_path_counts", "software_versions"}
+    legacy = {k: v for k, v in meta.items() if k not in omitted}
     verify_early_rir_tensor(replace(tensor, metadata={**legacy, "descriptors": {"run": 2}}))
 
 

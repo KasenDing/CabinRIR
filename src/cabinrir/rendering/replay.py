@@ -71,6 +71,17 @@ def _rebuild(tensor: RIRTensor, files: dict[str, Path]) -> RIRTensor:
     )
 
 
+def _version_note(saved: object, current: dict[str, str]) -> str:
+    if not isinstance(saved, dict):
+        return ""
+    changes = []
+    for name, version in current.items():
+        old = saved.get(name)
+        if isinstance(old, str) and old.strip() and old != version:
+            changes.append(f"{name} {old!a} -> {version!a}")
+    return "\nSoftware versions (saved -> replay) | " + ", ".join(changes) if changes else ""
+
+
 def verify_early_rir_tensor(tensor: RIRTensor, *, sofa_files: Sequence[str | Path] = ()) -> None:
     """Re-render an early array. Raise ValueError on a setting, path or sample mismatch.
 
@@ -98,16 +109,18 @@ def verify_early_rir_tensor(tensor: RIRTensor, *, sofa_files: Sequence[str | Pat
     except (TypeError, ArithmeticError) as exc:
         raise ValueError(f"invalid early metadata: {exc}") from exc
 
+    # Runtime differences can help explain a mismatch but never decide the result.
+    note = _version_note(meta.get("software_versions"), replay.metadata["software_versions"])
     # Earlier v1 writers omitted some derived fields. Compare them whenever present.
     optional = {"source_normalization", "surface_path_counts"}
     areas = {"patch_area_m2", "patch_surface_area_m2"}
     if areas.isdisjoint(meta):
         optional.update(areas)
     for key, value in replay.metadata.items():
-        if key not in meta and key in optional:
+        if key == "software_versions" or (key not in meta and key in optional):
             continue
         if meta.get(key) != value:
-            raise ValueError(f"early replay differs in {key}")
+            raise ValueError(f"early replay differs in {key}{note}")
     settings = {
         "source_alpha",
         "receiver_alpha",
@@ -118,13 +131,16 @@ def verify_early_rir_tensor(tensor: RIRTensor, *, sofa_files: Sequence[str | Pat
         *areas,
     }
     if extra := (meta.keys() & settings) - replay.metadata.keys():
-        raise ValueError(f"unexpected early metadata field {min(extra)}")
+        raise ValueError(f"unexpected early metadata field {min(extra)}{note}")
     if replay.rirs.shape != tensor.rirs.shape:
-        raise ValueError(f"early replay shape {replay.rirs.shape} differs from {tensor.rirs.shape}")
+        raise ValueError(
+            f"early replay shape {replay.rirs.shape} differs from {tensor.rirs.shape}{note}"
+        )
     if not np.array_equal(replay.rirs, tensor.rirs):
         error = np.abs(replay.rirs.astype(float) - tensor.rirs)
         s, m, t = np.unravel_index(error.argmax(), error.shape)
         raise ValueError(
-            f"early replay differs at source {s}, receiver {m}, sample {t} "
-            f"(peak absolute error {error[s, m, t]:.9g})"
+            f"early replay differs in {np.count_nonzero(error)}/{error.size} samples "
+            f"(peak absolute error {error[s, m, t]:.9g} at source {s}, receiver {m}, sample {t})"
+            f"{note}"
         )
