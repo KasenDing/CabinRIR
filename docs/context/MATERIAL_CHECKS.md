@@ -426,6 +426,28 @@ The last two columns give conservative lower bounds for **any gap** if each plot
 
 At an illustrative 0.10 limit the in-car roof still fails for ±0.3. The ±0.5 bound leaves the decision open. These are reading sensitivity checks. Measurement uncertainty, roof curvature, surface construction and the reference plane remain unresolved. Keep the original layers illustrative.
 
+#### Can one moving sheet explain both roof readings?
+
+**Changing sheet mass and gap together still fails for all three [sample 12 models](#one-polyester-panel-two-orientations).** Use only the red dashed in-car curve in [Aretz, Fig. 9.11](https://d-nb.info/1029471134/34#page=164). At 1 and 2 kHz read *Z/Z*₀ ≈ 3.4 − 4.4*j* and 0.6 − 2.4*j*. The polyester panel is a hypothetical facing. Its identity in the car is unknown.
+
+Let *X*₁ and *X*₂ be the normalized reactances required **behind** the facing. For a sealed sheet moving over a rigid-backed air gap of depth *h*, the mass term ω*m′/Z*₀ doubles at the second frequency. It cancels in *X*₂ − 2*X*₁. A real resistance contributes nothing and a nonnegative spring stiffness can only increase the difference. For 0 < *h* < 85.75 mm in default air, including the reported approximate 50 mm, *u* = cot(2π × 1000 *h* / *c*₀) is positive with *h* in metres. The gap alone requires
+
+*X*₂ − 2*X*₁ = 2*u* − cot(2 × 2π × 1000 *h* / *c*₀) = (3*u* + 1/*u*) / 2 ≥ √3 ≈ 1.73.
+
+The same `python scripts/check_material_evidence.py` run gives **upper bounds** on the difference, rounded up. Each ± value varies both components of each reading independently. The last columns also allow one common front plane shift in lossless air.
+
+| Facing | Nominal | ±0.3 | ±0.5 | ±0.3 and ±1 mm | ±0.5 and ±1 mm |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Example | -5.01 | -2.57 | -0.07 | -1.45 | 2.57 |
+| JCAL direct | -5.39 | -2.27 | 1.57 | -0.42 | 7.03 |
+| JCAL reverse | -5.28 | -2.71 | 0.08 | -1.48 | 3.32 |
+
+Divide each reading square into 32 × 32 cells and map their enclosing disks to reflection as above. Split the plane interval into 32 parts. Rotate each disk center through the round-trip phase at the midpoint and enlarge its radius by the maximum center displacement to either endpoint. Invert the [layer transfer](../../src/cabinrir/materials/_backing.py) on each disk to bound the rear reactance. Combine the largest *X*₂ and smallest *X*₁ within each plane interval, then take the largest difference.
+
+The last column leaves all three cases open. A [synthetic counterexample](../../tests/test_material_evidence.py) fits that wider allowance. Use JCAL direct, a 0.39 kg/m² sheet with damping resistance 1100 Pa·s/m and a 50 mm gap. Overcorrecting the front plane by 1 mm multiplies the face reflection by exp(+2*jω* × 0.001 / *c*₀). The resulting normalized impedances are 3.82 − 3.97*j* and 0.61 − 1.97*j*.
+
+These allowances test sensitivity. They cannot establish measurement uncertainty or rule out other facings, coupled panel modes or a different termination. Measure the facing and reference plane at the same marked site before tuning the support.
+
 ### What varies between measurements in a car?
 
 **Check the site with a reference sample.** [Tijs (2013), p. 161, Figs. 8-1 and 8-2](https://ris.utwente.nl/ws/portalfiles/portal/6033048/thesis_E_Tijs.pdf#page=162) describes measurements of the same 0.15 m square of rigid-backed melamine foam in the lab and at several sites inside a car. Opening the doors had little effect. In the footwell, absorption differed below 800 Hz, possibly because of nearby reflections. This threshold applies only to that setup. Record door state and check a reference sample near the target before interpreting [paired pressure and velocity](../specs/material_impedance_spec.md#read-paired-pressure-and-velocity) on installed carpet. Keep the reference separate from the carpet sweeps.
