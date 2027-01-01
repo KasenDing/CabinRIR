@@ -1,24 +1,27 @@
-"""Compare modeled carpet mountings at a fixed floor face in the occupied hatchback."""
+"""Compare six carpet mountings in the occupied hatchback with geometry and rendering."""
+
+from __future__ import annotations
 
 import argparse
+import sys
 from collections import Counter
+from pathlib import Path
+from typing import TYPE_CHECKING
 
-import numpy as np
-from check_material_evidence import CARPETS, EXAMPLE, carpet_bounds, seat_cutouts
-from numpy.typing import NDArray
+if TYPE_CHECKING:
+    import numpy as np
+    from numpy.typing import NDArray
 
-from cabinrir.geometry import load_cabin_spec, resolve_transducers
-from cabinrir.geometry.interior import build_cabin
-from cabinrir.materials import load_material_profile
-from cabinrir.rendering import directional_impulses, early_response, early_rir_tensor
+    Spectrum = NDArray[np.complex128]
 
 GAPS = (0.0, 0.030)
 SEED = 19
-Spectrum = NDArray[np.complex128]
 
 
 def passband(samples: NDArray[np.float32], rate: int) -> Spectrum:
     """Use the full 80 ms digital response with no level, phase or delay adjustment."""
+    import numpy as np
+
     n = round(rate * 0.080)
     if samples.shape[-1] != n:
         raise ValueError("expected 80 ms records")
@@ -28,6 +31,8 @@ def passband(samples: NDArray[np.float32], rate: int) -> Spectrum:
 
 def difference(x: Spectrum, y: Spectrum, touched: NDArray[np.bool_]) -> float:
     """Check the affected pairs, then take one relative norm across the entire array."""
+    import numpy as np
+
     if not np.array_equal(np.any(x != y, axis=-1), touched):
         raise ValueError("changed channels disagree with the carpet reflections")
     norm = np.linalg.norm(x)
@@ -37,6 +42,14 @@ def difference(x: Spectrum, y: Spectrum, touched: NDArray[np.bool_]) -> float:
 
 
 def compare(rate: int) -> str:
+    import numpy as np
+
+    from cabinrir.geometry import load_cabin_spec, resolve_transducers
+    from cabinrir.geometry.interior import build_cabin
+    from cabinrir.materials import load_material_profile
+    from cabinrir.rendering import directional_impulses, early_response
+    from scripts.check_material_evidence import CARPETS, EXAMPLE, carpet_bounds, seat_cutouts
+
     spec = load_cabin_spec(EXAMPLE.parents[1] / "vehicles/hatchback.json")
     devices = resolve_transducers(spec)
     sources, mics = devices.speaker_layout, devices.mic_array_layout
@@ -57,7 +70,7 @@ def compare(rate: int) -> str:
     sequences: Counter[tuple[str, ...]] = Counter()
     for i, source in enumerate(sources):
         for j, mic in enumerate(mics):
-            response = early_response(
+            trace = early_response(
                 shell,
                 spec=spec,
                 profile=cases[names[0], GAPS[0]],
@@ -66,7 +79,7 @@ def compare(rate: int) -> str:
                 frequencies_hz=[2000],
                 max_order=2,
             )
-            for path in response.paths:
+            for path in trace.paths:
                 tags = tuple(hit.tag for hit in path.reflections)
                 counts[i, j, len(tags)] += 1
                 if "carpet" in tags:
@@ -78,27 +91,27 @@ def compare(rate: int) -> str:
     first = None
     spectra = {}
     for key, profile in cases.items():
-        settings = dict(
+        response = directional_impulses(
+            shell,
             spec=spec,
             sources=sources,
             receivers=mics,
             profile=profile,
             design_band_hz=(1500, 4000),
             sample_rate_hz=rate,
+            max_order=2,
         )
-        control = directional_impulses(shell, max_order=1, **settings)
-        if not np.array_equal(control.path_counts, counts[..., :2]):
-            raise ValueError("first-order control disagrees with the trace")
-        if first is None:
-            first = control.by_order
-        if not np.array_equal(first, control.by_order):
-            raise ValueError("direct or first-order responses changed")
-        tensor = early_rir_tensor(seed=SEED, seats=True, occupants=True, max_order=2, **settings)
-        if not np.array_equal(counts, tensor.metadata["path_counts"]):
+        if not np.array_equal(counts, response.path_counts):
             raise ValueError("path counts changed between the trace and array simulation")
-        if tuple(tensor.metadata["passband_hz"]) != (1700, 3800):
+        control = response.by_order[:, :, :2]
+        if first is None:
+            first = control
+        if not np.array_equal(first, control):
+            raise ValueError("direct or first-order responses changed")
+        if response.passband_hz != (1700, 3800):
             raise ValueError("unexpected usable band")
-        spectra[key] = passband(tensor.rirs, rate)
+        # Match early_rir_tensor's stored precision after summing all orders.
+        spectra[key] = passband(response.samples.astype(np.float32), rate)
 
     channels = ", ".join(f"S{i + 1}M{j + 1}" for i, j in np.argwhere(touched))
     lines = [
@@ -121,4 +134,8 @@ def compare(rate: int) -> str:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rate", type=int, choices=(16000, 48000), default=16000)
-    print(compare(parser.parse_args().rate))
+    args = parser.parse_args()
+    if not __package__:
+        # Direct file execution puts only scripts/archive on the search path.
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    print(compare(args.rate))

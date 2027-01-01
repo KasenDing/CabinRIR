@@ -1483,11 +1483,11 @@ Review the pairs against the original records before sampling. Keep the table an
 
 #### Separate the backing from the carpet
 
-Run the [paired comparison](../../scripts/compare_carpet_mountings.py) with the [array quickstart](../../README.md#simulate-the-configured-array) dependencies. It renders the six candidates directly so no draw can change another surface. Both rates give the same results to the precision shown.
+Run the [archived comparison](../../scripts/archive/compare_carpet_mountings.py) with the [array quickstart](../../README.md#simulate-the-configured-array) dependencies. All six cases share one occupied hatchback and the [seat cutouts](../../configs/materials/trim_comparison.json). Only the carpet and rear gap vary. Both rates agree to the precision shown.
 
 ```sh
-python scripts/compare_carpet_mountings.py --rate 16000
-python scripts/compare_carpet_mountings.py --rate 48000
+python scripts/archive/compare_carpet_mountings.py --rate 16000
+python scripts/archive/compare_carpet_mountings.py --rate 48000
 ```
 
 | Reference X | Variant Y | ‖Y − X‖₂ / ‖X‖₂ |
