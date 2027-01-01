@@ -12,6 +12,7 @@ pytest.importorskip("trimesh")
 pytest.importorskip("h5py")
 import numpy as np
 import pyroomacoustics as pra
+from mesh_fixture import touching_cavities
 from sofa_fixture import ray_file, write_sofa
 
 from cabinrir.materials import Air, load_material_profile
@@ -216,10 +217,25 @@ def test_occluded_and_visible_receivers(tmp_path: Path, sofa: bool) -> None:
     assert simulate_rir(**args).rirs[0, 0].any()
 
 
+def test_reject_vertex_only_contact() -> None:
+    mesh = touching_cavities()
+    args = _box(absorption=1.0)
+    args.update(
+        vertices=mesh.vertices,
+        faces=mesh.faces,
+        tags=["carpet"] * len(mesh.faces),
+        source_positions=[[0.85, 0.08, 0.51]],
+        receiver_positions=[[-0.85, 0.08, 0.51]],
+    )
+    with pytest.raises(ValueError, match="shared edges"):
+        simulate_rir(**args)
+
+
 @pytest.mark.parametrize(
     ("key", "value", "message"),
     [
         ("vertices", [[0, np.nan, 0]], "vertices"),
+        ("vertices", [*_box()["vertices"], [0, 0, 0.5]], "unused vertices"),
         ("faces", _box()["faces"][:-1], "closed"),
         ("faces", np.asarray(_box()["faces"])[:, ::-1], "inward"),
         ("faces", np.asarray(_box()["faces"], dtype=float), "indices"),

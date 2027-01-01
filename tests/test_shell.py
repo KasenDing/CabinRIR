@@ -3,6 +3,7 @@
 import subprocess
 import sys
 from dataclasses import replace
+from itertools import cycle, islice
 from pathlib import Path
 from random import Random
 
@@ -13,6 +14,7 @@ from cabinrir.geometry import CabinSpec, load_cabin_spec
 pytest.importorskip("cadquery")
 pytest.importorskip("trimesh")
 import numpy as np
+from mesh_fixture import touching_cavities
 
 from cabinrir.geometry.shell import CabinShell, build_shell
 from cabinrir.geometry.verify import SHELL_TAGS, verify_shell
@@ -159,11 +161,22 @@ def test_reproducible_and_parametric(spec: CabinSpec, shell: CabinShell) -> None
     assert changed.mesh.extents[0] == pytest.approx(longer.cabin_length)
 
 
+def test_reject_vertex_only_contact(spec: CabinSpec) -> None:
+    mesh = touching_cavities()
+    # Identifying two pairs of tips reduces the combined Euler characteristic from 4 to 2.
+    assert mesh.is_watertight and mesh.body_count == 1 and mesh.euler_number == 2
+    assert mesh.is_winding_consistent and mesh.volume == pytest.approx(-1.8)
+    tags = list(islice(cycle(sorted(SHELL_TAGS)), len(mesh.faces)))
+    with pytest.raises(ValueError, match="shared edges"):
+        verify_shell(mesh, tags, spec)
+
+
 @pytest.mark.parametrize(
     ("defect", "message"),
     [
         ("hole", "watertight"),
         ("nonmanifold", "watertight"),
+        ("unused_vertex", "unused vertices"),
         ("reversed", "inward"),
         ("mixed", "inward"),
         ("oversize", "volume"),
@@ -181,6 +194,8 @@ def test_reject_damaged_mesh(spec: CabinSpec, shell: CabinShell, defect: str, me
     elif defect == "nonmanifold":
         mesh.faces = np.vstack([mesh.faces, mesh.faces[0]])
         tags.append(tags[0])
+    elif defect == "unused_vertex":
+        mesh.vertices = np.vstack([mesh.vertices, [0, 0, 0.5]])
     elif defect == "reversed":
         mesh.invert()
     elif defect == "mixed":
