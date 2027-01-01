@@ -59,14 +59,21 @@ def window_masks(
     return (start <= t) & (t < split), (split <= t) & (t < end)
 
 
-def window_db(samples: Array, arrival_s: Array, split_ms: float, *, rate: int = RATE) -> Array:
-    """Energy after the split relative to the initial window, for each selected pair."""
+def _window_energies(
+    samples: Array, arrival_s: Array, split_ms: float, rate: int
+) -> tuple[Array, Array]:
     initial, later = window_masks(samples.shape[-1], arrival_s, split_ms, rate)
     power = samples**2
     first = np.sum(power, axis=-1, where=initial)
     second = np.sum(power, axis=-1, where=later)
     if not (np.isfinite(first + second) & (first > 0) & (second > 0)).all():
         raise ValueError("each window must contain finite positive energy")
+    return first, second
+
+
+def window_db(samples: Array, arrival_s: Array, split_ms: float, *, rate: int = RATE) -> Array:
+    """Energy after the split relative to the initial window, for each selected pair."""
+    first, second = _window_energies(samples, arrival_s, split_ms, rate)
     return 10 * np.log10(second / first)
 
 
@@ -402,10 +409,25 @@ def compare(responses: Iterable[MeasuredResponse], *, max_order: int = 2) -> str
     )
 
 
-def compare_rays(responses: Iterable[MeasuredResponse], *, seeds: list[int]) -> str:
-    """Pair each stochastic realization with the same measured and specular paths."""
+def _pooled_levels(traces: Iterable[Array], arrival_s: Array, splits: tuple[float, ...]) -> Array:
+    """Add energies across realizations before taking a ratio for each split and pair."""
+    total = np.zeros((len(splits), 2, *arrival_s.shape))
+    for samples in traces:
+        for i, split in enumerate(splits):
+            total[i] += _window_energies(samples, arrival_s, split, RATE)
+    if not (np.isfinite(total) & (total > 0)).all():
+        raise ValueError("pooled window energies must be finite and positive")
+    return 10 * np.log10(total[:, 1] / total[:, 0])
+
+
+def compare_rays(
+    responses: Iterable[MeasuredResponse], *, seeds: list[int], pool: bool = False
+) -> str:
+    """Compare each ray trace with specular paths or one pool at the same ray count."""
     if not seeds or min(seeds) < 0 or len(set(seeds)) != len(seeds):
         raise ValueError("provide distinct nonnegative ray seeds")
+    if pool and len(seeds) < 2:
+        raise ValueError("--pool-rays requires at least two distinct seeds")
     try:
         from cabinrir.solvers.pra_adapter import simulate_rir
     except ImportError as exc:
@@ -426,43 +448,56 @@ def compare_rays(responses: Iterable[MeasuredResponse], *, seeds: list[int]) -> 
     taps = _bandpass(RATE)[None, :]
     # The front array has only 5.61 mm clearance at the highest placement.
     radius, rays = 0.005, 8192
+    count = rays * len(seeds) if pool else rays
+    mesh = mpv.shell.mesh
+
+    def trace(shift: Array, seed: int, n_rays: int) -> Array:
+        tensor = simulate_rir(
+            mesh.vertices,
+            mesh.faces,
+            mpv.shell.tags,
+            mpv.profile,
+            data.sources + shift,
+            data.microphones + shift,
+            seed=seed,
+            sample_rate_hz=RATE,
+            c0=data.c0,
+            n_rays=n_rays,
+            receiver_radius_m=radius,
+            source_normalization="green",
+        )
+        # The CPU adapter removes its latency. Apply the analysis FIR once per realization.
+        return fftconvolve(tensor.rirs[common].astype(float), taps, axes=-1)
+
+    baseline_label, run_label = ("Pool", "Single") if pool else ("Specular", "Ray")
+    subject = "single traces" if pool else "rays"
+    sampling = (
+        f"one pool of {len(seeds)} × {rays} rays versus a single {count}-ray trace per seed"
+        if pool
+        else f"{rays} rays"
+    )
     rows = [
         f"Common direct visibility for {common.sum()} of {common.size} pairs. "
-        f"Synthetic JCA, {rays} rays per source, radius {radius} m, seeds {seeds}.",
+        f"Synthetic JCA, {sampling} per source, radius {radius} m, seeds {seeds}.",
         "Δ is the median of model minus measurement in dB. Abs is the median absolute error. "
-        "Ranges span seeds. Closer counts pairs with smaller absolute error for rays.",
+        f"Ranges span seeds. Closer counts pairs with smaller absolute error for {subject}.",
         "",
-        "| M1 Z (m) | Split (ms) | Measured | Specular Δ | Specular abs | Ray Δ | Ray abs "
+        f"| M1 Z (m) | Split (ms) | Measured | {baseline_label} Δ | {baseline_label} abs "
+        f"| {run_label} Δ | {run_label} abs "
         "| Closer | Always closer | Always farther |",
         "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     changes = []
     improved = 0
-    mesh = mpv.shell.mesh
     for shift, _, response in data.runs:
-        specular = levels(response.samples[common], flight[common]) - reference
-        errors = []
-        for seed in seeds:
-            tensor = simulate_rir(
-                mesh.vertices,
-                mesh.faces,
-                mpv.shell.tags,
-                mpv.profile,
-                data.sources + shift,
-                data.microphones + shift,
-                seed=seed,
-                sample_rate_hz=RATE,
-                c0=data.c0,
-                n_rays=rays,
-                receiver_radius_m=radius,
-                source_normalization="green",
-            )
-            # The CPU adapter removes its latency. Apply the analysis FIR once,
-            # matching the measured and already band-limited specular responses.
-            filtered = fftconvolve(tensor.rirs[common].astype(float), taps, axes=-1)
-            errors.append(levels(filtered, flight[common]) - reference)
+        if pool:
+            traces = (trace(shift, seed, rays) for seed in seeds)
+            prediction = _pooled_levels(traces, flight[common], splits)
+        else:
+            prediction = levels(response.samples[common], flight[common])
+        errors = [levels(trace(shift, seed, count), flight[common]) - reference for seed in seeds]
         for split, target, base, ray in zip(
-            splits, reference, specular, np.stack(errors, axis=1), strict=True
+            splits, reference, prediction - reference, np.stack(errors, axis=1), strict=True
         ):
             signed = np.median(ray, axis=1)
             absolute = np.median(np.abs(ray), axis=1)
@@ -483,8 +518,9 @@ def compare_rays(responses: Iterable[MeasuredResponse], *, seeds: list[int]) -> 
     rows.extend(
         [
             "",
-            f"Rays reduce median absolute error in {improved} of {len(combined)} comparisons. "
-            f"Across all heights, splits and seeds, rays are always closer for "
+            f"{subject.capitalize()} reduce median absolute error in {improved} of "
+            f"{len(combined)} comparisons. "
+            f"Across all heights, splits and seeds, {subject} are always closer for "
             f"{np.all(combined < 0, axis=0).sum()} of {common.sum()} pairs and always farther "
             f"for {np.all(combined > 0, axis=0).sum()}.",
         ]
@@ -541,13 +577,24 @@ def main(argv: list[str] | None = None) -> None:
         "(solvers-cpu extra, put the archive path first)",
     )
     modes.add_argument(
+        "--pool-rays",
+        type=int,
+        nargs="+",
+        action="extend",
+        metavar="SEED",
+        help="pool window energies from 8192 rays per seed and compare each seed at the full "
+        "ray count (at least two distinct seeds, solvers-cpu extra, put the archive path first)",
+    )
+    modes.add_argument(
         "--third-order",
         action="store_true",
         help="add a third reflection and compare window errors and spatial loss",
     )
     args = parser.parse_args(argv)
-    if args.cpu_rays:
-        command = partial(compare_rays, seeds=args.cpu_rays)
+    if args.cpu_rays or args.pool_rays:
+        command = partial(
+            compare_rays, seeds=args.cpu_rays or args.pool_rays, pool=bool(args.pool_rays)
+        )
         description = "Forward mouths. Translated points, resampled and filtered recordings."
     elif args.compare_trim:
         from _trim_arrivals import compare as command

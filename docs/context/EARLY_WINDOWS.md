@@ -156,6 +156,30 @@ Two [sampling checks](https://github.com/KasenDing/CabinRIR/issues/446) at the 2
 
 The ray model changes several things at once. It collects higher orders and scattered returns, uses normal-incidence octave energies and synthesizes pressure from 2 ms bins. The comparison cannot isolate scattering, verify reflection phase or identify installed materials.
 
+### Should we split a fixed ray count across seeds?
+
+Use the [same archive and dependencies](#do-cpu-rays-close-the-energy-gap). The optional ZIP path comes before the flag.
+
+```bash
+python scripts/compare_measured_early.py --pool-rays 19 20 21 22
+```
+
+For each of the same 90 pairs, filter each run separately. Divide the sum of the later energies by the sum of the initial energies, then take 10 log₁₀ of the ratio. This weights each linear ratio by its initial energy. Averaging dB values loses that weighting. Adding pressures introduces cross terms.
+
+The command compares one pool of four 8192-ray runs to **each** of four 32,768-ray runs, one per seed. Including the controls costs 163,840 rays per mouth per placement. For a shorter check supply two distinct seeds. Each side then uses 16,384 rays per mouth.
+
+The four short runs reuse one set of 8192 [launch directions](../specs/cpu_ray_tracing.md#timing-and-reproducibility). Each longer run uses 32,768 directions. All comparisons share the recordings and, for a given placement and split, the same pool.
+
+**At all nine combinations of height and split, changing the single-run seed can reverse the ranking.** At 2.5 ms the median absolute errors across pairs are shown below. Ranges span the four single runs. The last two columns count pairs for which one method was strictly closer to the recording in all four comparisons.
+
+| Mic 1 Z (m) | Pool (dB) | Single (dB) | Single always closer | Pool always closer |
+| ---: | ---: | ---: | ---: | ---: |
+| 1.27 | 5.00 | 4.09 to 5.07 | 14 | 16 |
+| 1.24 | 5.25 | 3.99 to 5.36 | 23 | 15 |
+| 1.21 | 4.53 | 4.14 to 4.95 | 23 | 21 |
+
+Single runs have lower median absolute error in 20 of 36 comparisons. Only one pair out of 90 consistently favors a single run and none consistently favors the pool. Report the range across seeds when comparing models. This test establishes neither convergence nor a preferred allocation for other vehicles. Pooling window energies cannot recover pressure phase.
+
 ## Compare the wave and geometric predictions on a shared band
 
 At a 2.5 ms split the wave response brings **55 of 90 paths at 10 PPW** and **53 at 12 PPW** closer to the measured energy ratio than the two-reflection MPV at the same height. Changing the assumed height by 60 mm brings 54 paths closer without changing solver. Threshold crossings in the filtered responses move considerably when the threshold changes.
