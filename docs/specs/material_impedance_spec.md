@@ -1104,7 +1104,32 @@ python -m cabinrir check-materials "$d/control.json" --response carpet \
 
 The second file differs by 2 Pa·s/m, giving a peak reflection error of 2/818 ≈ 0.002445. Replace `second.csv` with `late.csv` in the **comparison before fitting**. This delays velocity alone by one sample at 48 kHz. The apparent reflection is *j* tan(π*f*/48000). At 4 kHz its magnitude reaches 0.26795. The lower bound of 0.13397 rules out a shared response within 0.10. Check timing before changing the material.
 
-Changing the common drive can alter both channels without changing their ratio. The [repeat check](#check-a-second-measurement-before-export) compares that ratio before any front air correction.
+Changing the common drive can alter both channels without changing their ratio. The [repeat check](#check-a-second-measurement-before-export) compares that ratio before any front air correction. A shared timing error can pass this check. Give both `first` and `second` a velocity lag of `1/48000` in the example and run just the comparison. The lower bound is only 0.00131 even though the matched load still gives |*R*| = 0.26795 at 4 kHz.
+
+##### Check a free-field reference
+
+Before measuring trim, record the [same five columns](#read-paired-pressure-and-velocity) on axis in free air with the same channels and timing. Take velocity **positive away from the source**. Give the distance *d* from the acoustic center to the probe in meters. A source 0.270 m above a plane and a probe 0.010 m above it on the same normal are 0.260 m apart. Remove the reflecting plane for the reference.
+
+With the `materials` extra, try this synthetic outgoing monopole with a one-sample velocity lag at 48 kHz.
+
+```bash
+d=$(mktemp -d)
+python - "$d/reference.csv" <<'PY'
+import sys
+import numpy as np
+
+f = np.arange(500, 4001, 500)
+kd = 2 * np.pi * f * 0.26 / 340
+p = np.exp(-1j * kd) / 0.26
+u = p * (1 + 1 / (1j * kd)) / 408 * np.exp(-2j * np.pi * f / 48000)
+np.savetxt(sys.argv[1], np.column_stack((f, p.real, p.imag, u.real, u.imag)), delimiter=",")
+PY
+python -m cabinrir check-probe "$d/reference.csv" --distance-m 0.26 --air 1.2 340
+```
+
+For exp(+*jωt*) and *k* = 2π*f*/*c*, [Meng and Fernandez, Eq. 3](https://www.microflown.com/assets/uploads/Publications/Euronoise_2021_Round-robin-study-of-a-reference-sample-pu-insitu-absorption.pdf#page=2) give the reference ratio `C = (p/u) (1 + 1/(jkd)) / (ρc)`. Ideal channels give 1. The report shows the input SHA-256, complex *C*, gain 20 log₁₀|*C*|, phase and deviation |*C* − 1|. At 4 kHz the lag gives 0 dB, +30° and a deviation of 0.517638. Reversed polarity gives a deviation of 2 for otherwise ideal channels.
+
+Add `--max-deviation 0.10` to reject this example. Above the supplied limit the report goes to standard error and the command exits with status 2. Choose a limit for your setup. Reflections, alignment and spacing errors can also shift *C*. The check leaves the channels and fits unchanged. Test the [same reference sample near the site](../context/MATERIAL_CHECKS.md#what-varies-between-measurements-in-a-car) separately.
 
 ##### Check a nearby source before fitting
 

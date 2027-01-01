@@ -271,8 +271,8 @@ def test_pressure_velocity_common_gain_and_relative_delay(
     f = np.array([500, 1000, 2000, 4000])
     paths = [tmp_path / "a.csv", tmp_path / "b.csv"]
 
-    def write(path: Path, p: np.ndarray, delay: float = 0.0) -> None:
-        u = p / 408 * np.exp(-2j * np.pi * f * delay)
+    def write(path: Path, p: np.ndarray, delay: float = 0.0, resistance: float = 408) -> None:
+        u = p / resistance * np.exp(-2j * np.pi * f * delay)
         np.savetxt(path, np.column_stack((f, p.real, p.imag, u.real, u.imag)), delimiter=",")
 
     # Exactly the same load despite changing the drive in both channels.
@@ -292,6 +292,11 @@ def test_pressure_velocity_common_gain_and_relative_delay(
     assert _bound(result.err) == pytest.approx(np.tan(np.pi / 12) / 2)
     for path in paths:
         assert hashlib.sha256(path.read_bytes()).hexdigest() in result.err
+
+    # The same lag in both runs hides the timing error from a repeat check.
+    write(paths[0], drive, 1 / 48000, resistance=410)
+    _run(monkeypatch, paths, "--pressure-velocity", "--max-reflection-error", "0.1")
+    assert _bound(capsys.readouterr().out) == pytest.approx(0.001310265)
 
 
 def test_plane_errors_cover_both_signs_and_interior_maxima() -> None:
