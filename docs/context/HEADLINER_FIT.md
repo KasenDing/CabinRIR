@@ -76,7 +76,7 @@ Even without H, the other reflections raise mean loss by 0.13 to 0.18 relative t
 
 Can an early peak in the measured response establish which of the three placements to use? In this test, **matching the correct mouth angle never gives more hits than the best mismatched angle shift**. Keep all three placements as sensitivity cases. The data do not identify the installed roof clearance.
 
-With the same local ZIP, run `python scripts/fit_headliner.py --arrivals`. The [timing check](../../scripts/_roof_arrivals.py) uses all eight seats, including the four held out of the thickness fit. It does not select a placement, change the fit or use a material model.
+With the same local ZIP, run `python scripts/fit_headliner.py --arrivals`. The [timing check](../../scripts/_arrivals/roof.py) uses all eight seats, including the four held out of the thickness fit. It does not select a placement, change the fit or use a material model.
 
 ### Geometry
 

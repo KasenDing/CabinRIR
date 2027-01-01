@@ -51,7 +51,7 @@ def test_gain_keeps_phase_and_relative_block_levels(cli: ModuleType) -> None:
 def test_nominal_placement_and_paired_snr(cli: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
     pytest.importorskip("cadquery")
     pytest.importorskip("h5py")
-    import compare_measured_early
+    from _arrivals import early
 
     def experiment(responses, *, drops_m):
         assert drops_m == (0.0,)
@@ -69,7 +69,7 @@ def test_nominal_placement_and_paired_snr(cli: ModuleType, monkeypatch: pytest.M
         x[:, 800] = (1, 3 if speed else 1)
         return x
 
-    monkeypatch.setattr(compare_measured_early, "experiment", experiment)
+    monkeypatch.setattr(early, "experiment", experiment)
     monkeypatch.setattr(cli, "steering_models", models)
     monkeypatch.setattr(cli, "read_driving_noise", noise)
     report = cli.compare(None)

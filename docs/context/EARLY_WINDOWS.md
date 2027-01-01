@@ -11,7 +11,7 @@ python -m pip install -e ".[geometry,rendering,calibration]"
 python scripts/compare_measured_early.py
 ```
 
-The [script](../../scripts/compare_measured_early.py) accepts an optional local ZIP path, defaulting to `data/mcvampire/In-Car_McVAMPIRE_V1.0.zip`. It checks the archive size and checksum, reads the geometry and impulse responses in memory and prints both tables. It works offline. The [tests](../../tests/test_measured_early.py) use invented positions and impulses.
+The [script](../../scripts/compare_measured_early.py) accepts an optional local ZIP path, defaulting to `data/mcvampire/In-Car_McVAMPIRE_V1.0.zip`. It checks the archive size and checksum, reads the geometry and impulse responses in memory and prints both tables. The [shared setup](../../scripts/_arrivals/early.py) defines the placements and energy windows. The [offline tests](../../tests/test_measured_early.py) use invented positions and impulses.
 
 ## Placement assumptions
 
@@ -84,7 +84,7 @@ With the [same archive and installation](#reproduce-the-comparison), run
 python scripts/compare_measured_early.py --compare-trim
 ```
 
-The [comparison](../../scripts/_trim_arrivals.py) keeps the fabric MPV, three placements, eight forward mouths, scattering and [released channel polarities](IN_CAR_MCVAMPIRE.md#does-m13-have-the-same-relative-polarity). Change the fabric seat, headliner and carpet together without fitting. Both renders use a 1500–4000 Hz design interval. Sum pressure through the indicated order before scoring. Direct uses only the visible paths of order zero, with zeros at blocked microphones.
+The [comparison](../../scripts/_arrivals/trim.py) keeps the fabric MPV, three placements, eight forward mouths, scattering and [released channel polarities](IN_CAR_MCVAMPIRE.md#does-m13-have-the-same-relative-polarity). Change the fabric seat, headliner and carpet together without fitting. Both renders use a 1500–4000 Hz design interval. Sum pressure through the indicated order before scoring. Direct uses only the visible paths of order zero, with zeros at blocked microphones.
 
 Use the [spatial loss above](#relative-microphone-response) on the 211 passband frequencies from 1700 to 3800 Hz in 10 Hz steps. Zero-pad the full 85 ms measurement at 24 kHz and each 80 ms prediction at 16 kHz to 100 ms on their own clocks. A common gain or delay at each frequency cancels, including the renderer's filter latency. Average equally across seats. **Common** keeps the same 90 visible pairs at every placement. **All** keeps all 112 pairs, including the measured signal on blocked paths.
 
@@ -124,7 +124,7 @@ Carpet reflections reach 72–78 pairs through order two and 101–104 through o
 python scripts/compare_measured_early.py --scattering-limit
 ```
 
-This [check](../../scripts/_scattering_arrivals.py) holds geometry, impedance, the direct path and the measurement clock fixed. It asks how much later energy can reach the microphone **relative to initial energy**. Setting all scattering fractions to their minimum need not maximize the ratio. A stronger reflection can cancel another path or add energy before the split.
+This [check](../../scripts/_arrivals/scattering.py) holds geometry, impedance, the direct path and the measurement clock fixed. It asks how much later energy can reach the microphone **relative to initial energy**. Setting all scattering fractions to their minimum need not maximize the ratio. A stronger reflection can cancel another path or add energy before the split.
 
 Start each path at the profile minimum scattering of 0.1. Each hit at scattering *s* then multiplies its pressure by √((1−s)/0.9). Multiply once per hit, even on the same material. To include every possible set of allowed scalar fractions, let each reflected path have its own gain between zero and one. This also admits combinations that no single profile could realize.
 
@@ -331,7 +331,7 @@ Entries are median absolute errors in samples with wins over straight flight in 
 
 **No side-window group stays half a millisecond away from all modeled two-bounce arrivals.** This limits what a peak can tell us about the [steering changes when glazing is omitted](BEAMFORMING.md#which-first-reflections-affect-steering).
 
-Use the archive and installation [above](#reproduce-the-comparison). Run the [timing check](../../scripts/_side_arrivals.py) separately.
+Use the archive and installation [above](#reproduce-the-comparison). Run the [timing check](../../scripts/_arrivals/side.py) separately.
 
 ```sh
 python scripts/compare_measured_early.py --side-arrivals

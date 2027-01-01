@@ -16,9 +16,9 @@ import numpy as np
 @pytest.fixture
 def limit(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
-    import _scattering_arrivals
+    from _arrivals import scattering
 
-    return _scattering_arrivals
+    return scattering
 
 
 def test_fixed_direct_path_in_both_windows(limit: ModuleType) -> None:
@@ -105,7 +105,7 @@ def test_common_pairs_include_inconclusive_limits(
         microphones_m=mics, mouth_angle_deg=0, source_m=np.zeros(3), rirs=measured
     )
     monkeypatch.setattr(cli, "iter_responses", lambda _: [mouth])
-    monkeypatch.setattr(cli, "build_cabin", lambda *a, **kw: None)
+    monkeypatch.setattr(cli.early, "build_cabin", lambda *a, **kw: None)
     monkeypatch.setattr(limit, "_translation", lambda *_: np.array([0.0, 0.0, 1.27]))
     monkeypatch.setattr(limit, "filtered_recordings", lambda x, t: (x, np.zeros_like(t)))
 

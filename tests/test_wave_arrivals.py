@@ -65,7 +65,7 @@ def test_reject_undefined_lags(cli: ModuleType) -> None:
 
 
 def test_half_open_windows_at_fractional_arrival(cli: ModuleType) -> None:
-    from compare_measured_early import window_db
+    from _arrivals.early import window_db
 
     samples = np.zeros((2, 620))
     # At 15 ms latency the edges are 348, 420 and 600. A quarter tick moves all three.

@@ -16,7 +16,7 @@ from zipfile import BadZipFile, ZipFile
 import compare_beamforming
 import compare_echo
 import compare_wave_steering
-from compare_measured_early import AIR, CONFIGS, experiment
+from _arrivals.early import AIR, CONFIGS, experiment
 from download_mcvampire import ARCHIVE, CREDIT, MD5, verify_archive
 
 import cabinrir

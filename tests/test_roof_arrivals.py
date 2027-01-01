@@ -16,9 +16,9 @@ from cabinrir.calibration.mcvampire import MOUTH_ANGLES_DEG, MeasuredResponse
 @pytest.fixture
 def cli(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
-    import _roof_arrivals
+    from _arrivals import roof
 
-    return _roof_arrivals
+    return roof
 
 
 def test_earliest_roof_and_equally_close_side_wall(cli: ModuleType) -> None:

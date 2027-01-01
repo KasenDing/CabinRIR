@@ -3,9 +3,7 @@
 from collections.abc import Callable, Iterable
 from functools import partial
 
-import compare_measured_early as early
 import numpy as np
-from compare_measured_early import RATE, Array, SeatedMPV
 from numpy.typing import NDArray
 from scipy.signal import fftconvolve
 
@@ -13,6 +11,9 @@ from cabinrir.calibration.mcvampire import MeasuredResponse
 from cabinrir.rendering._early_signal import _bandpass
 from cabinrir.solvers.rir_tensor import RIRTensor
 from cabinrir.solvers.visibility import direct_visibility
+
+from . import early
+from .early import RATE, Array, SeatedMPV
 
 RAYS = 8192
 # The front array has only 5.61 mm clearance at the highest placement.

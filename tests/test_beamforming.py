@@ -96,7 +96,7 @@ def test_nominal_and_shifted_reports_include_every_task(cli: ModuleType) -> None
     pytest.importorskip("pyroomacoustics")
     pytest.importorskip("cadquery")
     pytest.importorskip("h5py")
-    from compare_measured_early import Experiment
+    from _arrivals.early import Experiment
 
     from cabinrir.rendering import EarlyBandResponse
 

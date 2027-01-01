@@ -7,8 +7,8 @@ from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
 import numpy as np
-from _blocked_arrivals import excess_samples
-from compare_measured_early import (
+from _arrivals.blocked import excess_samples
+from _arrivals.early import (
     LATENCY_S,
     RATE,
     Array,

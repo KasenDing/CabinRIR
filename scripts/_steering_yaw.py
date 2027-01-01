@@ -13,7 +13,7 @@ from cabinrir.calibration.mcvampire import MOUTH_ANGLES_DEG, MeasuredResponse
 
 def ordered_sweeps(records: list[MeasuredResponse]) -> Real:
     """Keep archive seat order and index each seat by the same signed angles."""
-    from compare_measured_early import ordered_mouths
+    from _arrivals.early import ordered_mouths
 
     raw = np.stack([r.rirs for r in ordered_mouths(records)])
     return raw.reshape(-1, len(MOUTH_ANGLES_DEG), *raw.shape[1:])

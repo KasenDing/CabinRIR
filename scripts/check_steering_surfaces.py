@@ -59,7 +59,7 @@ def changes(candidate: Complex, reference: Complex, measured: Complex) -> tuple[
 
 def fields(archive: ZipFile) -> tuple[Complex, dict[str, Complex], Complex]:
     """Accumulate point pressures by the tag of the single reflection, in path order."""
-    from compare_measured_early import _translation, ordered_mouths, seated_mpv
+    from _arrivals.early import _translation, ordered_mouths, seated_mpv
 
     from cabinrir.geometry import DeviceSpec
     from cabinrir.materials import Air

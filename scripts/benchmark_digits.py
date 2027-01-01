@@ -8,10 +8,10 @@ from zipfile import BadZipFile, ZipFile
 
 import _fsdd
 import numpy as np
+from _arrivals.early import AIR, RATE, _translation, seated_mpv
 from _digit_features import features
 from _shoebox import impulses
 from check_measured_taps import resample_taps
-from compare_measured_early import AIR, RATE, _translation, seated_mpv
 from download_mcvampire import ARCHIVE, CREDIT, MD5, verify_archive
 from numpy.typing import NDArray
 from scipy.signal import fftconvolve

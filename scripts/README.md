@@ -10,8 +10,9 @@ Run commands from the repository root. Each guide lists the required Python extr
 | [Check wave-grid dispersion](../docs/specs/wave_grid.md#run-the-analytical-check) | `python scripts/check_wave_grid.py` |
 | [Simulate two microphones](../README.md#simulate-two-microphones-on-cpu) | `python scripts/simulate_hatchback.py --output vacant.h5` |
 | [Inspect the measurement download offline](../docs/context/IN_CAR_MCVAMPIRE.md#download-and-inspect) | `python scripts/download_mcvampire.py --dry-run` |
+| [Compare measured early energy](../docs/context/EARLY_WINDOWS.md#reproduce-the-comparison) with the local ZIP | `python scripts/compare_measured_early.py` |
 
-Omit `--topic` for the full material report. The [individual checks](_material_checks/) share that command. Files and directories starting with `_` support the scripts that import them. Keep reusable library code in [`src/cabinrir/`](../src/cabinrir/).
+Omit `--topic` for the full [material report](_material_checks/). The [arrival checks](_arrivals/) share the [minivan setup and energy windows](_arrivals/early.py). Files and directories starting with `_` support the commands above and other scripts. Keep reusable library code in [`src/cabinrir/`](../src/cabinrir/).
 
 ## Reproduce a published experiment
 

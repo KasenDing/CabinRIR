@@ -3,7 +3,6 @@
 from collections.abc import Iterable
 
 import numpy as np
-from compare_measured_early import AIR, CONFIGS, DROPS_M, _translation, mouth_groups
 from scipy.signal import find_peaks
 
 from cabinrir.calibration.mcvampire import MOUTH_ANGLES_DEG, SAMPLE_RATE_HZ, MeasuredResponse
@@ -12,6 +11,8 @@ from cabinrir.geometry.interior import build_cabin
 from cabinrir.geometry.shell import CabinShell
 from cabinrir.solvers._cavity import verify_points
 from cabinrir.solvers._specular import trace
+
+from .early import AIR, CONFIGS, DROPS_M, _translation, mouth_groups
 
 ANGLES = len(MOUTH_ANGLES_DEG)
 FORWARD = MOUTH_ANGLES_DEG.index(0)
