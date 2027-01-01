@@ -1,6 +1,6 @@
 """Draw complete, frequency-checked constructions from a finite set of profiles."""
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from random import Random
 from types import MappingProxyType
@@ -80,12 +80,64 @@ def _limits(limits: Mapping[str, Sequence[float]]) -> dict[str, tuple[float, flo
     return result
 
 
+_Tables = Mapping[tuple[str, ...], Collection[Sequence[float]]]
+
+
+def _allowed_combinations(tables: _Tables, groups: tuple[tuple[str, ...], ...]) -> _Tables:
+    """Freeze exact SI rows and ensure every draw preserves the checked combinations."""
+    if not isinstance(tables, Mapping):
+        raise ValueError("allowed_combinations must map tuples of fields to rows")
+    leaders = {zone: group[0] for group in groups for zone in group}
+    draw = {tag: leaders.get(zone, zone) for zone, tags in _ZONES.items() for tag in tags}
+    seen: set[frozenset[str]] = set()
+    result = {}
+    for fields, rows in tables.items():
+        if (
+            not isinstance(fields, tuple)
+            or len(fields) < 2
+            or not all(isinstance(path, str) and path for path in fields)
+            or len(set(fields)) != len(fields)
+        ):
+            raise ValueError(
+                f"allowed_combinations requires at least two distinct field names, got {fields!r}"
+            )
+        if frozenset(fields) in seen:
+            raise ValueError(f"duplicate combination fields {fields}")
+        seen.add(frozenset(fields))
+        try:
+            zones = {draw[path.partition(".")[0]] for path in fields}
+        except KeyError as exc:
+            raise ValueError(f"unknown surface {exc} in {fields}") from exc
+        if len(zones) != 1:
+            raise ValueError(f"{fields} span independent draws. Use linked_zones or --link-zones")
+        if not isinstance(rows, Collection) or isinstance(rows, Mapping) or len(rows) == 0:
+            raise ValueError(f"expected at least one combination for {fields}")
+        allowed = set()
+        for i, row in enumerate(rows):
+            if (
+                not isinstance(row, Sequence)
+                or isinstance(row, (str, bytes, bytearray))
+                or len(row) != len(fields)
+            ):
+                raise ValueError(f"combination {i} requires one value per field in {fields}")
+            allowed.add(
+                tuple(
+                    _positive(f"combination {i} for {path}", value, allow_zero=True)
+                    for path, value in zip(fields, row, strict=True)
+                )
+            )
+        result[fields] = frozenset(allowed)
+    return MappingProxyType(result)
+
+
 @dataclass(frozen=True, kw_only=True)
 class MaterialBounds:
     """Ordered candidate profiles and the frequency grid required of every construction.
 
     Optional inclusive SI limits apply to every candidate. Use dot-separated
     fields below "surfaces", e.g. "carpet.model.layers.0.thickness".
+    allowed_combinations maps tuples of such fields to exact SI rows.
+    Fields in a row must share a draw. Rows never set sampling weights.
     Each group in linked_zones shares the candidate drawn for its earliest
     zone in the fixed order, e.g. (("seats", "headliner", "carpet"),).
     A zone can take exactly the values in these profiles. The caller is responsible
@@ -97,6 +149,7 @@ class MaterialBounds:
     air: Air = Air()
     limits: Mapping[str, Sequence[float]] = field(default_factory=dict)
     linked_zones: Sequence[Sequence[str]] = ()
+    allowed_combinations: _Tables = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not isinstance(self.profiles, Sequence) or not self.profiles:
@@ -109,18 +162,29 @@ class MaterialBounds:
         grid = _frequency_grid(self.frequencies_hz)
         limits = _limits(self.limits)
         groups = _linked_zones(self.linked_zones)
+        tables = _allowed_combinations(self.allowed_combinations, groups)
+        required = dict.fromkeys(limits)
+        for fields in tables:
+            required.update(dict.fromkeys(fields))
 
         # Reject invalid candidates once, before any seed can select a partial profile.
         for index, profile in enumerate(profiles):
-            if limits:
+            if required:
                 values = dict(_numeric_fields(profile.to_dict()["surfaces"]))
-                for path, (low, high) in limits.items():
+                for path in required:
                     if path not in values:
                         raise ValueError(f"profiles[{index}].{path}: expected a numeric field")
+                for path, (low, high) in limits.items():
                     value = values[path]
                     if not low <= value <= high:
                         raise ValueError(
                             f"profiles[{index}].{path}: {value} outside [{low}, {high}]"
+                        )
+                for fields, allowed in tables.items():
+                    row = tuple(values[path] for path in fields)
+                    if row not in allowed:
+                        raise ValueError(
+                            f"profiles[{index}]: {row} is not an allowed combination for {fields}"
                         )
             for tag, surface in profile.surfaces.items():
                 try:
@@ -134,6 +198,7 @@ class MaterialBounds:
                 except (ArithmeticError, ValueError) as exc:
                     raise ValueError(f"profiles[{index}].{tag}: {exc}") from exc
         object.__setattr__(self, "limits", MappingProxyType(limits))
+        object.__setattr__(self, "allowed_combinations", tables)
         object.__setattr__(self, "linked_zones", groups)
         object.__setattr__(self, "profiles", profiles)
         object.__setattr__(self, "frequencies_hz", tuple(grid.tolist()))

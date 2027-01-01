@@ -232,3 +232,66 @@ def test_invalid_limit_leaves_no_file(
     with pytest.raises(SystemExit) as error:
         _draw(monkeypatch, candidates, out, "--seed", "19", "--frequencies", "500", *args)
     assert error.value.code == 2 and not out.exists()
+
+
+def test_combination_tables_check_unselected_seat_before_writing(
+    candidates: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    thickness = "seat_leather.model.backing.thickness"
+    flow = "seat_leather.model.backing.flow_resistivity"
+    seats, trim = tmp_path / "seats.csv", tmp_path / "trim.csv"
+    header = f"{thickness},{flow}\n"
+    seats.write_text(header + "0.08,10000\n0.08,10500\n", encoding="utf-8-sig")
+    trim.write_text(
+        "headliner.model.flow_resistivity,carpet.model.flow_resistivity\n10000,10000\n10500,10500\n",
+        encoding="utf-8",
+    )
+    args = ("--seed", "19", "--frequencies", "500", "--limit", thickness, "0.07", "0.08")
+    args += ("--link-zones", "carpet", "headliner")
+    tables = ("--allowed-combinations", str(seats), "--allowed-combinations", str(trim))
+    native, checked = tmp_path / "native.json", tmp_path / "checked.json"
+    _draw(monkeypatch, candidates, native, *args)
+    _draw(monkeypatch, candidates, checked, *args, *tables)
+    assert checked.read_bytes() == native.read_bytes()
+
+    # Seed 19 skips the second seat. Both values still occur, but in separate rows.
+    seats.write_text(header + "0.08,10000\n0.07,10500\n", encoding="utf-8")
+    out = tmp_path / "rejected.json"
+    with pytest.raises(SystemExit) as error:
+        _draw(monkeypatch, candidates, out, *args, *tables)
+    assert error.value.code == 2 and not out.exists()
+    message = capsys.readouterr().err
+    assert all(key in message for key in ("profiles[1]", thickness, flow, "0.08", "10500"))
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        "",
+        "carpet.scattering,carpet.model.thickness\n",
+        "carpet.scattering,carpet.scattering\n0.2,0.2\n",
+        "carpet.scattering,carpet.model.thickness\n0.2,0.08\n0.1\n",
+        "carpet.scattering,carpet.model.thickness\n0.2,0.08\n0.1,nan\n",
+        'carpet.scattering,carpet.model.thickness\n0.2,0.08\n0.1,"0.05',
+        "headliner.scattering,carpet.model.thickness\n0.2,0.08\n",
+        "headliner.scattering,headliner.model.thickness\n0.2,0.08\n",
+        "headliner.model.thickness,headliner.scattering\n0.08,0.2\n",
+    ],
+)
+def test_invalid_or_duplicate_combination_table_leaves_no_file(
+    candidates: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    table: str,
+) -> None:
+    roof, other = tmp_path / "roof.csv", tmp_path / "other.csv"
+    roof.write_text("headliner.scattering,headliner.model.thickness\n0.2,0.08\n", encoding="utf-8")
+    other.write_text(table, encoding="utf-8")
+    tables = ("--allowed-combinations", str(roof), "--allowed-combinations", str(other))
+    out = tmp_path / "invalid.json"
+    with pytest.raises(SystemExit) as error:
+        _draw(monkeypatch, candidates, out, "--seed", "19", "--frequencies", "500", *tables)
+    assert error.value.code == 2 and not out.exists()

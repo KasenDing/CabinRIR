@@ -226,6 +226,34 @@ def _write_profile(path: Path, data: dict[str, object]) -> None:
         stream.write(payload + "\n")
 
 
+def _read_combination_tables(paths: list[Path]) -> dict[tuple[str, ...], list[tuple[float, ...]]]:
+    import csv
+    from math import isfinite
+
+    tables = {}
+    for path in paths:
+        with path.open(encoding="utf-8-sig", newline="") as stream:
+            reader = csv.reader(stream, strict=True)
+            try:
+                fields = tuple(key.strip() for key in next(reader, ()))
+                if fields in tables:
+                    raise ValueError(f"duplicate combination fields {fields}")
+                rows = []
+                for row in reader:
+                    values = tuple(map(float, row))
+                    if len(values) != len(fields) or not all(
+                        isfinite(x) and x >= 0 for x in values
+                    ):
+                        raise ValueError("expected a finite nonnegative number per field")
+                    rows.append(values)
+                if not rows:
+                    raise ValueError("expected a header and at least one combination")
+            except (ValueError, csv.Error) as exc:
+                raise ValueError(f"{path} line {reader.line_num}: {exc}") from exc
+            tables[fields] = rows
+    return tables
+
+
 def _sample_materials(args: argparse.Namespace) -> None:
     """Validate the full candidate set before writing a single replayable draw."""
     try:
@@ -261,7 +289,11 @@ def _sample_materials(args: argparse.Namespace) -> None:
         except ValueError as exc:
             raise ValueError(f"expected numeric limits for {field}") from exc
     bounds = MaterialBounds(
-        profiles=profiles, frequencies_hz=grid, limits=limits, linked_zones=args.link_zones
+        profiles=profiles,
+        frequencies_hz=grid,
+        limits=limits,
+        linked_zones=args.link_zones,
+        allowed_combinations=_read_combination_tables(args.allowed_combinations),
     )
     draw = sample_material_profile(args.seed, bounds=bounds)
     _write_profile(args.output, draw.to_dict())
@@ -739,6 +771,15 @@ def main() -> None:
         metavar=("FIELD", "LOW", "HIGH"),
         help="Inclusive SI limits for every candidate, e.g. seat_fabric.model.thickness 0.04 0.08. "
         "Repeat for other fields.",
+    )
+    sample.add_argument(
+        "--allowed-combinations",
+        type=Path,
+        action="append",
+        default=[],
+        metavar="CSV",
+        help="Require every candidate to match an exact SI row. Header names two or more "
+        "fields drawn together, using --limit paths. Repeat for other field groups.",
     )
     sample_grid = sample.add_mutually_exclusive_group(required=True)
     check_grid = materials.add_mutually_exclusive_group()

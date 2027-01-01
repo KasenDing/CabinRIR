@@ -1132,7 +1132,33 @@ An absorption check can accept 80 m where a seat description meant 80 mm. To gua
 - Supply a pair of finite, nonnegative numbers in the field's units. Endpoints are inclusive. Equal endpoints require an exact value. Declare each field once.
 - Every candidate must have a numeric value at that path within the interval. A missing layer, a different model without the field or an out-of-range value stops the draw. The error identifies the zero-based profile index and field.
 
-Limits leave the ordered candidate list, sampling weights and saved profile unchanged. Keep them with the experimental settings. Unlisted fields retain their usual model checks. The example below fixes the mounting and compressed thickness and bounds resistivity by the three prototype readings. These values apply only to that comparison.
+Limits leave the ordered candidate list, sampling weights and saved profile unchanged. Keep them with the experimental settings. Unlisted fields retain their usual model checks. The [carpet example](#save-a-draw-for-an-array) fixes the mounting and compressed thickness and bounds resistivity by the three prototype readings. These values apply only to that comparison.
+
+### Check parameters from the same specimen
+
+The [illustrative headliner](../../configs/materials/illustrative_cabin.json) uses sample 12 from [Yang et al. (2020), Table 1](https://pmc.ncbi.nlm.nih.gov/articles/PMC7569921/#polymers-12-02098-t001). Its thickness and flow resistivity each fall within the ranges of 16 polyester panels. So do [240 other combinations](https://github.com/KasenDing/CabinRIR/issues/7#issuecomment-8270254155) that never occur together in the table.
+
+With the `materials` extra, check the example against the central values for samples 12 and 13 in m and Pa·s/m². Use a fresh directory for each run.
+
+```bash
+d=$(mktemp -d)
+cat > "$d/panels.csv" <<'CSV'
+headliner.model.thickness,headliner.model.flow_resistivity
+0.01427,14989
+0.01415,15414
+CSV
+python -m cabinrir sample-materials configs/materials/illustrative_cabin.json \
+    --allowed-combinations "$d/panels.csv" --frequencies 1000 2000 3150 \
+    --seed 19 --output "$d/draw.json"
+```
+
+Swap just the resistivities in the CSV and try again with a new output path. Both individual ranges stay the same. The command rejects `profiles[0]` before writing because no row contains `(0.01427, 14989)`.
+
+In Python, pass `allowed_combinations={("headliner.model.thickness", "headliner.model.flow_resistivity"): [(0.01427, 14989), (0.01415, 15414)]}` to `MaterialBounds`.
+
+- Use a UTF-8 CSV with at least two distinct [field paths](#check-limits-for-one-experiment) in the header and one or more complete rows of finite nonnegative numbers. Each candidate must match one whole row exactly after conversion to floats. Convert units once for both inputs. For example, use `float(Decimal("14.15") / 1000)` from Python's `decimal` module to avoid rounding twice.
+- Repeat the option for different field sets. Every table and every `--limit` must pass. Fields in a table must share a draw, either within one zone or across [explicitly linked zones](#keep-matched-trim-together). A field set can appear only once, even with reordered columns.
+- Keep the table with the experiment. Extra or duplicate rows have no effect on sampling weights. Matching numbers alone cannot verify the source, model, mounting or how common a panel is in vehicles.
 
 ### Save a draw for an array
 
