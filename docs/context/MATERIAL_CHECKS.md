@@ -1198,7 +1198,31 @@ L. Dejaeger, J.-F. Rondeau, P. Chanudet and B. Auffray, [*Transmission Loss trim
 
 Transmission loss describes power reaching the other room. The remaining incident power can be reflected or dissipated. Subtracting the transmitted fraction from one cannot separate those contributions, and neither quantity gives the phase of cabin-side pressure reflection.
 
-The [single-surface check](../specs/material_impedance_spec.md#inspect-one-surface-at-normal-incidence) for `dashboard_trim` at 1 kHz gives a purely resistive 30,000 Pa·s/m, $R \approx 0.973$ and $\alpha \approx 0.054$. These are illustrative model values. Replacing them requires cabin-side complex data or a supported layer model with the openings, backing and cavities specified.
+**A separate steel-backed dash.** [S. K. Jain, P. Shravage and N. V. Karanth (2010), pp. 5–6, Tables 2–3 and Fig. 13](https://www.alfaacoustics.com/downloads/Sound-Package-Materials-for-Vehicle-interior-NVH-refinement_19.08.10.pdf#page=6) report an SAE J1400 test with a 0.8 mm steel plate. Compare the black squares and blue outlines at the nominal frequencies (allow about 1 dB for plot reading). The model uses default air, full hemispherical incidence and [a limp steel panel](../specs/material_impedance_spec.md#specify-the-load-behind-a-lining).
+
+| Random-incidence transmission loss (dB) | 500 Hz | 1 kHz | 2 kHz | 4 kHz | 8 kHz |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Bare steel, plot | 23 | 28 | 34 | 39 | 42 |
+| Bare steel, [mass law](../specs/material_impedance_spec.md#mass-law-panel) | 19.5 | 24.7 | 30.0 | 35.4 | 40.8 |
+| Lined steel, plot | 25 | 34 | 46 | 57 | 69 |
+| Lined steel, prediction | 24.1 | 34.1 | 44.5 | 57.0 | 70.9 |
+
+Assume compressed felt faces the cabin and nonwoven felt touches the steel. The text calls the two films PVC while Table 3 says PE. Use only the listed density and two 28 µm thicknesses to model one sealed sheet. Run with the `materials` extra.
+
+```python
+import numpy as np
+from cabinrir.materials import JCAModel, LimpSheet, MassLawPanel, PorousStack
+
+f = np.array([500, 1000, 2000, 4000, 8000])
+front = JCAModel(0.95, 36000, 1.7, 16e-6, 180e-6, 0.010)
+rear = JCAModel(0.97, 15000, 1.1, 120e-6, 120e-6, 0.020)
+steel = MassLawPanel(7800 * 0.0008)
+film = LimpSheet(2 * 1400 * 28e-6)
+dash = PorousStack((front, film, rear), termination=steel)
+print(-10 * np.log10(dash.diffuse_transmission(f)))
+```
+
+At 1 kHz the lined prediction is close, but the model overpredicts the benefit of the lining (9.5 dB versus about 6 dB). Check panel supports, openings, film construction and incidence before using this assembly. The plot leaves the cabin-side [`dashboard_trim` response](../specs/material_impedance_spec.md#inspect-one-surface-at-normal-incidence) unverified.
 
 ## Automotive synthetic leather
 

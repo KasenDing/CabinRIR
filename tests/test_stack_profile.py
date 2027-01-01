@@ -17,6 +17,7 @@ from cabinrir.materials import (
     JCAModel,
     LimpMembrane,
     LimpSheet,
+    MassLawPanel,
     MaterialBounds,
     MaterialProfile,
     MikiModel,
@@ -24,6 +25,7 @@ from cabinrir.materials import (
     PermeableFacing,
     PorousStack,
     ResistiveSheet,
+    ThinPlate,
     load_material_profile,
     sample_material_profile,
 )
@@ -227,35 +229,75 @@ def test_terminal_load_replay_and_limits(tmp_path: Path, covered: dict[str, Any]
         MaterialBounds(profiles=[draw], frequencies_hz=(250, 4001))
 
 
-def test_stack_termination_accepts_only_a_passive_load(
-    tmp_path: Path, data: dict[str, Any]
-) -> None:
+def test_lined_panel_replay(tmp_path: Path, covered: dict[str, Any]) -> None:
+    stack = covered["surfaces"]["headliner"]["model"]
+    stack["termination"] = dict(type="mass_law_panel", surface_mass=6.24)
+    profile = _load(tmp_path, covered)
+    assert profile.to_dict() == covered
+    bounds = MaterialBounds(
+        profiles=[profile],
+        frequencies_hz=(250, 4000),
+        limits={"headliner.model.termination.surface_mass": (6.24, 6.24)},
+    )
+    draw = sample_material_profile(19, bounds=bounds)
+    assert _load(tmp_path, draw.to_dict()) == draw
+    for tag in ("headliner", "seat_fabric", "seat_leather"):
+        surface = draw.surfaces[tag]
+        assert surface.supports_extended_reaction
+        gain = surface.specular_gain([1000], incidence_cosine=0.6, extended_reaction=True)
+        assert abs(gain[0]) < 1
+    body = draw.surfaces["headliner"]
+    assert body.model.termination == MassLawPanel(6.24)
+    loss = body.diffuse_absorption([1000], extended_reaction=True)
+    assert 0 < body.model.diffuse_transmission([1000])[0] < loss[0] <= 1
+
+
+def test_stack_termination_rejects_unknown_loads(tmp_path: Path, data: dict[str, Any]) -> None:
     class CustomLoad(PassiveImpedance):
         pass
 
-    for bad in (LAYERS[0], CustomLoad(branches=((0, 410, 0),), frequency_range_hz=(250, 4000))):
+    for bad in (
+        LAYERS[0],
+        ThinPlate(6.24, 30),
+        CustomLoad(branches=((0, 410, 0),), frequency_range_hz=(250, 4000)),
+    ):
         with pytest.raises(ValueError, match="termination"):
             PorousStack(LAYERS, termination=bad)
     stack = data["surfaces"]["headliner"]["model"]
-    for item in (None, stack["layers"][0], {"type": "passive_impedance", "branches": []}):
+    for item in (
+        None,
+        stack["layers"][0],
+        {"type": "passive_impedance", "branches": []},
+        dict(type="thin_plate", surface_mass=6.24, flexural_rigidity=30),
+        dict(type="mass_law_panel", surface_mass=0),
+    ):
         stack["termination"] = item
         with pytest.raises(ValueError, match="headliner"):
             _load(tmp_path, data)
 
 
 @pytest.mark.parametrize(
-    ("internal", "loaded"),
-    [("none", False), ("none", True), ("sheet", False), ("sheet", True), ("air", True)],
+    ("internal", "load"),
+    [
+        ("none", "rigid"),
+        ("none", "fit"),
+        ("sheet", "rigid"),
+        ("sheet", "fit"),
+        ("air", "fit"),
+        ("sheet", "panel"),
+    ],
 )
 def test_stack_wave_export(
-    tmp_path: Path, covered: dict[str, Any], internal: str, loaded: bool
+    tmp_path: Path, covered: dict[str, Any], internal: str, load: str
 ) -> None:
     pytest.importorskip("scipy")
     h5py = pytest.importorskip("h5py")
     from cabinrir.solvers.pffdtd_boundary import fit_profile
 
     stack = covered["surfaces"]["headliner"]["model"]
-    if loaded:
+    if load == "panel":
+        stack["termination"] = dict(type="mass_law_panel", surface_mass=6.24)
+    elif load == "fit":
         stack["termination"] = dict(
             type="passive_impedance", branches=[[0.03, 410, 0]], frequency_range_hz=[200, 2000]
         )

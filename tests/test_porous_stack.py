@@ -1,6 +1,7 @@
 """Synthetic interface checks using independent forward and backward waves."""
 
 from dataclasses import replace
+from typing import Any
 
 import pytest
 
@@ -14,6 +15,7 @@ from cabinrir.materials import (
     JCAModel,
     LimpMembrane,
     LimpSheet,
+    MassLawPanel,
     MikiModel,
     PassiveImpedance,
     PermeableFacing,
@@ -55,7 +57,7 @@ def _wave(layer: PorousLayer, f: float) -> tuple[complex, complex]:
     return np.sqrt(rho * bulk), omega * np.sqrt(rho / bulk) * layer.thickness
 
 
-def _matched(
+def _interface_solution(
     layers: tuple[PorousLayer | AirLayer, ...],
     gap: float,
     f: float,
@@ -64,7 +66,7 @@ def _matched(
     sheets: dict[int, float] | None = None,
     screens: dict[int, float] | None = None,
     termination: complex | None = None,
-) -> complex:
+) -> tuple[complex, complex]:
     waves = []
     k0 = 2 * np.pi * f / AIR.c0
     for layer in layers:
@@ -97,7 +99,82 @@ def _matched(
             matrix[-1, -2:] = rear[1] if termination is None else rear[0] - termination * rear[1]
         else:
             matrix[j + 1 : j + 3, j : j + 2] = rear  # Match pressure and velocity.
-    return np.linalg.solve(matrix, np.eye(n)[0])[:2].sum()
+    solution = np.linalg.solve(matrix, np.eye(n)[0])
+    return solution[:2].sum(), rear[1] @ solution[-2:]
+
+
+def _matched(*args: Any, **kwargs: Any) -> complex:
+    return _interface_solution(*args, **kwargs)[0]
+
+
+@pytest.mark.parametrize("mu", [1.0, 0.57, 0.015])
+@pytest.mark.parametrize("gap", [0.0, 0.027])
+def test_lined_panel_matches_outgoing_wave(mu: float, gap: float) -> None:
+    panel = MassLawPanel(6.24)
+    stack = PorousStack(
+        (MIKI, LimpSheet(0.08), JCA, AirLayer(0.009), JCAL, ResistiveSheet(80)),
+        air_gap=gap,
+        termination=panel,
+    )
+    f = [3400, 230, 1000, 3400]
+    load = AIR.z0 / mu
+    expected = []
+    for hz in f:
+        back = load + 2j * np.pi * hz * panel.surface_mass
+        z, v = _interface_solution(
+            (MIKI, JCA, AirLayer(0.009), JCAL),
+            gap,
+            hz,
+            mu,
+            sheets={1: 0.08},
+            screens={4: 80} if gap else None,
+            termination=back if gap else back + 80,
+        )
+        # Unit front velocity. Split the front pressure into incident and reflected waves.
+        expected.append(((z - load) / (z + load), 2 * load * v / (z + load)))
+    r = stack.plane_wave_reflection(f, incidence_cosine=mu, air=AIR)
+    t = stack.plane_wave_transmission(f, incidence_cosine=mu, air=AIR)
+    np.testing.assert_allclose(np.column_stack((r, t)), expected, atol=1e-13, rtol=1e-11)
+    assert np.all(abs(r) ** 2 + abs(t) ** 2 < 1)
+    if mu == 1:
+        fitted = PassiveImpedance(branches=((6.24, AIR.z0, 0),), frequency_range_hz=(200, 4000))
+        np.testing.assert_allclose(
+            stack.surface_impedance(f, air=AIR),
+            replace(stack, termination=fitted).surface_impedance(f, air=AIR),
+        )
+
+
+def test_lined_panel_transmission_limits() -> None:
+    f = [500, 4000]
+    panel = MassLawPanel(6.24)
+    bare = PorousStack((replace(MIKI, thickness=1e-16),), termination=panel)
+    x = np.pi * np.array(f) * panel.surface_mass / AIR.z0
+    np.testing.assert_allclose(
+        bare.diffuse_transmission(f, air=AIR), np.log1p(x**2) / x**2, rtol=1e-10
+    )
+    thick = PorousStack((replace(MIKI, thickness=1000),), termination=panel)
+    np.testing.assert_array_equal(thick.plane_wave_transmission(f, incidence_cosine=0.4), 0)
+    for load in (None, PassiveImpedance(branches=((1, 400, 0),), frequency_range_hz=(200, 4000))):
+        with pytest.raises(ValueError, match="mass-law"):
+            replace(bare, termination=load).diffuse_transmission(f)
+    with pytest.raises(ValueError, match="incidence_cosine"):
+        bare.plane_wave_transmission(f, incidence_cosine=0)
+    with pytest.raises(ValueError, match="Miki"):
+        bare.diffuse_transmission([16000])
+    with pytest.raises(ValueError, match="air"):
+        bare.plane_wave_transmission(f, incidence_cosine=1, air=None)
+
+
+def test_diffuse_transmission_integrates_outgoing_power() -> None:
+    stack = PorousStack((JCA,), termination=MassLawPanel(6.24))
+    f = 4000
+    nodes, weights = np.polynomial.legendre.leggauss(96)
+    expected = 0.0
+    for mu, w in zip((1 + nodes) / 2, weights):
+        load = AIR.z0 / mu
+        z, v = _interface_solution((JCA,), 0, f, mu, termination=load + 2j * np.pi * f * 6.24)
+        expected += w * mu * abs(2 * load * v / (z + load)) ** 2
+    assert stack.diffuse_transmission([f], air=AIR)[0] == pytest.approx(expected, rel=1e-9, abs=0)
 
 
 @pytest.mark.parametrize("gap", [0.0, 0.017])

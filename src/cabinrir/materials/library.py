@@ -44,7 +44,7 @@ Facing = LimpMembrane | PermeableFacing | ResistiveFacing
 Boundary = FacingBacking | Facing | ResistiveMaterial | MassLawPanel
 _ExtendedModel = MassLawPanel | tuple[PorousStack, Facing | None]
 _EXTENDED_ERROR = (
-    "extended reaction requires a porous layer or stack with a rigid termination, "
+    "extended reaction requires a porous layer or stack with a rigid or mass-law termination, "
     "a mass-law panel or a thin plate"
 )
 _INTERNAL = {"air_layer": AirLayer, "limp_sheet": LimpSheet, "resistive_sheet": ResistiveSheet}
@@ -162,7 +162,7 @@ class MaterialSpec:
         body = facing.backing if facing is not None else self.model
         if isinstance(body, PorousLayer):
             body = PorousStack((body,))
-        if isinstance(body, PorousStack) and body.termination is None:
+        if isinstance(body, PorousStack) and not isinstance(body.termination, PassiveImpedance):
             return body, facing
         return None
 
@@ -576,9 +576,10 @@ def _read_model(data: object, *, backing: bool = False) -> Boundary:
         values["layers"] = tuple(_read_layer(item) for item in layers)
         if "termination" in values:
             load = _object(values["termination"], "termination").copy()
-            if load.pop("type", None) != "passive_impedance":
-                raise ValueError("stack termination must be passive_impedance")
-            values["termination"] = PassiveImpedance(**load)
+            kind = load.pop("type", None)
+            if kind not in ("passive_impedance", "mass_law_panel"):
+                raise ValueError("stack termination must be passive_impedance or mass_law_panel")
+            values["termination"] = _MODELS[kind](**load)
     return cls(**values)
 
 
