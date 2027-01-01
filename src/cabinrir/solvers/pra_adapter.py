@@ -1,4 +1,4 @@
-"""Forward, omnidirectional CPU ray tracing. Requires the optional solvers-cpu extra."""
+"""Forward CPU ray tracing with optional first-order source directivity."""
 
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -11,10 +11,13 @@ import numpy as np
 import pyroomacoustics as pra
 import trimesh
 from numpy.typing import ArrayLike, NDArray
+from pyroomacoustics.directivities import CardioidFamily, DirectionVector
 
+from ..geometry import DeviceSpec
 from ..materials import Air, MaterialProfile
 from ..surfaces import SURFACE_TAGS
 from ._arrays import finite_numbers, xyz_rows
+from ._directivity import first_order_patterns, pattern_weights
 from .energy_bands import octave_centers, resolve_profile_bands
 from .rir_tensor import RIRTensor
 
@@ -102,6 +105,43 @@ def _materials(
     return result
 
 
+def _source_patterns(
+    sources: NDArray[np.float64],
+    orientations_deg: ArrayLike | None,
+    alpha: Sequence[float | None] | None,
+) -> tuple[list[CardioidFamily | None], dict[str, object]]:
+    """Resolve the physical axes once for every scattering pass."""
+    patterns = first_order_patterns(alpha, len(sources), "source")
+    if orientations_deg is None:
+        if alpha is not None:
+            raise ValueError("source_alpha requires source_orientations_deg")
+        return [None] * len(sources), {}
+
+    angles = finite_numbers(orientations_deg, "source_orientations_deg")
+    if angles.shape != sources.shape:
+        raise ValueError("source_orientations_deg requires one roll, pitch, yaw row per source")
+    poses = angles.tolist()
+    metadata: dict[str, object] = {
+        "source_orientations_deg": poses,
+        "directivity": "omnidirectional",
+    }
+    weights = pattern_weights(patterns)
+    if weights is not None:
+        metadata.update(directivity="first_order_local_+X", source_alpha=weights.tolist())
+
+    gains: list[CardioidFamily | None] = []
+    for i, (point, pose) in enumerate(zip(sources.tolist(), poses, strict=True)):
+        device = DeviceSpec(position_m=tuple(point), orientation_deg=tuple(pose))
+        if weights is None or weights[i] == 1:
+            gains.append(None)
+        else:
+            # Roll leaves local +X fixed. Positive pitch turns it toward -Z.
+            _, pitch, yaw = device.orientation_deg
+            axis = DirectionVector(azimuth=yaw, colatitude=90 + pitch)
+            gains.append(CardioidFamily(axis, p=float(weights[i])))
+    return gains, metadata
+
+
 def _scattering_groups(
     tags: Sequence[str], table: Mapping[str, Mapping[str, list[float]]]
 ) -> list[list[int]]:
@@ -117,7 +157,7 @@ def _copy_octaves(target: pra.Room, source: pra.Room, bands: list[int]) -> None:
     """Replace energy rows before PRA synthesizes pressure. Histogram tails can differ."""
     for mic, other in zip(target.rt_histograms, source.rt_histograms, strict=True):
         for directions, incoming in zip(mic, other, strict=True):
-            # Each omnidirectional source/receiver pair has one direction bin.
+            # Each omnidirectional receiver has one bin per source, regardless of launch pattern.
             (current,), (values,) = directions, incoming
             length = values.shape[1]
             if length > current.shape[1]:
@@ -142,6 +182,8 @@ def simulate_rir(
     duration_s: float = 0.12,
     receiver_radius_m: float = 0.08,
     source_normalization: Literal["pra", "green"] = "pra",
+    source_orientations_deg: ArrayLike | None = None,
+    source_alpha: Sequence[float | None] | None = None,
 ) -> RIRTensor:
     """Trace from source to receiver using inward triangles and native octave energy bands.
 
@@ -150,6 +192,9 @@ def simulate_rir(
     Each distinct combination of octave scattering fractions takes one ray pass.
     Default "pra" retains 1/r spreading. Select "green" to scale the entire
     pressure response by 1/(4π), matching the early direct-path convention.
+    For directional sources supply roll, pitch, yaw rows in degrees and one
+    alpha per source (0 dipole, 0.5 cardioid, 1 or None omni). The local +X
+    pattern weights direct pressure and its square weights ray energy.
     See docs/specs/cpu_ray_tracing.md for timing, random state and limitations.
     """
     if not isinstance(source_normalization, str) or source_normalization not in ("pra", "green"):
@@ -185,6 +230,7 @@ def simulate_rir(
     material_spec["surfaces"] = table
     sources = xyz_rows(source_positions, "source_positions")
     receivers = xyz_rows(receiver_positions, "receiver_positions")
+    patterns, directivity = _source_patterns(sources, source_orientations_deg, source_alpha)
     distances = np.linalg.norm(sources[:, None, :] - receivers[None, :, :], axis=2)
     if np.any(distances <= receiver_radius_m):
         raise ValueError("sources must lie outside every receiver sphere")
@@ -225,8 +271,8 @@ def simulate_rir(
                 raise ValueError("source and receiver positions must lie strictly inside the cabin")
         # libroom represents image sources in float32. Match this precision at
         # both endpoints so exchanging them preserves the direct-path distance.
-        for source in sources.astype(np.float32):
-            room.add_source(source)
+        for source, pattern in zip(sources.astype(np.float32), patterns, strict=True):
+            room.add_source(source, directivity=pattern)
         room.add_microphone_array(receivers.astype(np.float32).T)
         return room
 
@@ -282,6 +328,7 @@ def simulate_rir(
             "material_spec": material_spec,
             "source_positions": sources.tolist(),
             "receiver_positions": receivers.tolist(),
+            **directivity,
             "direction": "forward",
             "source_normalization": source_normalization,
             "solver_version": f"pyroomacoustics {pra.__version__}",

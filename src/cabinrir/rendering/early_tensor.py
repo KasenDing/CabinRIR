@@ -9,6 +9,7 @@ import numpy as np
 
 from ..geometry import CabinSpec, DeviceSpec
 from ..materials import Air, MaterialProfile
+from ..solvers._directivity import first_order_patterns
 from ..solvers.rir_tensor import RIRTensor
 from . import _early_signal as signal
 from .early import FirstOrderDirectivity, _check_settings
@@ -17,16 +18,6 @@ from .sofa import Role, SofaDirectivity, SofaPhaseCenter, load_sofa_directivity
 
 PatternFiles = Sequence[str | Path | None]
 PhaseCenters = Sequence[SofaPhaseCenter | None]
-
-
-def _first_order_patterns(
-    alpha: Sequence[float | None] | None, count: int, role: Role
-) -> list[FirstOrderDirectivity | None]:
-    if alpha is None:
-        return [None] * count
-    if isinstance(alpha, (str, bytes)) or not isinstance(alpha, Sequence) or len(alpha) != count:
-        raise ValueError(f"expected one alpha or None per {role}")
-    return [None if weight is None else FirstOrderDirectivity(weight) for weight in alpha]
 
 
 def _patterns(
@@ -55,7 +46,7 @@ def _patterns(
         or any(c is not None and not isinstance(c, SofaPhaseCenter) for c in centers)
     ):
         raise ValueError(f"expected one SofaPhaseCenter or None per {role}")
-    ideal = _first_order_patterns(alpha, count, role)
+    ideal = first_order_patterns(alpha, count, role)
     cache: dict[Path, tuple[SofaDirectivity, str]] = {}
     patterns: list[Pattern] = []
     digests: list[str | None] = []

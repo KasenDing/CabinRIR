@@ -40,6 +40,7 @@ def test_configured_ray_array(
     assert f"CPU rays | {result.rirs.shape} at {rate} Hz" in capsys.readouterr().out
     assert meta["source_normalization"] == "green" and meta["seed"] == 19
     assert meta["direction"] == "forward" and meta["directivity"] == "omnidirectional"
+    assert "source_alpha" not in meta
     assert meta["ray_tracing"]["n_rays"] == 512
     assert meta["ray_tracing"]["receiver_radius"] == (0.03 if rate == 16000 else 0.04)
     spec = load_cabin_spec(preset)
@@ -64,6 +65,37 @@ def test_configured_ray_array(
     assert power[..., -rate // 40 :].sum() < power[..., : rate // 40].sum()
     rendered = render_microphones(result, [[0], [0], [1], [0]], sample_rate_hz=rate)
     np.testing.assert_allclose(rendered, result.rirs[2], atol=1e-14)
+
+    directed = tmp_path / "cardioids.h5"
+    monkeypatch.setattr(
+        sys, "argv", [*cmd, "--output", str(directed), *args, "--source-alpha", "0.5"]
+    )
+    main()
+    cardioids = load_hdf5(directed)
+    assert "source alpha 0.5 | omnidirectional receivers" in capsys.readouterr().out
+    assert cardioids.metadata == {
+        **meta,
+        "directivity": "first_order_local_+X",
+        "source_alpha": [0.5] * 4,
+    }
+    assert meta["source_orientations_deg"] == [
+        list(s.orientation_deg) for s in devices.speaker_layout
+    ]
+    assert cardioids.rirs.shape == result.rirs.shape
+    assert not np.array_equal(cardioids.rirs, result.rirs)
+
+
+def test_ray_array_rejects_invalid_source_weight(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    output = tmp_path / "invalid.h5"
+    cmd = ["cabinrir", "simulate-rays", str(ROOT / "configs/vehicles/hatchback.json")]
+    cmd += ["--materials", str(CONTROL), "--output", str(output), "--seed", "19"]
+    monkeypatch.setattr(sys, "argv", [*cmd, "--source-alpha", "-0.1"])
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 2 and "alpha must be" in capsys.readouterr().err
+    assert not output.exists()
 
 
 @pytest.mark.parametrize(

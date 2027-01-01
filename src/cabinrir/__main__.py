@@ -99,6 +99,7 @@ def _array_response(
         from .solvers.pra_adapter import simulate_rir
 
         cabin = build_cabin(spec, seats=True, occupants=args.occupants, seed=args.seed)
+        poses = [list(s.orientation_deg) for s in sources]
         tensor = simulate_rir(
             cabin.mesh.vertices,
             cabin.mesh.faces,
@@ -106,6 +107,8 @@ def _array_response(
             profile,
             source_positions=[s.position_m for s in sources],
             receiver_positions=[r.position_m for r in receivers],
+            source_orientations_deg=poses,
+            source_alpha=None if args.source_alpha is None else [args.source_alpha] * len(sources),
             seed=args.seed,
             sample_rate_hz=args.sample_rate,
             n_rays=args.n_rays,
@@ -116,10 +119,10 @@ def _array_response(
         tensor.metadata["cabin_spec"].update(
             configuration=spec.to_dict(), seats=True, occupants=args.occupants
         )
+        # Preserve the input angles' JSON representation, including integer degrees.
         tensor.metadata.update(
-            source_orientations_deg=[list(s.orientation_deg) for s in sources],
+            source_orientations_deg=poses,
             receiver_orientations_deg=[list(r.orientation_deg) for r in receivers],
-            directivity="omnidirectional",
         )
         return tensor
 
@@ -204,7 +207,10 @@ def _simulate_array(spec: CabinSpec, args: argparse.Namespace) -> None:
     meta = tensor.metadata
     shape = f"{tensor.rirs.shape} at {tensor.sample_rate_hz} Hz"
     if args.command == "simulate-rays":
-        print(f"CPU rays | {shape} | forward | omnidirectional | green")
+        pattern = "omnidirectional"
+        if "source_alpha" in meta:
+            pattern = f"source alpha {args.source_alpha:g} | omnidirectional receivers"
+        print(f"CPU rays | {shape} | forward | {pattern} | green")
         print(f"{args.n_rays} rays per source | radius {args.receiver_radius_m} m | {args.output}")
         return
 
@@ -1080,7 +1086,7 @@ def main() -> None:
         "simulate-rays",
         help="Write CPU ray array responses to HDF5 (geometry and solvers-cpu extras)",
         description="Trace forward from the configured speakers with seats installed. "
-        "Omnidirectional points, 1/(4πr) direct gain, 120 ms capture. "
+        "Optional first-order sources, omnidirectional receivers, 1/(4πr) on axis, 120 ms capture. "
         "Exposed materials must cover every native octave center.",
     )
     rays.add_argument(
@@ -1117,6 +1123,13 @@ def main() -> None:
             default=16000,
             help="Hz (default 16000)",
         )
+        command.add_argument(
+            "--source-alpha",
+            type=float,
+            metavar="ALPHA",
+            help="First-order pressure weight for all speakers "
+            "(0 dipole, 0.5 cardioid, 1 omnidirectional)",
+        )
     for command in (early, hybrid):
         command.add_argument(
             "--max-order",
@@ -1132,17 +1145,13 @@ def main() -> None:
             metavar=("LOW", "HIGH"),
             help="Early frequency limits in Hz including transitions (specify once, default 200 7000)",
         )
-        for role, group in (
-            ("source", "speakers"),
-            ("receiver", "microphones including device mics"),
-        ):
-            command.add_argument(
-                f"--{role}-alpha",
-                type=float,
-                metavar="ALPHA",
-                help=f"First-order pressure weight for all {group} "
-                "(0 dipole, 0.5 cardioid, 1 omnidirectional)",
-            )
+        command.add_argument(
+            "--receiver-alpha",
+            type=float,
+            metavar="ALPHA",
+            help="First-order pressure weight for all microphones including device mics "
+            "(0 dipole, 0.5 cardioid, 1 omnidirectional)",
+        )
     hybrid.add_argument(
         "--trial",
         type=Path,

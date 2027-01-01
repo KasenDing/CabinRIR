@@ -61,7 +61,9 @@ Check the original simulation settings before comparing levels.
 
 ## CPU ray scattering
 
-The [configured ray array](cpu_ray_tracing.md#trace-the-configured-array) stores the vehicle under `cabin_spec.configuration` alongside mesh vertices, faces, tags and build flags. `material_spec` includes the profile, air, octave centers and evaluated energy coefficients. Poses remain in channel order for replay. The forward solve uses omnidirectional points and `source_normalization="green"`.
+The [configured ray array](cpu_ray_tracing.md#trace-the-configured-array) stores the vehicle under `cabin_spec.configuration` alongside mesh vertices, faces, tags and build flags. `material_spec` includes the profile, air, octave centers and evaluated energy coefficients. Poses remain in channel order for replay. The forward solve uses `source_normalization="green"` and omnidirectional receivers.
+
+With [directional sources](cpu_ray_tracing.md#rotate-a-ray-source), `directivity="first_order_local_+X"` and `source_alpha` stores the applied weights in source order, including 1 for any omnidirectional source. Replay with both `source_orientations_deg` and `source_alpha`. The samples already include the pattern. An all-omnidirectional array omits the weights. The CLI labels it `directivity="omnidirectional"`. The Python adapter omits the label when no poses were supplied.
 
 For a [grouped octave simulation](cpu_ray_tracing.md#octave-dependent-scattering), `ray_tracing.scattering_groups_hz` lists the octave centers in each ray pass, in order of first occurrence. The original octave vectors stay in `material_spec.surfaces`. The stored `n_rays` is per source per pass. Single-pass files omit the grouping key. Older files with varying scattering and no groups used a shared direction for all octaves. Rerunning those tables can change the reflected field. Previously stored samples remain readable.
 

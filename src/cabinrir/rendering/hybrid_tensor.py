@@ -12,26 +12,19 @@ from numpy.typing import NDArray
 from ..geometry import CabinSpec, DeviceSpec
 from ..materials import Air, MaterialProfile
 from ..solvers import _pffdtd_cpu as cpu
+from ..solvers._directivity import first_order_patterns, pattern_weights
 from ..solvers.crossover import combine_bands, crossover_filters
 from ..solvers.early_frequencies import DESIGN_BAND_HZ, passband_hz
 from ..solvers.pffdtd_adapter import _use_reciprocity, required_clearance_m, simulate_wave_band
 from ..solvers.rir_tensor import RIRTensor
 from ..solvers.wave_gradient import Endpoint, simulate_wave_gradient, simulate_wave_gradient_pair
 from .devices import device_axis
-from .early import FirstOrderDirectivity, _check_settings
+from .early import _check_settings
 from .early_band import _PathError, directional_impulses
-from .early_tensor import _first_order_patterns
 from .wave_patterns import _first_order_pair_samples, _first_order_samples
 
 _CROSSOVER_HZ = 1500
 _OVERLAP_HZ = (1200, 1800)
-
-
-def _weights(patterns: Sequence[FirstOrderDirectivity | None]) -> NDArray[np.float64] | None:
-    """Only expand a side whose response depends on its orientation."""
-    if all(p is None or p.alpha == 1 for p in patterns):
-        return None
-    return np.array([1.0 if p is None else p.alpha for p in patterns])
 
 
 def _axes(devices: Sequence[DeviceSpec]) -> NDArray[np.float64]:
@@ -158,9 +151,9 @@ def hybrid_rir_tensor(
     src = [list(s.position_m) for s in sources]
     mic = [list(r.position_m) for r in receivers]
     required_clearance_m(ppw, fcc=fcc)  # Validate grid settings before building the cabin.
-    src_patterns = _first_order_patterns(source_alpha, len(src), "source")
-    mic_patterns = _first_order_patterns(receiver_alpha, len(mic), "receiver")
-    src_weights, mic_weights = _weights(src_patterns), _weights(mic_patterns)
+    src_patterns = first_order_patterns(source_alpha, len(src), "source")
+    mic_patterns = first_order_patterns(receiver_alpha, len(mic), "receiver")
+    src_weights, mic_weights = pattern_weights(src_patterns), pattern_weights(mic_patterns)
     if fcc and (src_weights is not None or mic_weights is not None):
         raise ValueError("hybrid directivity requires a Cartesian grid")
     reciprocal = _use_reciprocity(
