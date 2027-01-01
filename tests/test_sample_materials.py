@@ -325,6 +325,69 @@ def test_measurements_check_every_candidate_before_sampling(
         assert f"{failures} of 2 comparisons failed" in result.err
 
 
+@pytest.mark.parametrize("option", ["--compare-impedance", "--compare-absorption"])
+def test_pairing_follows_eligible_profiles_and_checks_the_bytes(
+    candidates: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    option: str,
+) -> None:
+    # Both measurements pass either model at this limit. Only the pairing distinguishes them.
+    first, second = tmp_path / "one.csv", tmp_path / "two.csv"
+    for number, path in enumerate((first, second), 1):
+        row = f"{500 * number},400,0\n"
+        if option == "--compare-absorption":
+            row = f"Hz,alpha_min,alpha_max\n{500 * number},0,1\n"
+        path.write_bytes(row.encode())
+    pairs = tmp_path / "pairs.csv"
+    header = "tag,profile_sha256,sweep_sha256"
+    rows = [
+        f"headliner,{hashlib.sha256(profile.read_bytes()).hexdigest().upper()},"
+        f"{hashlib.sha256(sweep.read_bytes()).hexdigest()}"
+        for profile, sweep in zip(candidates, (first, second), strict=True)
+    ]
+    pairs.write_bytes(("\ufeff" + "\r\n".join([header, *rows]) + "\r\n").encode())
+    second = second.rename(tmp_path / "renamed.csv")
+    inputs = (candidates[0], *candidates)
+    args = "--seed 19 --frequencies 500 --zone-candidates carpet 2 1".split()
+    args += "--link-zones headliner carpet --response headliner --air 1.2 340".split()
+    args += ["--max-reflection-error", "1", option, str(first), option, str(second)]
+    plain, checked = tmp_path / "plain.json", tmp_path / "checked.json"
+    _draw(monkeypatch, inputs, plain, *args)
+    args += ["--candidate-pairs", str(pairs)]
+    _draw(monkeypatch, inputs, checked, *args)
+    assert checked.read_bytes() == plain.read_bytes()
+    assert hashlib.sha256(pairs.read_bytes()).hexdigest() in capsys.readouterr().out
+
+    monkeypatch.setattr("cabinrir.materials.sample_material_profile", lambda *a, **k: pytest.fail())
+    blocked = tmp_path / "blocked.json"
+
+    def reject(message: str, *extra: str) -> None:
+        with pytest.raises(SystemExit, match="2"):
+            _draw(monkeypatch, inputs, blocked, *args, *extra)
+        result = capsys.readouterr()
+        assert message in result.err and not result.out and not blocked.exists()
+
+    reject("only once", "--candidate-pairs", str(pairs))
+    payload = second.read_bytes()
+    second.write_bytes(first.read_bytes())
+    reject("sweep SHA-256")
+    second.write_bytes(payload)
+    candidates[1].write_bytes(candidates[1].read_bytes() + b"\n")
+    reject("profile SHA-256")
+    for lines, message in (
+        ([rows[0]], "header"),
+        ([header, *rows[:1]], "1 pair"),
+        ([header, *rows, rows[0]], "3 pair"),
+        ([header, rows[0], rows[1].replace("headliner", "carpet")], "headliner"),
+        ([header, *rows, ""], "three columns"),
+        ([header, rows[0], rows[1][:-1]], "invalid SHA-256"),
+    ):
+        pairs.write_bytes(("\n".join(lines) + "\n").encode())
+        reject(message)
+
+
 @pytest.mark.parametrize(
     "options, expected",
     [
@@ -332,6 +395,7 @@ def test_measurements_check_every_candidate_before_sampling(
         (("--reflection",), "requires --compare-impedance"),
         (("--response", "carpet"), "require --compare"),
         (("--max-reflection-error", "0.1"), "require --compare"),
+        (("--candidate-pairs", "pairs.csv"), "require --compare"),
         (("--compare-absorption", "x.csv"), "require --response"),
     ],
 )

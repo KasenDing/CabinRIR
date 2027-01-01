@@ -593,21 +593,21 @@ def _read_model(data: object, *, backing: bool = False) -> Boundary:
 
 def load_material_profile(path: str | Path) -> MaterialProfile:
     """Read a UTF-8 JSON material profile and validate every tag and source reference."""
-    return _load_records(path, MaterialProfile)
+    return _parse_records(Path(path).read_bytes(), MaterialProfile)
 
 
 _Records = TypeVar("_Records", bound=_MaterialRecords)
 
 
-def _load_records(path: str | Path, cls: type[_Records]) -> _Records:
-    raw = json.loads(Path(path).read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
+def _parse_records(payload: bytes, cls: type[_Records]) -> _Records:
+    raw = json.loads(payload.decode("utf-8"), object_pairs_hook=unique_fields)
     return _read_records(raw, cls)
 
 
 def _load_donor(path: str | Path, selected: set[str]) -> _MaterialRecords:
     """A smaller file must supply exactly the requested tags, with no implicit inheritance."""
     try:
-        records = _load_records(path, _MaterialRecords)
+        records = _parse_records(Path(path).read_bytes(), _MaterialRecords)
     except (ValueError, ArithmeticError) as exc:
         raise ValueError(f"{path}: {exc}") from exc
     tags = records.surfaces.keys()

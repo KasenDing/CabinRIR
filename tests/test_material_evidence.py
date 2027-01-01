@@ -598,6 +598,42 @@ def test_carpet_export_guards_even_an_unselected_mounting(
     assert not mixed.exists()
 
 
+@pytest.mark.parametrize(
+    "mount,limit,order", [("flush", "0.10", "344"), ("gap-30mm", "0.128", "354")]
+)
+def test_carpet_pairs_block_a_false_pass(
+    mount: str,
+    limit: str,
+    order: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    root = tmp_path / "carpets"
+    carpets.export_carpets(root)
+    folder, out = root / mount, tmp_path / "draw.json"
+    flags = ["--candidate-pairs", str(folder / "pairs.csv")]
+
+    def draw(sequence: str, budget: str, output: Path, *extra: str) -> None:
+        args = ["cabinrir", "sample-materials", *(str(folder / f"C{i}.json") for i in "345")]
+        args += ["--allowed-combinations", str(folder / "allowed.csv"), *extra]
+        args += "--design-band 1500 4000 --response carpet --air 1.204 343 --seed 19".split()
+        for i in sequence:
+            args += ["--compare-absorption", str(folder / f"C{i}.csv")]
+        args += ["--max-reflection-error", budget, "--output", str(output)]
+        monkeypatch.setattr(sys, "argv", args)
+        main()
+
+    draw(order, limit, tmp_path / "positional.json")
+    draw("345", "0.13", tmp_path / "valid.json", *flags)
+    capsys.readouterr()
+    for sequence, error in ((order, "sweep SHA-256"), ("345", "exceeds the limit")):
+        with pytest.raises(SystemExit, match="2"):
+            draw(sequence, limit, out, *flags)
+        captured = capsys.readouterr()
+        assert error in captured.err and not captured.out and not out.exists()
+
+
 def test_carpet_export_requires_one_fresh_directory_and_no_report_options(tmp_path: Path) -> None:
     output = tmp_path / "new"
     args = ["--export-carpets", str(output)]

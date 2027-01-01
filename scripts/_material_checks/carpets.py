@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import replace
+from hashlib import sha256
 from itertools import product
 from pathlib import Path
 
@@ -95,6 +96,7 @@ def export_carpets(output: Path) -> None:
         folder = output / name
         folder.mkdir()
         bounds = carpet_bounds(base, gap_m)
+        pairs = ["tag,profile_sha256,sweep_sha256"]
         rows = [
             "carpet.model.air_gap,carpet.model.layers.0.thickness,"
             "carpet.model.layers.0.flow_resistivity"
@@ -102,21 +104,27 @@ def export_carpets(output: Path) -> None:
         for (label, sigma), profile in zip(CARPETS, bounds.profiles, strict=True):
             rows.append(f"{gap_m:.3f},{CARPET_THICKNESS_M},{sigma}")
             payload = json.dumps(profile.to_dict(), allow_nan=False, sort_keys=True, indent=2)
-            (folder / f"{label}.json").write_text(payload + "\n", encoding="utf-8", newline="\n")
+            profile_bytes = (payload + "\n").encode("utf-8")
+            (folder / f"{label}.json").write_bytes(profile_bytes)
             _, direct, cavity = CARPET_TUBE[label]
             points = zip(CARPET_GRID, cavity if gap_m else direct, strict=True)
             intervals = ["Hz,alpha_min,alpha_max"]
             intervals.extend(f"{hz},{a - 0.02:.2f},{a + 0.02:.2f}" for hz, a in points)
-            (folder / f"{label}.csv").write_text(
-                "\n".join(intervals) + "\n", encoding="utf-8", newline="\n"
+            sweep_bytes = ("\n".join(intervals) + "\n").encode("utf-8")
+            (folder / f"{label}.csv").write_bytes(sweep_bytes)
+            pairs.append(
+                f"carpet,{sha256(profile_bytes).hexdigest()},{sha256(sweep_bytes).hexdigest()}"
             )
+        (folder / "pairs.csv").write_bytes(("\n".join(pairs) + "\n").encode("utf-8"))
         (folder / "allowed.csv").write_text("\n".join(rows) + "\n", encoding="utf-8", newline="\n")
     (output / "README.txt").write_text(
         """CabinRIR carpet comparisons
 
 Pair each C3, C4 or C5 JSON with its CSV in the same directory. Use allowed.csv
 for draws at that mounting only (gap and thickness in m, resistivity in Pa·s/m²).
-The table checks combinations. It gives no population weights.
+The table checks combinations. It gives no population weights. For measurement
+comparisons, add --candidate-pairs pointing to that directory's pairs.csv to
+verify the exact JSON and CSV files in C3, C4, C5 order before sampling.
 
 Deborah Lupescu, Mathieu Robert and Said Elkoun (2025), Development of Acoustic
 Insulating Carpets from Milkweed Fibers Using Air-Laid Spike Process.

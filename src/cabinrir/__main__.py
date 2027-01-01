@@ -477,12 +477,20 @@ def _comparison_batch(
     return "\n".join(rows)
 
 
-def _candidate_checks(args: argparse.Namespace, bounds: "MaterialBounds") -> str:
+def _candidate_checks(
+    args: argparse.Namespace, bounds: "MaterialBounds", profile_digests: Sequence[str]
+) -> str:
     """Pair one measurement with each eligible construction in original input order."""
     paths = args.compare_impedance or args.compare_absorption
     _check_sweep_options(args)
     if not paths:
-        if args.response or args.air or args.air_transport or args.max_reflection_error is not None:
+        if (
+            args.response
+            or args.air
+            or args.air_transport
+            or args.max_reflection_error is not None
+            or args.candidate_pairs
+        ):
             raise ValueError("candidate checks require --compare-impedance or --compare-absorption")
         return ""
     if not args.response or not args.air or args.max_reflection_error is None:
@@ -493,8 +501,14 @@ def _candidate_checks(args: argparse.Namespace, bounds: "MaterialBounds") -> str
             f"expected one CSV per profile in order, got {len(paths)} for {len(indices)} "
             f"eligible profiles for {args.response}"
         )
+    from .materials._acquisitions import read_candidate_pairs
     from .materials._report import response_report
 
+    pairs = (
+        read_candidate_pairs(args.candidate_pairs, args.response, len(indices))
+        if args.candidate_pairs
+        else None
+    )
     plane = _sweep_reference(args)
 
     def report(i: int, path: Path) -> str:
@@ -506,21 +520,25 @@ def _candidate_checks(args: argparse.Namespace, bounds: "MaterialBounds") -> str
             sweep=path if args.compare_impedance else None,
             absorption=path if args.compare_absorption else None,
             budget=args.max_reflection_error,
+            check_digest=partial(pairs.check, i, profile_digests[indices[i]]) if pairs else None,
         )
 
     labels = [f"profiles[{i}] {args.profiles[i]}" for i in indices]
-    return _comparison_batch(paths, report, labels)
+    return _comparison_batch(paths, report, labels, heading=pairs.description if pairs else None)
 
 
 def _export_materials(args: argparse.Namespace) -> None:
     """Write a fixed composition or a seeded draw after checking its grid."""
+    from hashlib import sha256
+
     try:
         from .materials import (
             MaterialBounds,
+            MaterialProfile,
             compose_material_profile,
-            load_material_profile,
             sample_material_profile,
         )
+        from .materials.library import _parse_records
         from .solvers.early_frequencies import frequencies_hz
         from .solvers.energy_bands import octave_centers
     except ImportError as exc:
@@ -538,10 +556,14 @@ def _export_materials(args: argparse.Namespace) -> None:
         grid = octave_centers(args.ray_rate)
 
     profiles = []
+    profile_digests = []
     paths = (args.base,) if compose else args.profiles
     for path in paths:
         try:
-            profiles.append(load_material_profile(path))
+            payload = path.read_bytes()
+            profiles.append(_parse_records(payload, MaterialProfile))
+            if not compose and args.candidate_pairs:
+                profile_digests.append(sha256(payload).hexdigest())
         except (ValueError, ArithmeticError) as exc:
             raise ValueError(f"{path}: {exc}") from exc
 
@@ -577,7 +599,7 @@ def _export_materials(args: argparse.Namespace) -> None:
         zone_candidates=selections,
         allowed_combinations=_read_combination_tables(args.allowed_combinations),
     )
-    checks = _candidate_checks(args, bounds)
+    checks = _candidate_checks(args, bounds, profile_digests)
     draw = sample_material_profile(args.seed, bounds=bounds)
     _write_profile(args.output, draw.to_dict())
     if checks:
@@ -1243,6 +1265,13 @@ def main() -> None:
         help="Check one normal-incidence CSV per eligible profile for this surface in input order",
     )
     _air_options(sample, "candidate measurements only")
+    sample.add_argument(
+        "--candidate-pairs",
+        type=Path,
+        metavar="CSV",
+        help="Verify tag,profile_sha256,sweep_sha256 for each eligible profile and its "
+        "comparison CSV in input order before sampling.",
+    )
     sample.add_argument(
         "--max-reflection-error",
         type=float,
