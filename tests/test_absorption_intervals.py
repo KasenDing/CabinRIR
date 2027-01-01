@@ -32,6 +32,7 @@ def test_band_intervals_compare_ranges_in_absorption_units(
     text = capsys.readouterr().out
     assert sha256(path.read_bytes()).hexdigest() in text
     assert "Measured α | Saved gap | Passive gap" in text and "ΔR" not in text
+    assert "area fraction" not in text
     rows = [line.split(" | ") for line in text.splitlines()[-3:]]
     assert rows[0][9] == "[0.16, 0.18]" and float(rows[0][4]) > 0.18
     np.testing.assert_allclose(
@@ -64,6 +65,86 @@ def test_third_octave_comparison_uses_requested_incidence_and_air(
         grid, air=Air(rho0=1.15, c0=350), extended_reaction=incidence == "extended-diffuse"
     )
     assert row[3] == "129" and float(row[-1]) == pytest.approx(alpha.max() - 0.95)
+    assert f"Saved area fraction ≤ {0.05 / (1 - alpha.max()):.9g} at 1000 Hz" in output
+
+
+@pytest.mark.parametrize("incidence", ["diffuse", "extended-diffuse"])
+def test_dashboard_area_uses_the_tightest_band(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    incidence: str,
+) -> None:
+    from cabinrir.materials import compose_material_profile, load_material_profile
+
+    tag = "dashboard_trim"
+    profile = compose_material_profile(
+        load_material_profile(CONFIG / "illustrative_cabin.json"),
+        CONFIG.parent / "examples/dash_insulator.json",
+        zones=[tag],
+        frequencies_hz=[500, 5000],
+    )
+    saved = tmp_path / "dash.json"
+    saved.write_text(json.dumps(profile.to_dict()), encoding="utf-8")
+    reading = tmp_path / "chamber.csv"
+    # Aretz and Vorländer (2011), Fig. 1, plus a nonbinding final band.
+    reading.write_text(HEADER + "1000,.25,.29\n2000,.14,.18\n4000,.11,.15\n5000,0,1\n")
+    args = ("--absorption-band", "third-octave", incidence)
+    _run(monkeypatch, saved, tag, reading, *args)
+    text = capsys.readouterr().out
+    line = next(s for s in text.splitlines() if s.startswith("Saved area fraction"))
+    assert line.endswith(" at 4000 Hz") and "Fixed-layer area" not in text
+    share = float(line.split("≤ ")[1].split()[0])
+    # Even with a perfectly reflecting remainder, more lining misses the upper reading.
+    grid = np.linspace(4000 * 2 ** (-1 / 6), 4000 * 2 ** (1 / 6), 513)
+    alpha = profile.surfaces[tag].diffuse_absorption(
+        grid, extended_reaction=incidence == "extended-diffuse"
+    )
+    assert (share * alpha).min() == pytest.approx(0.15, abs=1e-8)
+    assert np.all((share + 0.001) * alpha > 0.15)
+    reading.write_text(HEADER + "500,0,1\n")
+    with pytest.raises(SystemExit, match="2"):
+        _run(monkeypatch, saved, tag, reading, *args)
+    result = capsys.readouterr()
+    assert not result.out and "p1.liner" in result.err
+
+
+def test_fixed_facing_and_saved_roof_have_separate_area_bounds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    reading = tmp_path / "open.csv"
+    # Widen the 4 kHz upper edge by 0.01 to separate the two limiting frequencies.
+    reading.write_text(HEADER + "2000,.23,.27\n4000,.26,.33\n8000,.33,.41\n")
+    args = "--absorption-band third-octave extended-diffuse --fixed-layers 1".split()
+    _run(monkeypatch, CONFIG / "illustrative_cabin.json", "headliner", reading, *args)
+    text = capsys.readouterr().out
+    # The rigid-backed panel is most constrained at 4 kHz, the free load at 8 kHz.
+    assert "Saved area fraction ≤ 0.457" in text
+    assert "Fixed-layer area fraction ≤ 0.519" in text
+    limits = [s.split()[-2] for s in text.splitlines() if "area fraction ≤" in s]
+    assert limits == ["4000", "8000"]
+
+
+def test_area_bounds_restart_for_each_measurement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    paths = [tmp_path / f"{i}.csv" for i in range(3)]
+    for path, interval in zip(paths, ("0,0", "1,1", "0,1"), strict=True):
+        path.write_text(HEADER + f"500,{interval}\n")
+    extra = [arg for path in paths[1:] for arg in ("--compare-absorption", str(path))]
+    _run(
+        monkeypatch,
+        CONFIG / "illustrative_cabin.json",
+        "door_panel",
+        paths[0],
+        "--absorption-band",
+        "octave",
+        "diffuse",
+        *extra,
+    )
+    text = capsys.readouterr().out
+    assert text.count("Saved area fraction ≤ 0 at 500 Hz") == 2
+    assert text.count("Saved area fraction ≤ 1 (no restriction)") == 1
 
 
 def test_band_comparison_checks_edges_and_rejects_pointwise_options(
@@ -97,7 +178,7 @@ def test_absorption_can_rule_out_a_model_but_cannot_verify_its_phase(
     _run(monkeypatch, profile, "door_panel", path, *args, str(2 / 3))
     out = capsys.readouterr().out
     assert sha256(path.read_bytes()).hexdigest() in out
-    assert "not ruled out" in out and "Phase unknown" in out
+    assert "not ruled out" in out and "Phase unknown" in out and "area fraction" not in out
     assert "trim | illustrative" in out
     rows = [s.split(" | ") for s in out.splitlines() if s[0].isdigit()]
     np.testing.assert_allclose([float(row[-1]) for row in rows], [0, 1 / 3, 2 / 3])

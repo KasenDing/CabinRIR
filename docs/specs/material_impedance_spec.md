@@ -859,6 +859,14 @@ For measured bands, replace `--frequencies` with `--compare-absorption CSV` and 
 
 Narrow resonances can fall between samples. A measured average also depends on the filter and incident spectrum. Overlap alone cannot establish a match. The pointwise options `--max-reflection-error` and `--gap-range-m` do not apply to bands. See [two nonwoven mats](../context/MATERIAL_CHECKS.md#do-the-same-mats-match-both-tube-and-chamber-readings) for an example.
 
+##### How much of the assembly could use one material?
+
+For `diffuse` and `extended-diffuse` measurements, **Saved area fraction** gives an upper bound across all bands in one CSV. **Fixed-layer area fraction** allows any passive load behind the specified layers. Each reports its tightest band. A limit of one leaves the area unconstrained.
+
+Assume [independent patches with equal incident power per m²](#does-mean-thickness-preserve-absorption). If the candidate spans [*L*, *U*] over the sampled band and covers fraction *p*, allow any α in [0, 1] on the rest, independently per band. The assembly then spans [*pL*, 1 − *p*(1 − *U*)]. For a reading [*a*, *b*], require *p* ≤ *b* / *L* when *L* > *b*, or *p* ≤ (1 − *a*) / (1 − *U*) when *U* < *a*. Otherwise the band imposes no restriction. Take the smallest limit in the file.
+
+The [dashboard and roof checks](../context/MATERIAL_CHECKS.md#how-much-lining-can-the-chamber-readings-allow) illustrate why this cannot determine the actual coverage. Check exposed areas, mounting, edge effects and field uniformity before assigning patches.
+
 ##### Bound band absorption before choosing a backing
 
 Combine `--absorption-band` with `--fixed-layers N` to test whether a change behind the first N layers could explain a band reading. Try the [two roof cover states](../context/MATERIAL_CHECKS.md#can-a-different-backing-explain-both-roof-cover-states). Use a bare porous layer or a porous stack and count from the exposed face, including internal sheets and air layers.
