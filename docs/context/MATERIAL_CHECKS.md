@@ -742,7 +742,7 @@ for mode in diffuse extended-diffuse; do
 done
 ```
 
-At 4 kHz even a perfectly reflecting remainder limits the [exposed fraction](../specs/material_impedance_spec.md#how-much-of-the-assembly-could-use-one-material) to 0.15 / 0.758 ≈ 0.198 locally and 0.193 with extended reaction. A **frequency-independent** remainder also fails to explain the drop from 1 to 4 kHz. The local liner retains at least 0.758 / 0.946 of its 1 kHz absorption at 4 kHz. The mixture must retain at least that ratio, yet the chamber intervals allow at most 0.15 / 0.25 = 0.60.
+At 4 kHz even a perfectly reflecting remainder limits the [exposed fraction](../specs/material_impedance_spec.md#how-much-of-the-assembly-could-use-one-material) to about 0.198 locally and 0.193 with extended reaction. Could the rest have **constant absorption**? On the local grid the liner has α ≥ 0.7576 at 4 kHz and α ≤ 0.9463 at 1 kHz. It must retain at least 80% of its 1 kHz absorption at 4 kHz, as must any mixture with a constant remainder. The chamber intervals allow at most 0.15 / 0.25 = 60%.
 
 For the roof, the saved panel allows up to 0.508 locally and 0.443 with extended reaction. Allowing any passive backing raises these bounds to 0.668 and 0.519. In the latter case 4 and 8 kHz give almost identical limits (0.51904 and 0.51932). Raising the 4 kHz upper reading by 0.01 switches the limiting band to 8 kHz. Measure the exposed facing before using the result to choose a backing.
 
