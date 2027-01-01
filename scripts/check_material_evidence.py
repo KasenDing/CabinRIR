@@ -483,6 +483,33 @@ def cabin_comparison() -> str:
     return "\n".join(rows)
 
 
+def sedan_trim_comparison() -> str:
+    """Hold the sedan geometry fixed for the whole-cabin comparison with Worreschk et al."""
+    from cabinrir.geometry import load_cabin_spec
+    from cabinrir.geometry.interior import build_cabin
+
+    base = load_cabin_spec(EXAMPLE.parents[1] / "vehicles/sedan.json")
+    spec = replace(base, interior=replace(base.interior, seat_trim_type="fabric"))
+    cabin = build_cabin(spec, seats=True, occupants=False, seed=37)
+    fabric_areas = cabin.report.area_by_tag_m2
+    leather_areas = dict(fabric_areas)
+    leather_areas["seat_leather"] = leather_areas.pop("seat_fabric")
+    surface = sum(fabric_areas.values())
+    # Nominal centers only. A full third octave around 4 kHz exceeds the cutout band.
+    frequencies = (1000, 1250, 1600, 2000, 2500, 3150, 4000)
+    example = load_material_profile(EXAMPLE)
+    rows = [
+        "| Seats | Hz | Fabric mean | Leather mean | Fabric − leather |",
+        "| --- | ---: | ---: | ---: | ---: |",
+    ]
+    for name, profile in (("Example", example), ("Cutouts", seat_cutouts(example))):
+        fabric = sum(profile.absorption_areas(fabric_areas, frequencies).values()) / surface
+        leather = sum(profile.absorption_areas(leather_areas, frequencies).values()) / surface
+        for hz, a, b in zip(frequencies, fabric, leather, strict=True):
+            rows.append(f"| {name} | {hz} | {a:.4f} | {b:.4f} | {a - b:.4f} |")
+    return "\n".join(rows)
+
+
 def stack_comparison() -> str:
     """Liang et al. Tables 1–3. Preserve incident-to-wall order and each complete JCA fit."""
     air = Air(c0=343.9, rho0=1.197)
@@ -781,7 +808,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jute-csv", type=Path, help="numeric S1 Data cells A3:D2878, no headers")
     parser.add_argument(
-        "--cabin", action="store_true", help="include hatchback areas (geometry extra)"
+        "--cabin",
+        action="store_true",
+        help="include hatchback and sedan comparisons (geometry extra)",
     )
     args = parser.parse_args()
     example = load_material_profile(EXAMPLE)
@@ -812,6 +841,7 @@ if __name__ == "__main__":
     if args.cabin:
         try:
             print("\n" + cabin_comparison())
+            print("\n" + sedan_trim_comparison())
         except ImportError as exc:
             parser.error(f'{exc}. Install with python -m pip install -e ".[geometry]"')
     if args.jute_csv:

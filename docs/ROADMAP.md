@@ -53,6 +53,7 @@ For a small contribution, [trace one material input or test one dimension](../CO
 <details>
 <summary>Completed checks for seats, coverings and clothing</summary>
 
+- [x] Compare [fabric and leather in two measured sedans](context/MATERIAL_CHECKS.md#can-seat-area-explain-the-sedan-trim-difference) with both seat models on the same synthetic geometry. Check whether changing the exposed area alone explains the difference ([#436](https://github.com/KasenDing/CabinRIR/issues/436)).
 - [x] Test passivity and absorption with the [limp membrane model](specs/material_impedance_spec.md#35-impervious-limp-membrane-over-a-porous-layer) over Miki and JCA backings.
 - [x] Trace [synthetic leather facing mass](context/MATERIAL_CHECKS.md#automotive-synthetic-leather) separately from the cushion and retain both sources through sampling.
 - [x] Check [a moving textile over foam](context/MATERIAL_CHECKS.md#woven-fabric-on-recycled-foam) against two tube specimens ([#40](https://github.com/KasenDing/CabinRIR/issues/40)). Compare motion with the [stationary limit](specs/material_impedance_spec.md#stationary-resistive-facing) by [predicting 80 covered sweeps](context/TUBE_IMPEDANCE.md#can-a-bare-backing-predict-a-covered-surface) from separate sheet and backing tests ([#302](https://github.com/KasenDing/CabinRIR/issues/302)).

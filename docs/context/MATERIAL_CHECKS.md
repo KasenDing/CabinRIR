@@ -173,6 +173,45 @@ On p. 5 the black experimental markers in Fig. 8 (fabric) read approximately 0.6
 
 The fabric calculation comes close at 1 and 2 kHz but misses by about 0.11 at 4 kHz. Leather falls about 0.24 short at 1 kHz and exceeds the 3 kHz reading by about 0.23. Equation 9 specifies a sheet impedance without fixing the motion and leakage law used here. These are CabinRIR predictions. The separate four-seat chamber results in Fig. 4 cannot substitute for normal incidence or validate reflection phase. An installed baseline still needs evidence for the facing, mounting and exposed parts.
 
+### Can seat area explain the sedan trim difference?
+
+**At 1 kHz the cutouts give nearly the observed difference, yet both cabin means are about 0.11 too low.** Check the absolute levels as well as the change before using a trim comparison to select a model.
+
+T. Worreschk, A. Kramer, R. Blumrich and M. Helfer, [*Messung der Innenraumabsorption bei Pkw für mittlere und höhere Frequenzen*](https://pub.dega-akustik.de/DAGA_1999-2008/data/articles/002443.pdf), DAGA 2006, pp. 513–514, estimated mean absorption from decay after bursting a balloon. The authors give a lower limit of about 1 kHz based on microphone clearance of at most 0.35 m. Use the two **type 2 sedans** in [Table 1 and Fig. 4](https://pub.dega-akustik.de/DAGA_1999-2008/data/articles/002443.pdf#page=2). Read the red triangles for fabric and green crosses for perforated leather. Exclude both wagons and the separate wind-tunnel comparison in Fig. 5.
+
+| Approximate whole-cabin mean | 1000 Hz | 1250 Hz | 1600 Hz | 2000 Hz | 2500 Hz | 3150 Hz | 4000 Hz |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fabric | 0.460 | 0.460 | 0.470 | 0.470 | 0.475 | 0.475 | 0.480 |
+| Perforated leather | 0.410 | 0.405 | 0.390 | 0.390 | 0.365 | 0.355 | 0.340 |
+
+The readings use steps of 0.005, with an allowance of ±0.01 per curve for reading the graph. The study gives neither the exact conversion from decay to mean absorption nor a measurement uncertainty here. Other differences between the cars may contribute.
+
+Run `python scripts/check_material_evidence.py --cabin` with the `geometry` extra. The unoccupied [sedan preset](../../configs/vehicles/sedan.json) with all seats and seed 37 exposes 4.916 m² of seats out of 18.628 m². Switch only the material on that area. Divide the [total diffuse absorption area](../specs/material_impedance_spec.md#diffuse-absorption-area) by the exposed area using default air and local reaction. Use the labeled frequencies as points. A full third octave at 4 kHz would exceed the cutout comparison band. Both leather models assume sealed covers.
+
+| Seats | Hz | Fabric mean | Leather mean | Fabric − leather |
+| --- | ---: | ---: | ---: | ---: |
+| Example | 1000 | 0.3741 | 0.1479 | 0.2262 |
+| Example | 1250 | 0.3852 | 0.1541 | 0.2311 |
+| Example | 1600 | 0.3961 | 0.1630 | 0.2330 |
+| Example | 2000 | 0.4085 | 0.1732 | 0.2354 |
+| Example | 2500 | 0.4252 | 0.1847 | 0.2405 |
+| Example | 3150 | 0.4404 | 0.1970 | 0.2434 |
+| Example | 4000 | 0.4513 | 0.2094 | 0.2418 |
+| Cutouts | 1000 | 0.3541 | 0.3013 | 0.0528 |
+| Cutouts | 1250 | 0.3746 | 0.2881 | 0.0865 |
+| Cutouts | 1600 | 0.3899 | 0.2820 | 0.1078 |
+| Cutouts | 2000 | 0.4040 | 0.2944 | 0.1096 |
+| Cutouts | 2500 | 0.4216 | 0.3320 | 0.0896 |
+| Cutouts | 3150 | 0.4436 | 0.3387 | 0.1050 |
+| Cutouts | 4000 | 0.4516 | 0.2734 | 0.1782 |
+
+If only a fraction *q* of the seat area changes, the predicted difference becomes *q* times the last column. Unchanged areas cancel. Allow ±0.02 on each observed difference for the two graph readings. For a positive predicted difference *D* and observed difference *d*, check whether [(d − 0.02) / D, (d + 0.02) / D] contains the same *q* in [0, 1] at every frequency.
+
+- **Example.** At 1 kHz this requires *q* between about 0.13 and 0.31. At 4 kHz it requires 0.50–0.66. A single area change cannot explain both.
+- **Cutouts.** The 1250 Hz reading permits at most about 0.87 of the seat area while 3150 Hz requires at least about 0.95. This conclusion is sensitive to reading precision. With ±0.02 per curve instead, *q* = 0.80 fits all seven **differences**. That does not establish the correct area or either absolute mean.
+
+The preset is a different vehicle. A decay-based estimate can also differ from an area average under isotropic incidence. To test the seat contribution, measure the same car before and after a documented change, keeping the cushion, exposed area and other trim fixed. Record perforation and leakage separately before comparing complex reflections.
+
 ### Can one boundary describe an installed leather seat?
 
 **Changing only the cover cannot reconcile either of the two backing examples with all the front backrest readings.** A second limitation applies even if the backing is free to change. One uniform `seat_leather` reflection cannot match all four reported regional means at once.
