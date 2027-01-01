@@ -180,6 +180,30 @@ The four short runs reuse one set of 8192 [launch directions](../specs/cpu_ray_t
 
 Single runs have lower median absolute error in 20 of 36 comparisons. Only one pair out of 90 consistently favors a single run and none consistently favors the pool. Report the range across seeds when comparing models. This test establishes neither convergence nor a preferred allocation for other vehicles. Pooling window energies cannot recover pressure phase.
 
+## Does turning a cardioid predict the measured level change?
+
+With the [CPU ray setup](#do-cpu-rays-close-the-energy-gap), run
+
+```bash
+python scripts/compare_measured_early.py --ray-turns 19 20 21 22
+```
+
+Compare the two extreme mouth sweeps in each seat. The +90° sweep points left (−Y, cabin yaw −90°) and the −90° sweep points right. Each acoustic point lies about 70 mm from the simulator center. Keep the **80 of 112 pairs** with modeled direct sound at both points and all three placements. In seat order this leaves 6, 6, 10, 14, 10, 12, 10 and 12 microphones.
+
+Use the [same clock and filter](#timing-and-energy), estimating each measured sweep's offset from all 14 microphones. At each point sum the energy from −0.5 to 2.5 ms relative to its own arrival. Compute **10 log₁₀(E₊ / E₋)** per microphone, then subtract the mean in dB over that seat's retained microphones. This removes fixed microphone gains and any gain common to a sweep. The median absolute error for predicting zero change is **3.68 dB**.
+
+Each seed and placement uses six forward traces with eight sources each. Two move an omnidirectional source. Four cross both points with both [cardioid axes](../specs/cpu_ray_tracing.md#rotate-a-ray-source) at α = 0.5. **Motion** averages the two fixed-axis moves. **Rotation** averages the two fixed-point turns. The two effects add to the **combined** change between the matching point and axis at each endpoint, before taking absolute errors.
+
+The combined change beats moving omni in **6 of 12** height and seed combinations and zero change in **1 of 12**. Ranges span the four seeds. Errors are medians of absolute differences across the 80 pairs in dB. Closer counts pairs where the combined change has smaller absolute error than moving omni.
+
+| Mic 1 Z (m) | Moving omni | Motion | Rotation | Combined | Closer |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1.27 | 4.64 to 6.07 | 4.50 to 6.11 | 3.26 to 3.79 | 3.24 to 5.12 | 45 to 51 |
+| 1.24 | 3.41 to 4.48 | 3.47 to 4.15 | 2.92 to 3.40 | 4.24 to 5.41 | 32 to 40 |
+| 1.21 | 4.11 to 4.79 | 4.10 to 4.36 | 3.29 to 4.03 | 4.32 to 5.67 | 28 to 41 |
+
+Rotation alone beats zero change in 9 of 12 comparisons, but it omits the measured point motion. All runs reuse the same recordings. Keep both baselines and the point offsets when testing a measured source pattern on other angles. These results leave the source pattern, cabin registration and material losses unresolved.
+
 ## Compare the wave and geometric predictions on a shared band
 
 At a 2.5 ms split the wave response brings **55 of 90 paths at 10 PPW** and **53 at 12 PPW** closer to the measured energy ratio than the two-reflection MPV at the same height. Changing the assumed height by 60 mm brings 54 paths closer without changing solver. Threshold crossings in the filtered responses move considerably when the threshold changes.
@@ -343,4 +367,4 @@ In the forward-facing energy check, the visibility rule excludes 22 pairs based 
 
 ## Data credit
 
-Kaspar Müller and Tobias Wolff (Cerence GmbH), 2024. [In-Car McVAMPIRE V1.0](https://doi.org/10.5281/zenodo.12806684), Zenodo, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We transformed coordinates, resampled and filtered the 0° recordings for the energy comparison and computed onset and peak statistics on all 88 native-rate mouth sweeps. The trim comparison uses spectra of the eight unresampled 0° sweeps. See the [dataset notes and reuse terms](IN_CAR_MCVAMPIRE.md#attribution-and-reuse).
+Kaspar Müller and Tobias Wolff (Cerence GmbH), 2024. [In-Car McVAMPIRE V1.0](https://doi.org/10.5281/zenodo.12806684), Zenodo, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We transformed coordinates, resampled and filtered the 0° and ±90° recordings for the energy comparisons and computed onset and peak statistics on all 88 native-rate mouth sweeps. The trim comparison uses spectra of the eight unresampled 0° sweeps. See the [dataset notes and reuse terms](IN_CAR_MCVAMPIRE.md#attribution-and-reuse).
