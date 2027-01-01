@@ -13,7 +13,7 @@ Choose a topic below. Each name links to the calculations. Repeat `--topic` to c
 | --- | --- |
 | [`installed`](../../scripts/_material_checks/installed.py) | [Floor and roof measurements](#passenger-car-floor-and-roof-measurements), [carpet installation](#how-much-does-installing-carpet-change-the-level) and [assembled panels](#assembled-roof-doors-and-dashboard) |
 | [`roof`](../../scripts/_material_checks/roof.py) | [Polyester orientation](#one-polyester-panel-two-orientations), [air gaps](#polyester-reflection-phase-with-a-rear-cavity) and [headliner layers](#what-changes-in-a-headliner-assembly) |
-| [`seats`](../../scripts/_material_checks/seats.py) | [Trim cutouts](#automotive-seat-cutouts) and [installed leather seats](#can-one-boundary-describe-an-installed-leather-seat) |
+| [`seats`](../../scripts/_material_checks/seats.py) | [Trim cutouts](#automotive-seat-cutouts), [cover airflow](#can-seat-cover-airflow-supply-an-acoustic-model) and [installed leather seats](#can-one-boundary-describe-an-installed-leather-seat) |
 | [`pads`](../../scripts/_material_checks/pads.py) | [Absorber pads](#diffuse-absorption-of-automotive-pads), [commercial trims](#two-commercial-automotive-trims) and [layer order](#layer-order-in-automotive-absorbers) |
 | [`carpets`](../../scripts/_material_checks/carpets.py) | [Floor barriers](#where-does-the-heavy-layer-go) and [carpet mountings](#compressed-carpets-with-and-without-a-rear-cavity) |
 | [`textiles`](../../scripts/_material_checks/textiles.py) | [Seat facing mass](#automotive-synthetic-leather), [woven covers](#woven-fabric-on-recycled-foam), [scarf airflow](#scarf-airflow-and-the-occupant-layer) and [clothing](#worn-clothing-and-the-occupant-layer) |
@@ -190,6 +190,26 @@ Run `python scripts/check_material_evidence.py --topic seats` with the `material
 On p. 5 the black experimental markers in Fig. 8 (fabric) read approximately 0.66, 0.98, 0.86, 0.81, 0.98 and 0.80 at those frequencies. The upper-right Fig. 9 (leather) gives about 0.41, 0.99, 0.65, 0.42, 0.25 and 0.30. Allow roughly 0.02 for reading the plots with 0.1 vertical divisions. Experimental uncertainty is unknown.
 
 The fabric calculation comes close at 1 and 2 kHz but misses by about 0.11 at 4 kHz. Leather falls about 0.24 short at 1 kHz and exceeds the 3 kHz reading by about 0.23. Equation 9 specifies a sheet impedance without fixing the motion and leakage law used here. These are CabinRIR predictions. The separate four-seat chamber results in Fig. 4 cannot substitute for normal incidence or validate reflection phase. An installed baseline still needs evidence for the facing, mounting and exposed parts.
+
+### Can seat cover airflow supply an acoustic model?
+
+**None of the six complete covers gives a usable single Miki layer at 500–4000 Hz from this test.** A. Havelka, M. T. Hasan, M. Martinka and A. Mazari (2026), [Tables 1, 2 and 7](https://doi.org/10.3390/coatings16020267) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), report three ISO 9237 repeats at 100 Pa. We converted thickness and air speed to SI units and calculated the last four columns. Run `python scripts/check_material_evidence.py --topic seats`.
+
+| Cover | Depth (m) | Speed ± SD at 100 Pa (m/s) | Apparent R (Pa·s/m) | Miki lower edge (Hz) | Fixed α at 1 kHz | Fixed α ceiling at +1 SD |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| M1 | 0.00537 | 0.011 ± 0.0013 | 9090.9 | 16929.1 | 0.1566 | 0.1840 |
+| M2 | 0.00485 | 0.007 ± 0.0015 | 14285.7 | 29455.1 | 0.1050 | 0.1310 |
+| M3 | 0.00380 | 0.014 ± 0.0015 | 7142.9 | 18797.0 | 0.1920 | 0.2262 |
+| M4 | 0.00483 | 0.018 ± 0.0013 | 5555.6 | 11502.2 | 0.2352 | 0.2735 |
+| M5 | 0.00545 | 0.007 ± 0.0008 | 14285.7 | 26212.3 | 0.1050 | 0.1209 |
+| M6 | 0.00606 | 0.010 ± 0.0012 | 10000.0 | 16501.7 | 0.1442 | 0.1690 |
+
+Compare the PU foam laminates (M2, M3, M6) with the adhesive and polyester nonwoven versions (M1, M4, M5). Mean air speed falls with the PU version for the woven and brushed knit pairs, but rises for the double-layer knit pair. Thickness and backing textiles also change. Keep each construction together.
+
+- **Bulk layer.** Divide 100 Pa by mean speed to get *R*, then by depth to get apparent resistivity σ. [Miki](../specs/material_impedance_spec.md#31-reproduce-the-fabric-seat-example) requires *f* > σ/100. Even increasing each speed by one standard deviation leaves every lower edge above 10 kHz.
+- **Stationary sheet.** Assume instead that *R* acts in series with the [example seat foam](../specs/material_impedance_spec.md#stationary-resistive-facing). At normal incidence and 1 kHz, bare foam gives α = 0.9380. For the last column recompute *R* at mean speed plus one standard deviation. Every *R* still exceeds the air impedance *Z*₀. A passive backing can only add resistance, so zero backing impedance maximizes absorption at 4 *R* *Z*₀ / (*R* + *Z*₀)².
+
+The speed change tests sensitivity. The ceiling applies only to the fixed-sheet assumption. One steady pressure drop cannot determine small-signal resistance, sheet motion or reflection phase. Measure low-speed flow and the mounted complex response before assigning a seat boundary.
 
 ### Can seat area explain the sedan trim difference?
 

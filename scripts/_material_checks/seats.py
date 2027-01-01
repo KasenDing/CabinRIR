@@ -11,8 +11,10 @@ from cabinrir.materials import (
     LimpMembrane,
     MaterialProfile,
     MaterialSource,
+    MikiModel,
     PermeableFacing,
     PorousStack,
+    ResistiveFacing,
     load_material_profile,
 )
 
@@ -61,6 +63,42 @@ def seat_comparison() -> str:
         profile.check_source_bands(tag, grid, include_scattering=False)
         alpha = profile.surfaces[tag].model.absorption(grid)
         rows.append(f"| {tag} | " + " | ".join(f"{x:.4f}" for x in alpha) + " |")
+    return "\n".join(rows)
+
+
+def cover_airflow_comparison() -> str:
+    """Test two hypothetical uses of steady airflow through complete seat covers."""
+    # Havelka et al. (2026), doi:10.3390/coatings16020267, Tables 1, 2 and 7 (CC BY 4.0).
+    # Thickness (m), mean velocity and standard deviation at 100 Pa (m/s).
+    covers = {
+        "M1": (0.00537, 0.011, 0.0013),
+        "M2": (0.00485, 0.007, 0.0015),
+        "M3": (0.00380, 0.014, 0.0015),
+        "M4": (0.00483, 0.018, 0.0013),
+        "M5": (0.00545, 0.007, 0.0008),
+        "M6": (0.00606, 0.010, 0.0012),
+    }
+    profile = load_material_profile(EXAMPLE)
+    profile.check_source_bands("seat_fabric", [1000], include_scattering=False)
+    foam = profile.surfaces["seat_fabric"].model
+    z0 = Air().z0
+    rows = [
+        "| Cover | Depth (m) | Speed ± SD at 100 Pa (m/s) | Apparent R (Pa·s/m) | "
+        "Miki lower edge (Hz) | Fixed α at 1 kHz | Fixed α ceiling at +1 SD |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for label, (depth, speed, sd) in covers.items():
+        resistance = 100 / speed
+        low, _ = MikiModel(resistance / depth, depth).open_band_hz
+        fixed = ResistiveFacing(resistance, foam).absorption([1000])[0]
+        # At normal incidence a passive backing can only add resistance.
+        # The best match has zero reactance and total resistance closest to z0.
+        best = max(z0, 100 / (speed + sd))
+        ceiling = 4 * z0 * best / (z0 + best) ** 2
+        rows.append(
+            f"| {label} | {depth:.5f} | {speed:.3f} ± {sd:.4f} | {resistance:.1f} | "
+            f"{low:.1f} | {fixed:.4f} | {ceiling:.4f} |"
+        )
     return "\n".join(rows)
 
 
@@ -160,5 +198,6 @@ def sedan_trim_comparison() -> str:
 def tables() -> tuple[str, ...]:
     return (
         seat_comparison(),
+        cover_airflow_comparison(),
         installed_seat_comparison(),
     )

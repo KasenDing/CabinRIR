@@ -733,6 +733,28 @@ def test_sedan_trim_contrast_comes_only_from_the_exposed_seats() -> None:
             assert row.endswith(f"| {delta:.4f} |")
 
 
+def test_cover_airflow_keeps_bulk_and_fixed_sheet_assumptions_separate() -> None:
+    table = seats.cover_airflow_comparison()
+    assert table in seats.tables()
+    assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
+    # M4 has the highest speed. Read the published mm/s and mm directly.
+    resistance = 100 / (18 / 1000)
+    low = 0.01 * resistance / (4.83 / 1000)
+    foam = load_material_profile(EXAMPLE).surfaces["seat_fabric"].model
+    z0 = Air().z0
+    load = foam.surface_impedance([1000])[0] + resistance
+    fixed = 1 - abs((load - z0) / (load + z0)) ** 2
+    fast = 100 / ((18 + 1.3) / 1000)
+    ceiling = 1 - ((fast - z0) / (fast + z0)) ** 2
+    assert (
+        f"| M4 | 0.00483 | 0.018 ± 0.0013 | {resistance:.1f} | {low:.1f} | "
+        f"{fixed:.4f} | {ceiling:.4f} |"
+    ) in table
+    # Equal mean speeds give equal sheet predictions despite different depths.
+    assert "| M2 | 0.00485 | 0.007 ± 0.0015 | 14285.7 | 29455.1 | 0.1050 |" in table
+    assert "| M5 | 0.00545 | 0.007 ± 0.0008 | 14285.7 | 26212.3 | 0.1050 |" in table
+
+
 def test_installed_seat_uses_complex_pressure_and_separate_backings() -> None:
     table = seats.installed_seat_comparison()
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")

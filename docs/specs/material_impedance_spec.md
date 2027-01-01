@@ -18,7 +18,7 @@ These shares describe specific modeled boundaries and the assumed field. They ca
 | --- | --- | ---: | ---: | ---: | --- |
 | glass | `glass_windshield` | 0.03949 | 0.07390 | 0.10 | The example uses a synthetic resistance. [Pane mass alone](../context/MATERIAL_CHECKS.md#when-does-the-heavier-pane-transmit-more-sound) misses the high-frequency reversal. |
 | glass | `glass_side_rear` | 0.03949 | 0.07390 | 0.10 | [Side-window readings](../context/MATERIAL_CHECKS.md#can-the-angle-of-incidence-explain-the-in-car-absorption) admit several incident fields. |
-| seats | `seat_fabric` | 0.93798 | 0.93345 | 0.10 | The [bare foam](#31-reproduce-the-fabric-seat-example) omits the [cover](../context/MATERIAL_CHECKS.md#automotive-seat-cutouts). |
+| seats | `seat_fabric` | 0.93798 | 0.93345 | 0.10 | The [bare foam](#31-reproduce-the-fabric-seat-example) omits the [cover](../context/MATERIAL_CHECKS.md#automotive-seat-cutouts). Check [lamination and airflow](../context/MATERIAL_CHECKS.md#can-seat-cover-airflow-supply-an-acoustic-model) before adding a facing. |
 | seats | `seat_leather` | 0.04466 | 0.07618 | 0.10 | Only the [facing mass](../context/MATERIAL_CHECKS.md#automotive-synthetic-leather) comes from the PVC study. Check leakage and backing. |
 | headliner | `headliner` | 0.16524 | 0.21041 | 0.10 | Check [screen placement](../context/MATERIAL_CHECKS.md#which-side-of-the-foam-holds-the-screen), adhesive and [installed gap](#what-the-example-establishes). |
 | carpet | `carpet` | 0.47793 | 0.47754 | 0.30 | The [cab foam](#what-the-example-establishes) omits the [mat and backing](../context/MATERIAL_CHECKS.md#check-the-mounting-before-transferring-impedance). |
