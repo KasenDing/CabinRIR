@@ -1,5 +1,6 @@
 """Membership checks for repeat acquisitions, with invented data only."""
 
+import json
 import sys
 from hashlib import sha256
 from pathlib import Path
@@ -37,7 +38,9 @@ def _command(monkeypatch: pytest.MonkeyPatch, *args: str | Path) -> None:
     main()
 
 
-def _fit(monkeypatch: pytest.MonkeyPatch, paths: list[Path], log: Path, output: Path) -> None:
+def _fit(
+    monkeypatch: pytest.MonkeyPatch, paths: list[Path], log: Path, *destination: str | Path
+) -> None:
     pytest.importorskip("scipy")
     repeats = [arg for path in paths[1:] for arg in ("--repeat", path)]
     _command(
@@ -62,8 +65,7 @@ def _fit(monkeypatch: pytest.MonkeyPatch, paths: list[Path], log: Path, output: 
         "0.01",
         "--acquisition-log",
         log,
-        "--output",
-        output,
+        *destination,
     )
 
 
@@ -87,7 +89,7 @@ def test_keep_acquisition_identity_without_local_paths(
     )
     comparison = capsys.readouterr().out
     output = tmp_path / "profile.json"
-    _fit(monkeypatch, measurements, log, output)
+    _fit(monkeypatch, measurements, log, "--output", output)
     conditions = load_material_profile(output).sources["panel"].conditions
     for text in (comparison, capsys.readouterr().out, conditions):
         assert sha256(log.read_bytes()).hexdigest() in text
@@ -97,6 +99,79 @@ def test_keep_acquisition_identity_without_local_paths(
             assert sha256(path.read_bytes()).hexdigest() in text
     assert not any(path.name in conditions for path in [log, *measurements])
     assert conditions.count("Repeat model peak") == 2
+
+
+def test_replay_requires_the_original_repeats_even_when_models_match(
+    measurements: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    single, full = tmp_path / "single.json", tmp_path / "full.json"
+    _fit(monkeypatch, measurements[:1], _log(tmp_path, measurements[:1]), "--output", single)
+    log = _log(tmp_path, measurements)
+    _fit(monkeypatch, measurements, log, "--output", full)
+    capsys.readouterr()
+    assert load_material_profile(single).surfaces == load_material_profile(full).surfaces
+
+    # Relocation and JSON whitespace change neither the sweeps nor the saved records.
+    measurements[0] = measurements[0].rename(tmp_path / "moved.csv")
+    full.write_text(json.dumps(json.loads(full.read_bytes())), encoding="utf-8")
+    before = {p: p.read_bytes() for p in tmp_path.iterdir()}
+    _fit(monkeypatch, measurements, log, "--verify", full)
+    report = capsys.readouterr()
+    assert "Fit replay matched" in report.out and not report.err
+    assert report.out.count("Repeat model peak") == 2
+
+    with pytest.raises(SystemExit, match="2"):
+        _fit(monkeypatch, measurements, log, "--verify", single)
+    report = capsys.readouterr()
+    assert not report.out and "fit replay differs at sources.panel" in report.err
+    assert {p: p.read_bytes() for p in tmp_path.iterdir()} == before
+
+    measurements[1].write_bytes(measurements[1].read_bytes().replace(b",401,", b",801,"))
+    with pytest.raises(SystemExit, match="2"):
+        _fit(monkeypatch, measurements, log, "--verify", full)
+    assert "does not match acquisition r2" in capsys.readouterr().err
+    with pytest.raises(SystemExit, match="2"):
+        _fit(monkeypatch, measurements, _log(tmp_path, measurements), "--verify", full)
+    assert "repeat reflection error" in capsys.readouterr().err
+    assert full.read_bytes() == before[full]
+
+
+def test_replay_checks_the_whole_profile_without_writing(
+    measurements: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    log = _log(tmp_path, measurements)
+    saved, missing = tmp_path / "saved.json", tmp_path / "missing.json"
+    _fit(monkeypatch, measurements, log, "--output", saved)
+    capsys.readouterr()
+
+    def reject(*options: str | Path) -> str:
+        previous = saved.read_bytes()
+        with pytest.raises(SystemExit, match="2"):
+            _fit(monkeypatch, measurements, log, *options)
+        result = capsys.readouterr()
+        assert not result.out and not missing.exists() and saved.read_bytes() == previous
+        return result.err
+
+    assert "--verify" in reject()
+    assert "--output" in reject("--verify", saved, "--output", missing)
+    assert "only once" in reject("--verify", missing, "--verify", saved)
+    assert str(missing) in reject("--verify", missing)
+    data = json.loads(saved.read_bytes())
+    data["surfaces"]["headliner"]["model"]["branches"][0][1] += 1e-10
+    data["surfaces"]["carpet"]["scattering"] = 0.5
+    data["sources"]["other"] = data["sources"]["panel"]
+    saved.write_text(json.dumps(data), encoding="utf-8")
+    error = reject("--verify", saved)
+    for record in ("surfaces.headliner", "surfaces.carpet", "sources.other"):
+        assert record in error
+    saved.write_bytes(b"{}")
+    assert "invalid saved profile" in reject("--verify", saved)
 
 
 @pytest.mark.parametrize(
@@ -180,7 +255,7 @@ def test_log_and_measurements_must_both_pass_before_export(
         second.write_bytes(second.read_bytes().replace(b"\n", b"\r\n"))
     output = tmp_path / "blocked.json"
     with pytest.raises(SystemExit, match="2"):
-        _fit(monkeypatch, measurements, log, output)
+        _fit(monkeypatch, measurements, log, "--output", output)
     error = capsys.readouterr().err
     assert expected in error and not output.exists()
     if case in ("copy", "different", "edited", "substituted"):

@@ -603,6 +603,27 @@ def _sweep_reference(args: argparse.Namespace) -> "SweepReference":
     return SweepReference(air, args.sweep_format, args.front_air_m or 0.0)
 
 
+def _verify_fitted_profile(path: Path, fitted: "MaterialProfile") -> None:
+    """Compare validated records, independent of JSON formatting and file locations."""
+    from .materials import load_material_profile
+
+    try:
+        saved = load_material_profile(path)
+    except ValueError as exc:
+        raise ValueError(f"{path}: invalid saved profile ({exc})") from exc
+
+    differences = []
+    for section, original, replay in (
+        ("surfaces", saved.surfaces, fitted.surfaces),
+        ("sources", saved.sources, fitted.sources),
+    ):
+        for key in sorted(original.keys() | replay.keys()):
+            if original.get(key) != replay.get(key):
+                differences.append(f"{section}.{key}")
+    if differences:
+        raise ValueError(f"{path}: fit replay differs at {', '.join(differences)}")
+
+
 def _fit_impedance(args: argparse.Namespace) -> None:
     """Replace one whole assembly and leave scattering and other boundaries intact."""
     try:
@@ -613,7 +634,7 @@ def _fit_impedance(args: argparse.Namespace) -> None:
     except ImportError as exc:
         raise ValueError(f'{exc}. Install with python -m pip install -e ".[calibration]"') from exc
 
-    if args.output.exists() or args.output.is_symlink():
+    if args.output is not None and (args.output.exists() or args.output.is_symlink()):
         raise FileExistsError(f"choose a new output file: {args.output}")
     profile = load_material_profile(args.path)
     if args.source_id in profile.sources:
@@ -687,8 +708,13 @@ def _fit_impedance(args: argparse.Namespace) -> None:
         sources={**profile.sources, args.source_id: source},
         surfaces={**profile.surfaces, args.tag: surface},
     )
-    _write_profile(args.output, fitted.to_dict())
-    print(f"{args.tag} | Branches {len(fit.model.branches)} | {f[0]}–{f[-1]} Hz | {args.output}")
+    if args.verify is not None:
+        _verify_fitted_profile(args.verify, fitted)
+        result = f"Fit replay matched | {args.verify}"
+    else:
+        _write_profile(args.output, fitted.to_dict())
+        result = str(args.output)
+    print(f"{args.tag} | Branches {len(fit.model.branches)} | {f[0]}–{f[-1]} Hz | {result}")
     if scope:
         print(scope.rstrip())
     print(f"Fit error {fit.fit_error:.9g} | Validation error {fit.validation_error:.9g}")
@@ -1007,7 +1033,7 @@ def main() -> None:
     )
     fit = commands.add_parser(
         "fit-impedance",
-        help="Fit one complete assembly into a new profile (calibration extra)",
+        help="Fit a complete assembly or verify a previous fit (calibration extra)",
         description="Fit a passive boundary to normal specific impedance, exp(+jωt). "
         "Keep the existing scattering estimate. Check that it applies to this assembly.",
     )
@@ -1151,7 +1177,14 @@ def main() -> None:
         "error on every primary and repeat row. Normal incidence only.",
     )
     fit.add_argument("--max-branches", type=int, default=8, help="Branch limit, 1–12 (default 8)")
-    fit.add_argument("--output", type=Path, required=True, help="New JSON material profile")
+    destination = fit.add_mutually_exclusive_group(required=True)
+    destination.add_argument("--output", type=Path, help="New JSON material profile")
+    destination.add_argument(
+        "--verify",
+        type=Path,
+        metavar="PROFILE",
+        help="Replay the fit and check the complete saved profile without writing a file",
+    )
     sample.add_argument(
         "--link-zones",
         nargs="+",
