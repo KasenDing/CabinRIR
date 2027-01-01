@@ -750,7 +750,7 @@ python -m cabinrir compose-materials configs/materials/illustrative_cabin.json \
 python -m cabinrir check-materials "$out/seats.json"
 ```
 
-The command keeps base (`p0.`) and donor (`p1.`) source IDs distinct and checks all nine output tags on the chosen [grid](#save-a-draw-for-an-array) before writing. Whole-profile checks, sampling and simulation require a complete profile.
+The command keeps base (`p0.`) and donor (`p1.`) source IDs distinct and checks all nine output tags on the chosen [grid](#save-a-draw-for-an-array) before writing. Whole-profile checks, sampling and simulation require a complete base. To change only [part of a surface](early_reflections.md#treat-part-of-a-surface), pass one zone directly to `simulate-early --patch-materials` alongside that base.
 
 The seats give a common interval of [500, 4000] Hz. Adding `carpet` fails at 500 Hz because the C4 source starts at 1500 Hz. Use the [Python API](../context/MATERIAL_CHECKS.md#can-we-add-the-effects-of-changing-three-surfaces) for other air conditions.
 

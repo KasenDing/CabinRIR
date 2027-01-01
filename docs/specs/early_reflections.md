@@ -141,7 +141,11 @@ done
 
 Three pairs have paths both inside and outside the front patch. Use [`patch_path_counts`](rir_tensor.md#filtered-early-responses) to count the affected paths by pair and order. Counts for `glass_side_rear` also include the original windows.
 
-Give the surface tag, the material tag and the lower and upper XYZ corners in meters. Each lower coordinate must be smaller than its upper counterpart. To keep the tag, supply a second profile or [set the patch reaction](#change-reaction-only-on-the-lining).
+Give the surface tag, the material tag and two XYZ corners in meters, lower before upper on every axis. To keep the same tag, supply `--patch-materials` or [set the patch reaction](#change-reaction-only-on-the-lining).
+
+`--materials` requires a full base profile. For `--patch-materials`, use a second profile or just the [complete zone](material_impedance_spec.md#replace-selected-zones) of the **applied material**. A zone file replaces that zone in a copy of the base for [replay](rir_tensor.md#filtered-early-responses). Only hits in the box use the replacement. Each hit checks the frequency limits of the material it uses.
+
+To try the [four-layer lining](../context/MATERIAL_CHECKS.md#can-a-different-backing-recover-the-headliner-peak), change `glass_side_rear` to `headliner` above and add `--patch-materials configs/examples/layered_headliner.json --design-band 500 2000`. Compared with omitting the patch at the same design band, 14 channels change for the front box and 20 for the whole lining. The two treatments differ on nine channels. This is a sensitivity check on the synthetic sedan.
 
 The front box extends past the headliner toward the windshield. `patch.area_m2(shell, spec=spec, c0=343.0)` clips the exposed triangles of the original surface to the closed [box](../adr/0033-early-material-patch.md) and measures them in 3D. Use the shell's sound speed. A face lying on a boundary counts, while an edge or point alone adds no area. Only reflection hits use the 10⁻⁹ m tolerance.
 
@@ -175,14 +179,12 @@ In this synthetic hatchback, keep local reaction on the hard trim and compare tw
 
 ```bash
 out=$(mktemp -d)
-base=configs/materials/illustrative_cabin.json
-python -m cabinrir compose-materials "$base" configs/examples/dash_insulator.json \
-    --zones dashboard_trim --design-band 500 6000 --output "$out/lined.json"
 for mode in local extended; do
     python -m cabinrir simulate-early configs/vehicles/hatchback.json \
-        --materials "$base" --occupants --seed 19 --max-order 2 --design-band 500 6000 \
+        --materials configs/materials/illustrative_cabin.json --occupants --seed 19 \
+        --max-order 2 --design-band 500 6000 --show-surfaces \
         --material-patch dashboard_trim dashboard_trim 0.50 0.20 0.40 0.52 0.65 0.65 \
-        --patch-materials "$out/lined.json" --patch-reaction "$mode" --show-surfaces \
+        --patch-materials configs/examples/dash_insulator.json --patch-reaction "$mode" \
         --output "$out/$mode.h5"
     python -m cabinrir verify-early "$out/$mode.h5"
 done
