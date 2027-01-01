@@ -10,7 +10,7 @@ from math import dist, fsum, isfinite
 from pathlib import Path
 from zipfile import ZipFile
 
-from _camry_openings import Passage, passages
+from _camry_openings import ABOVE_SHELF_M, IN_TRUNK_M, Passage, passages
 
 # CCSA at George Mason University and FHWA. Release and usage notes in VEHICLE_CHECKS.md.
 # https://www.ccsa.gmu.edu/models/2012-toyota-camry/
@@ -23,6 +23,8 @@ LEFT, RIGHT = 2005052, 2001053  # foam solids, excluding the support bars
 WINDSHIELD = (2000290, 2000647, 2000648)  # midlayer, top and bottom reference shells
 DASH = 2000685  # 937_dashmain
 FLOOR = 2000125  # 116_floorfront
+SHELF = 2000147  # 171_shelfpanel
+TRUNK = 2000204  # 157_trunkfloor
 WHEEL_NODES = (3582811, 3582815, 3582936, 3582931)  # first nodes of revolute joints 7–10
 ROOF = 2000222  # 301_roofouter
 MEMBERS = (2000277, 2000624, 2000286, 2000287)  # front header bracket, crossmembers and bow
@@ -329,12 +331,27 @@ def _floor_check(floor: Faces, nodes: dict[int, Point], glass: Point, lateral: f
     return FloorCheck(lateral, z - intercept, residual)
 
 
+def _check_shelf(shelf: Faces, trunk: Faces, nodes: dict[int, Point], x: float, y: float) -> None:
+    """Check the opening between shelf hits and locate the trunk floor below the endpoint."""
+    if _height(shelf, nodes, x, y) is not None:
+        raise ValueError("expected a Camry rear shelf opening")
+    for dx in (-0.10, 0.10):
+        z = _height(shelf, nodes, x + dx, y)
+        if z is None or not IN_TRUNK_M < z < ABOVE_SHELF_M:
+            raise ValueError("expected Camry shelf hits ahead of and behind the opening")
+    floor_z = _height(trunk, nodes, x, y)
+    if floor_z is None or floor_z >= IN_TRUNK_M:
+        raise ValueError("expected a Camry trunk floor below the endpoint")
+
+
 def _camry_dimensions(
     lines: Iterable[bytes], *, assembly: Iterable[bytes] | None = None
 ) -> CamryDimensions:
     # Element connectivity precedes the nodes in this release.
     parts: dict[int, list[tuple[int, ...]]] = {LEFT: [], RIGHT: []}
     shells: dict[int, Faces] = {pid: [] for pid in (*WINDSHIELD, DASH, FLOOR, ROOF, *MEMBERS)}
+    if assembly is not None:
+        shells.update({SHELF: [], TRUNK: []})
     wanted = set(WHEEL_NODES)
     nodes: dict[int, Point] = {}
     card = b""
@@ -394,8 +411,11 @@ def _camry_dimensions(
     left, right = bounds(LEFT), bounds(RIGHT)
     openings = () if assembly is None else passages(assembly, nodes, x0, y)
     for route in openings:
-        # Check the vertical leg and two nearby controls on the front floor.
+        # Check each vertical leg against the panel and two nearby controls.
         x, station = x0 + route.x_m, y + route.y_m
+        if route.panel == "shelf":
+            _check_shelf(shells[SHELF], shells[TRUNK], nodes, x, station)
+            continue
         hits = [_height(floor, nodes, x + dx, station) is not None for dx in (-0.03, 0, 0.03)]
         if hits != [True, False, True]:
             raise ValueError("expected each Camry opening between two front floor hits")

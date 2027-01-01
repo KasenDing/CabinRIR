@@ -337,6 +337,23 @@ def test_bad_glass_perimeter_or_layer_mismatch(camry: ModuleType) -> None:
         camry._camry_dimensions(line for line in records if not line.endswith(b" 2000648" + quad))
 
 
+def test_trunk_endpoint_below_shelf_and_above_floor(camry: ModuleType) -> None:
+    nodes, faces = {}, []
+    for x, z in [(-0.1, 1.03), (0.1, 1.04), (0.0, 0.45)]:
+        first = len(nodes)
+        for dx, y in [(-0.02, -1), (0.02, -1), (0.02, 1), (-0.02, 1)]:
+            nodes[len(nodes)] = x + dx, y, z
+        faces.append(tuple(range(first, first + 4)))
+    camry._check_shelf(faces[:2], faces[2:], nodes, 0.0, 0.0)
+    for shelf, floor in [(faces[:1], faces[2:]), (faces, faces[2:]), (faces[:2], [])]:
+        with pytest.raises(ValueError, match="shelf|trunk"):
+            camry._check_shelf(shelf, floor, nodes, 0.0, 0.0)
+    for i in range(8, 12):
+        nodes[i] = (*nodes[i][:2], 0.75)
+    with pytest.raises(ValueError, match="trunk"):
+        camry._check_shelf(faces[:2], faces[2:], nodes, 0.0, 0.0)
+
+
 @pytest.mark.parametrize("flags", [[], ["--openings"]])
 def test_reject_unverified_archive_before_parsing(tmp_path: Path, flags: list[str]) -> None:
     archive = tmp_path / "wrong.zip"

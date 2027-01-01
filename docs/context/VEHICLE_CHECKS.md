@@ -237,7 +237,7 @@ The [reader](../../scripts/_camry.py) splits each quadrilateral along corners 1�
 
 #### Does the Camry mesh enclose passenger air?
 
-**No. Two paths from below the roof reach the exterior through the front floor.** Both clear a square 0.030 m across along their full length in the undeformed reference geometry. A missing intersection with a single sheet would leave open the possibility that another part covered it.
+**No. Two paths reach the exterior through the front floor. Two others reach the [trunk](#does-the-rear-shelf-separate-the-trunk).** Check every element along the paths because another part could cover a hole in one panel.
 
 Use the [same local CCSA and FHWA v5a ZIP](#reproduce-the-comparison). The optional second pass keeps all vehicle nodes in memory and streams the elements. The base installation suffices.
 
@@ -254,11 +254,19 @@ Use metres, X rearward and Y to the right from the [lower glass crossing](#does-
 
 The last four columns give lower bounds on clearance in metres. The [check](../../scripts/_camry_openings.py) encloses each of the main file's 2,032,594 shells, 218,785 solids and 5,886 beam axes in its axis-aligned box. Use the first two nodes for beams. For each straight leg and box, take the largest of their three interval gaps, counting overlap as zero. Keep the minimum across boxes and report the limiting part ID. This bound holds for either diagonal of a quadrilateral. Expanding each leg by 0.015 m in all directions, including its ends, leaves the boxes disjoint. Contact or overlap would leave that route unresolved.
 
-Both minima occur on the front floor (2000125). The vertical lines miss this sheet at the chosen positions and hit it 0.030 m forward and rearward. The positions were selected by looking for openings in XY. These checks give no maximum opening size.
+Both minima occur on the front floor (2000125). The vertical lines miss this sheet at the chosen positions and hit it 0.030 m forward and rearward. Each path clears a square 0.030 m across.
 
 Separate checks on this release place all nine auxiliary instrument solids in `set-camry-detailed-v5a.key` at X ≤ −0.262 m or X ≥ 1.761 m. The translated impact wall in `combine.key` is at X ≈ −1.159 m and the ground at Z = 0. Mass points and discrete connectors supply no enclosing faces.
 
-This test omits shell thicknesses, beam sections, offsets, seals and any missing coverings. It cannot establish leakage in a real car. Before comparing [air volumes](#synthetic-air-volumes), document how the reconstructed boundary blocks both routes, separates the trunk and accounts for retained solids. Verify closure over the entire surface. These diagnostic paths add no features to the acoustic mesh.
+#### Does the rear shelf separate the trunk?
+
+**Both paths through the rear shelf clear a square 0.100 m across.** The [same `--openings` command](#does-the-camry-mesh-enclose-passenger-air) checks all four routes in one pass over the main file's elements. Closing the front floor alone still leaves the luggage space connected.
+
+From the same start, rise to Z = 1.200 m. Move rearward along Y = 0 to X = 2.650 m, lower to Z = 1.110 m and continue rearward to X = 2.795 m. The smallest clearance bound is **0.055253 m** over the rear seat foam (2001025). Turn sideways to Y = −0.395 m on the left or +0.385 m on the right, then descend to Z = 0.700 m.
+
+Both descents miss the shelf (2000147). The trunk floor (2000204) below each endpoint is near Z = 0.451 m. Moving either vertical line 0.100 m forward or rearward hits the shelf between the descent heights. The shelf sets the clearance bounds on the descents, about 0.062121 m left and 0.061057 m right. We selected the positions by inspecting openings in XY. These checks give no maximum opening size.
+
+A separate check puts the nine auxiliary solids below Z = 0.886 m and forward of X = 2.462 m, clear of both routes. These checks omit shell thicknesses, beam sections, offsets, seals and missing coverings. They cannot establish leakage in a real car. Before comparing [air volumes](#synthetic-air-volumes), document how the reconstructed boundary blocks all four paths and which solids it retains. Verify closure over the entire surface. The paths add no features to the acoustic mesh.
 
 ### Rogue geometry candidate
 
