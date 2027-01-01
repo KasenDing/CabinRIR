@@ -5,12 +5,13 @@ Run commands from the repository root. Each guide lists the required Python extr
 | Task | Command |
 | --- | --- |
 | [Compare vehicle dimensions](../docs/context/VEHICLE_CHECKS.md) | `python scripts/check_vehicle_evidence.py` |
-| [Check the material models](../docs/context/MATERIAL_CHECKS.md#automotive-seat-cutouts) or [export carpet profiles](../docs/specs/material_impedance_spec.md#save-a-draw-for-an-array) | `python scripts/check_material_evidence.py` or add `--export-carpets DIR` |
+| [Check floor and roof measurements or choose another topic](../docs/context/MATERIAL_CHECKS.md) | `python scripts/check_material_evidence.py --topic installed` |
+| [Export carpet profiles](../docs/specs/material_impedance_spec.md#save-a-draw-for-an-array) | `python scripts/check_material_evidence.py --export-carpets DIR` |
 | [Check wave-grid dispersion](../docs/specs/wave_grid.md#run-the-analytical-check) | `python scripts/check_wave_grid.py` |
 | [Simulate two microphones](../README.md#simulate-two-microphones-on-cpu) | `python scripts/simulate_hatchback.py --output vacant.h5` |
 | [Inspect the measurement download offline](../docs/context/IN_CAR_MCVAMPIRE.md#download-and-inspect) | `python scripts/download_mcvampire.py --dry-run` |
 
-Files starting with `_` support the scripts that import them. Keep reusable library code in [`src/cabinrir/`](../src/cabinrir/).
+Omit `--topic` for the full material report. The [individual checks](_material_checks/) share that command. Files and directories starting with `_` support the scripts that import them. Keep reusable library code in [`src/cabinrir/`](../src/cabinrir/).
 
 ## Reproduce a published experiment
 

@@ -14,9 +14,9 @@ ROOT = Path(__file__).resolve().parents[1]
 @pytest.fixture
 def roof(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     monkeypatch.syspath_prepend(str(ROOT / "scripts"))
-    import _pet_roof
+    from _material_checks import pet_roof
 
-    return _pet_roof
+    return pet_roof
 
 
 @pytest.mark.parametrize("gap_m", [0, 0.04, 0.08, 0.12, 0.16, 0.20])

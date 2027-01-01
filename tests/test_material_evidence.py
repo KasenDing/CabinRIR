@@ -1,6 +1,6 @@
 """Published layer calculations and a synthetic four-column spectrum."""
 
-import runpy
+import subprocess
 import sys
 from dataclasses import replace
 from itertools import product
@@ -25,12 +25,49 @@ from cabinrir.materials import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = runpy.run_path(str(ROOT / "scripts/check_material_evidence.py"))
+with pytest.MonkeyPatch.context() as paths:
+    paths.syspath_prepend(str(ROOT / "scripts"))
+    import check_material_evidence as report
+    from _material_checks import EXAMPLE, carpets, installed, pads, roof, seats, textiles
+
+
+def test_topics_cover_the_full_report_in_order(capsys: pytest.CaptureFixture[str]) -> None:
+    reports = []
+    for topic in ("installed", "roof", "seats", "pads", "carpets", "textiles"):
+        report.main(["--topic", topic])
+        reports.append(capsys.readouterr().out)
+    report.main([])
+    assert capsys.readouterr().out == "\n".join(reports)
+
+
+def test_selected_topics_run_once_in_report_order(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unexpected() -> None:
+        pytest.fail("ran an unselected group")
+
+    monkeypatch.setitem(report.TOPICS, "installed", unexpected)
+    report.main(["--topic", "textiles", "--topic", "seats", "--topic", "seats"])
+    assert capsys.readouterr().out == "\n\n".join((*seats.tables(), *textiles.tables())) + "\n"
+    with pytest.raises(SystemExit) as exc:
+        report.main(["--topic", "unknown"])
+    assert exc.value.code == 2 and not capsys.readouterr().out
+
+
+def test_installed_report_from_another_directory(tmp_path: Path) -> None:
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/check_material_evidence.py"), "--topic", "installed"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert result.stdout == "\n\n".join(installed.tables()) + "\n"
 
 
 def test_cabin_trim_octaves_use_normal_incidence_and_full_bands() -> None:
-    profile = load_material_profile(SCRIPT["EXAMPLE"])
-    table = SCRIPT["cabin_trim_bands"](profile)
+    profile = load_material_profile(EXAMPLE)
+    table = installed.cabin_trim_bands(profile)
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
     for tag in ("carpet", "headliner"):
         surface = profile.surfaces[tag]
@@ -49,12 +86,12 @@ def test_cabin_trim_octaves_use_normal_incidence_and_full_bands() -> None:
     sources = dict(profile.sources)
     sources[key] = replace(sources[key], frequency_range_hz=(400, 6000))
     with pytest.raises(ValueError, match="headliner source"):
-        SCRIPT["cabin_trim_bands"](replace(profile, sources=sources))
+        installed.cabin_trim_bands(replace(profile, sources=sources))
 
 
 def test_gap_bounds_match_a_direct_sweep_of_rigid_wall_depths() -> None:
-    profile = load_material_profile(SCRIPT["EXAMPLE"])
-    table = SCRIPT["installed_gap_comparison"](profile)
+    profile = load_material_profile(EXAMPLE)
+    table = installed.installed_gap_comparison(profile)
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
     # Propagate pressure and normalized velocity from a rigid wall through
     # half a wavelength of gap depths and then the fixed front layer.
@@ -74,7 +111,7 @@ def test_gap_bounds_match_a_direct_sweep_of_rigid_wall_depths() -> None:
 
 
 def test_carpet_changes_sum_band_powers_before_subtracting_totals() -> None:
-    change = SCRIPT["_carpet_level_change"]
+    change = installed._carpet_level_change
     # Only band three rises. Power changes from 10 + 10 + 10 to 10 + 10 + 100.
     off = (10, 10, 10, 14.8)
     on = (10, 10, 20, 20.8)
@@ -92,7 +129,7 @@ def test_carpet_changes_sum_band_powers_before_subtracting_totals() -> None:
 
 
 def test_installed_carpet_pairing_and_rounding() -> None:
-    table = SCRIPT["installed_carpet_comparison"]()
+    table = installed.installed_carpet_comparison()
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
     # On minus off in the upper band, from the four matched Actual columns.
     effects = np.array([97.4 - 100.1, 89.7 - 94.4, 93.8 - 100.2, 89.8 - 93.6])
@@ -105,8 +142,8 @@ def test_installed_carpet_pairing_and_rounding() -> None:
 
 
 def test_assemblies_use_diffuse_absorption_over_third_octaves() -> None:
-    profile = load_material_profile(SCRIPT["EXAMPLE"])
-    table = SCRIPT["assembly_comparison"](profile)
+    profile = load_material_profile(EXAMPLE)
+    table = installed.assembly_comparison(profile)
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
     # Midpoint integration over incidence cosine, weighted by projected area.
     u = (np.arange(8192) + 0.5) / 8192
@@ -125,12 +162,12 @@ def test_assemblies_use_diffuse_absorption_over_third_octaves() -> None:
     sources = dict(profile.sources)
     sources[key] = replace(sources[key], frequency_range_hz=(500, 3000))
     with pytest.raises(ValueError, match="door_panel source"):
-        SCRIPT["assembly_comparison"](replace(profile, sources=sources))
+        installed.assembly_comparison(replace(profile, sources=sources))
 
 
 def test_in_car_angle_envelope_matches_independent_pressure_sweep() -> None:
-    profile = load_material_profile(SCRIPT["EXAMPLE"])
-    table = SCRIPT["cabin_angle_comparison"](profile)
+    profile = load_material_profile(EXAMPLE)
+    table = installed.cabin_angle_comparison(profile)
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
     # Sweep angle directly, resolving the narrow glass peak near grazing.
     u = np.cos(np.linspace(0, np.pi / 2, 4097))
@@ -138,7 +175,7 @@ def test_in_car_angle_envelope_matches_independent_pressure_sweep() -> None:
         ("Headliner", "headliner", profile),
         ("Leather seat", "seat_leather", profile),
         ("Side glass", "glass_side_rear", profile),
-        ("Leather cutout", "seat_leather", SCRIPT["seat_cutouts"](profile)),
+        ("Leather cutout", "seat_leather", seats.seat_cutouts(profile)),
     ):
         model = candidate.surfaces[model_tag].model
         for center in (500, 630, 1000, 2000):
@@ -157,11 +194,11 @@ def test_in_car_angle_envelope_matches_independent_pressure_sweep() -> None:
     sources = dict(profile.sources)
     sources[key] = replace(sources[key], frequency_range_hz=(500, 3000))
     with pytest.raises(ValueError, match="headliner source"):
-        SCRIPT["cabin_angle_comparison"](replace(profile, sources=sources))
+        installed.cabin_angle_comparison(replace(profile, sources=sources))
 
 
 def test_sheet_motion_over_an_air_space() -> None:
-    table = SCRIPT["sheet_comparison"]()
+    table = textiles.sheet_comparison()
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
     air = Air()
     f = np.array([500, 800])
@@ -180,7 +217,7 @@ def test_sheet_motion_over_an_air_space() -> None:
 
 
 def test_panel_predictions() -> None:
-    table = SCRIPT["panel_comparison"]()
+    table = roof.panel_comparison()
     assert "0.2210 | 0.3804 | 0.6795" in table
     assert "0.1974 | 0.3662 | 0.6700" in table
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
@@ -189,8 +226,8 @@ def test_panel_predictions() -> None:
 def test_roof_reactance_difference_is_independent_of_sheet_mass() -> None:
     air = Air()
     f = np.array([1000.0, 2000.0])
-    layer = load_material_profile(SCRIPT["EXAMPLE"]).surfaces["headliner"].model
-    bound = SCRIPT["_roof_reactance_bound"]
+    layer = load_material_profile(EXAMPLE).surfaces["headliner"].model
+    bound = installed._roof_reactance_bound
     for depth in (0.01, 0.05, air.c0 / 6000, 0.08):
         gap = -1 / np.tan(2 * np.pi * f * depth / air.c0)
         expected = gap[1] - 2 * gap[0]
@@ -204,15 +241,15 @@ def test_roof_reactance_difference_is_independent_of_sheet_mass() -> None:
 
 
 def test_roof_support_bounds_cover_plot_and_common_plane_changes() -> None:
-    profile = load_material_profile(SCRIPT["EXAMPLE"])
-    table = SCRIPT["roof_support_comparison"](profile)
+    profile = load_material_profile(EXAMPLE)
+    table = installed.roof_support_comparison(profile)
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
     # Move pressure and velocity through air and the porous layer directly.
     air = Air()
     f = np.array([1000.0, 2000.0])
     phase = 2 * np.pi * f * np.linspace(-0.001, 0.001, 21)[:, None, None] / air.c0
     dz = np.array([a + 1j * b for a, b in product((-1, 0, 1), repeat=2)])[:, None]
-    for layer in SCRIPT["_panel_models"](profile).values():
+    for layer in roof._panel_models(profile).values():
         zc, k = layer._waves(f, air)
         t = 1j * np.tan(k * layer.thickness)
         for error, plane in ((0, 0), (0.3, 0), (0.5, 0), (0.3, 0.001), (0.5, 0.001)):
@@ -222,7 +259,7 @@ def test_roof_support_bounds_cover_plot_and_common_plane_changes() -> None:
             u = np.cos(angle) - 1j * z * np.sin(angle)
             x = ((p - t * zc / air.z0 * u) / (u - t * air.z0 / zc * p)).imag
             peak = (x[..., 1].max(axis=-1) - 2 * x[..., 0].min(axis=-1)).max()
-            upper = SCRIPT["_roof_reactance_bound"](layer, SCRIPT["ROOF_Z"], error, plane)
+            upper = installed._roof_reactance_bound(layer, installed.ROOF_Z, error, plane)
             assert peak <= upper + 1e-12
             assert (upper < np.sqrt(3)) == (error < 0.5 or not plane)
 
@@ -232,7 +269,7 @@ def test_damped_sheet_can_match_the_wider_roof_allowance() -> None:
     air = Air()
     f = np.array([1000.0, 2000.0])
     omega = 2 * np.pi * f
-    layer = SCRIPT["_panel_models"](load_material_profile(SCRIPT["EXAMPLE"]))["JCAL direct"]
+    layer = roof._panel_models(load_material_profile(EXAMPLE))["JCAL direct"]
     zc, k = layer._waves(f, air)
     rear = 1100 + 1j * (omega * 0.39 - air.z0 / np.tan(omega * 0.05 / air.c0))
     t = 1j * np.tan(k * layer.thickness)
@@ -240,19 +277,19 @@ def test_damped_sheet_can_match_the_wider_roof_allowance() -> None:
     r = (front - 1) / (front + 1) * np.exp(2j * omega * 0.001 / air.c0)
     z = (1 + r) / (1 - r)
     np.testing.assert_allclose(z, [3.82 - 3.97j, 0.61 - 1.97j], atol=0.005)
-    error = z - SCRIPT["ROOF_Z"]
+    error = z - installed.ROOF_Z
     assert 0.3 < max(abs(error.real).max(), abs(error.imag).max()) < 0.5
 
 
 def test_pet_headliner_keeps_the_order_and_checks_the_band() -> None:
-    decoration, base = SCRIPT["PET_HEADLINER"]
+    decoration, base = roof.PET_HEADLINER
     assert decoration == MikiModel(48_000, 0.003)
     assert base == MikiModel(132_000, 0.0035)
     for f in (1000, 1320, 48_000):
         with pytest.raises(ValueError, match="Miki"):
             PorousStack((decoration, base)).absorption([f])
 
-    table = SCRIPT["pet_headliner_comparison"](load_material_profile(SCRIPT["EXAMPLE"]))
+    table = roof.pet_headliner_comparison(load_material_profile(EXAMPLE))
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
     # Independent 4 kHz check from pressure waves reflected at each interface.
     assert "| Decoration first | 4000 | 0.4675 | 0.3170-0.6573j | 0.0000 |" in table
@@ -263,7 +300,7 @@ def test_pet_headliner_keeps_the_order_and_checks_the_band() -> None:
 
 @pytest.mark.parametrize("gap_m", [0, 0.015, 0.030, 0.045])
 def test_polyester_reflection_with_rigid_backing(gap_m: float) -> None:
-    jca, song = SCRIPT["_polyester_reflections"](gap_m)
+    jca, song = roof._polyester_reflections(gap_m)
     # Sum round trips in the cavity and layer independently of the transfer matrix.
     k0 = 2 * np.pi * 1000 / Air().c0
     gap = np.exp(-2j * k0 * gap_m)
@@ -280,13 +317,13 @@ def test_polyester_reflection_with_rigid_backing(gap_m: float) -> None:
 
 
 def test_polyester_predictions_and_plot_sensitivity() -> None:
-    table = SCRIPT["polyester_comparison"]()
+    table = roof.polyester_comparison()
     assert "| 45 | 0.930 | 0.916 | 0.198 | +41.4 | [0.159, 0.244] | [+31.9, +51.7] |" in table
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
 
 
 def test_automotive_trim_predictions() -> None:
-    table = SCRIPT["trim_comparison"]()
+    table = pads.trim_comparison()
     assert "A1 normal | 0.1210 | 0.3093 | 0.6113" in table
     assert "B1 normal | 0.0992 | 0.2711 | 0.6058" in table
     assert "A1 diffuse | 0.1886 | 0.4108 | 0.6823" in table
@@ -295,7 +332,7 @@ def test_automotive_trim_predictions() -> None:
 
 
 def test_a1_pair_matches_one_continuous_layer_of_double_thickness() -> None:
-    table = SCRIPT["trim_comparison"]()
+    table = pads.trim_comparison()
     air = Air(rho0=1.20, c0=343.9)
     single = JCAModel(0.97, 120207, 2.54, 147.5e-6, 147.5e-6, 0.01150)
     double = replace(single, thickness=0.023)
@@ -311,7 +348,7 @@ def test_a1_pair_matches_one_continuous_layer_of_double_thickness() -> None:
 
 
 def test_stack_predictions() -> None:
-    table = SCRIPT["stack_comparison"]()
+    table = pads.stack_comparison()
     assert "PU18 (10.14 mm) | 0.0498 | 0.0751 | 0.1302 | 0.2136 | 0.2877" in table
     assert "2 / 3 / 1 (70 mm) | 0.7881 | 0.9866 | 0.9636 | 0.9666 | 0.9574" in table
     assert "C5 P/A/Y | 0.2543 | 0.5359 | 0.8812 | 0.9679 | 0.9787" in table
@@ -320,21 +357,21 @@ def test_stack_predictions() -> None:
 
 
 def test_position_of_the_floor_barrier() -> None:
-    table = SCRIPT["floor_barrier_comparison"]()
+    table = carpets.floor_barrier_comparison()
     assert "| None | 1000 | 0.74393 | -82.48 |" in table
     assert "| Exposed | 1000 | 0.00423 | +4.58 |" in table
     assert "| Internal | 1000 | 0.05567 | -11.61 |" in table
 
 
 def test_carpet_predictions_and_resistivity_sensitivity() -> None:
-    table = SCRIPT["carpet_comparison"]()
+    table = carpets.carpet_comparison()
     assert "C3 | 0.000 | 0.2251 | 0.3403 | 0.5607 | 0.7358 | 0.00282" in table
     assert "C5 | 0.030 | 0.8511 | 0.8688 | 0.8096 | 0.6677 | 0.00237" in table
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
 
 
 def test_carpet_angles_keep_the_same_normal_incidence_reference() -> None:
-    table = SCRIPT["carpet_angle_comparison"]()
+    table = carpets.carpet_angle_comparison()
     assert len(table.splitlines()) == 2 + 3 * 2 * 4
     assert table.count("| 0 | 0.000000 | 1500 | 0.000000 | 1500 |") == 6
     assert "| C4 | 0 | 60 | 0.084932 | 3800 | 0.077225 | 2250 |" in table
@@ -343,11 +380,11 @@ def test_carpet_angles_keep_the_same_normal_incidence_reference() -> None:
 
 
 def test_carpet_cavity_change_uses_matched_layers() -> None:
-    table = SCRIPT["carpet_gap_comparison"]()
+    table = carpets.carpet_gap_comparison()
     doc = (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
     assert table in doc
-    for label, sigma in SCRIPT["CARPETS"]:
-        sd, direct, cavity = SCRIPT["CARPET_TUBE"][label]
+    for label, sigma in carpets.CARPETS:
+        sd, direct, cavity = carpets.CARPET_TUBE[label]
         for gap, row in ((0.0, direct), (0.030, cavity)):
             readings = " | ".join(f"{x:.2f}" for x in row)
             assert f"| {label} | {gap:.3f} | {readings} |" in doc
@@ -370,9 +407,9 @@ def test_carpet_cavity_change_uses_matched_layers() -> None:
 
 @pytest.mark.parametrize("gap_m", [0.0, 0.030])
 def test_carpet_sampling_keeps_mounting_and_sources(gap_m: float) -> None:
-    base = load_material_profile(SCRIPT["EXAMPLE"])
+    base = load_material_profile(EXAMPLE)
     floor = base.surfaces["carpet"]
-    bounds = SCRIPT["carpet_bounds"](base, gap_m)
+    bounds = carpets.carpet_bounds(base, gap_m)
     assert bounds.frequencies_hz == (1500, 2000, 3000, 4000)
     expected = {75_000: "C3", 99_000: "C4", 121_000: "C5"}
     assert len(bounds.profiles) == len(expected)
@@ -403,19 +440,19 @@ def test_carpet_sampling_keeps_mounting_and_sources(gap_m: float) -> None:
 
 def test_carpet_export_pairs_each_profile_with_its_tube_readings(tmp_path: Path) -> None:
     root = tmp_path / "carpets"
-    SCRIPT["main"](["--export-carpets", str(root)])
+    report.main(["--export-carpets", str(root)])
     credit = (root / "README.txt").read_text(encoding="utf-8")
     assert "10.3390/fib13010004" in credit and "CC BY 4.0" in credit
-    base = SCRIPT["seat_cutouts"](load_material_profile(SCRIPT["EXAMPLE"]))
+    base = seats.seat_cutouts(load_material_profile(EXAMPLE))
     for name, gap, column in (("flush", 0.0, 1), ("gap-30mm", 0.030, 2)):
         folder = root / name
-        expected = SCRIPT["carpet_bounds"](base, gap)
+        expected = carpets.carpet_bounds(base, gap)
         for label, profile in zip(("C3", "C4", "C5"), expected.profiles, strict=True):
             assert load_material_profile(folder / f"{label}.json") == profile
             path = folder / f"{label}.csv"
             assert path.read_bytes().startswith(b"Hz,alpha_min,alpha_max\n")
             hz, low, high = np.loadtxt(path, delimiter=",", skiprows=1).T
-            alpha = np.array(SCRIPT["CARPET_TUBE"][label][column])
+            alpha = np.array(carpets.CARPET_TUBE[label][column])
             np.testing.assert_array_equal(hz, expected.frequencies_hz)
             np.testing.assert_allclose(low, alpha - 0.02)
             np.testing.assert_allclose(high, alpha + 0.02)
@@ -430,7 +467,7 @@ def test_carpet_export_guards_even_an_unselected_mounting(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     root = tmp_path / "carpets"
-    SCRIPT["export_carpets"](root)
+    carpets.export_carpets(root)
     folder = root / name
 
     def draw(c3: Path, output: Path) -> None:
@@ -455,24 +492,24 @@ def test_carpet_export_guards_even_an_unselected_mounting(
 def test_carpet_export_requires_one_fresh_directory_and_no_report_options(tmp_path: Path) -> None:
     output = tmp_path / "new"
     args = ["--export-carpets", str(output)]
-    for extra in (["--cabin"], ["--jute-csv", "s1.csv"], args):
+    for extra in (["--topic", "carpets"], ["--cabin"], ["--jute-csv", "s1.csv"], args):
         with pytest.raises(SystemExit) as exc:
-            SCRIPT["main"]([*args, *extra])
+            report.main([*args, *extra])
         assert exc.value.code == 2 and not output.exists()
     with pytest.raises(SystemExit) as exc:
-        SCRIPT["main"](["--export-carpets", str(tmp_path)])
+        report.main(["--export-carpets", str(tmp_path)])
     assert exc.value.code == 2 and not list(tmp_path.iterdir())
 
 
 def test_carpet_rejects_other_mountings() -> None:
-    base = load_material_profile(SCRIPT["EXAMPLE"])
+    base = load_material_profile(EXAMPLE)
     for gap in (False, -0.03, 0.015, 30, np.nan, "0.030"):
         with pytest.raises(ValueError, match="gap_m"):
-            SCRIPT["carpet_bounds"](base, gap)
+            carpets.carpet_bounds(base, gap)
 
 
 def test_seat_and_carpet_sources_preserve_existing_citations() -> None:
-    base = load_material_profile(SCRIPT["EXAMPLE"])
+    base = load_material_profile(EXAMPLE)
     glass = base.surfaces["glass_windshield"]
     occupied = {
         "cutouts": base.sources[glass.model_source],
@@ -486,7 +523,7 @@ def test_seat_and_carpet_sources_preserve_existing_citations() -> None:
         sources={**base.sources, **occupied},
         surfaces={**base.surfaces, "glass_windshield": windshield},
     )
-    bounds = SCRIPT["carpet_bounds"](SCRIPT["seat_cutouts"](custom), 0.030)
+    bounds = carpets.carpet_bounds(seats.seat_cutouts(custom), 0.030)
     for profile in bounds.profiles:
         assert all(profile.sources[key] == source for key, source in occupied.items())
     draw = sample_material_profile(37, bounds=bounds)
@@ -506,22 +543,22 @@ def test_jute_columns_and_frequency_grid(tmp_path: Path) -> None:
     data[-1, 3] -= 0.2
     path = tmp_path / "synthetic.csv"
     np.savetxt(path, data, delimiter=",")
-    table = SCRIPT["jute_comparison"](path)
+    table = pads.jute_comparison(path)
     assert f"Experimental | {0.1 / np.sqrt(len(alpha)):.6f} | 0.100000 | 270" in table
     assert f"JCA-MPSO | {0.2 / np.sqrt(len(alpha)):.6f} | 0.200000 | 6000" in table
     for invalid in [data[:-1], data[::-1], data[:, :3]]:
         np.savetxt(path, invalid, delimiter=",")
         with pytest.raises(ValueError, match="frequencies"):
-            SCRIPT["jute_comparison"](path)
+            pads.jute_comparison(path)
     for value in [np.nan, -0.01, 1.01]:
         data[1, 1] = value
         np.savetxt(path, data, delimiter=",")
         with pytest.raises(ValueError, match="absorption"):
-            SCRIPT["jute_comparison"](path)
+            pads.jute_comparison(path)
 
 
 def test_facing_mass_sensitivity() -> None:
-    table = SCRIPT["facing_comparison"]()
+    table = textiles.facing_comparison()
     assert "0.500 | 0.9966 | 0.3498 | 0.1019" in table
     assert "0.765 | 0.8333 | 0.1604 | 0.0447" in table
     assert "0.773 | 0.8243 | 0.1571 | 0.0438" in table
@@ -529,7 +566,7 @@ def test_facing_mass_sensitivity() -> None:
 
 
 def test_unperforated_foam_and_fabric_predictions() -> None:
-    table = SCRIPT["textile_comparison"]()
+    table = textiles.textile_comparison()
     assert "Bare foam | 0.1082 | 0.3479 | 0.7852 | 0.9824" in table
     assert "T1 on foam | 0.2601 | 0.6148 | 0.8926 | 0.9260" in table
     assert "T2 on foam | 0.2502 | 0.5996 | 0.8942 | 0.9354" in table
@@ -537,14 +574,14 @@ def test_unperforated_foam_and_fabric_predictions() -> None:
 
 
 def test_scarf_airflow_resistance_and_occupant_layer() -> None:
-    table = SCRIPT["scarf_comparison"]()
+    table = textiles.scarf_comparison()
     assert "Scarf at 0.09 m/s | 0.00514 | 56.9 | 11,071 (apparent)" in table
     assert "Synthetic occupant | 0.025 | 300 | 12,000 (input)" in table
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
 
 
 def test_automotive_pad_means_match_independent_angle_integration() -> None:
-    table = SCRIPT["pad_comparison"]()
+    table = pads.pad_comparison()
     # Adaptive angle integration of the rigid-backed Miki input impedance.
     assert "A3 | 34600 | 0.008 | 0.482 | 0.3205 | 0.4211" in table
     assert "C17 | 35000 | 0.027 | 0.897 | 0.7526 | 0.7792" in table
@@ -554,7 +591,7 @@ def test_automotive_pad_means_match_independent_angle_integration() -> None:
 def test_hatchback_absorption_areas() -> None:
     pytest.importorskip("cadquery")
     pytest.importorskip("trimesh")
-    table = SCRIPT["cabin_comparison"]()
+    table = seats.cabin_comparison()
     assert "fabric | yes | 18.533 | 4.460 | 0.261 | 7.133" in table
     assert "leather | no | 18.107 | 0.382 | 0.000 | 2.794" in table
     assert "Cutouts | fabric | yes | 18.533 | 4.098 | 0.261 | 6.770" in table
@@ -565,7 +602,7 @@ def test_hatchback_absorption_areas() -> None:
 def test_sedan_trim_contrast_comes_only_from_the_exposed_seats() -> None:
     pytest.importorskip("cadquery")
     pytest.importorskip("trimesh")
-    table = SCRIPT["sedan_trim_comparison"]()
+    table = seats.sedan_trim_comparison()
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
     assert "| Example | 1000 | 0.3741 | 0.1479 |" in table
     assert "| Cutouts | 1000 | 0.3541 | 0.3013 |" in table
@@ -574,8 +611,8 @@ def test_sedan_trim_contrast_comes_only_from_the_exposed_seats() -> None:
     seat_fraction = 4.91584509 / 18.62752599
     u = (np.arange(8192) + 0.5) / 8192
     frequencies = (1000, 1250, 1600, 2000, 2500, 3150, 4000)
-    example = load_material_profile(SCRIPT["EXAMPLE"])
-    for name, profile in (("Example", example), ("Cutouts", SCRIPT["seat_cutouts"](example))):
+    example = load_material_profile(EXAMPLE)
+    for name, profile in (("Example", example), ("Cutouts", seats.seat_cutouts(example))):
         reflected = {}
         for tag in ("seat_fabric", "seat_leather"):
             z = profile.surfaces[tag].model.surface_impedance(frequencies)[:, None] / Air().z0
@@ -588,7 +625,7 @@ def test_sedan_trim_contrast_comes_only_from_the_exposed_seats() -> None:
 
 
 def test_installed_seat_uses_complex_pressure_and_separate_backings() -> None:
-    table = SCRIPT["installed_seat_comparison"]()
+    table = seats.installed_seat_comparison()
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
     # At 2 kHz the backrests set the largest separation. Use the impedance difference
     # identity directly, independently of the script's reflection calculation.
@@ -599,19 +636,19 @@ def test_installed_seat_uses_complex_pressure_and_separate_backings() -> None:
 
 
 def test_trim_comparison_matches_the_separate_specimens() -> None:
-    base = load_material_profile(SCRIPT["EXAMPLE"])
+    base = load_material_profile(EXAMPLE)
     profile = load_material_profile(ROOT / "configs/materials/trim_comparison.json")
-    cutouts = SCRIPT["seat_cutouts"](base)
-    carpet = SCRIPT["carpet_bounds"](base, 0).profiles[1]
+    cutouts = seats.seat_cutouts(base)
+    carpet = carpets.carpet_bounds(base, 0).profiles[1]
     for tag in ("seat_fabric", "seat_leather"):
         assert profile.surfaces[tag] == cutouts.surfaces[tag]
     assert profile.sources["cutouts"] == cutouts.sources["cutouts"]
     assert profile.surfaces["carpet"] == carpet.surfaces["carpet"]
     assert profile.sources["lupescu"] == carpet.sources["lupescu"]
     assert "C4" in profile.sources["lupescu"].reference
-    roof = profile.surfaces["headliner"]
-    assert roof.model == PorousStack(SCRIPT["PET_HEADLINER"])
-    pet = profile.sources[roof.model_source]
+    headliner = profile.surfaces["headliner"]
+    assert headliner.model == PorousStack(roof.PET_HEADLINER)
+    pet = profile.sources[headliner.model_source]
     assert "001467.pdf" in pet.reference and pet.frequency_range_hz == (1500, 4000)
 
     assert set(profile.sources) == {
@@ -640,12 +677,12 @@ def test_trim_comparison_checks_the_whole_design_interval() -> None:
 
 
 def test_seat_cutout_order_provenance_and_limits() -> None:
-    table = SCRIPT["seat_comparison"]()
+    table = seats.seat_comparison()
     assert "seat_fabric | 0.5434 | 0.9848 | 0.9118" in table
     assert "seat_leather | 0.4970 | 0.7546 | 0.4508" in table
     assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
-    base = load_material_profile(SCRIPT["EXAMPLE"])
-    profile = SCRIPT["seat_cutouts"](base)
+    base = load_material_profile(EXAMPLE)
+    profile = seats.seat_cutouts(base)
     bounds = MaterialBounds(profiles=[profile], frequencies_hz=np.geomspace(500, 4000, 257))
     draw = sample_material_profile(37, bounds=bounds)
     fabric = draw.surfaces["seat_fabric"]
