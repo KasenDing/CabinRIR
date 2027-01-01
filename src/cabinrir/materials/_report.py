@@ -24,7 +24,59 @@ from ._reflection import (
     shared_plane_bounds,
 )
 from .library import Boundary, Facing, MaterialProfile, _hz, _model_kind
-from .models import Air, PassiveImpedance, PorousLayer, PorousStack, _positive
+from .models import Air, MikiModel, PassiveImpedance, PorousLayer, PorousStack, _positive
+
+
+@dataclass(frozen=True)
+class _Band:
+    low: float
+    high: float
+    closed: bool = True
+
+
+def _model_bands(model: Boundary) -> list[_Band]:
+    body = model.backing if isinstance(model, Facing) else model
+    layers = body.layers if isinstance(body, PorousStack) else (body,)
+    bands = [
+        _Band(*layer.open_band_hz, closed=False) for layer in layers if isinstance(layer, MikiModel)
+    ]
+    load = body.termination if isinstance(body, PorousStack) else body
+    if isinstance(load, PassiveImpedance):
+        bands.append(_Band(*load.frequency_range_hz))
+    return bands
+
+
+def _overlap(bands: list[_Band]) -> str:
+    """Intersect stated limits only. Any open constraint wins a tie."""
+    if not bands:
+        return "unspecified"
+    low = max(b.low for b in bands)
+    high = min(b.high for b in bands)
+    left = all(b.closed for b in bands if b.low == low)
+    right = all(b.closed for b in bands if b.high == high)
+    if low > high or (low == high and not (left and right)):
+        return "none"
+    return f"{'[' if left else '('}{_hz(low)}, {_hz(high)}{']' if right else ')'}"
+
+
+def frequency_limits_report(profile: MaterialProfile) -> str:
+    """Show model and source restrictions without evaluating a frequency grid."""
+    rows = ["Surface | Model limits (Hz) | With declared sources (Hz)"]
+    models: list[_Band] = []
+    sources: list[_Band] = []
+    for tag, surface in sorted(profile.surfaces.items()):
+        limits = _model_bands(surface.model)
+        declared = [
+            _Band(*band)
+            for key in surface.source_ids()
+            if (band := profile.sources[key].frequency_range_hz) is not None
+        ]
+        rows.append(f"{tag} | {_overlap(limits)} | {_overlap(limits + declared)}")
+        models.extend(limits)
+        sources.extend(declared)
+    rows.append(f"All surfaces | {_overlap(models)} | {_overlap(models + sources)}")
+    rows.append("Parentheses exclude endpoints. Brackets include them. 'none' means no overlap.")
+    return "\n".join(rows)
 
 
 def _tube_impedance(air: Air, hz: float, spacing: float, h: complex) -> complex:

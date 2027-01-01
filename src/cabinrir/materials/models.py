@@ -210,14 +210,19 @@ class MikiModel(_EquivalentFluid):
     flow_resistivity: float  # Pa·s/m²
     thickness: float  # m
 
+    @property
+    def open_band_hz(self) -> tuple[float, float]:
+        """Strict frequency limits for this resistivity in SI units."""
+        return self.flow_resistivity / 100, self.flow_resistivity
+
     def _waves(
         self, f: NDArray[np.float64], air: Air
     ) -> tuple[NDArray[np.complex128], NDArray[np.complex128]]:
-        sigma = self.flow_resistivity
         # Dividing f by sigma first can round the first interior frequency to 0.01.
-        if not np.all((sigma / 100 < f) & (f < sigma)):
+        low, high = self.open_band_hz
+        if not np.all((low < f) & (f < high)):
             raise ValueError("Miki requires 0.01 < f_hz / flow_resistivity < 1 in SI units")
-        x = 1000 * (f / sigma)
+        x = 1000 * (f / self.flow_resistivity)
         zc = air.z0 * (1 + (5.50 - 8.43j) * x**-0.632)
         k = 2 * np.pi * f / air.c0 * (1 + (7.81 - 11.41j) * x**-0.618)
         return zc, k

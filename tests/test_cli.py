@@ -286,6 +286,8 @@ def test_check_materials_lists_sources_without_a_grid(materials: Path) -> None:
     assert "base | illustrative | unknown" in result.stdout
     for key in ("cushion", "scatter"):
         assert f"{key} | illustrative | [125, 8000]" in result.stdout
+    assert "seat_leather | (100, 10000) | [125, 8000]" in result.stdout
+    assert "All surfaces | (100, 10000) | [125, 8000]" in result.stdout
 
 
 def _check_materials(monkeypatch: pytest.MonkeyPatch, path: Path, *args: str) -> None:
@@ -293,6 +295,86 @@ def _check_materials(monkeypatch: pytest.MonkeyPatch, path: Path, *args: str) ->
 
     monkeypatch.setattr(sys, "argv", ["cabinrir", "check-materials", str(path), *args])
     main()
+
+
+def test_profile_limits_before_selecting_frequencies(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pytest.importorskip("numpy")
+    profiles = SEDAN.parents[1] / "materials"
+    _check_materials(monkeypatch, profiles / "illustrative_cabin.json")
+    text = capsys.readouterr().out
+    assert "carpet | unspecified | unspecified" in text
+    assert "headliner | (149.89, 14989) | (149.89, 14989)" in text
+    assert "All surfaces | (160, 12000) | (160, 12000)" in text
+
+    comparison = profiles / "trim_comparison.json"
+    _check_materials(monkeypatch, comparison)
+    text = capsys.readouterr().out
+    assert "headliner | (1320, 48000) | [1500, 4000]" in text
+    assert "All surfaces | (1320, 12000) | [1500, 4000]" in text
+    _check_materials(monkeypatch, comparison, "--frequencies", "1500", "4000")
+    assert "Model limits" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "fit,expected",
+    [
+        ((80, 100), "none"),
+        ((100, 9000), "(100, 9000]"),
+        ((200, 10000), "[200, 10000)"),
+        ((10000, 12000), "none"),
+    ],
+)
+def test_fitted_termination_behind_a_facing(
+    materials: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fit: tuple[int, int],
+    expected: str,
+) -> None:
+    data = json.loads(materials.read_text())
+    face = data["surfaces"]["seat_leather"]["model"]
+    face["backing"] = dict(
+        type="porous_stack",
+        layers=[face["backing"]],
+        termination=dict(type="passive_impedance", branches=[[0, 400, 0]], frequency_range_hz=fit),
+    )
+    materials.write_text(json.dumps(data))
+    _check_materials(monkeypatch, materials)
+    text = capsys.readouterr().out
+    assert f"seat_leather | {expected} |" in text
+    assert f"All surfaces | {expected} |" in text
+
+
+def test_backing_and_scattering_bands_share_just_one_frequency(
+    materials: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    data = json.loads(materials.read_text())
+    data["sources"]["cushion"]["frequency_range_hz"] = [125, 1000]
+    data["sources"]["scatter"]["frequency_range_hz"] = [1000, 8000]
+    materials.write_text(json.dumps(data))
+    _check_materials(monkeypatch, materials)
+    assert "All surfaces | (100, 10000) | [1000, 1000]" in capsys.readouterr().out
+    _check_materials(monkeypatch, materials, "--frequencies", "1000")
+    assert "Checked all surfaces at 1000 Hz" in capsys.readouterr().out
+
+
+def test_incompatible_headliner_leaves_no_common_band(
+    materials: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Cameron (2011), p. 23. Deliberately misuse an assembly value as one layer.
+    data = json.loads(materials.read_text())
+    data["surfaces"]["headliner"]["model"]["flow_resistivity"] = 6_120_000
+    materials.write_text(json.dumps(data))
+    _check_materials(monkeypatch, materials)
+    text = capsys.readouterr().out
+    assert "headliner | (61200, 6120000) | (61200, 6120000)" in text
+    assert "All surfaces | none | none" in text
+    with pytest.raises(SystemExit) as exc:
+        _check_materials(monkeypatch, materials, "--frequencies", "1000")
+    assert exc.value.code == 2
+    assert "headliner model at 1000 Hz (Miki requires" in capsys.readouterr().err
 
 
 def test_absorption_band_report(

@@ -653,7 +653,7 @@ def _check_materials(args: argparse.Namespace) -> None:
     try:
         from .materials import load_material_profile
         from .materials._acquisitions import read_log
-        from .materials._report import response_report
+        from .materials._report import frequency_limits_report, response_report
         from .materials.library import _frequency_grid, _hz
         from .solvers.energy_bands import octave_centers
     except ImportError as exc:
@@ -749,6 +749,7 @@ def _check_materials(args: argparse.Namespace) -> None:
     if grid:
         print(f"Checked all surfaces at {', '.join(map(_hz, grid))} Hz.")
     else:
+        print(f"\n{frequency_limits_report(profile)}")
         print("Profile structure checked. No frequencies requested.")
     print("Unknown bands are unchecked. Verify source conditions and mounting separately.")
 
