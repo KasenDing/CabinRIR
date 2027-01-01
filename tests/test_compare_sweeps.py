@@ -100,6 +100,7 @@ def test_reject_invalid_absorption_repeats(
         "--air 1.2 340",
         "--all-angles",
         "--front-air-m 0",
+        "--relative-plane-m 0",
         "--normalized",
         "--reflection",
         "--pressure-velocity",
@@ -299,6 +300,58 @@ def test_pressure_velocity_common_gain_and_relative_delay(
     assert _bound(capsys.readouterr().out) == pytest.approx(0.001310265)
 
 
+def test_relative_plane_does_not_correct_the_nominal_decision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    reference = np.array([0.5, -0.5j, -0.5])
+    phase = 4 * np.pi * np.array([500, 1000, 1500]) / 340
+    shifted = reference * np.exp(-1j * phase * 0.003)
+    a = _csv(tmp_path / "a.csv", list(reference))
+    b = _csv(tmp_path / "b.csv", list(shifted))
+    options = ("--reflection", "--front-air-m", "0.01", "--max-reflection-error", "0.02")
+    for paths, sign in (([a, b], 1), ([b, a], -1)):
+        with pytest.raises(SystemExit) as exc:
+            _run(monkeypatch, paths, *options, "--relative-plane-m", "0.005")
+        report = capsys.readouterr()
+        assert exc.value.code == 2 and not report.out
+        assert "incompatible" in report.err and "nominal" in report.err
+        assert _bound(report.err) == pytest.approx(0.5 * np.sin(phase[-1] * 0.003 / 2))
+        best = re.search(
+            r"Best half-distance in \[0\.0, (\S+)\] \| Tested shift (\S+) m", report.err
+        )
+        assert best and float(best[1]) < 5e-8
+        assert float(best[2]) == pytest.approx(sign * 0.003)
+        worst = re.search(r"Worst half-distance (\S+) at 1500 Hz", report.err)
+        assert worst and float(worst[1]) == pytest.approx(0.5 * np.sin(phase[-1] * 0.008 / 2))
+
+    # The worst allowed shift exceeds 0.05, but the nominal pair still passes.
+    _run(monkeypatch, [a, b], *options[:-1], "0.05", "--relative-plane-m", "0.005")
+    assert "not ruled out" in capsys.readouterr().out
+
+
+def test_relative_plane_uses_one_shift_per_pair_and_keeps_the_joint_bound(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The two frequencies of pair 1-2 align at opposite ends of the shift interval.
+    a = np.pi / 6
+    first = _csv(tmp_path / "a.csv", [-0.5, -0.5])
+    second = _csv(tmp_path / "b.csv", [-0.5 * np.exp(-1j * a), -0.5 * np.exp(2j * a)])
+    third = _csv(tmp_path / "c.csv", [0.0, 0.5 * np.exp(1j * a)])
+    paths = [first, second, third]
+    _run(monkeypatch, paths, "--reflection")
+    nominal = capsys.readouterr().out
+    _run(monkeypatch, paths, "--reflection", "--relative-plane-m", "0")
+    assert capsys.readouterr().out == nominal
+    distance = a * 340 / (4 * np.pi * 500)
+    _run(monkeypatch, paths, "--reflection", "--relative-plane-m", str(distance))
+    report = capsys.readouterr().out
+    assert "Sweeps 1-2-3" in report and _bound(report) == _bound(nominal)
+    assert report.count("Best half-distance") == report.count("Worst half-distance") == 3
+    pair = re.search(r"Best half-distance in \[(\S+), (\S+)\] \| Tested shift (\S+) m", report)
+    assert pair and float(pair[1]) <= np.sin(2 * a / 3) / 2 <= float(pair[2]) + 1e-15
+    assert float(pair[3]) == pytest.approx(-distance / 3)
+
+
 def test_plane_errors_cover_both_signs_and_interior_maxima() -> None:
     # The first two arcs straddle the phase wrap. The third reaches
     # opposition inside the interval, where testing just the ends fails.
@@ -428,6 +481,12 @@ def test_peak_at_oblique_incidence_after_front_air_correction(
         ("500,nan,1", [], "finite"),
         ("500,1,0", ["--max-reflection-error", "nan"], "finite positive"),
         ("500,1,0", ["--max-reflection-error", "0"], "finite positive"),
+        ("500,1,0", ["--relative-plane-m", "-0.1"], "finite nonnegative"),
+        ("500,1,0", ["--relative-plane-m", "nan"], "finite nonnegative"),
+        ("500,1,0", ["--relative-plane-m", "inf"], "finite nonnegative"),
+        ("500,1,0", ["--relative-plane-m", "1e308"], "comparison failed"),
+        ("500,1,0", ["--relative-plane-m", "0", "--all-angles"], "cannot be used"),
+        ("500,1,0", ["--relative-plane-m", "1", "--relative-plane-m=0"], "only once"),
     ],
 )
 def test_reject_invalid_comparisons(

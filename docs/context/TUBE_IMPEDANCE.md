@@ -421,6 +421,15 @@ done
 
 Across the 21 eligible assemblies, the first two rows would stop ruling out a common response at 0.15. A8-G would still exceed the limit. The peaks use the assumed local response, with no oblique measurement. Check the physical reference plane before interpreting the result.
 
+**If the plane changes between runs**, use the [relative shift check](../specs/material_impedance_spec.md#could-the-probe-have-moved-between-runs) on the same extracted CSVs with `sample=A8-D`, then `sample=A8-G`. Both commands exit with status 2 at the reported planes.
+
+```sh
+python -m cabinrir compare-sweeps "$data/$sample-r1.csv" "$data/$sample-r3.csv" \
+    --reflection --air 1.202 343.24 --relative-plane-m 0.001 --max-reflection-error 0.10
+```
+
+For A8-D, shifting r3 by +1 mm lowers the maximum half-distance from 0.107026 to 0.099809. For A8-G it falls from 0.127215 to 0.122534, still above 0.10 for every allowed shift. Across the 63 pairs on [21 fixed mountings](#reproduce-the-repeat-check), three exceed 0.10 at the reported planes. Only A8-D r1/r3 crosses below it. The ±1 mm range tests sensitivity. These data establish no probe motion or vehicle tolerance.
+
 ### How sensitive is the decision?
 
 For each limit, refit each acquisition in turn and require both other acquisitions to pass. Counts are out of 21 assemblies. The final column requires success for every choice of primary run.

@@ -567,6 +567,14 @@ Add `--all-angles` to check the runs together at each incidence cosine under [lo
 
 Omit the budget to report the bound alone. With a budget, the command flags each incompatible pair and exits with status 2 if the overall bound exceeds the limit by more than 16 times float64 machine epsilon. The full report then goes to standard error. Even if an independent prediction exists at every frequency, a single causal model still needs verification across the band.
 
+##### Could the probe have moved between runs?
+
+Add `--relative-plane-m 0.001` to the complex sweep comparison to test a **relative** displacement of up to 1 mm in either direction. Use a bound from the fixture or label it as a sensitivity test. Removing the same air path from both runs leaves their normal reflection distance unchanged. This option shifts only the second sweep of each pair after any known correction. It requires normal incidence and complex data. Zero leaves the report unchanged.
+
+For one displacement *d* across the entire sweep, multiply the second reflection by exp(+*j*4π*f d*/*c*₀). Take half the largest complex distance to the first sweep across frequencies. The [plane search](#how-much-does-the-reference-plane-matter) brackets the smallest such half-distance. The printed shift gives the upper end of the bracket. If the lower end exceeds your limit, **every** allowed shift leaves the pair incompatible. The worst half-distance shows how far the pair could move apart.
+
+The common bound and exit status still use the reported planes. The [tube comparison](../context/TUBE_IMPEDANCE.md#does-moving-the-plane-change-the-repeat-check) shows why. Pairwise shifts may disagree across three runs. They cannot establish the actual displacement or verify a fit.
+
 ##### Compare absorption intervals before fitting
 
 If the only observations are [normal absorption intervals](#check-normal-absorption-intervals), use `--absorption` in place of `--air`. No profile is needed. Try the [headliner comparison](../context/MATERIAL_CHECKS.md#can-three-laminates-share-one-response) or the [tube repeats](../context/TUBE_IMPEDANCE.md#which-repeat-conflict-needs-phase).
