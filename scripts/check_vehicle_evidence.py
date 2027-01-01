@@ -102,6 +102,19 @@ def position_table(model: "CamryDimensions") -> str:
         center = (x, layout.seat_rows_y[0][i], z)
         for axis, value, ref in zip("XYZ", center, model.foam_centers_m[i], strict=True):
             rows.append(f"| {side} {axis} | {value:.6f} | {ref:.6f} | {value - ref:+.6f} |")
+    rows += [
+        "",
+        "Leading dash edge projected onto the windshield in each lateral cut (m). "
+        "Both X offsets start at the local lower glass edge. The structural origin stays fixed.",
+        "",
+        "| Y offset | Vertical X | Vertical gap | Nearest X | Distance in cut |",
+        "| ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for section in model.dash_sections:
+        rows.append(
+            f"| {section.lateral_m:.2f} | {section.vertical_x_m:.6f} | "
+            f"{section.vertical_gap_m:.6f} | {section.nearest_x_m:.6f} | {section.distance_m:.6f} |"
+        )
     return "\n".join(rows)
 
 

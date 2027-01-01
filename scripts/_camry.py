@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from hashlib import sha384
 from io import BufferedReader
 from itertools import pairwise
-from math import fsum, isfinite
+from math import dist, fsum, isfinite
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -21,6 +21,7 @@ SHA384 = (
 VEHICLE = "2012-toyota-camry-detailed-v5a/camry-detailed-v5a.key"
 LEFT, RIGHT = 2005052, 2001053  # foam solids, excluding the support bars
 WINDSHIELD = (2000290, 2000647, 2000648)  # midlayer, top and bottom reference shells
+DASH = 2000685  # 937_dashmain
 FLOOR = 2000125  # 116_floorfront
 WHEEL_NODES = (3582811, 3582815, 3582936, 3582931)  # first nodes of revolute joints 7–10
 ROOF = 2000222  # 301_roofouter
@@ -69,12 +70,24 @@ class FloorCheck:
 
 
 @dataclass(frozen=True)
+class DashSection:
+    """Project the leading dash edge onto the glass in a constant-Y cut."""
+
+    lateral_m: float
+    vertical_x_m: float  # Both X offsets start at the lower glass edge in this cut.
+    vertical_gap_m: float
+    nearest_x_m: float
+    distance_m: float
+
+
+@dataclass(frozen=True)
 class CamryDimensions:
     headrests: Spans
     foam_volumes: tuple[FoamVolume, FoamVolume]
     origin_m: Point  # structural comparison only, in rotated deck coordinates
     foam_centers_m: tuple[Point, Point]  # bounding-box midpoints relative to origin_m
     floor_checks: tuple[FloorCheck, ...]
+    dash_sections: tuple[DashSection, ...]
     run_m: float
     rise_m: float
     floor_gap_m: float
@@ -196,7 +209,7 @@ def _section(edges: Iterable[Edge], nodes: dict[int, Point], y: float) -> list[t
             t = (y - y0) / (y1 - y0)
             cuts.append((x0 + t * (x1 - x0), z0 + t * (z1 - z0)))
     if not cuts:
-        raise ValueError("missing Camry boundary at the windshield section")
+        raise ValueError("missing Camry shell crossing at the lateral station")
     return cuts
 
 
@@ -225,6 +238,49 @@ def _height(faces: Faces, nodes: dict[int, Point], x: float, y: float) -> float 
                 raise ValueError("multiple Camry sheet heights at one station")
             height = z
     return height
+
+
+def _dash_section(
+    shells: dict[int, Faces],
+    nodes: dict[int, Point],
+    lower: list[int],
+    center_y: float,
+    lateral: float,
+) -> DashSection:
+    """Compare vertical and closest projections without treating either as a trim seal."""
+    y = center_y + lateral
+    base_x, _ = _section(pairwise(lower), nodes, y)[0]
+    glass = shells[WINDSHIELD[0]]
+    # Some dash edges have three incident faces. Keep every side and check
+    # that the first crossing is unique, on a free edge of this part.
+    sides = (edge for face in shells[DASH] for edge in pairwise((*face, face[0])))
+    cuts = sorted(_section(sides, nodes, y))
+    x, z = cuts[0]
+    if len(cuts) > 1 and cuts[1][0] - x < 1e-9:
+        raise ValueError("ambiguous leading Camry dash edge")
+    above = _height(glass, nodes, x, y)
+    if above is None:
+        raise ValueError("missing Camry windshield above the dash edge")
+
+    # Use the same 1–3 diagonal as _height. Clamp each projection to the
+    # actual triangle cut, including endpoints of the curved section.
+    closest = (x, above)
+    for a, b, c, d in glass:
+        for i in (b, d):
+            ys = nodes[a][1], nodes[i][1], nodes[c][1]
+            if not min(ys) <= y < max(ys):
+                continue
+            start, end = _section(((a, i), (i, c), (c, a)), nodes, y)
+            dx, dz = end[0] - start[0], end[1] - start[1]
+            length2 = dx * dx + dz * dz
+            if not length2:
+                continue
+            t = ((x - start[0]) * dx + (z - start[1]) * dz) / length2
+            t = max(0.0, min(t, 1.0))
+            point = start[0] + t * dx, start[1] + t * dz
+            if dist(point, (x, z)) < dist(closest, (x, z)):
+                closest = point
+    return DashSection(lateral, x - base_x, above - z, closest[0] - base_x, dist(closest, (x, z)))
 
 
 def _structural_section(
@@ -278,7 +334,7 @@ def _camry_dimensions(
 ) -> CamryDimensions:
     # Element connectivity precedes the nodes in this release.
     parts: dict[int, list[tuple[int, ...]]] = {LEFT: [], RIGHT: []}
-    shells: dict[int, Faces] = {pid: [] for pid in (*WINDSHIELD, FLOOR, ROOF, *MEMBERS)}
+    shells: dict[int, Faces] = {pid: [] for pid in (*WINDSHIELD, DASH, FLOOR, ROOF, *MEMBERS)}
     wanted = set(WHEEL_NODES)
     nodes: dict[int, Point] = {}
     card = b""
@@ -349,6 +405,7 @@ def _camry_dimensions(
         origin_m=origin,
         foam_centers_m=(left[1], right[1]),
         floor_checks=(inner, nominal, outer),
+        dash_sections=tuple(_dash_section(shells, nodes, lower, cy, dy) for dy in (-0.4, 0.0, 0.4)),
         run_m=x1 - x0,
         rise_m=z1 - z0,
         floor_gap_m=floor_start - max(nodes[i][0] for i in lower),

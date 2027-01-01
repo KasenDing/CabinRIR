@@ -186,7 +186,7 @@ Run the [same command](#reproduce-the-comparison). Average Y over the [four whee
 | Right Y | 0.380000 | 0.400013 | -0.020013 |
 | Right Z | 0.783200 | 0.876087 | -0.092887 |
 
-At the sedan's 1.22 m height the [seat geometry](../specs/parametric_cabin_spec.md#individual-seats) limits X to `1.05 + 0.12 + 0.04 + 0.34 × 1.22 × tan(32°) = 1.469196 m`. The terms are the row reference, slide, backrest midpoint offset and lean. Even at these limits the center falls **30 mm short**. A change in the glass reference could affect that margin.
+At the sedan's 1.22 m height the [seat geometry](../specs/parametric_cabin_spec.md#individual-seats) limits X to `1.05 + 0.12 + 0.04 + 0.34 × 1.22 × tan(32°) = 1.469196 m`. The terms are the row reference, slide, backrest midpoint offset and lean. Even at these limits the center falls **30 mm short** relative to the lower glass. The [dash comparison](#does-the-dashboard-change-the-headrest-comparison) tests this choice of reference.
 
 For each lateral offset, average the left and right heights of part 2000125 at distance *x* behind the glass, splitting quads along nodes 1–3. Call this *H(x)*. Extrapolate the line through 0.40 and 0.60 m to get *H(0) = 3 H(0.40) − 2 H(0.60)*. Glass height is the lower crossing Z minus *H(0)*. Check the largest absolute height residual at 0.50, 0.70 and 0.80 m.
 
@@ -197,6 +197,22 @@ For each lateral offset, average the left and right heights of part 2000125 at d
 | 0.50 | 0.703951 | 0.000979 |
 
 Use ±0.40 m near the foam centerlines to avoid the [raised tunnel](#how-much-space-separates-the-roof-and-front-floor). Varying the offset moves both Z values by up to 16.5 mm. The residuals check the line only over the sampled panel. They cannot locate the carpet under the glass or establish an [enclosed air volume](#does-the-camry-mesh-enclose-passenger-air).
+
+#### Does the dashboard change the headrest comparison?
+
+**The 30 mm shortfall depends on where the exposed glass begins.** The [same command](#reproduce-the-comparison) locates the front edge of `937_dashmain` (2000685) in the Camry v5a model. At each Y offset from the wheel centerline, take the smallest X where a shell edge crosses the cut. Some edges belong to three faces, so keep every occurrence and require a unique first crossing.
+
+Project that point vertically onto the windshield and also find the closest point in the same XZ cut. Split glass quads along corners 1–3 and restrict each closest point to its triangle's cut segment. Both X offsets below start at the **local** lower glass edge. Changing the diagonal to 2–4 moves the reported distances by less than 0.003 mm.
+
+| Y offset (m) | Vertical X (m) | Vertical gap (m) | Nearest X (m) | Distance in cut (m) |
+| ---: | ---: | ---: | ---: | ---: |
+| -0.40 | 0.037656 | 0.015240 | 0.031059 | 0.013217 |
+| 0.00 | 0.039904 | 0.018991 | 0.031522 | 0.016310 |
+| 0.40 | 0.041510 | 0.017115 | 0.034092 | 0.014846 |
+
+Subtract only the **centerline** X offsets from 1.499063 m. Using the vertical projection would put both foam centers at X = 1.459159 m. The nearest projection gives 1.467541 m. Both fit the sedan's longitudinal range. To reproduce those X positions with `build_cabin(spec, seats=True)`, set both front slides to +0.12 m, both front reclines to 32° and `row1_x` to 1.039963 or 1.048345 m respectively. Keep the rear seats unchanged.
+
+At the centerline the leading dash edge still lies 16 mm from the nearest glass point in the cut. These reference sheets leave the seal and exposed edge unresolved. Keep the structural origin and preset unchanged until the exposed edge and actual seat setting are known.
 
 #### How much space separates the roof and front floor?
 
