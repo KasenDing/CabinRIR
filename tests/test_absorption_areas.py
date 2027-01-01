@@ -77,6 +77,41 @@ def test_carpet_patches_against_angle_integration(extended: bool) -> None:
     np.testing.assert_allclose(actual, expected, atol=1e-9, rtol=0)
 
 
+@pytest.mark.parametrize("width, count", [("octave", 257), ("third-octave", 129)])
+def test_cabin_band_sums_at_matching_frequencies(width: str, count: int) -> None:
+    air = Air(c0=331)
+    f, area = PROFILE.sample_absorption_area_band(
+        {"seat_fabric": 2.3, "carpet": 3.1},
+        1000,
+        width=width,
+        air=air,
+        extended_reaction_tags=("carpet",),
+    )
+    assert len(f) == count and f[count // 2] == 1000
+    seat_f, seat = PROFILE.sample_absorption_band(
+        "seat_fabric", 1000, width=width, incidence="diffuse", air=air
+    )
+    floor_f, floor = PROFILE.sample_absorption_band(
+        "carpet", 1000, width=width, incidence="extended-diffuse", air=air
+    )
+    np.testing.assert_array_equal(f, seat_f)
+    np.testing.assert_array_equal(f, floor_f)
+    np.testing.assert_allclose(area, 2.3 * seat + 3.1 * floor, rtol=1e-12)
+    assert area.max() < 2.3 * seat.max() + 3.1 * floor.max() - 0.005
+
+
+def test_cabin_band_checks_coverage_and_total() -> None:
+    # The center is supported but the lower edge falls below the Miki limit.
+    with pytest.raises(ValueError, match="seat_fabric"):
+        PROFILE.sample_absorption_area_band({"seat_fabric": 1}, 200, width="octave")
+    with pytest.raises(ValueError, match="width"):
+        PROFILE.sample_absorption_area_band({"carpet": 1}, 1000, width="half")
+    with pytest.raises(ValueError, match="total"):
+        PROFILE.sample_absorption_area_band(
+            {"seat_fabric": 1.7e308, "carpet": 1.7e308}, 1000, width="third-octave"
+        )
+
+
 def test_patch_sources_checked_per_profile() -> None:
     sources = dict(PROFILE.sources)
     sources["trim"] = replace(sources["trim"], frequency_range_hz=(500, 2000))
@@ -171,6 +206,10 @@ def test_only_exposed_models_and_backings_constrain_the_band(tags: tuple[str, ..
         profile.absorption_areas(seat, [250], extended_reaction_tags=tags)
     with pytest.raises(ValueError, match="seat_leather source 'pvc_facing'"):
         profile.absorption_areas(seat, [2000], extended_reaction_tags=tags)
+    with pytest.raises(ValueError, match="seat_leather source 'trim'"):
+        profile.sample_absorption_area_band(
+            seat, 500, width="third-octave", extended_reaction_tags=tags
+        )
     with pytest.raises(ValueError, match="seat_fabric"):
         PROFILE.absorption_areas({"seat_fabric": 1}, [160])
 
