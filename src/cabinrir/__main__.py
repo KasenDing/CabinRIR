@@ -169,13 +169,13 @@ def _array_profile(path: Path) -> "MaterialProfile":
         raise ValueError(f"{path}: {exc}") from exc
 
 
-def _array_response(
+def _array_responses(
     spec: CabinSpec,
     profile: "MaterialProfile",
     sources: tuple[DeviceSpec, ...],
     receivers: tuple[DeviceSpec, ...],
     args: argparse.Namespace,
-) -> "RIRTensor":
+) -> "dict[int, RIRTensor]":
     if args.command == "simulate-rays":
         from .geometry.interior import build_cabin
         from .solvers.pra_adapter import simulate_rir
@@ -214,7 +214,7 @@ def _array_response(
             source_orientations_deg=poses,
             receiver_orientations_deg=[list(r.orientation_deg) for r in receivers],
         )
-        return tensor
+        return {args.sample_rate: tensor}
 
     from .solvers.early_frequencies import DESIGN_BAND_HZ
 
@@ -224,7 +224,6 @@ def _array_response(
         receivers=receivers,
         max_order=args.max_order,
         design_band_hz=tuple(args.design_band) if args.design_band else DESIGN_BAND_HZ,
-        sample_rate_hz=args.sample_rate,
         seed=args.seed,
         seats=True,
         occupants=args.occupants,
@@ -234,7 +233,7 @@ def _array_response(
     if args.receiver_alpha is not None:
         settings["receiver_alpha"] = [args.receiver_alpha] * len(receivers)
     if args.command == "simulate-hybrid":
-        from .rendering import hybrid_rir_tensor
+        from .rendering import hybrid_rir_tensor, hybrid_rir_tensors
 
         # Only the explicit command-line argument may select executable code.
         python = args.trial / "env/bin/python"
@@ -243,15 +242,18 @@ def _array_response(
             raise ValueError(f"--trial requires an executable interpreter at {python}")
         if not (checkout / "python/fdtd/sim_fdtd.py").is_file():
             raise ValueError(f"--trial requires a PFFDTD checkout at {checkout}")
-        return hybrid_rir_tensor(
-            spec,
-            **settings,
+        settings.update(
             python_executable=python,
             pffdtd_root=checkout,
             direction=args.direction,
             ppw=args.ppw,
             all_angles=args.all_angles,
         )
+        if args.other_rate_output is not None:
+            return hybrid_rir_tensors(spec, **settings)
+        return {
+            args.sample_rate: hybrid_rir_tensor(spec, sample_rate_hz=args.sample_rate, **settings)
+        }
 
     from .rendering import MaterialPatch, early_rir_tensor
 
@@ -279,22 +281,31 @@ def _array_response(
             profile=patch_profile,
             reaction=args.patch_reaction,
         )
-    return early_rir_tensor(
+    tensor = early_rir_tensor(
         spec,
         **settings,
+        sample_rate_hz=args.sample_rate,
         path_duration_s=args.path_duration_s,
         sofa_max_angle_deg=args.sofa_max_angle_deg,
         air=_air(args),
         extended_reaction_tags=args.extended_reaction or (),
     )
+    return {args.sample_rate: tensor}
 
 
 def _simulate_array(spec: CabinSpec, args: argparse.Namespace) -> None:
     """Render configured microphones followed by any requested device capsules."""
-    if args.output.exists() or args.output.is_symlink():
-        raise FileExistsError(f"choose a new output file: {args.output}")
-    if not args.output.parent.is_dir():
-        raise ValueError(f"output directory does not exist: {args.output.parent}")
+    outputs = {args.sample_rate: args.output}
+    if args.command == "simulate-hybrid" and args.other_rate_output is not None:
+        other_rate = 48000 if args.sample_rate == 16000 else 16000
+        outputs[other_rate] = args.other_rate_output
+    for output in outputs.values():
+        if output.exists() or output.is_symlink():
+            raise FileExistsError(f"choose a new output file: {output}")
+        if not output.parent.is_dir():
+            raise ValueError(f"output directory does not exist: {output.parent}")
+    if len(outputs) == 2 and args.output.resolve() == args.other_rate_output.resolve():
+        raise ValueError("choose distinct paths for --output and --other-rate-output")
     devices = resolve_transducers(spec)
     sources, receivers = devices.speaker_layout, devices.mic_array_layout
     assert isinstance(sources, tuple) and isinstance(receivers, tuple)
@@ -305,7 +316,7 @@ def _simulate_array(spec: CabinSpec, args: argparse.Namespace) -> None:
         extra, mapping = _device_mics(
             devices.arbitrary_devices, args.device_mic or [], len(receivers)
         )
-        tensor = _array_response(spec, profile, sources, receivers + extra, args)
+        tensors = _array_responses(spec, profile, sources, receivers + extra, args)
     except ImportError as exc:
         extra_name = "solvers-cpu" if args.command == "simulate-rays" else "rendering"
         raise ValueError(
@@ -313,10 +324,15 @@ def _simulate_array(spec: CabinSpec, args: argparse.Namespace) -> None:
         ) from exc
     except (ArithmeticError, RuntimeError) as exc:
         raise ValueError(f"response calculation failed with {args.materials}: {exc}") from exc
-    if mapping:
-        tensor = replace(tensor, metadata={**tensor.metadata, "device_mics": mapping})
-    save_hdf5(args.output, tensor)
+    for rate, output in outputs.items():
+        tensor = tensors[rate]
+        if mapping:
+            tensor = replace(tensor, metadata={**tensor.metadata, "device_mics": mapping})
+        save_hdf5(output, tensor)
+        _report_array(tensor, args, output)
 
+
+def _report_array(tensor: "RIRTensor", args: argparse.Namespace, output: Path) -> None:
     meta = tensor.metadata
     shape = f"{tensor.rirs.shape} at {tensor.sample_rate_hz} Hz"
     if args.command == "simulate-rays":
@@ -326,7 +342,7 @@ def _simulate_array(spec: CabinSpec, args: argparse.Namespace) -> None:
         elif "source_alpha" in meta:
             pattern = f"source alpha {args.source_alpha:g} | omnidirectional receivers"
         print(f"CPU rays | {shape} | forward | {pattern} | green")
-        print(f"{args.n_rays} rays per source | radius {args.receiver_radius_m} m | {args.output}")
+        print(f"{args.n_rays} rays per source | radius {args.receiver_radius_m} m | {output}")
         return
 
     pairs = [counts for row in meta["path_counts"] for counts in row]
@@ -337,7 +353,7 @@ def _simulate_array(spec: CabinSpec, args: argparse.Namespace) -> None:
     if args.command == "simulate-early":
         low, high = meta["passband_hz"]
         print(f"Early only | {shape} | {low}–{high} Hz | {delay}")
-        print(f"{paths} | No path {missing}/{len(pairs)} | {args.output}")
+        print(f"{paths} | No path {missing}/{len(pairs)} | {output}")
         surfaces = meta["surface_path_counts"]
         tags = sorted(surfaces) if args.show_surfaces else meta.get("extended_reaction_tags", ())
         for tag in tags:
@@ -376,7 +392,7 @@ def _simulate_array(spec: CabinSpec, args: argparse.Namespace) -> None:
             f"Wave boundaries | All angles under local reaction | "
             f"Peak sampled reflection error {fits[tag]['max_error']:.6f} on {tag}"
         )
-    print(f"{paths} | No specular path {missing}/{len(pairs)} | {args.output}")
+    print(f"{paths} | No specular path {missing}/{len(pairs)} | {output}")
     ratios = [
         (entry["minimum_ratio"], i, j, entry["frequency_hz"])
         for i, row in enumerate(meta["overlap"], 1)
@@ -1508,6 +1524,12 @@ def main() -> None:
         type=Path,
         required=True,
         help="Trusted CPU trial directory containing env/bin/python and pffdtd",
+    )
+    hybrid.add_argument(
+        "--other-rate-output",
+        type=Path,
+        metavar="HDF5",
+        help="Also write the other rate (16000 or 48000 Hz) from the same wave solve",
     )
     hybrid.add_argument(
         "--ppw",

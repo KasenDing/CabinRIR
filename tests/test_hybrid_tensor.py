@@ -586,6 +586,82 @@ def test_invalid_option_before_build(
     build.assert_not_called()
 
 
+@pytest.mark.parametrize("role", ["omni", "source", "receiver", "both"])
+def test_two_clocks_share_one_wave_batch(
+    settings: dict[str, Any], monkeypatch: pytest.MonkeyPatch, role: str
+) -> None:
+    from cabinrir.solvers._wave_signal import drive
+    from cabinrir.solvers.wave_gradient import WaveGradientPair, WaveGradientResponse
+
+    settings.pop("sample_rate_hz")
+    if role in ("source", "both"):
+        settings["source_alpha"] = [0.5, None, 0.25]
+    if role in ("receiver", "both"):
+        settings["receiver_alpha"] = [0.25, None]
+    reverse = role != "receiver"
+    dt = 0.999 / (20000 * np.sqrt(3))
+    native = np.zeros((3, 2, int(np.ceil(0.0815 / dt))))
+    pulse = drive(dt)
+    native[..., : len(pulse)] = pulse * np.arange(1, 7).reshape(3, 2, 1)
+    drives = 14 if role == "both" else (2 if reverse else 3)
+    wave = pffdtd_adapter.WaveBandResponse(
+        native, dt, "reciprocal" if reverse else "forward", np.zeros(drives)
+    )
+    gradient = np.repeat(native[:, :, None, :], 3, axis=2)
+    if role == "omni":
+        solver, field = "simulate_wave_band", wave
+    elif role == "both":
+        mixed = np.repeat(gradient[:, :, :, None, :], 3, axis=3)
+        solver = "simulate_wave_gradient_pair"
+        field = WaveGradientPair(wave, gradient, -gradient, mixed, 0.01716)
+    else:
+        solver = "simulate_wave_gradient"
+        field = WaveGradientResponse(wave, gradient, role, 0.01716)
+    batch = Mock(return_value=field)
+    monkeypatch.setattr(hybrid, solver, batch)
+
+    def paths(shell: object, *, sample_rate_hz: int, **kwargs: Any) -> EarlyBandResponse:
+        shape = (2, 3, 3) if reverse else (3, 2, 3)
+        signals = np.zeros((*shape, round(0.08 * sample_rate_hz)))
+        signals[..., 0, round(0.016 * sample_rate_hz)] = 0.25
+        return EarlyBandResponse(signals, np.ones(shape, dtype=int), sample_rate_hz)
+
+    monkeypatch.setattr(hybrid, "directional_impulses", paths)
+    rates = (48000, 16000) if role == "both" else (16000, 48000)
+    results = hybrid.hybrid_rir_tensors(**settings, sample_rates_hz=rates)
+    batch.assert_called_once()
+    assert tuple(results) == rates
+    for rate, paired in results.items():
+        single = hybrid_rir_tensor(**settings, sample_rate_hz=rate)
+        np.testing.assert_array_equal(paired.rirs, single.rirs)
+        assert paired.metadata == single.metadata
+        assert paired.metadata["latency_samples"] == round(0.023 * rate)
+    results[16000].metadata["wave"]["energy_fraction"][0] = 1
+    assert results[48000].metadata["wave"]["energy_fraction"][0] == 0
+
+
+def test_check_both_rates_before_wave_launch(
+    settings: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings.pop("sample_rate_hz")
+    wave = Mock()
+    monkeypatch.setattr(hybrid, "simulate_wave_band", wave)
+    shape = (2, 3, 3)
+    first = EarlyBandResponse(np.zeros((*shape, 1280)), np.zeros(shape, dtype=int), 16000)
+    early = Mock(side_effect=[first, ValueError("second clock")])
+    monkeypatch.setattr(hybrid, "directional_impulses", early)
+    for rates in ([], (16000, 16000), (16000, 48000.0), (44100,), None, "16000"):
+        with pytest.raises(ValueError, match="sample_rates_hz"):
+            hybrid.hybrid_rir_tensors(**settings, sample_rates_hz=rates)
+    early.assert_not_called()
+    with pytest.raises(ValueError, match="second clock"):
+        hybrid.hybrid_rir_tensors(**settings)
+    early.side_effect = [first, first]
+    with pytest.raises(ValueError, match="early channels"):
+        hybrid.hybrid_rir_tensors(**settings)
+    wave.assert_not_called()
+
+
 def test_invalid_setup(settings: dict[str, Any]) -> None:
     for key, bad in [
         ("ppw", 9),
