@@ -198,7 +198,7 @@ Supply `seat_center_y` as one flat array in mask order, including vacant seats. 
 
 Use one `headrest_width` for all seats or a flat array in mask order, including empty seats. For example, `[0.20, 0.20, 0.18, 0.18, 0.18]` widens only the sedan's front pair. Omitting the field preserves the original 0.18 m geometry and leaves it out of serialized configurations. Read `InteriorSpec.headrest_widths` for the resolved tuple used by CAD and the [mouth center check](../context/VEHICLE_CHECKS.md#can-the-mouth-centers-align-with-the-headrests).
 
-Each upright box occupies `0.12 × headrest_height × width` m³. Check [volume as well as projected width](../context/VEHICLE_CHECKS.md#does-matching-width-also-match-volume) when comparing a box with contoured foam.
+Each upright box occupies `0.12 × headrest_height × width` m³. When comparing with contoured foam, check [position relative to the glass](../context/VEHICLE_CHECKS.md#how-far-behind-the-glass-are-the-front-headrests) as well as [volume and projected width](../context/VEHICLE_CHECKS.md#does-matching-width-also-match-volume).
 
 Check both the headrest top and the exposed ledges on the backrest. For width `w`, the narrowest rectangle has span `a = min(w, (0.36 − w) / 2)` and depth `d = 0.12` m. Splitting along its diagonal gives a shortest triangle altitude of `a d / sqrt(a² + d²)`. This must reach the [feature floor](#1-coordinate-frame-and-minimum-feature-size), even if both sides already do. The final mesh check also covers the triangles that join the occupant to the seat. See the [wider headrest experiment](../context/VEHICLE_CHECKS.md#which-direct-paths-cross-a-wider-headrest).
 

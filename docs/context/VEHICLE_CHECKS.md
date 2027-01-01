@@ -1,6 +1,6 @@
 # Vehicle evidence and comparison limits
 
-These checks separate published vehicle descriptions from dimensions and air volumes produced by CabinRIR. The Camry model gives [front headrest spans](#front-headrests-in-the-camry) and a [windshield section](#does-the-front-floor-reach-the-windshield-base). GM drawings give crew cab and three-row seat spacing and van glass dimensions. In-Car McVAMPIRE provides measured minivan impulse responses.
+These checks separate published vehicle descriptions from dimensions and air volumes produced by CabinRIR. The Camry model gives front headrest [spans](#front-headrests-in-the-camry) and [positions relative to the windshield](#how-far-behind-the-glass-are-the-front-headrests). GM drawings give crew cab and three-row seat spacing and van glass dimensions. In-Car McVAMPIRE provides measured minivan impulse responses.
 
 Run the [comparison script](../../scripts/check_vehicle_evidence.py) from the repository root. The first comparison needs only the base package. With the geometry extra, check the MPV glass or rebuild every available cabin. The optional row comparison uses a [local verified archive](IN_CAR_MCVAMPIRE.md). All comparisons run offline.
 
@@ -155,7 +155,7 @@ The [regression test](../../tests/test_headrest_paths.py) uses two synthetic 0.2
 
 ### Does the front floor reach the windshield base?
 
-**The front floor starts behind the entire lower glass edge.** Projecting that edge vertically misses the part labeled `116_floorfront`. The [cabin frame](../adr/0002-cabin-coordinate-frame.md) needs a floor reference below the windshield base. A reference plane extended from the footwells would require an explicit choice of floor patches and a check against the central tunnel.
+**The front floor starts behind the entire lower glass edge.** Projecting that edge vertically misses the part labeled `116_floorfront`. The [cabin frame](../adr/0002-cabin-coordinate-frame.md) needs a floor reference below the windshield base.
 
 Run the [same offline command](#reproduce-the-comparison) with the CCSA and FHWA Camry v5a ZIP. The [reader](../../scripts/_camry.py) uses the undeformed `*ELEMENT_SHELL` connectivity. The windshield midlayer, top and bottom (2000290, 2000647 and 2000648) each have 12,595 elements with identical connectivity on the same 12,794 nodes. Count the perimeter once. The reference shell omits the offsets to the glass faces. The exposed area behind trim is unknown.
 
@@ -169,7 +169,34 @@ Run the [same offline command](#reproduce-the-comparison) with the CCSA and FHWA
 | Rise (m) | 0.479 | 0.393155 | 0.0858447 | +21.83% |
 | Rake from horizontal (°) | 33 | 25.6008 | 7.39915 | +28.90% |
 
-These comparisons cancel any common translation. Before comparing air volumes, locate the floor reference, identify cabin-facing surfaces, account for the tunnel and rear shelf, and state which openings are closed and which solids remain. The width midpoint here defines a repeatable cut through the glass. It does not establish the vehicle centerline.
+These comparisons cancel any common translation. The width midpoint defines a repeatable cut through the glass. Keep this cut for the roof sections and footwell openings below.
+
+#### How far behind the glass are the front headrests?
+
+The sedan puts both centers **451 mm farther forward along X** than the Camry model does, measured from each lower windshield edge. The X difference is independent of the floor estimate. The exposed glass edge behind the dash and the Camry seat adjustments are unknown. Keep the generic preset unchanged.
+
+Run the [same command](#reproduce-the-comparison). Average Y over the [four wheel joint nodes](#check-the-camry-axes-and-scale), 1.159 mm left of the glass width midpoint. Use X at the lower glass crossing there. For Z use the paired floor estimate below. Subtract the resulting structural origin from each point after axis conversion, keeping Z vertical. Take the midpoint of each axis range of the [foam nodes](#reproduce-the-comparison). These are bounding-box centers, independent of foam density.
+
+| Front box center (m) | Sedan | Camry foam bounds | Sedan − Camry |
+| --- | ---: | ---: | ---: |
+| Left X | 1.047590 | 1.499063 | -0.451473 |
+| Left Y | -0.380000 | -0.399805 | +0.019805 |
+| Left Z | 0.783200 | 0.876016 | -0.092816 |
+| Right X | 1.047590 | 1.499063 | -0.451473 |
+| Right Y | 0.380000 | 0.400013 | -0.020013 |
+| Right Z | 0.783200 | 0.876087 | -0.092887 |
+
+At the sedan's 1.22 m height the [seat geometry](../specs/parametric_cabin_spec.md#individual-seats) limits X to `1.05 + 0.12 + 0.04 + 0.34 × 1.22 × tan(32°) = 1.469196 m`. The terms are the row reference, slide, backrest midpoint offset and lean. Even at these limits the center falls **30 mm short**. A change in the glass reference could affect that margin.
+
+For each lateral offset, average the left and right heights of part 2000125 at distance *x* behind the glass, splitting quads along nodes 1–3. Call this *H(x)*. Extrapolate the line through 0.40 and 0.60 m to get *H(0) = 3 H(0.40) − 2 H(0.60)*. Glass height is the lower crossing Z minus *H(0)*. Check the largest absolute height residual at 0.50, 0.70 and 0.80 m.
+
+| Lateral offset per side (m) | Glass height (m) | Max check residual (m) |
+| ---: | ---: | ---: |
+| 0.30 | 0.688366 | 0.016959 |
+| 0.40 | 0.704857 | 0.000753 |
+| 0.50 | 0.703951 | 0.000979 |
+
+Use ±0.40 m near the foam centerlines to avoid the [raised tunnel](#how-much-space-separates-the-roof-and-front-floor). Varying the offset moves both Z values by up to 16.5 mm. The residuals check the line only over the sampled panel. They cannot locate the carpet under the glass or establish an [enclosed air volume](#does-the-camry-mesh-enclose-passenger-air).
 
 #### How much space separates the roof and front floor?
 

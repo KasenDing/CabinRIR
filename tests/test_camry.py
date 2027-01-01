@@ -28,16 +28,20 @@ def _records(shift: int = 0) -> list[bytes]:
         5: (780, 100, 760),
         6: (660, -300, 700),
         # Two floor panels share a raised seam ending ahead of the side edges.
-        7: (600, -500, 20),
-        8: (850, 600, 30),
+        7: (900, -500, 20),
+        8: (900, 600, 30),
         9: (1650, 600, 30),
         10: (1650, -500, 20),
-        11: (700, 0, 120),
+        11: (900, 0, 120),
         12: (1400, 0, 120),
         13: (900, -500, 1200),
         14: (900, 500, 1200),
         15: (1700, 500, 1280),
         16: (1700, -500, 1280),
+        # Extend both panels forward with a longitudinal slope of -0.1.
+        17: (250, -500, 85),
+        18: (350, 0, 175),
+        19: (280, 600, 92),
     }
     glass = [(1, 2, 6, 6), (2, 3, 5, 6), (3, 4, 5, 5)]
     shells = [b"*ELEMENT_SHELL\n"]
@@ -45,7 +49,7 @@ def _records(shift: int = 0) -> list[bytes]:
         2000290: glass,
         2000647: glass,
         2000648: glass,
-        2000125: [(7, 11, 12, 10), (11, 8, 9, 12)],
+        2000125: [(17, 18, 11, 7), (18, 19, 8, 11), (7, 11, 12, 10), (11, 8, 9, 12)],
         2000222: [(13, 14, 15, 16)],
     }
     # Four overlapping triangles below the roof at the first station only.
@@ -70,6 +74,9 @@ def _records(shift: int = 0) -> list[bytes]:
             side = y + 210 * (i % 4 >= 2)
             z = 900 + 200 * (i // 4)
             points[nid] = (x, side, z)
+    # Front and rear midpoints at 40 and 60 mm make each axle matter.
+    points[3582811], points[3582815] = (-100, -700, 0), (-100, 780, 0)
+    points[3582936], points[3582931] = (2600, -650, 0), (2600, 770, 0)
     nodes = [b"*NODE\n"]
     for nid, (x, y, z) in points.items():
         nodes.append(f"{nid:8d}{-x - shift:16.4f}{-y - shift:16.4f}{z + shift:16.4f}\n".encode())
@@ -146,8 +153,57 @@ def test_glass_section_and_floor_gap(camry: ModuleType, shift: int) -> None:
     # At mid-width, interpolate the lower (30, 315) and upper (750, 745) X,Z.
     assert result.run_m == pytest.approx(0.720)
     assert result.rise_m == pytest.approx(0.430)
-    assert result.floor_gap_m == pytest.approx((600 - 240) / 1000)
-    assert result.section_gap_m == pytest.approx((700 - 30) / 1000)
+    assert result.floor_gap_m == pytest.approx((250 - 240) / 1000)
+    assert result.section_gap_m == pytest.approx((350 - 30) / 1000)
+
+
+@pytest.mark.parametrize("shift", [0, 1200])
+def test_headrest_positions_use_joint_station_and_extrapolated_floor(
+    camry: ModuleType, shift: int
+) -> None:
+    result = camry._camry_dimensions(_records(shift))
+    # Glass at (45, 50, 322.5) mm. At X = 900 the ±400 mm pair averages
+    # (50 + 52.5)/2 mm. Extrapolating forward adds 85.5 mm to that height.
+    expected = tuple((v + shift) / 1000 for v in (45, 50, 136.75))
+    assert result.origin_m == pytest.approx(expected)
+    left, right = result.foam_centers_m
+    assert left == pytest.approx((1.215, -0.435, 0.86325))
+    assert right == pytest.approx((1.205, 0.355, 0.86325))
+    cuts = result.floor_checks
+    assert [c.lateral_m for c in cuts] == [0.3, 0.4, 0.5]
+    assert [c.glass_height_m for c in cuts] == pytest.approx([0.16825, 0.18575, 0.20325])
+    assert all(c.max_residual_m == pytest.approx(0) for c in cuts)
+
+
+def test_floor_check_reports_departure_from_line_and_rejects_missing_side(
+    camry: ModuleType,
+) -> None:
+    # Flat up to 0.6 m, with the right side dropping 20 mm by 0.8 m.
+    nodes = {
+        1: (0.3, -0.5, 0),
+        2: (0.3, 0.5, 0),
+        3: (0.6, 0.5, 0),
+        4: (0.6, -0.5, 0),
+        5: (0.8, 0.5, -0.02),
+        6: (0.8, -0.5, 0),
+    }
+    floor = [(1, 2, 3, 4), (4, 3, 5, 6)]
+    cut = camry._floor_check(floor, nodes, (0, 0, 0.7), 0.5)
+    assert cut.glass_height_m == pytest.approx(0.7)
+    assert cut.max_residual_m == pytest.approx(0.01)
+    with pytest.raises(ValueError, match="missing Camry floor sample"):
+        camry._floor_check(floor, nodes, (0, 0.1, 0.7), 0.5)
+
+
+def test_position_table_uses_signed_sedan_minus_foam_distances(camry: ModuleType) -> None:
+    from check_vehicle_evidence import position_table
+
+    table = position_table(camry._camry_dimensions(_records()))
+    assert "| 0.40 | 0.185750 | 0.000000 |" in table
+    assert "| Left X | 1.047590 | 1.215000 | -0.167410 |" in table
+    assert "| Left Y | -0.380000 | -0.435000 | +0.055000 |" in table
+    assert "| Right Y | 0.380000 | 0.355000 | +0.025000 |" in table
+    assert "| Right Z | 0.783200 | 0.863250 | -0.080050 |" in table
 
 
 @pytest.mark.parametrize("shift", [0, 1200])
@@ -179,6 +235,8 @@ def test_missing_part_or_referenced_node(camry: ModuleType) -> None:
     records = _records()
     with pytest.raises(ValueError):
         camry._camry_dimensions(records[:-1])
+    with pytest.raises(ValueError, match="incomplete Camry"):
+        camry._camry_dimensions(line for line in records if not line.startswith(b" 3582811"))
     # Leave all coordinates but remove a required part.
     for part in (b" 2001053", b" 2000647", b" 2000125", b" 2000222", b" 2000624"):
         with pytest.raises(ValueError):

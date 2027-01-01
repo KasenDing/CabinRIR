@@ -7,10 +7,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from cabinrir.geometry import CabinSpec, load_cabin_spec
-from cabinrir.geometry._seat_frame import BACK_DEPTH
+from cabinrir.geometry._seat_frame import BACK_DEPTH, back_rise, cushion_height, headrest_front
+from cabinrir.geometry.spec import _seat_values
 
 if TYPE_CHECKING:
-    from _camry import FoamVolume, Spans, StructuralSection
+    from _camry import CamryDimensions, FoamVolume, Spans, StructuralSection
     from _camry_openings import Passage
 
 VEHICLES = Path(__file__).resolve().parents[1] / "configs/vehicles"
@@ -65,6 +66,42 @@ def headrest_table(spans: "Spans", foam: tuple["FoamVolume", "FoamVolume"]) -> s
         f"\nExterior diagonal half-range (m³) | Left {foam[0].diagonal_half_range_m3:g} | "
         f"Right {foam[1].diagonal_half_range_m3:g}"
     )
+    return "\n".join(rows)
+
+
+def position_table(model: "CamryDimensions") -> str:
+    """Use the same seat dimensions as the CAD builder without requiring CadQuery."""
+    sedan = load_cabin_spec(VEHICLES / "sedan.json")
+    env, layout = sedan.envelope, sedan.interior
+    if layout is None or layout.row_sizes[0] != 2:
+        raise ValueError("the sedan comparison requires two front seats")
+    count = sum(layout.row_sizes)
+    slides = _seat_values("seat_fore_aft_offset", layout.seat_fore_aft_offset, count)
+    angles = _seat_values("seatback_recline_deg", layout.seatback_recline_deg, count)
+    rise = back_rise(env, layout.row1_x)
+    z = cushion_height(env) + rise + layout.headrest_height / 2
+    rows = [
+        "Camry structural origin after axis conversion (m), subtract from each point: "
+        + ", ".join(f"{v:.9f}" for v in model.origin_m),
+        "Z uses an extrapolated floor at ±0.40 m. Cabin-facing trim is unknown.",
+        "",
+        "| Lateral offset per side (m) | Glass height (m) | Max check residual (m) |",
+        "| ---: | ---: | ---: |",
+    ]
+    for cut in model.floor_checks:
+        rows.append(
+            f"| {cut.lateral_m:.2f} | {cut.glass_height_m:.6f} | {cut.max_residual_m:.6f} |"
+        )
+    rows += [
+        "",
+        "| Front box center (m) | Sedan | Camry foam bounds | Sedan − Camry |",
+        "| --- | ---: | ---: | ---: |",
+    ]
+    for i, side in enumerate(("Left", "Right")):
+        x = headrest_front(layout.row1_x + slides[i], rise, angles[i]) + BACK_DEPTH / 2
+        center = (x, layout.seat_rows_y[0][i], z)
+        for axis, value, ref in zip("XYZ", center, model.foam_centers_m[i], strict=True):
+            rows.append(f"| {side} {axis} | {value:.6f} | {ref:.6f} | {value - ref:+.6f} |")
     return "\n".join(rows)
 
 
@@ -243,7 +280,7 @@ if __name__ == "__main__":
         "--camry",
         type=Path,
         metavar="ZIP",
-        help="check headrest widths and volumes, glass, roof and floor with a local CCSA v5a ZIP",
+        help="check headrest dimensions and positions, glass, roof and floor in a local CCSA v5a ZIP",
     )
     parser.add_argument(
         "--openings",
@@ -276,6 +313,7 @@ if __name__ == "__main__":
             model = camry_dimensions(args.camry, openings=args.openings)
             print("2012 Camry detailed v5a · CCSA at George Mason University and FHWA\n")
             print(headrest_table(model.headrests, model.foam_volumes))
+            print("\n" + position_table(model))
             print("\n" + windshield_table(model.run_m, model.rise_m))
             print(
                 f"\nLower glass edge to front floor along X (m) | "

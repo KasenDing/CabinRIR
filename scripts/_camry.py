@@ -22,6 +22,7 @@ VEHICLE = "2012-toyota-camry-detailed-v5a/camry-detailed-v5a.key"
 LEFT, RIGHT = 2005052, 2001053  # foam solids, excluding the support bars
 WINDSHIELD = (2000290, 2000647, 2000648)  # midlayer, top and bottom reference shells
 FLOOR = 2000125  # 116_floorfront
+WHEEL_NODES = (3582811, 3582815, 3582936, 3582931)  # first nodes of revolute joints 7–10
 ROOF = 2000222  # 301_roofouter
 MEMBERS = (2000277, 2000624, 2000286, 2000287)  # front header bracket, crossmembers and bow
 Spans = tuple[tuple[float, float], tuple[float, float]]
@@ -59,9 +60,21 @@ class StructuralSection:
 
 
 @dataclass(frozen=True)
+class FloorCheck:
+    """Height of the lower glass above a line through paired front floor samples."""
+
+    lateral_m: float
+    glass_height_m: float
+    max_residual_m: float
+
+
+@dataclass(frozen=True)
 class CamryDimensions:
     headrests: Spans
     foam_volumes: tuple[FoamVolume, FoamVolume]
+    origin_m: Point  # structural comparison only, in rotated deck coordinates
+    foam_centers_m: tuple[Point, Point]  # bounding-box midpoints relative to origin_m
+    floor_checks: tuple[FloorCheck, ...]
     run_m: float
     rise_m: float
     floor_gap_m: float
@@ -242,13 +255,31 @@ def _structural_section(
     return StructuralSection(offset, spans, rise, member)
 
 
+def _floor_check(floor: Faces, nodes: dict[int, Point], glass: Point, lateral: float) -> FloorCheck:
+    x, y, z = glass
+
+    def mean_height(dx: float) -> float:
+        left = _height(floor, nodes, x + dx, y - lateral)
+        right = _height(floor, nodes, x + dx, y + lateral)
+        if left is None or right is None:
+            raise ValueError(f"missing Camry floor sample at X={dx:g}, Y=±{lateral:g} m")
+        return (left + right) / 2
+
+    # Extrapolate to the glass without pitching the vehicle axes.
+    front, back = mean_height(0.4), mean_height(0.6)
+    slope = (back - front) / 0.2
+    intercept = front - 0.4 * slope
+    residual = max(abs(mean_height(dx) - (intercept + dx * slope)) for dx in (0.5, 0.7, 0.8))
+    return FloorCheck(lateral, z - intercept, residual)
+
+
 def _camry_dimensions(
     lines: Iterable[bytes], *, assembly: Iterable[bytes] | None = None
 ) -> CamryDimensions:
     # Element connectivity precedes the nodes in this release.
     parts: dict[int, list[tuple[int, ...]]] = {LEFT: [], RIGHT: []}
     shells: dict[int, Faces] = {pid: [] for pid in (*WINDSHIELD, FLOOR, ROOF, *MEMBERS)}
-    wanted: set[int] = set()
+    wanted = set(WHEEL_NODES)
     nodes: dict[int, Point] = {}
     card = b""
     for row in lines:
@@ -271,7 +302,7 @@ def _camry_dimensions(
         elif card == b"*NODE":
             node = int(row[:8])
             if assembly is not None or node in wanted:
-                # Rotate to rearward X and vehicle-right Y. Translation cancels.
+                # Rotate to rearward X and vehicle-right Y before translation.
                 nodes[node] = (
                     -float(row[8:24]) / 1000,
                     -float(row[24:40]) / 1000,
@@ -280,10 +311,6 @@ def _camry_dimensions(
 
     if not all(parts.values()) or not all(shells.values()) or not wanted.issubset(nodes):
         raise ValueError("incomplete Camry parts or nodes")
-
-    def span(part: int) -> tuple[float, float]:
-        values = [nodes[node][1] for cell in parts[part] for node in cell]
-        return min(values), max(values)
 
     glass = shells[WINDSHIELD[0]]
     if any(shells[pid] != glass for pid in WINDSHIELD[1:]):
@@ -295,6 +322,20 @@ def _camry_dimensions(
     floor = shells[FLOOR]
     floor_start = min(nodes[i][0] for face in floor for i in face)
     section_start = min(x for x, _ in _section(_boundary(floor), nodes, y))
+
+    # Keep the mid-width glass cuts above independent of the wheel-based registration.
+    cy = fsum(nodes[i][1] for i in WHEEL_NODES) / len(WHEEL_NODES)
+    cx, cz = _section(pairwise(lower), nodes, cy)[0]
+    inner, nominal, outer = (_floor_check(floor, nodes, (cx, cy, cz), b) for b in (0.3, 0.4, 0.5))
+    origin = (cx, cy, cz - nominal.glass_height_m)
+
+    def bounds(part: int) -> tuple[tuple[float, float], Point]:
+        points = [nodes[i] for i in {i for cell in parts[part] for i in cell}]
+        spans = [(min(axis), max(axis)) for axis in zip(*points, strict=True)]
+        x, y, z = (sum(span) / 2 - base for span, base in zip(spans, origin, strict=True))
+        return spans[1], (x, y, z)
+
+    left, right = bounds(LEFT), bounds(RIGHT)
     openings = () if assembly is None else passages(assembly, nodes, x0, y)
     for route in openings:
         # Check the vertical leg and two nearby controls on the front floor.
@@ -303,8 +344,11 @@ def _camry_dimensions(
         if hits != [True, False, True]:
             raise ValueError("expected each Camry opening between two front floor hits")
     return CamryDimensions(
-        headrests=(span(LEFT), span(RIGHT)),
+        headrests=(left[0], right[0]),
         foam_volumes=(_foam_volume(parts[LEFT], nodes), _foam_volume(parts[RIGHT], nodes)),
+        origin_m=origin,
+        foam_centers_m=(left[1], right[1]),
+        floor_checks=(inner, nominal, outer),
         run_m=x1 - x0,
         rise_m=z1 - z0,
         floor_gap_m=floor_start - max(nodes[i][0] for i in lower),
