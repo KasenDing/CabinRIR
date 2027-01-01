@@ -7,10 +7,11 @@ from pathlib import Path
 
 from ..solvers._directivity import FirstOrderDirectivity, first_order_patterns
 from .early_band import Pattern
-from .sofa import Role, SofaDirectivity, SofaPhaseCenter, load_sofa_directivity
+from .sofa import RingAxis, Role, SofaDirectivity, SofaPhaseCenter, load_sofa_directivity
 
 PatternFiles = Sequence[str | Path | None]
 PhaseCenters = Sequence[SofaPhaseCenter | None]
+RingAxes = Sequence[RingAxis | None]
 
 
 def load_patterns(
@@ -20,6 +21,7 @@ def load_patterns(
     role: Role,
     max_angle_deg: float | None,
     centers: PhaseCenters | None,
+    ring_axes: RingAxes | None,
 ) -> tuple[list[Pattern], list[str | None]]:
     """Load each pattern once per role and retain its checksum without local paths."""
     if paths is None:
@@ -39,11 +41,27 @@ def load_patterns(
         or any(c is not None and not isinstance(c, SofaPhaseCenter) for c in centers)
     ):
         raise ValueError(f"expected one SofaPhaseCenter or None per {role}")
+    if ring_axes is None:
+        ring_axes = [None] * count
+    if (
+        isinstance(ring_axes, str)
+        or not isinstance(ring_axes, Sequence)
+        or len(ring_axes) != count
+        or any(a is not None and (not isinstance(a, str) or a not in ("x", "z")) for a in ring_axes)
+    ):
+        raise ValueError(f"expected one ring axis ('x', 'z' or None) per {role}")
     ideal = first_order_patterns(alpha, count, role)
     cache: dict[Path, tuple[SofaDirectivity, str]] = {}
     patterns: list[Pattern] = []
     digests: list[str | None] = []
-    for i, (entry, directivity, center) in enumerate(zip(paths, ideal, centers, strict=True)):
+    for i, (entry, directivity, center, axis) in enumerate(
+        zip(paths, ideal, centers, ring_axes, strict=True)
+    ):
+        if axis is not None:
+            if entry is None:
+                raise ValueError(f"{role} {i} ring axis requires a SOFA file")
+            if max_angle_deg is None:
+                raise ValueError(f"{role} {i} ring axis requires sofa_max_angle_deg")
         if entry is None:
             if center is not None:
                 raise ValueError(f"{role} {i} phase center requires a SOFA file")
@@ -65,7 +83,9 @@ def load_patterns(
                     raise ValueError(f"{role} {i} SOFA {path}: {exc}") from exc
             cache[path] = pattern, digest.hexdigest()
         pattern, checksum = cache[path]
-        patterns.append(pattern if center is None else replace(pattern, phase_center=center))
+        if center is not None or axis == "x":
+            pattern = replace(pattern, phase_center=center, ring_axis=axis or "z")
+        patterns.append(pattern)
         digests.append(checksum)
     return patterns, digests
 
@@ -89,6 +109,9 @@ def pattern_metadata(
             "max_angle_deg": float(max_angle_deg),
         }
         for role, patterns in channels:
+            axes = [p.ring_axis if isinstance(p, SofaDirectivity) else None for p in patterns]
+            if "x" in axes:
+                policy[f"{role}_ring_axes"] = axes
             centers = [p.phase_center if isinstance(p, SofaDirectivity) else None for p in patterns]
             if any(centers):
                 policy["method"] = "phase_aligned_complex_linear_azimuth_elevation"

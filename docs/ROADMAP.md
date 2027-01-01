@@ -52,7 +52,7 @@ The [material and calibration checks](COMPLETED_CHECKS.md#materials-and-calibrat
 The [experimental hybrid](specs/crossover.md#render-an-experimental-hybrid-array) runs on CPU. The [simulation checks](COMPLETED_CHECKS.md#simulation) cover wave propagation, ray tracing and crossover. The goal in [#12](https://github.com/KasenDing/CabinRIR/issues/12) is full-band multichannel generation at 16 and 48 kHz on a single GPU.
 
 - [ ] Extend the CPU experiment to a calibrated wave response with 11-band passive boundaries, GPU execution and HDF5 extraction.
-- [ ] Verify [SOFA ray sources](specs/cpu_ray_tracing.md#trace-a-sofa-source) with measured speakers beyond the synthetic controls and evaluate AcoustiX for phase-preserving GPU ray tracing.
+- [ ] Verify off-axis direct pressure and [high-frequency ray energy](specs/rendering.md#front-pole-loudspeaker-measurements) with measured speakers and evaluate AcoustiX for phase-preserving GPU ray tracing.
 - [ ] Apply the crossover to calibrated wave and phase-preserving ray responses. Check path-dependent offsets and preserve the emission time in HDF5.
 - [ ] Verification gate: reciprocity error < −40 dB, smooth crossover energy/phase continuity, and modal comparison against a cleaned CCSA vehicle anchor
 

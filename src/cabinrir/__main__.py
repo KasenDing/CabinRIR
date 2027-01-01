@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from .materials import Air, MaterialBounds, MaterialProfile
     from .materials._report import SweepReference
     from .rendering import SofaPhaseCenter
+    from .rendering.sofa import RingAxis
     from .solvers.rir_tensor import RIRTensor
 
 
@@ -100,6 +101,14 @@ def _sofa_options(command: argparse.ArgumentParser, roles: tuple[str, ...]) -> N
             f"incompatible with --{role}-alpha). Device mics follow built-in receivers.",
         )
         command.add_argument(
+            f"--{role}-ring-axis",
+            action="append",
+            nargs=2,
+            metavar=("INDEX", "AXIS"),
+            help=f"Local pole for one --{role}-sofa index, x for front or z for up "
+            "(default z, requires --sofa-max-angle-deg)",
+        )
+        command.add_argument(
             f"--{role}-phase-center",
             action="append",
             nargs=5,
@@ -118,13 +127,14 @@ def _sofa_options(command: argparse.ArgumentParser, roles: tuple[str, ...]) -> N
 
 def _sofa_channels(
     args: argparse.Namespace, role: str, count: int
-) -> tuple[list[Path | None], list["SofaPhaseCenter | None"]]:
+) -> tuple[list[Path | None], list["SofaPhaseCenter | None"], list["RingAxis | None"]]:
     """Expand sparse CLI assignments in physical channel order, including device mics."""
     from .rendering import SofaPhaseCenter
 
     files: list[Path | None] = [None] * count
     centers: list[SofaPhaseCenter | None] = [None] * count
-    for kind, channels in (("sofa", files), ("phase_center", centers)):
+    axes: list[RingAxis | None] = [None] * count
+    for kind, channels in (("sofa", files), ("phase_center", centers), ("ring_axis", axes)):
         option = f"--{role}-{kind.replace('_', '-')}"
         for raw, *values in getattr(args, f"{role}_{kind}") or ():
             try:
@@ -137,13 +147,17 @@ def _sofa_channels(
                 raise ValueError(f"duplicate {option} index {index}")
             if kind == "sofa":
                 files[index] = Path(values[0])
+            elif kind == "ring_axis":
+                if values[0] not in ("x", "z"):
+                    raise ValueError(f"{option} index {index} expects x or z")
+                axes[index] = values[0]
             else:
                 try:
                     dx, dy, dz, c0 = map(float, values)
                     centers[index] = SofaPhaseCenter((dx, dy, dz), c0)
                 except ValueError as exc:
                     raise ValueError(f"{option} index {index}: {exc}") from exc
-    return files, centers
+    return files, centers, axes
 
 
 def _array_response(
@@ -157,7 +171,7 @@ def _array_response(
         from .geometry.interior import build_cabin
         from .solvers.pra_adapter import simulate_rir
 
-        files, centers = _sofa_channels(args, "source", len(sources))
+        files, centers, axes = _sofa_channels(args, "source", len(sources))
         cabin = build_cabin(spec, seats=True, occupants=args.occupants, seed=args.seed)
         poses = [list(s.orientation_deg) for s in sources]
         tensor = simulate_rir(
@@ -170,6 +184,7 @@ def _array_response(
             source_orientations_deg=poses,
             source_sofa=files,
             source_phase_centers=centers,
+            source_ring_axes=axes,
             sofa_max_angle_deg=args.sofa_max_angle_deg,
             source_alpha=None if args.source_alpha is None else [args.source_alpha] * len(sources),
             seed=args.seed,
@@ -229,9 +244,10 @@ def _array_response(
     from .rendering import MaterialPatch, early_rir_tensor
 
     for role, count in (("source", len(sources)), ("receiver", len(receivers))):
-        files, centers = _sofa_channels(args, role, count)
+        files, centers, axes = _sofa_channels(args, role, count)
         settings[f"{role}_sofa"] = files
         settings[f"{role}_phase_centers"] = centers
+        settings[f"{role}_ring_axes"] = axes
     if args.material_patch:
         surface, material, *bounds = args.material_patch
         try:

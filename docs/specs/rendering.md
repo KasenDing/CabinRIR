@@ -312,7 +312,7 @@ Run `python -m pytest tests/test_sofa.py` for [synthetic file and propagation ch
 
 ### Interpolate between measured bearings
 
-**Exact lookup is the default.** When the file samples rings of constant elevation, you can opt into linear interpolation of complex pressure ratios. Choose a maximum angular distance in degrees after testing withheld bearings from the device. This limits the distance to **every** sample used. It cannot bound the error in phase or level.
+**Exact lookup is the default.** When the file samples rings around a common axis, you can opt into linear interpolation of complex pressure ratios. Choose a maximum angular distance in degrees after testing withheld bearings from the device. This limits the distance to **every** sample used. It cannot bound the error in phase or level.
 
 Run the [synthetic array example](#render-an-array-through-directional-hdf5) below and keep the same shell. The first two microphone samples are 90° apart, so this midpoint check needs a 45° limit. Use the wide gap only for the arithmetic check.
 
@@ -338,6 +338,14 @@ For example, a horizontal ring with samples at 0° and 10° gives the mean of th
 - For [early HDF5](#render-an-array-through-directional-hdf5), pass `sofa_max_angle_deg=12` to `early_rir_tensor` with at least one SOFA file. The same limit applies to both roles on each direct and reflected path. The [metadata](rir_tensor.md#filtered-early-responses) records this choice. The hybrid renderer supports [first-order patterns](crossover.md#rotate-a-hybrid-source-or-microphone) only.
 
 [ADR-0028](../adr/0028-sofa-rings.md) describes the choice. Run [the offline checks](../../tests/test_sofa_rings.py) with `python -m pytest tests/test_sofa_rings.py tests/test_sofa.py`. For a known displacement from the measurement origin, [check phase alignment](#align-a-known-phase-center) before using it.
+
+### Front-pole loudspeaker measurements
+
+Check which axis the measurement rig used. For horizontal rings keep `ring_axis="z"`. For rings about local +X pass `ring_axis="x"` and a `max_angle_deg` to `load_sofa_directivity`. The lookup uses azimuth `atan2(y, z)` and elevation `asin(x)` for a local unit vector. Keep ordinary SOFA coordinates, device pose, on-axis reference and phase-center offsets unchanged.
+
+For a file on speaker 0 use `--source-ring-axis 0 x` with `--sofa-max-angle-deg` in `simulate-early` or `simulate-rays`. In Python use `source_ring_axes=["x", None]` for a two-speaker array with the second channel on its default. Early rendering also accepts `--receiver-ring-axis` and `receiver_ring_axes`.
+
+**Grid density matters.** On the [BRAS Genelec 8020c](https://doi.org/10.14279/depositonce-6726.3) release (Aspöck et al., CC BY-SA 4.0), hold out the same 648 cell centers. At 8 kHz the relative L2 error of squared pressure ratios was 44.87% on 10° rings and 4.55% on 2° rings. At 16 kHz even the finer grid gave 19.92%. The publisher interpolated the release and substituted low-frequency magnitudes. See [#502 for the split, code and limits](https://github.com/KasenDing/CabinRIR/issues/502). A visible 90° direct path failed the finite-response check even at a sampled bearing. Verify that check separately from launch energy.
 
 ### Hold out measured receiver bearings
 

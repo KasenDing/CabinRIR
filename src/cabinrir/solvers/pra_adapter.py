@@ -16,7 +16,13 @@ from pyroomacoustics.directivities import CardioidFamily, DirectionVector
 from ..geometry import DeviceSpec
 from ..materials import Air, MaterialProfile
 from ..rendering import _early_signal as signal
-from ..rendering._patterns import PatternFiles, PhaseCenters, load_patterns, pattern_metadata
+from ..rendering._patterns import (
+    PatternFiles,
+    PhaseCenters,
+    RingAxes,
+    load_patterns,
+    pattern_metadata,
+)
 from ..surfaces import SURFACE_TAGS
 from ._arrays import finite_numbers, xyz_rows
 from ._directivity import FirstOrderDirectivity, pattern_weights
@@ -115,11 +121,14 @@ def _source_patterns(
     sofa: PatternFiles | None,
     max_angle_deg: float | None,
     phase_centers: PhaseCenters | None,
+    ring_axes: RingAxes | None,
     rate: int,
     n_rays: int,
 ) -> tuple[list[CardioidFamily | RayLaunch | None], dict[str, object]]:
     """Resolve the physical axes once for every scattering pass."""
-    patterns, ids = load_patterns(sofa, alpha, len(sources), "source", max_angle_deg, phase_centers)
+    patterns, ids = load_patterns(
+        sofa, alpha, len(sources), "source", max_angle_deg, phase_centers, ring_axes
+    )
     if max_angle_deg is not None and not any(ids):
         raise ValueError("sofa_max_angle_deg requires at least one SOFA file")
     if orientations_deg is None:
@@ -220,6 +229,7 @@ def simulate_rir(
     source_sofa: PatternFiles | None = None,
     sofa_max_angle_deg: float | None = None,
     source_phase_centers: PhaseCenters | None = None,
+    source_ring_axes: RingAxes | None = None,
 ) -> RIRTensor:
     """Trace from source to receiver using inward triangles and native octave energy bands.
 
@@ -233,6 +243,7 @@ def simulate_rir(
     pattern weights direct pressure and its square weights ray energy.
     Supplying a SOFA file on any source selects the 400–6000 Hz response
     with 15 ms of common filter latency for the entire physical array.
+    Use "x" in source_ring_axes for front-pole rings (default "z").
     See docs/specs/cpu_ray_tracing.md for timing, random state and limitations.
     """
     if not isinstance(source_normalization, str) or source_normalization not in ("pra", "green"):
@@ -275,6 +286,7 @@ def simulate_rir(
         source_sofa,
         sofa_max_angle_deg,
         source_phase_centers,
+        source_ring_axes,
         sample_rate_hz,
         n_rays,
     )
