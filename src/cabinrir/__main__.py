@@ -160,6 +160,15 @@ def _sofa_channels(
     return files, centers, axes
 
 
+def _array_profile(path: Path) -> "MaterialProfile":
+    from .materials import load_material_profile
+
+    try:
+        return load_material_profile(path)
+    except ValueError as exc:
+        raise ValueError(f"{path}: {exc}") from exc
+
+
 def _array_response(
     spec: CabinSpec,
     profile: "MaterialProfile",
@@ -251,13 +260,18 @@ def _array_response(
         settings[f"{role}_sofa"] = files
         settings[f"{role}_phase_centers"] = centers
         settings[f"{role}_ring_axes"] = axes
+    if args.patch_materials is not None and not args.material_patch:
+        raise ValueError("--patch-materials requires --material-patch")
     if args.material_patch:
         surface, material, *bounds = args.material_patch
         try:
             x0, y0, z0, x1, y1, z1 = map(float, bounds)
         except ValueError as exc:
             raise ValueError("--material-patch requires two numeric XYZ triples in meters") from exc
-        settings["material_patch"] = MaterialPatch(surface, material, (x0, y0, z0), (x1, y1, z1))
+        patch_profile = _array_profile(args.patch_materials) if args.patch_materials else None
+        settings["material_patch"] = MaterialPatch(
+            surface, material, (x0, y0, z0), (x1, y1, z1), profile=patch_profile
+        )
     return early_rir_tensor(
         spec,
         **settings,
@@ -278,13 +292,9 @@ def _simulate_array(spec: CabinSpec, args: argparse.Namespace) -> None:
     sources, receivers = devices.speaker_layout, devices.mic_array_layout
     assert isinstance(sources, tuple) and isinstance(receivers, tuple)
     try:
-        from .materials import load_material_profile
         from .solvers.rir_tensor import save_hdf5
 
-        try:
-            profile = load_material_profile(args.materials)
-        except ValueError as exc:
-            raise ValueError(f"{args.materials}: {exc}") from exc
+        profile = _array_profile(args.materials)
         extra, mapping = _device_mics(
             devices.arbitrary_devices, args.device_mic or [], len(receivers)
         )
@@ -329,8 +339,9 @@ def _simulate_array(spec: CabinSpec, args: argparse.Namespace) -> None:
         if "material_patch" in meta:
             patch = meta["material_patch"]
             touched = sum(any(counts) for row in meta["patch_path_counts"] for counts in row)
+            origin = " from second profile" if "profile" in patch else ""
             print(
-                f"Patch on {patch['surface_tag']} using {patch['material_tag']} | "
+                f"Patch on {patch['surface_tag']} using {patch['material_tag']}{origin} | "
                 f"{touched}/{len(pairs)} pairs"
             )
         return
@@ -1396,7 +1407,14 @@ def main() -> None:
         "--material-patch",
         nargs=8,
         metavar=("SURFACE", "MATERIAL", "XMIN", "YMIN", "ZMIN", "XMAX", "YMAX", "ZMAX"),
-        help="Use another profile entry at hits on SURFACE inside one cabin-frame box in meters",
+        help="Use MATERIAL at hits on SURFACE inside one cabin-frame box in meters",
+    )
+    early.add_argument(
+        "--patch-materials",
+        type=Path,
+        metavar="JSON",
+        help="Read MATERIAL for --material-patch from a second profile. "
+        "Allows the same tag inside and outside the box.",
     )
     early.add_argument(
         "--show-surfaces",

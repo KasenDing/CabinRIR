@@ -223,6 +223,10 @@ def test_patch_counts_paths_once_and_checks_only_applied_sources(shell: CabinShe
     assert not result.patch_path_counts.flags.writeable
     assert not result.surface_path_counts[glass].any()
     assert result.surface_path_counts["headliner"][0, 0, 2] == 5
+    same = MaterialPatch(glass, glass, *box, profile=PROFILE)
+    control = early_impulses(shell, material_patch=same, max_order=2, **BATCH)
+    np.testing.assert_array_equal(control.patch_path_counts, result.patch_path_counts)
+    np.testing.assert_array_equal(control.surface_path_counts[glass], result.patch_path_counts)
 
     # The first receiver has no visible floor reflection at this order.
     profile = _roof_band((500, 4000))
@@ -236,6 +240,21 @@ def test_patch_counts_paths_once_and_checks_only_applied_sources(shell: CabinShe
     assert early_impulses(shell, material_patch=covered, **limited).patch_path_counts.any()
     with pytest.raises(ValueError, match="carpet.*floor_foam"):
         early_impulses(shell, material_patch=replace(covered, material_tag="carpet"), **limited)
+
+
+def test_local_profile_replaces_roof_band_and_checks_extended_reaction(shell: CabinShell) -> None:
+    # Replacing every roof hit removes the base profile's roof band restriction.
+    box = ((-1, -1, -1), (3, 1, 2))
+    replacement = MaterialPatch("headliner", "headliner", *box, profile=PROFILE)
+    args = dict(BATCH, extended_reaction_tags=["headliner"])
+    expected = early_impulses(shell, **args)
+    args["profile"] = _roof_band((500, 4000))
+    actual = early_impulses(shell, material_patch=replacement, **args)
+    np.testing.assert_array_equal(actual.samples, expected.samples)
+    glass = PROFILE.surfaces["glass_side_rear"]
+    rigid = replace(PROFILE, surfaces={**PROFILE.surfaces, "headliner": glass})
+    with pytest.raises(ValueError, match="headliner"):
+        early_impulses(shell, material_patch=replace(replacement, profile=rigid), **args)
 
 
 def test_default_order_and_silent_channels(shell: CabinShell) -> None:

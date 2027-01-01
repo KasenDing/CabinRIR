@@ -634,25 +634,38 @@ def test_reject_invalid_sofa_options_before_writing(
         assert not output.exists()
 
 
+@pytest.mark.parametrize("second", [False, True])
 def test_material_patch_selection_and_replay(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    second: bool,
 ) -> None:
     path = tmp_path / "patched.h5"
-    args = "--material-patch headliner carpet 0.5 -0.5 1 1.1 0 1.4".split()
+    tag = "headliner" if second else "carpet"
+    box = f"--material-patch headliner {tag} 0.5 -0.5 1 1.1 0 1.4".split()
+    option = ["--patch-materials", str(CONFIGS / "materials/trim_comparison.json")]
+    args = [*option, "--design-band", "1500", "4000", *box] if second else box
     for bad, message in (
         (args * 2, "only once"),
         (args[:-1] + ["high"], "numeric XYZ"),
         (args + ["--max-order", "0"], "reflection order"),
+        (option, "requires --material-patch"),
+        (["--patch-materials", str(CABIN), *box], str(CABIN)),
     ):
         with pytest.raises(SystemExit) as exc:
             _simulate(monkeypatch, path, *bad)
         assert exc.value.code == 2 and message in capsys.readouterr().err
         assert not path.exists()
     _simulate(monkeypatch, path, *args)
-    assert "Patch on headliner using carpet | 2/8 pairs" in capsys.readouterr().out
+    origin = " from second profile" if second else ""
+    assert f"Patch on headliner using {tag}{origin} | 2/8 pairs" in capsys.readouterr().out
     saved = load_hdf5(path)
-    patch = MaterialPatch(**saved.metadata["material_patch"])
-    assert patch == MaterialPatch("headliner", "carpet", (0.5, -0.5, 1), (1.1, 0, 1.4))
+    patch = MaterialPatch.from_dict(saved.metadata["material_patch"])
+    profile = load_material_profile(option[1]) if second else None
+    assert patch == MaterialPatch("headliner", tag, (0.5, -0.5, 1), (1.1, 0, 1.4), profile=profile)
+    if not second:
+        assert patch == MaterialPatch(**saved.metadata["material_patch"])
     spec = load_cabin_spec(CABIN)
     devices = resolve_transducers(spec)
     settings = dict(
@@ -663,6 +676,8 @@ def test_material_patch_selection_and_replay(
         seats=True,
         sample_rate_hz=16000,
     )
+    if second:
+        settings["design_band_hz"] = (1500, 4000)
     replay = early_rir_tensor(spec, material_patch=patch, **settings)
     assert replay.metadata == saved.metadata
     np.testing.assert_array_equal(replay.rirs, saved.rirs)
@@ -676,10 +691,13 @@ def test_material_patch_selection_and_replay(
     np.testing.assert_array_equal(counts[..., 1], [[1, 1], [0, 0], [0, 0], [0, 0]])
     np.testing.assert_array_equal((saved.rirs != baseline.rirs).any(axis=-1), counts.any(axis=-1))
     by_tag = saved.metadata["surface_path_counts"]
-    np.testing.assert_array_equal(by_tag["carpet"], counts)
-    np.testing.assert_array_equal(
-        by_tag["headliner"] + counts, baseline.metadata["surface_path_counts"]["headliner"]
-    )
+    if second:
+        assert by_tag == baseline.metadata["surface_path_counts"]
+    else:
+        np.testing.assert_array_equal(by_tag["carpet"], counts)
+        np.testing.assert_array_equal(
+            by_tag["headliner"] + counts, baseline.metadata["surface_path_counts"]["headliner"]
+        )
 
 
 def test_extended_reaction_selection_and_replay(

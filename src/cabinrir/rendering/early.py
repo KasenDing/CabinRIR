@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import pairwise
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -28,19 +28,22 @@ Gain = Callable[[Vector, NDArray[np.float64]], ArrayLike]
 
 @dataclass(frozen=True)
 class MaterialPatch:
-    """Use another profile entry on one surface within a closed cabin-frame box."""
+    """Select a material in a closed cabin-frame box, optionally from a second profile."""
 
     surface_tag: str
     material_tag: str
     lower_m: Vector
     upper_m: Vector
+    profile: MaterialProfile | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         for tag in (self.surface_tag, self.material_tag):
             if not isinstance(tag, str) or tag not in SURFACE_TAGS:
                 raise ValueError(f"unknown material patch tag {tag!r}")
-        if self.surface_tag == self.material_tag:
-            raise ValueError("material patch requires two different tags")
+        if self.profile is not None and not isinstance(self.profile, MaterialProfile):
+            raise ValueError("material patch profile must be a MaterialProfile")
+        if self.surface_tag == self.material_tag and self.profile is None:
+            raise ValueError("material patch requires two different tags or a second profile")
         for name in ("lower_m", "upper_m"):
             point = finite_numbers(getattr(self, name), f"material patch {name}")
             if point.shape != (3,) or not np.isfinite(point).all():
@@ -48,6 +51,31 @@ class MaterialPatch:
             object.__setattr__(self, name, tuple(point.tolist()))
         if any(lo >= hi for lo, hi in zip(self.lower_m, self.upper_m, strict=True)):
             raise ValueError("material patch requires lower_m < upper_m on every axis")
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> MaterialPatch:
+        """Replay a patch from early RIR metadata, including legacy single-profile runs."""
+        if not isinstance(data, dict):
+            raise ValueError("material patch must be a JSON object")
+        fields = data.copy()
+        if "profile" in fields:
+            fields["profile"] = MaterialProfile.from_dict(fields["profile"])
+        try:
+            return cls(**fields)
+        except TypeError as exc:
+            raise ValueError(f"invalid material patch fields: {exc}") from exc
+
+    def to_dict(self) -> dict[str, Any]:
+        """Keep the patch profile separate from the base profile's source IDs."""
+        data = {
+            "surface_tag": self.surface_tag,
+            "material_tag": self.material_tag,
+            "lower_m": list(self.lower_m),
+            "upper_m": list(self.upper_m),
+        }
+        if self.profile is not None:
+            data["profile"] = self.profile.to_dict()
+        return data
 
     def covers(self, hit: Reflection) -> bool:
         """Include points on the box boundary within the trace tolerance."""
@@ -59,7 +87,7 @@ class MaterialPatch:
 
 @dataclass(frozen=True, eq=False)
 class PathContribution:
-    """Pressure transfer with material_tags in the same order as the geometric reflections."""
+    """Material tags follow the reflections. patch_hits indexes them from zero."""
 
     reflection: Reflection | None
     distance_m: float
@@ -70,6 +98,7 @@ class PathContribution:
     second_reflection: Reflection | None = None
     third_reflection: Reflection | None = None
     material_tags: tuple[str, ...] = ()
+    patch_hits: tuple[int, ...] = ()
 
     @property
     def reflections(self) -> tuple[Reflection, ...]:
@@ -111,6 +140,8 @@ def _check_settings(
             raise ValueError("expected a MaterialPatch")
         if max_order == 0:
             raise ValueError("material patch requires at least one reflection order")
+        if material_patch.profile is not None and material_patch.material_tag in tags:
+            material_patch.profile._extended_tags([material_patch.material_tag])
     return tags
 
 
@@ -181,7 +212,7 @@ def _evaluate_pair(
     b = np.asarray(receiver.position_m, dtype=float)
     clear, reflections = trace(shell.mesh, shell.tags, a, b, direct_only=max_order == 0)
     paths: list[PathContribution] = []
-    checked_tags: set[str] = set()
+    checked_tags: set[tuple[bool, str]] = set()
 
     def add(
         hits: tuple[Reflection, ...], length: float, departure: Vector, arrival: Vector
@@ -195,15 +226,21 @@ def _evaluate_pair(
             1 if receiver_gain is None else receiver_gain(arrival, f),
         )
         materials = []
-        for reflection in hits:
+        patch_hits = []
+        for index, reflection in enumerate(hits):
             tag = reflection.tag
+            selected = profile
             if material_patch is not None and material_patch.covers(reflection):
+                patch_hits.append(index)
                 tag = material_patch.material_tag
+                if material_patch.profile is not None:
+                    selected = material_patch.profile
             materials.append(tag)
-            if tag not in checked_tags:
-                profile.check_source_bands(tag, f)
-                checked_tags.add(tag)
-            transfer *= profile.surfaces[tag].specular_gain(
+            key = (selected is profile, tag)
+            if key not in checked_tags:
+                selected.check_source_bands(tag, f)
+                checked_tags.add(key)
+            transfer *= selected.surfaces[tag].specular_gain(
                 f,
                 incidence_cosine=reflection.incidence_cosine,
                 air=air,
@@ -221,6 +258,7 @@ def _evaluate_pair(
                 hits[1] if len(hits) >= 2 else None,
                 hits[2] if len(hits) == 3 else None,
                 material_tags=tuple(materials),
+                patch_hits=tuple(patch_hits),
             )
         )
 

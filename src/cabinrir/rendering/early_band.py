@@ -227,9 +227,7 @@ def directional_impulses(
                 # meet the same material several times, e.g. on opposite windows.
                 for tag in set(path.material_tags):
                     by_surface[tag][i, j, order] += 1
-                if patched is not None and path.material_tags != tuple(
-                    hit.tag for hit in path.reflections
-                ):
+                if patched is not None and path.patch_hits:
                     patched[i, j, order] += 1
 
     counts.flags.writeable = weights.flags.writeable = False

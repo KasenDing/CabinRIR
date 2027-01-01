@@ -131,11 +131,6 @@ def early_rir_tensor(
         metadata["extended_reaction_tags"] = list(tags)
     if material_patch is not None:
         assert response.patch_path_counts is not None
-        metadata["material_patch"] = {
-            "surface_tag": material_patch.surface_tag,
-            "material_tag": material_patch.material_tag,
-            "lower_m": list(material_patch.lower_m),
-            "upper_m": list(material_patch.upper_m),
-        }
+        metadata["material_patch"] = material_patch.to_dict()
         metadata["patch_path_counts"] = response.patch_path_counts.tolist()
     return RIRTensor(response.samples.astype(np.float32), sample_rate_hz, metadata)
