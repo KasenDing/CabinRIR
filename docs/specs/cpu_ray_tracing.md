@@ -41,6 +41,22 @@ print(result.rirs.shape)  # (1, 2, 1920)
 For a generated `CabinShell`, pass `cabin.mesh.vertices`, `cabin.mesh.faces`
 and `cabin.tags` directly. These faces already point into the air.
 
+## Trace the configured array
+
+Run all speakers and microphones in a [vehicle preset](../../configs/vehicles) with the [synthetic JCA control](../../configs/materials/synthetic_jca.json). From the repository root, choose a new output path and run
+
+```sh
+python -m pip install -e ".[geometry,solvers-cpu]"
+python -m cabinrir simulate-rays configs/vehicles/hatchback.json \
+    --materials configs/materials/synthetic_jca.json --occupants --seed 19 --output rays.h5
+```
+
+The occupied hatchback gives 4 × 2 × 1920 samples at 16 kHz. Add `--sample-rate 48000` for 5760 samples per path. Seats are always present. Omit `--occupants` to leave them unoccupied. Append [device microphones](rendering.md#add-device-microphones-to-the-installed-array) with `--device-mic`. All points are omnidirectional. The command traces forward with [Green's function gain](#compare-direct-gains-across-solvers) and stores the mesh, configuration, material inputs and ray settings in [HDF5](rir_tensor.md#cpu-ray-scattering).
+
+The array command defaults to `--n-rays 8192 --receiver-radius-m 0.03`. The coupe's overhead microphones have about 0.035 m clearance at seed 19. The Python adapter's 0.08 m default would cross a surface there. Smaller collection spheres generally need more rays. Vary the seed and ray count before interpreting the [stochastic tail](#timing-and-reproducibility). In the [hatchback check](https://github.com/KasenDing/CabinRIR/issues/444), energy from 25 to 120 ms varied by up to 3.82 dB across four seeds with 8192 rays per speaker.
+
+The control uses one synthetic foam at 80 mm on seats, 15 mm on the roof, 10 mm on the floor and 25 mm on occupants. Leather adds a 0.5 kg/m² limp sheet. Glass and hard trim use fixed resistances. All tags scatter 0.2. The 125–16000 Hz interval covers the native octave centers by design. These assumptions have no installed-vehicle validation. Reflections use energy at normal incidence and omit phase and low-frequency modes.
+
 ## Compare two hatchback configurations
 
 Follow the [quickstart](../../README.md#simulate-two-microphones-on-cpu) to run the [two-microphone example](../../scripts/simulate_hatchback.py). A source at (0.785, −0.55, 0.90) m has two different paths. The first microphone lies on the centerline at the same X and Z. The second lies farther back on the same side. The driver blocks only the first direct path. Reflections still reach both microphones.
@@ -74,8 +90,8 @@ The [integration test](../../tests/test_cpu_cabin.py) isolates line of sight wit
   small enough to fit within the local wall clearances. The adapter rejects
   spheres crossing a triangle. Check convergence by
   increasing the number of rays.
-- The default `sample_rate_hz` is 16000, `c0` is 343 m/s, `n_rays` is 2048
-  per source per scattering group, `receiver_radius_m` is 0.08 m and `duration_s` is 0.12 s.
+- The Python adapter defaults to `sample_rate_hz=16000`, `c0=343` m/s, `n_rays=2048`
+  per source per scattering group, `receiver_radius_m=0.08` m and `duration_s=0.12` s.
   These parameters are intended for a small CPU experiment.
 
 ## Octave-dependent scattering
@@ -131,9 +147,9 @@ complex impedance model for wave calculations.
 
 ## Compare direct gains across solvers
 
-The default `simulate_rir(..., source_normalization="pra")` keeps the native
-pyroomacoustics direct pressure gain of 1/r at distance r in meters. Early and
-hybrid paths use the free-space Green function convention 1/(4πr). To use that
+The Python default `simulate_rir(..., source_normalization="pra")` keeps the native
+pyroomacoustics direct pressure gain of 1/r at distance r in meters. The array
+commands use the free-space Green function convention 1/(4πr). To use that
 reference for the ray example as well, run
 
 ```bash

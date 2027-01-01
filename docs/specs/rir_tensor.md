@@ -61,11 +61,13 @@ Check the original simulation settings before comparing levels.
 
 ## CPU ray scattering
 
+The [configured ray array](cpu_ray_tracing.md#trace-the-configured-array) stores the vehicle under `cabin_spec.configuration` alongside mesh vertices, faces, tags and build flags. `material_spec` includes the profile, air, octave centers and evaluated energy coefficients. Poses remain in channel order for replay. The forward solve uses omnidirectional points and `source_normalization="green"`.
+
 For a [grouped octave simulation](cpu_ray_tracing.md#octave-dependent-scattering), `ray_tracing.scattering_groups_hz` lists the octave centers in each ray pass, in order of first occurrence. The original octave vectors stay in `material_spec.surfaces`. The stored `n_rays` is per source per pass. Single-pass files omit the grouping key. Older files with varying scattering and no groups used a shared direction for all octaves. Rerunning those tables can change the reflected field. Previously stored samples remain readable.
 
 ## Device microphone channels
 
-When [adding microphones to an installed array](rendering.md#add-device-microphones-to-the-installed-array), the early and hybrid commands include an optional `device_mics` list in argument order. Each entry maps a zero-based `receiver_index` on the physical receiver axis to a zero-based `device_index` in `cabin_spec.transducers.arbitrary_devices` and a local XYZ `offset_m` in meters. The configured array occupies the preceding channels. The original cabin snapshot is unchanged.
+When [adding microphones to an installed array](rendering.md#add-device-microphones-to-the-installed-array), the early, hybrid and ray commands include a `device_mics` list in argument order. Each entry maps a zero-based `receiver_index` on the physical receiver axis to a zero-based `device_index` in the vehicle's `transducers.arbitrary_devices` and a local XYZ `offset_m` in meters. The vehicle is in `cabin_spec` for early and hybrid files and `cabin_spec.configuration` for rays. The configured array occupies the preceding channels.
 
 Use `receiver_positions` for the resolved cabin coordinates and `receiver_orientations_deg` for each pose. These arrays already include the appended channels in both solver directions. The CLI omits `device_mics` when no capsules were added.
 

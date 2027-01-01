@@ -11,7 +11,8 @@ pytest.importorskip("pyroomacoustics", minversion="0.11.1")
 pytest.importorskip("h5py")
 import numpy as np
 
-from cabinrir.geometry import DeviceSpec, load_cabin_spec
+from cabinrir.__main__ import main
+from cabinrir.geometry import DeviceSpec, load_cabin_spec, resolve_transducers
 from cabinrir.geometry.interior import build_cabin
 from cabinrir.materials import load_material_profile
 from cabinrir.rendering import device_positions, early_impulses, render_microphones
@@ -19,6 +20,75 @@ from cabinrir.solvers.pra_adapter import simulate_rir
 from cabinrir.solvers.rir_tensor import load_hdf5
 
 ROOT = Path(__file__).resolve().parents[1]
+CONTROL = ROOT / "configs/materials/synthetic_jca.json"
+
+
+@pytest.mark.parametrize("rate", [16000, 48000])
+def test_configured_ray_array(
+    rate: int, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    preset = ROOT / "configs/vehicles/hatchback.json"
+    path = tmp_path / "array.h5"
+    args = f"--occupants --seed 19 --sample-rate {rate} --n-rays 512".split()
+    if rate == 48000:
+        args += "--device-mic 0 -0.06 0 0 --receiver-radius-m 0.04".split()
+    cmd = ["cabinrir", "simulate-rays", str(preset), "--materials", str(CONTROL)]
+    monkeypatch.setattr(sys, "argv", [*cmd, "--output", str(path), *args])
+    main()
+    result = load_hdf5(path)
+    meta = result.metadata
+    assert f"CPU rays | {result.rirs.shape} at {rate} Hz" in capsys.readouterr().out
+    assert meta["source_normalization"] == "green" and meta["seed"] == 19
+    assert meta["direction"] == "forward" and meta["directivity"] == "omnidirectional"
+    assert meta["ray_tracing"]["n_rays"] == 512
+    assert meta["ray_tracing"]["receiver_radius"] == (0.03 if rate == 16000 else 0.04)
+    spec = load_cabin_spec(preset)
+    devices = resolve_transducers(spec)
+    assert meta["cabin_spec"]["configuration"] == spec.to_dict()
+    assert meta["cabin_spec"]["occupants"] and meta["cabin_spec"]["seats"]
+    assert meta["material_spec"]["profile"] == load_material_profile(CONTROL).to_dict()
+    assert set(meta["material_spec"]["surfaces"]) == set(meta["cabin_spec"]["tags"])
+    assert meta["source_positions"] == [list(s.position_m) for s in devices.speaker_layout]
+    expected = [list(r.position_m) for r in devices.mic_array_layout]
+    if rate == 48000:
+        expected.append([0.46, -0.22, 0.85])
+        assert meta["device_mics"] == [
+            {"receiver_index": 2, "device_index": 0, "offset_m": [-0.06, 0, 0]}
+        ]
+    else:
+        assert "device_mics" not in meta
+    np.testing.assert_allclose(meta["receiver_positions"], expected)
+    assert result.rirs.shape == (4, len(expected), round(0.12 * rate))
+    power = result.rirs.astype(float) ** 2
+    assert np.all(power.sum(axis=-1) > 0)
+    assert power[..., -rate // 40 :].sum() < power[..., : rate // 40].sum()
+    rendered = render_microphones(result, [[0], [0], [1], [0]], sample_rate_hz=rate)
+    np.testing.assert_allclose(rendered, result.rirs[2], atol=1e-14)
+
+
+@pytest.mark.parametrize(
+    "profile, radius, reason",
+    [
+        ("illustrative_cabin.json", "0.03", "125 Hz"),
+        (CONTROL.name, "0.08", "receiver sphere intersects"),
+    ],
+)
+def test_ray_array_rejects_invalid_setup_before_writing(
+    profile: str,
+    radius: str,
+    reason: str,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    output = tmp_path / "array.h5"
+    cmd = ["cabinrir", "simulate-rays", str(ROOT / "configs/vehicles/coupe.json")]
+    cmd += ["--materials", str(CONTROL.with_name(profile)), "--output", str(output)]
+    monkeypatch.setattr(sys, "argv", [*cmd, "--seed", "19", "--receiver-radius-m", radius])
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 2 and reason in capsys.readouterr().err
+    assert not output.exists()
 
 
 def test_mpv_direct_source_normalization() -> None:

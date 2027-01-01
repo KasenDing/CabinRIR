@@ -27,6 +27,23 @@ def profile() -> MaterialProfile:
     return load_material_profile(EXAMPLE)
 
 
+@pytest.mark.parametrize("rate", [16000, 48000])
+def test_synthetic_control_covers_all_tags(rate: int) -> None:
+    control = load_material_profile(EXAMPLE.with_name("synthetic_jca.json"))
+    assert all(source.kind == "illustrative" for source in control.sources.values())
+    table = resolve_profile_bands(control, list(control.surfaces), rate)
+    centers = CENTERS if rate == 16000 else [*CENTERS, 16000]
+    assert table.keys() == control.surfaces.keys()
+    for tag, row in table.items():
+        assert row["scattering"] == [0.2] * len(centers)
+        model = control.surfaces[tag].model
+        z = model.surface_impedance(centers)
+        assert np.all(z.real > 0)
+        r = (z - Air().z0) / (z + Air().z0)
+        np.testing.assert_allclose(row["absorption"], 1 - abs(r) ** 2)
+    assert table["seat_fabric"]["absorption"] != table["seat_leather"]["absorption"]
+
+
 @pytest.mark.parametrize("rate,centers", [(16000, CENTERS), (48000, [*CENTERS, 16000])])
 @pytest.mark.parametrize("trim", ["seat_fabric", "seat_leather"])
 def test_native_bands_and_air(

@@ -119,6 +119,10 @@ def test_optional_materials_install_hint(command: str, extra: list[str], tmp_pat
 @pytest.mark.parametrize(
     "mode, extra, message",
     [
+        ("rays", [], "required: --seed"),
+        ("rays", ["--seed", "19"], ".[geometry,solvers-cpu]"),
+        ("rays", ["--seed", "19", "--source-alpha", "0.5"], "unrecognized"),
+        ("rays", ["--seed", "19", "--n-rays", "512", "--n-rays", "2048"], "only once"),
         ("early", [], "required: --seed"),
         ("early", ["--seed", "19", "--max-order", "4"], "invalid choice"),
         ("early", ["--seed", "19", "--sample-rate", "8000"], "invalid choice"),
