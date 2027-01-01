@@ -503,10 +503,15 @@ def _candidate_checks(args: argparse.Namespace, bounds: "MaterialBounds") -> str
     return _comparison_batch(paths, report, labels)
 
 
-def _sample_materials(args: argparse.Namespace) -> None:
-    """Validate the full candidate set before writing a single replayable draw."""
+def _export_materials(args: argparse.Namespace) -> None:
+    """Write a fixed composition or a seeded draw after checking its grid."""
     try:
-        from .materials import MaterialBounds, load_material_profile, sample_material_profile
+        from .materials import (
+            MaterialBounds,
+            compose_material_profile,
+            load_material_profile,
+            sample_material_profile,
+        )
         from .solvers.early_frequencies import frequencies_hz
         from .solvers.energy_bands import octave_centers
     except ImportError as exc:
@@ -514,7 +519,8 @@ def _sample_materials(args: argparse.Namespace) -> None:
             f'could not load materials ({exc}). Install with python -m pip install -e ".[materials]"'
         ) from exc
 
-    if args.seed < 0:
+    compose = args.command == "compose-materials"
+    if not compose and args.seed < 0:
         raise ValueError("seed must be a nonnegative integer")
     grid = args.frequencies
     if args.design_band:
@@ -523,11 +529,18 @@ def _sample_materials(args: argparse.Namespace) -> None:
         grid = octave_centers(args.ray_rate)
 
     profiles = []
-    for path in args.profiles:
+    paths = (args.base, args.donor) if compose else args.profiles
+    for path in paths:
         try:
             profiles.append(load_material_profile(path))
         except (ValueError, ArithmeticError) as exc:
             raise ValueError(f"{path}: {exc}") from exc
+
+    if compose:
+        profile = compose_material_profile(*profiles, zones=args.zones, frequencies_hz=grid)
+        _write_profile(args.output, profile.to_dict())
+        print(f"Replaced {', '.join(args.zones)} | {len(grid)} frequencies | {args.output}")
+        return
 
     limits = {}
     for field, low, high in args.limit:
@@ -1048,7 +1061,21 @@ def main() -> None:
     )
     sample.add_argument("profiles", type=Path, nargs="+", help="Ordered JSON material profiles")
     sample.add_argument("--seed", type=int, required=True, help="Nonnegative sampling seed")
-    sample.add_argument("--output", type=Path, required=True, help="New JSON material profile")
+    compose = commands.add_parser(
+        "compose-materials", help="Replace whole zones from a second profile (materials extra)"
+    )
+    compose.add_argument("base", type=Path, help="Base JSON material profile")
+    compose.add_argument("donor", type=Path, help="JSON profile for the selected zones")
+    compose.add_argument(
+        "--zones",
+        required=True,
+        nargs="+",
+        metavar="ZONE",
+        help="Take these zones from the donor, including their scattering and sources. "
+        "Choose from glass, seats, headliner, carpet, dashboard_trim, door_panel and occupant.",
+    )
+    for command in (compose, sample):
+        command.add_argument("--output", type=Path, required=True, help="New JSON material profile")
     for parser_with_sweep in (materials, fit, sweeps, sample):
         formats = parser_with_sweep.add_mutually_exclusive_group()
         formats.add_argument(
@@ -1188,7 +1215,7 @@ def main() -> None:
             help=f"{description} Repeat once per eligible profile in input order. "
             "Requires --response, --air and --max-reflection-error.",
         )
-    sample_grid = sample.add_mutually_exclusive_group(required=True)
+    export_grids = [cmd.add_mutually_exclusive_group(required=True) for cmd in (sample, compose)]
     check_grid = materials.add_mutually_exclusive_group()
     materials.add_argument(
         "--max-reflection-error",
@@ -1245,7 +1272,7 @@ def main() -> None:
         "--absorption-band to compare band readings with sampled absorption ranges. "
         "Requires the header Hz,alpha_min,alpha_max. Repeat for more files. No phase or fitting.",
     )
-    for grid in (check_grid, sample_grid):
+    for grid in (check_grid, *export_grids):
         grid.add_argument(
             "--frequencies",
             nargs="+",
@@ -1260,13 +1287,15 @@ def main() -> None:
             choices=(16000, 48000),
             help="Check native CPU ray centers at one sample rate in Hz (specify once)",
         )
-    sample_grid.add_argument(
-        "--design-band",
-        type=int,
-        nargs=2,
-        metavar=("LOW", "HIGH"),
-        help="Check each integer Hz of one early design interval including transitions (specify once)",
-    )
+    for grid in export_grids:
+        grid.add_argument(
+            "--design-band",
+            type=int,
+            nargs=2,
+            metavar=("LOW", "HIGH"),
+            help="Check each integer Hz of one early design interval including transitions "
+            "(specify once)",
+        )
     build = commands.add_parser("build-shell", help="Build and verify a cabin on CPU")
     build.add_argument("path", type=Path)
     build.add_argument(
@@ -1481,8 +1510,8 @@ def main() -> None:
         if args.command == "compare-sweeps":
             _compare_sweeps(args)
             return
-        if args.command == "sample-materials":
-            _sample_materials(args)
+        if args.command in ("sample-materials", "compose-materials"):
+            _export_materials(args)
             return
         if args.command == "check-materials":
             _check_materials(args)

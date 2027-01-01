@@ -705,6 +705,22 @@ The strict Miki interval explains both ends. For a single layer, admitting 125 H
 
 For a working [CPU array control](cpu_ray_tracing.md#trace-the-configured-array), repeat either rate check on `configs/materials/synthetic_jca.json`. Its band is a synthetic design choice. The command checks the entire library, including both seat trims and scattering. A particular mesh may expose fewer tags. The wave boundary fit checks its own interval and ignores scattering.
 
+#### Replace selected zones
+
+To compare [seat cutouts](../context/MATERIAL_CHECKS.md#how-seat-cutouts-change-the-early-response) at 500–4000 Hz, keep the original floor and roof. With the `materials` extra, write a new profile and inspect its coverage.
+
+```bash
+out=$(mktemp -d)
+python -m cabinrir compose-materials configs/materials/illustrative_cabin.json \
+    configs/materials/trim_comparison.json --zones seats \
+    --design-band 500 4000 --output "$out/seats.json"
+python -m cabinrir check-materials "$out/seats.json"
+```
+
+The first file supplies the base (`p0.`), the second the selected zones (`p1.`). Each [zone](#2-seven-zone-reference-material-table) carries its complete models, backing, scattering and referenced sources. The prefixes keep local source IDs distinct. `seats` includes both trims and `glass` both glass tags.
+
+Both inputs must be complete profiles. The command checks all nine **output** surfaces on the chosen [grid](#save-a-draw-for-an-array) before writing. Here the common interval is [500, 4000] Hz. Using `--zones seats carpet` fails at 500 Hz because the C4 source starts at 1500 Hz. Use the [Python API](../context/MATERIAL_CHECKS.md#can-we-add-the-effects-of-changing-three-surfaces) for other air conditions. For seeded draws, `sample-materials` still checks every input surface.
+
 #### Run the trim comparison
 
 Use [trim_comparison.json](../../configs/materials/trim_comparison.json) to replace both seat options, headliner and carpet with [models from three separate studies](../context/MATERIAL_CHECKS.md#can-we-add-the-effects-of-changing-three-surfaces). The other five boundaries and all scattering values retain their illustrative assumptions. This profile is for a controlled comparison. The installed assemblies still need verification.

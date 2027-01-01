@@ -80,38 +80,30 @@ Use these constructions on rigid backings, holding the geometry, scattering, har
 
 C4 has the middle resistivity of the three carpet specimens. The PET inputs describe a prototype. The profile limits the PET model to the floor comparison band. The studies supply no common installed vehicle or measured scattering. The results quantify sensitivity to these choices.
 
-Start with the [two CLI runs](../specs/material_impedance_spec.md#run-the-trim-comparison). To isolate each change and both seat choices, run the following from the repository root in the same environment.
+Start with the [two CLI runs](../specs/material_impedance_spec.md#run-the-trim-comparison). To [isolate each zone](../specs/material_impedance_spec.md#replace-selected-zones) for both seat choices, run the following from the repository root in the same environment.
 
 ```python
 from dataclasses import replace
 import numpy as np
 from cabinrir.geometry import load_cabin_spec, resolve_transducers
 from cabinrir.geometry.interior import build_cabin
-from cabinrir.materials import load_material_profile
+from cabinrir.materials import compose_material_profile, load_material_profile
 from cabinrir.rendering import directional_impulses
 
 base = load_material_profile("configs/materials/illustrative_cabin.json")
 joint = load_material_profile("configs/materials/trim_comparison.json")
+cases = [
+    compose_material_profile(base, joint, zones=[zone], frequencies_hz=range(1500, 4001))
+    for zone in ("seats", "headliner", "carpet")
+]
 car = load_cabin_spec("configs/vehicles/hatchback.json")
 devices = resolve_transducers(car)
 rate = 16000
 for trim in ("fabric", "leather"):
     spec = replace(car, interior=replace(car.interior, seat_trim_type=trim))
     shell = build_cabin(spec, seats=True, occupants=True, seed=19)
-    cases = [base]
-    for tag in ("seat_" + trim, "headliner", "carpet"):
-        surface = joint.surfaces[tag]
-        key = surface.model_source
-        assert key not in base.sources
-        cases.append(
-            replace(
-                base,
-                sources={**base.sources, key: joint.sources[key]},
-                surfaces={**base.surfaces, tag: surface},
-            )
-        )
     spectra = []
-    for profile in [*cases, joint]:
+    for profile in [base, *cases, joint]:
         r = directional_impulses(
             shell,
             spec=spec,
@@ -276,22 +268,23 @@ Run `python scripts/check_material_evidence.py --topic seats` with the `material
 Use the [array quickstart](../../README.md#simulate-the-configured-array) environment and run this from the repository root. Within each trim, compare the illustrative profile *X* with the corresponding cutout *Y* on the same occupied hatchback. Use direct and first-order paths only. The [design interval](../specs/early_reflections.md#choose-a-smaller-design-interval) stays inside the seat comparison range for **both** profiles.
 
 ```bash
-PYTHONPATH="$PWD/scripts:$PWD/src" python - <<'PY'
+python - <<'PY'
 from dataclasses import replace
 import numpy as np
-from check_material_evidence import EXAMPLE, seat_cutouts
 from cabinrir.geometry import load_cabin_spec, resolve_transducers
-from cabinrir.materials import load_material_profile
+from cabinrir.materials import compose_material_profile, load_material_profile
 from cabinrir.rendering import early_rir_tensor
 
 base = load_cabin_spec("configs/vehicles/hatchback.json")
 devices = resolve_transducers(base)
-profile = load_material_profile(EXAMPLE)
+profile = load_material_profile("configs/materials/illustrative_cabin.json")
+donor = load_material_profile("configs/materials/trim_comparison.json")
+cutouts = compose_material_profile(profile, donor, zones=["seats"], frequencies_hz=range(500, 4001))
 for rate in (16000, 48000):
     for trim in ("fabric", "leather"):
         spec = replace(base, interior=replace(base.interior, seat_trim_type=trim))
         spectra = []
-        for material in (profile, seat_cutouts(profile)):
+        for material in (profile, cutouts):
             response = early_rir_tensor(
                 spec, profile=material, sources=devices.speaker_layout,
                 receivers=devices.mic_array_layout, occupants=True, seed=19,
@@ -320,7 +313,7 @@ All four runs per rate retain four direct and 29 reflected paths. The fabric exa
 
 Keep the [two seat cutouts](#automotive-seat-cutouts), path geometry and scattering fixed. Vary only the [propagation in the foam](../specs/material_impedance_spec.md#plane-waves-in-continuous-porous-layers). This compares two early reflection calculations. A finite seat can also transmit sound between faces, as investigated by [Kano et al. (2011), §§2–3](https://doi.org/10.11188/seisankenkyu.63.235). Neither calculation here resolves that coupling.
 
-Use the same setup through `profile = load_material_profile(EXAMPLE)` in the [preceding example](#how-seat-cutouts-change-the-early-response). Replace the loop with the following code. Include second-order reflections and swap only the omnidirectional endpoints for the reciprocity check.
+Keep the setup through `cutouts = compose_material_profile(...)` in the [preceding example](#how-seat-cutouts-change-the-early-response). Replace the loop with the following code. Include second-order reflections and swap only the omnidirectional endpoints for the reciprocity check.
 
 ```python
 src, mic = devices.speaker_layout, devices.mic_array_layout
@@ -329,7 +322,7 @@ for rate in (16000, 48000):
     for trim in ("fabric", "leather"):
         spec = replace(base, interior=replace(base.interior, seat_trim_type=trim))
         opts = dict(
-            profile=seat_cutouts(profile),
+            profile=cutouts,
             occupants=True,
             seed=19,
             max_order=2,
