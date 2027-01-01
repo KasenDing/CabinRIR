@@ -627,6 +627,12 @@ Choose a new source ID and output path. Supply the measurement air with `--air`,
 
 The [two-backing experiment](../context/TUBE_IMPEDANCE.md#check-the-backing-with-the-same-fitted-model) uses a narrower measured interval. The stored band continues to limit simulation. If the default design band is too wide, choose a [smaller interval](early_reflections.md#choose-a-smaller-design-interval) that includes both transitions.
 
+##### Replay a fitted profile
+
+Rerun the fit with `--verify fitted.json` in place of `--output fitted.json`. Supply the original **base** profile, CSVs in order, [acquisition log](#match-sweeps-to-acquisition-records) if used, source text and settings. The command repeats the fit and all checks without writing a file. It compares every validated surface and source, including the scattering values and recorded errors. JSON layout and file locations can change. A mismatch names the records on standard error and exits with status 2.
+
+Use the same software and numerical environment for exact replay. Even a small coefficient change can fail. For a new measurement, [compare the saved response](#check-several-files-against-one-profile) with a physical error budget. [Two exports can predict the same reflection](../context/TUBE_IMPEDANCE.md#check-the-export-decision) while recording different repeats.
+
 ##### Check a second measurement before export
 
 Add `--repeat second.csv` to the fit command with a fresh output path. For three runs, supply `--repeat second.csv --repeat third.csv`. Acquire all runs on the **same assembly** at the same frequencies, reference plane, air conditions, mounting and backing. Record the fixture details in `--reference` and `--conditions`. Choose a budget before inspecting the repeats. Use an [acquisition log](#match-sweeps-to-acquisition-records) to check the run IDs and files, or record them in the source description and check them manually.

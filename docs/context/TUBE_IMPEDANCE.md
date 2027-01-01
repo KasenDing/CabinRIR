@@ -347,7 +347,9 @@ python -m cabinrir fit-impedance configs/materials/illustrative_cabin.json headl
     --output "$data/$sample.json"
 ```
 
-A1-G writes a profile. Repeat the block with `sample=A8-G` instead. The command rejects r3 at 832 Hz and writes nothing. A direct comparison of r1 and r3 peaks at 0.254431 at 824 Hz, so the observations themselves differ substantially. Swapping the two repeat arguments leaves each decision unchanged.
+A1-G writes a profile. [Replay the fit](../specs/material_impedance_spec.md#replay-a-fitted-profile) by changing only `--output` to `--verify`. Then omit both `--repeat` options during replay. The coefficients still match, but verification fails at `sources.tube` because the repeat checks are missing. This distinction holds for all 18 assemblies that passed with both repeats.
+
+Repeat the original export with `sample=A8-G`. The command rejects r3 at 832 Hz and writes nothing. The r1 and r3 reflections differ by up to 0.254431 at 824 Hz. Swapping the two repeat arguments preserves the export decision but changes the recorded order.
 
 For a failure followed by a pass, use `sample=A6-D` with `--max-reflection-error 0.10` in the same block. The frozen fit misses r2 (0.100450 at 878 Hz) and passes r3 (0.056050 at 904 Hz). Both results appear on standard error. The failed repeat still blocks export.
 
