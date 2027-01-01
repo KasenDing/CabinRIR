@@ -610,6 +610,38 @@ To see why, the dashboard needs α ≤ 0.18 near 500 Hz and α ≥ 0.60 near 2 k
 
 Near 2 kHz both seat regions fall between the two example ranges. Keep the cushion and headrest separate when measuring. Neither the angular distribution nor the actual trim construction is established here. The averages cannot set a complex boundary.
 
+## Can the side and rear windows share one mass?
+
+**One value preserves the combined mass. At 1 kHz it overestimates the group’s ideal transmission loss by 0.14 dB.** The [glass example](../../configs/examples/camry_glass.json) uses 12.8075 kg/m² for the windshield and 9.049228 kg/m² for the other seven panes. With the `materials` extra, replace just the glass in the illustrative profile.
+
+```bash
+out=$(mktemp -d)
+python -m cabinrir compose-materials configs/materials/illustrative_cabin.json \
+    configs/examples/camry_glass.json --zones glass --design-band 500 4000 --output "$out/glass.json"
+python -m cabinrir check-materials "$out/glass.json" --response glass_side_rear --frequencies 500 1000 4000
+```
+
+The command reports normal incidence. For the [diffuse mass-law comparison](../specs/material_impedance_spec.md#mass-law-panel) use default air and the same incident power per m² on each pane. At 1 kHz the shared tag gives **27.48 dB** of transmission loss. Weighting the individual transmitted fractions by area before converting to dB gives **27.34 dB**. The difference rises from 0.137 dB at 500 Hz to 0.153 dB at 4 kHz. The [offline test](../../tests/test_material_profile.py) checks the masses, angular average and difference in dB.
+
+<details>
+<summary>Recompute the inputs from the 2012 Camry detailed v5a model</summary>
+
+Use the [verified local archive](VEHICLE_CHECKS.md#reproduce-the-comparison) from CCSA at George Mason University and FHWA. In `camry-detailed-v5a.key` follow each `*PART` to its `*SECTION_SHELL` and material. Multiply the common corner thickness (`t1` through `t4`) in mm by 10⁻³ and density `ro` in t/mm³ by 10¹². Sum thickness times density over plies.
+
+| Pane group | Part IDs | Thickness (m) × density (kg/m³) | kg/m² | Area (m²) |
+| --- | --- | --- | ---: | ---: |
+| Windshield | 2000647, 2000290, 2000648 | 2 × 0.0024615 × 2500 + 0.0005 × 1000 | 12.8075 | 1.24198124 |
+| Front doors | 2000369, 2000554 | 0.003 × 2573 | 7.719 | 0.70500283 |
+| Rear doors, main | 2000365, 2000547 | 0.00414 × 2573 | 10.65222 | 0.56054574 |
+| Rear doors, small | 2000364, 2000546 | 0.00381 × 2163 | 8.24103 | 0.10958639 |
+| Rear window | 2000977, 2000291, 2000978 | 2 × 0.001734 × 2500 + 0.0005 × 1000 | 9.17 | 1.05844674 |
+
+Use the undeformed `*NODE` coordinates in meters. For each `*ELEMENT_SHELL` average the two diagonal splits of the 3D quad. A repeated last node gives one triangle. Each laminate has three layers with identical connectivity, so count its area once. Each paired row includes the left and right panes. Divide the last four rows' total mass (22.022035 kg) by their total area (2.433582 m²), rounding only at the end.
+
+</details>
+
+The structural areas can include glass hidden behind trim. The 500–4000 Hz band and scattering of 0.10 are comparison choices. The [laminate measurements below](#when-does-the-heavier-pane-transmit-more-sound) show where mass alone fails. Bending, seals and installed reflection phase remain open.
+
 ## When does the heavier pane transmit more sound?
 
 **At 1 kHz the heavier specimen blocks more sound. At 4 kHz the order reverses.** A [mass-law panel](../specs/material_impedance_spec.md#mass-law-panel) alone predicts the heavier pane will block more at every frequency for any common incidence angle.

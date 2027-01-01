@@ -23,6 +23,7 @@ from cabinrir.materials import (
     ResistiveMaterial,
     RigidAirGap,
     ThinPlate,
+    compose_material_profile,
     load_material_profile,
 )
 from cabinrir.materials.library import _model_dict
@@ -403,6 +404,43 @@ def test_reject_unknown_and_duplicate_tags(tmp_path: Path) -> None:
     path.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ValueError, match="unknown surface tags.*hood"):
         load_material_profile(path)
+
+
+def test_camry_glass_masses_and_diffuse_transmission() -> None:
+    base = load_material_profile(EXAMPLE)
+    donor = EXAMPLE.parent.parent / "examples/camry_glass.json"
+    f = np.array([500, 1000, 4000])
+    profile = compose_material_profile(base, donor, zones=["glass"], frequencies_hz=f)
+
+    # Door fronts, door rears, small panes and rear window. Count the
+    # shared reference area of the three rear layers just once.
+    areas = [0.70500283, 0.56054574, 0.10958639, 1.05844674]
+    interlayer = 0.0005 * 1000
+    masses = [0.003 * 2573, 0.00414 * 2573, 0.00381 * 2163, 2 * 0.001734 * 2500 + interlayer]
+    expected = {
+        "glass_windshield": 2 * 0.0024615 * 2500 + interlayer,
+        "glass_side_rear": np.average(masses, weights=areas),
+    }
+    for tag, mass in expected.items():
+        surface = profile.surfaces[tag]
+        assert isinstance(surface.model, MassLawPanel)
+        assert surface.model.surface_mass == pytest.approx(mass, abs=5e-7)
+        assert surface.scattering == base.surfaces[tag].scattering
+        assert surface.scattering_source != surface.model_source
+        for outside in (499, 4001):
+            with pytest.raises(ValueError, match="outside"):
+                profile.check_source_bands(tag, [outside])
+        x = np.pi * f * mass / Air().z0
+        tau = surface.diffuse_absorption(f, extended_reaction=True)
+        np.testing.assert_allclose(tau, np.log1p(x**2) / x**2, rtol=2e-7)
+
+    # Equal incident power per square meter. Combine power before taking dB.
+    x = np.pi * np.outer(masses, f) / Air().z0
+    separate = np.average(np.log1p(x**2) / x**2, axis=0, weights=areas)
+    shared = profile.surfaces["glass_side_rear"].diffuse_absorption(f, extended_reaction=True)
+    np.testing.assert_allclose(
+        10 * np.log10(separate / shared), [0.13749, 0.14438, 0.15310], atol=1e-5
+    )
 
 
 def test_panel_radiation_and_profile_replay(tmp_path: Path) -> None:
