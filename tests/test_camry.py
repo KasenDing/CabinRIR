@@ -354,7 +354,7 @@ def test_trunk_endpoint_below_shelf_and_above_floor(camry: ModuleType) -> None:
         camry._check_shelf(faces[:2], faces[2:], nodes, 0.0, 0.0)
 
 
-@pytest.mark.parametrize("flags", [[], ["--openings"]])
+@pytest.mark.parametrize("flags", [[], ["--openings"], ["--headrest-paths"]])
 def test_reject_unverified_archive_before_parsing(tmp_path: Path, flags: list[str]) -> None:
     archive = tmp_path / "wrong.zip"
     archive.write_bytes(b"invalid")
@@ -375,13 +375,14 @@ def test_reject_unverified_archive_before_parsing(tmp_path: Path, flags: list[st
     assert not result.stdout
 
 
-def test_openings_requires_local_archive() -> None:
+@pytest.mark.parametrize("option", ["--openings", "--headrest-paths"])
+def test_comparisons_require_local_archive(option: str) -> None:
     result = subprocess.run(
-        [sys.executable, str(SCRIPTS / "check_vehicle_evidence.py"), "--openings"],
+        [sys.executable, str(SCRIPTS / "check_vehicle_evidence.py"), option],
         text=True,
         capture_output=True,
         check=False,
     )
     assert result.returncode == 2
-    assert "--openings requires --camry ZIP" in result.stderr
+    assert f"{option} requires --camry ZIP" in result.stderr
     assert not result.stdout

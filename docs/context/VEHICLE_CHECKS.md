@@ -153,6 +153,19 @@ for widths in (None, (0.2529111, 0.2529228, 0.18, 0.18, 0.18)):
 
 The [regression test](../../tests/test_headrest_paths.py) uses two synthetic 0.253 m widths at the original spacing. It checks the lost paths independently by intersecting each segment with the front headrest boxes and tracing the omnidirectional paths in reverse.
 
+#### Does the foam block the same segments as the wider boxes?
+
+**Of the three newly blocked paths above, only S2→M3 touches the foam at the preset spacing. At the Camry spacing none do.** With the geometry extra, add `--headrest-paths` to the [local Camry command](#reproduce-the-comparison). It checks the 24 sedan segments against the two front headrests alone.
+
+| Center spacing (m) | Preset box contacts | Wider box contacts | Foam contacts | Extra foam contacts over preset |
+| ---: | ---: | ---: | ---: | --- |
+| 0.760000 | 4 | 8 | 6 | S1→M4, S2→M3 |
+| 0.79981835 | 4 | 8 | 4 | None |
+
+S1→M4 already lacks a direct path in the occupied sedan. Count it in this isolated test only. The foam pair retains all four preset contacts at both spacings.
+
+Translate each undeformed foam by its bounding-box center to the sedan box center. For the second spacing set Y to ±0.399909175 m. Keep X, Z, orientation and array fixed. Split each [exterior quad](#does-matching-width-also-match-volume) from its lowest node ID to the opposite corner, then repeat with the other diagonal. Both splits and both tracing directions agree. The comparison excludes posts, covers, loading and the rest of the cabin. It tests the effect of shape on line of sight without registering a Camry array or changing the preset.
+
 ### Does the front floor reach the windshield base?
 
 **The front floor starts behind the entire lower glass edge.** Projecting that edge vertically misses the part labeled `116_floorfront`. The [cabin frame](../adr/0002-cabin-coordinate-frame.md) needs a floor reference below the windshield base.

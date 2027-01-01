@@ -6,12 +6,13 @@ from math import atan2, degrees, radians, tan
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from cabinrir.geometry import CabinSpec, load_cabin_spec
+from cabinrir.geometry import CabinSpec, load_cabin_spec, resolve_transducers
 from cabinrir.geometry._seat_frame import BACK_DEPTH, back_rise, cushion_height, headrest_front
 from cabinrir.geometry.spec import _seat_values
 
 if TYPE_CHECKING:
-    from _camry import CamryDimensions, FoamVolume, Spans, StructuralSection
+    import trimesh
+    from _camry import CamryDimensions, FoamVolume, Point, Spans, StructuralSection
     from _camry_openings import Passage
 
 VEHICLES = Path(__file__).resolve().parents[1] / "configs/vehicles"
@@ -69,9 +70,8 @@ def headrest_table(spans: "Spans", foam: tuple["FoamVolume", "FoamVolume"]) -> s
     return "\n".join(rows)
 
 
-def position_table(model: "CamryDimensions") -> str:
+def _front_centers(sedan: CabinSpec) -> list["Point"]:
     """Use the same seat dimensions as the CAD builder without requiring CadQuery."""
-    sedan = load_cabin_spec(VEHICLES / "sedan.json")
     env, layout = sedan.envelope, sedan.interior
     if layout is None or layout.row_sizes[0] != 2:
         raise ValueError("the sedan comparison requires two front seats")
@@ -80,6 +80,15 @@ def position_table(model: "CamryDimensions") -> str:
     angles = _seat_values("seatback_recline_deg", layout.seatback_recline_deg, count)
     rise = back_rise(env, layout.row1_x)
     z = cushion_height(env) + rise + layout.headrest_height / 2
+    centers = []
+    for i, y in enumerate(layout.seat_rows_y[0]):
+        x = headrest_front(layout.row1_x + slides[i], rise, angles[i]) + BACK_DEPTH / 2
+        centers.append((x, y, z))
+    return centers
+
+
+def position_table(model: "CamryDimensions") -> str:
+    centers = _front_centers(load_cabin_spec(VEHICLES / "sedan.json"))
     rows = [
         "Camry structural origin after axis conversion (m), subtract from each point: "
         + ", ".join(f"{v:.9f}" for v in model.origin_m),
@@ -97,10 +106,8 @@ def position_table(model: "CamryDimensions") -> str:
         "| Front box center (m) | Sedan | Camry foam bounds | Sedan − Camry |",
         "| --- | ---: | ---: | ---: |",
     ]
-    for i, side in enumerate(("Left", "Right")):
-        x = headrest_front(layout.row1_x + slides[i], rise, angles[i]) + BACK_DEPTH / 2
-        center = (x, layout.seat_rows_y[0][i], z)
-        for axis, value, ref in zip("XYZ", center, model.foam_centers_m[i], strict=True):
+    for side, center, foam in zip(("Left", "Right"), centers, model.foam_centers_m, strict=True):
+        for axis, value, ref in zip("XYZ", center, foam, strict=True):
             rows.append(f"| {side} {axis} | {value:.6f} | {ref:.6f} | {value - ref:+.6f} |")
     rows += [
         "",
@@ -115,6 +122,86 @@ def position_table(model: "CamryDimensions") -> str:
             f"| {section.lateral_m:.2f} | {section.vertical_x_m:.6f} | "
             f"{section.vertical_gap_m:.6f} | {section.nearest_x_m:.6f} | {section.distance_m:.6f} |"
         )
+    return "\n".join(rows)
+
+
+def _foam_mesh(foam: "FoamVolume", split: int) -> "trimesh.Trimesh":
+    """Triangulate the exterior only, keeping the original node positions."""
+    import trimesh
+
+    vertices, triangles = [], []
+    for face in foam.faces_m:
+        start = len(vertices)
+        vertices.extend(face[split:] + face[:split])
+        for i in range(1, len(face) - 1):
+            triangles.append((start, start + i, start + i + 1))
+    return trimesh.Trimesh(vertices, triangles, process=False)
+
+
+def _headrest_contacts(
+    mesh: "trimesh.Trimesh", center: "Point", sources: list["Point"], receivers: list["Point"]
+) -> set[tuple[int, int]]:
+    """Check finite segments against an isolated solid translated by its box center."""
+    import numpy as np
+
+    from cabinrir.solvers._specular import _clear, _planes
+
+    # Translate the endpoints into the original mesh frame. Keep the
+    # orientation, curvature and holes of the part as supplied.
+    shift = np.mean(mesh.bounds, axis=0) - center
+    planes, offsets = _planes(mesh)
+    starts = [planes @ (s + shift) - offsets for s in sources]
+    ends = [planes @ (r + shift) - offsets for r in receivers]
+    hits = set()
+    for i, a in enumerate(starts, 1):
+        for j, b in enumerate(ends, 1):
+            clear = _clear(a, b)
+            if clear != _clear(b, a):
+                raise ValueError(f"headrest contact changed on reversal at S{i}-M{j}")
+            if not clear:
+                hits.add((i, j))
+    return hits
+
+
+def headrest_paths(foam: tuple["FoamVolume", "FoamVolume"]) -> str:
+    """Hold the sedan array fixed while varying only the two front obstacles."""
+    import trimesh
+
+    sedan = load_cabin_spec(VEHICLES / "sedan.json")
+    centers = _front_centers(sedan)
+    layout = sedan.interior
+    assert layout is not None
+    devices = resolve_transducers(sedan)
+    sources = [s.position_m for s in devices.speaker_layout]
+    receivers = [r.position_m for r in devices.mic_array_layout]
+
+    def box(width: float) -> trimesh.Trimesh:
+        return trimesh.creation.box((BACK_DEPTH, width, layout.headrest_height))
+
+    left, right = (_foam_mesh(part, 0) for part in foam)
+    spacing = right.bounds[:, 1].mean() - left.bounds[:, 1].mean()
+    shapes = {
+        "Sedan boxes": [box(w) for w in layout.headrest_widths[:2]],
+        "Wider boxes": [box(left.extents[1]), box(right.extents[1])],
+        "Foam 1–3": [left, right],
+        "Foam 2–4": [_foam_mesh(part, 1) for part in foam],
+    }
+
+    rows = [
+        "Front headrests only. Contacts agree in both directions.",
+        "",
+        "| Spacing (m) | Shape | Intersected sedan segments |",
+        "| ---: | --- | --- |",
+    ]
+    spread = [(x, side * spacing / 2, z) for (x, _, z), side in zip(centers, (-1, 1), strict=True)]
+    for positions in (centers, spread):
+        gap = positions[1][1] - positions[0][1]
+        for label, pair in shapes.items():
+            hits = set()
+            for center, mesh in zip(positions, pair, strict=True):
+                hits.update(_headrest_contacts(mesh, center, sources, receivers))
+            paths = " ".join(f"S{i}-M{j}" for i, j in sorted(hits))
+            rows.append(f"| {gap:.6f} | {label} | {paths or '—'} |")
     return "\n".join(rows)
 
 
@@ -313,6 +400,11 @@ if __name__ == "__main__":
         help="with --camry, check footwell and trunk routes against shells, solids and beam axes",
     )
     parser.add_argument(
+        "--headrest-paths",
+        action="store_true",
+        help="with --camry, compare sedan array segments against boxes and foam (geometry extra)",
+    )
+    parser.add_argument(
         "--glazing", action="store_true", help="check MPV glass projections with the geometry extra"
     )
     parser.add_argument(
@@ -329,6 +421,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.openings and not args.camry:
         parser.error("--openings requires --camry ZIP")
+    if args.headrest_paths and not args.camry:
+        parser.error("--headrest-paths requires --camry ZIP")
     if not (args.row_spacing or args.camry) or args.glazing or args.volumes:
         print(published_dimensions())
     try:
@@ -347,6 +441,8 @@ if __name__ == "__main__":
             print("\n" + section_table(model.sections))
             if model.openings:
                 print("\n" + opening_table(model.openings))
+            if args.headrest_paths:
+                print("\n" + headrest_paths(model.foam_volumes))
         if args.row_spacing:
             from _row_spacing import row_spacing_report
 
