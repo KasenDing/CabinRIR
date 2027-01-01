@@ -659,6 +659,10 @@ Apply the [mouth-based translation](EARLY_WINDOWS.md#placement-assumptions) to t
 | M5–12 | +132.45 to +145.35 | `headliner` | +158.81 | `glass_side_rear` |
 | M13–14 | +142.84 to +143.93 | `headliner` | +202.83 to +203.92 | `headliner` |
 
+The archive documentation (§1) describes roof-mounted microphones. The second table in the command output tests a vertical mount. From M1–4, +Z reaches the **windshield** after 7.12 mm or 67.12 mm, respectively. From M5–14 it reaches the **headliner** after 132.66–145.38 mm or 192.66–205.38 mm, even when the nearest surface is side glass.
+
+The modeled headliner starts at X = (1.350 − 0.781) / tan(38°) ≈ 0.728 m. M1–4 sit 93 mm forward of that seam at either height. Survey the local seam and bracket offsets relative to M1 before changing the placement. The mounting direction is an assumption.
+
 Derived from Kaspar Müller and Tobias Wolff (Cerence GmbH), [In-Car McVAMPIRE V1.0](https://doi.org/10.5281/zenodo.12806684), 2024, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The translations preserve the measured relative positions. The lower placement improves M1–4 clearance but leaves LS1–4 outside the modeled air. Only the second speaker pair has a translation-independent width conflict in the box check above. The dashboard result depends on the assumed registration. These distances describe a synthetic cabin and cannot determine actual mounting offsets.
 
 ### Check all mouth positions against the wave grid

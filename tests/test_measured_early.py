@@ -18,7 +18,7 @@ import numpy as np
 import trimesh
 
 from cabinrir.calibration.mcvampire import MeasuredResponse
-from cabinrir.geometry.clearance import PointGap
+from cabinrir.geometry.clearance import OverheadGap, PointGap
 from cabinrir.rendering import EarlyBandResponse
 from cabinrir.solvers.pffdtd_adapter import PointClearance, required_clearance_m
 
@@ -600,6 +600,7 @@ def test_speaker_gaps_in_archive_order(
     responses = _speaker_sweeps()
     positions = np.vstack([[r.center_m for r in responses[:6]], responses[0].microphones_m])
     calls = []
+    up_calls = []
 
     def build(spec, *, seats, occupants, c0):
         assert seats and not occupants and c0 == 343.2
@@ -611,6 +612,12 @@ def test_speaker_gaps_in_archive_order(
         sign, tag = (-1, "door_panel") if len(calls) == 1 else (1, "headliner")
         return tuple(PointGap(sign * i / 1000, (0, 0, 0), tag) for i in range(1, 21))
 
+    def overhead(shell, *, spec, positions, c0):
+        assert shell is spec and c0 == 343.2
+        up_calls.append(positions)
+        hit = OverheadGap(0.01 * len(up_calls), ("glass_windshield", "headliner"))
+        return (None,) + (hit,) * 13
+
     archive = tmp_path / "synthetic.zip"
     with ZipFile(archive, "w"):
         pass
@@ -618,6 +625,7 @@ def test_speaker_gaps_in_archive_order(
     monkeypatch.setattr(cli, "iter_responses", lambda archive: iter(responses))
     monkeypatch.setattr(cli.early, "build_cabin", build)
     monkeypatch.setattr(cli.early, "inspect_points", inspect)
+    monkeypatch.setattr(cli.early, "inspect_overhead", overhead)
     cli.main([str(archive), "--speaker-gaps"])
     report = capsys.readouterr().out
     assert cli.CREDIT in report and "resampled" not in report
@@ -625,9 +633,17 @@ def test_speaker_gaps_in_archive_order(
     np.testing.assert_allclose(first, positions + [0.635, -0.420, 1.27], atol=1e-12)
     np.testing.assert_allclose(second, first - [0, 0, 0.06], atol=1e-12)
     labels = [f"LS{i}" for i in range(1, 7)] + [f"M{i}" for i in range(1, 15)]
-    assert report.splitlines()[-20:] == [
+    for placed, up in zip(calls, up_calls, strict=True):
+        np.testing.assert_allclose(up, placed[6:])
+    signed, vertical = report.split("\n\nFirst contact")
+    assert signed.splitlines()[-20:] == [
         f"| {label} | -{i}.00 | door_panel | +{i}.00 | headliner |"
         for i, label in enumerate(labels, 1)
+    ]
+    tags = "glass_windshield, headliner"
+    assert vertical.splitlines()[-14:] == [
+        "| M1 | — | — | — | — |",
+        *(f"| M{i} | 10.00 | {tags} | 20.00 | {tags} |" for i in range(2, 15)),
     ]
     with pytest.raises(SystemExit):
         cli.main(["--clearance", "--speaker-gaps"])
