@@ -1249,7 +1249,12 @@ To identify influential surfaces, pass the exposed areas from a verified cabin a
 ```python
 areas = profile.absorption_areas(cabin.report.area_by_tag_m2, [500, 1000, 2000])
 total_m2 = sum(areas.values())
+f_hz, band_m2 = profile.sample_absorption_area_band(
+    cabin.report.area_by_tag_m2, 2000, width="third-octave"
+)
 ```
+
+The band call returns frequencies and total m² on the [same grid](#check-an-octave-or-third-octave) as a single surface. It accepts the same air and extended reaction settings as `absorption_areas`. Use `band_m2.min()` and `band_m2.max()` for the sampled range. Adding separate peaks can overstate the total because different surfaces peak at different frequencies. Divide by total exposed area for the [sedan decay comparison](../context/MATERIAL_CHECKS.md#can-cabin-size-explain-the-decay).
 
 For each locally reacting surface, let *z* = *Z*ₙ / (ρ₀ *c*₀) and *u* = cos θ. The model's `diffuse_absorption` integrates 2*u* (1 − |(*uz* − 1) / (*uz* + 1)|²) from grazing to normal incidence. The factor 2*u* accounts for projected flux and solid angle. Substitute *u* = *t*² for finer resolution near grazing and use 64-point Gauss–Legendre quadrature on [0, 1]. Multiplication by exposed area gives equivalent absorption area in m² at each input frequency, in order.
 

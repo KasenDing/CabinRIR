@@ -747,8 +747,11 @@ def test_hatchback_absorption_areas() -> None:
 def test_sedan_trim_contrast_comes_only_from_the_exposed_seats() -> None:
     pytest.importorskip("cadquery")
     pytest.importorskip("trimesh")
-    table = seats.sedan_trim_comparison()
-    assert table in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
+    table, decay = seats.sedan_trim_comparison().split("\n\n", 1)
+    assert decay in (ROOT / "docs/context/MATERIAL_CHECKS.md").read_text(encoding="utf-8")
+    assert "0.14765 m" in decay
+    assert "| Example | Fabric | 0.29259 | 3150 | 0.28730 | 1250 |" in decay
+    assert "| Cutouts | Leather | 0.20872 | 2500 | 0.21036 | 1600 |" in decay
     assert "| Example | 1000 | 0.3741 | 0.1479 |" in table
     assert "| Cutouts | 1000 | 0.3541 | 0.3013 |" in table
 

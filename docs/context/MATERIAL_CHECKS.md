@@ -216,31 +216,33 @@ T. Worreschk, A. Kramer, R. Blumrich and M. Helfer, [*Messung der Innenraumabsor
 
 The readings use steps of 0.005, with an allowance of ±0.01 per curve for reading the graph. The study gives neither the exact conversion from decay to mean absorption nor a measurement uncertainty here. Other differences between the cars may contribute.
 
-Run `python scripts/check_material_evidence.py --cabin` with the `geometry` extra. The unoccupied [sedan preset](../../configs/vehicles/sedan.json) with all seats and seed 37 exposes 4.916 m² of seats out of 18.628 m². Switch only the material on that area. Divide the [total diffuse absorption area](../specs/material_impedance_spec.md#diffuse-absorption-area) by the exposed area using default air and local reaction. Use the labeled frequencies as points. A full third octave at 4 kHz would exceed the cutout comparison band. Both leather models assume sealed covers.
+Run `python scripts/check_material_evidence.py --topic seats --cabin` with the `geometry` extra for both sedan checks. The unoccupied [sedan preset](../../configs/vehicles/sedan.json) with all seats and seed 37 exposes 4.916 m² of seats out of 18.628 m². Switch only the material on that area. Both leather models assume sealed covers. Divide the [total diffuse absorption area](../specs/material_impedance_spec.md#diffuse-absorption-area) by the exposed area using default air and local reaction.
 
-| Seats | Hz | Fabric mean | Leather mean | Fabric − leather |
-| --- | ---: | ---: | ---: | ---: |
-| Example | 1000 | 0.3741 | 0.1479 | 0.2262 |
-| Example | 1250 | 0.3852 | 0.1541 | 0.2311 |
-| Example | 1600 | 0.3961 | 0.1630 | 0.2330 |
-| Example | 2000 | 0.4085 | 0.1732 | 0.2354 |
-| Example | 2500 | 0.4252 | 0.1847 | 0.2405 |
-| Example | 3150 | 0.4404 | 0.1970 | 0.2434 |
-| Example | 4000 | 0.4513 | 0.2094 | 0.2418 |
-| Cutouts | 1000 | 0.3541 | 0.3013 | 0.0528 |
-| Cutouts | 1250 | 0.3746 | 0.2881 | 0.0865 |
-| Cutouts | 1600 | 0.3899 | 0.2820 | 0.1078 |
-| Cutouts | 2000 | 0.4040 | 0.2944 | 0.1096 |
-| Cutouts | 2500 | 0.4216 | 0.3320 | 0.0896 |
-| Cutouts | 3150 | 0.4436 | 0.3387 | 0.1050 |
-| Cutouts | 4000 | 0.4516 | 0.2734 | 0.1782 |
-
-If only a fraction *q* of the seat area changes, the predicted difference becomes *q* times the last column. Unchanged areas cancel. Allow ±0.02 on each observed difference for the two graph readings. For a positive predicted difference *D* and observed difference *d*, check whether [(d − 0.02) / D, (d + 0.02) / D] contains the same *q* in [0, 1] at every frequency.
+At 1 kHz the fabric and leather means are 0.3741 and 0.1479 for the example, 0.3541 and 0.3013 for the cutouts. The command prints all seven point comparisons. If only a fraction *q* of seat area changes, multiply each predicted difference *D* by *q*. Allow ±0.02 on each observed difference *d* for the two graph readings. Check whether [(d − 0.02) / D, (d + 0.02) / D] contains the same *q* in [0, 1] at every frequency.
 
 - **Example.** At 1 kHz this requires *q* between about 0.13 and 0.31. At 4 kHz it requires 0.50–0.66. A single area change cannot explain both.
 - **Cutouts.** The 1250 Hz reading permits at most about 0.87 of the seat area while 3150 Hz requires at least about 0.95. This conclusion is sensitive to reading precision. With ±0.02 per curve instead, *q* = 0.80 fits all seven **differences**. That does not establish the correct area or either absolute mean.
 
 The preset is a different vehicle. A decay-based estimate can also differ from an area average under isotropic incidence. To test the seat contribution, measure the same car before and after a documented change, keeping the cushion, exposed area and other trim fixed. Record perforation and leakage separately before comparing complex reflections.
+
+### Can cabin size explain the decay?
+
+**All four trims miss at least one band at both the preset and published volume-to-area ratios.** Hold the exposed area fractions fixed.
+
+[Zhang et al. (2014), Eq. 1 and Figs. 7–8](https://nvc.sjtu.edu.cn/CN/article/downloadArticleFile.do?attachType=PDF&id=1272#page=4) used a different, sealed sedan, four source positions, four headrest microphones and three repeats. The authors extrapolated a 20 dB decay to 60 dB. Read the mean times at 1250, 1600, 2000, 2500 and 3150 Hz as roughly 0.115 ± 0.005 s. This allowance describes plot reading only. Their Sabine estimate α = 0.163 *V* / (*S T*) gives 0.33 for 5.2 m³, 22.3 m² and 0.115 s. Figure 8 uses the same decay data.
+
+The `--cabin` report uses [band samples](../specs/material_impedance_spec.md#diffuse-absorption-area). Assume ideal third octaves and allow any nonnegative weighting of the sampled cabin means within each band. Omit 4 kHz because the upper edge exceeds the cutout limit. Each band requires *V/S* between 0.110 × min(α) / 0.163 and 0.120 × max(α) / 0.163. Take the greatest lower bound and least upper bound across bands.
+
+The preset has V/S = 0.14765 m. Compare the bounds for 0.110–0.120 s across five bands.
+
+| Seats | Trim | Lower bound (m) | Set by (Hz) | Upper bound (m) | Set by (Hz) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Example | Fabric | 0.29259 | 3150 | 0.28730 | 1250 |
+| Example | Leather | 0.12881 | 3150 | 0.11632 | 1250 |
+| Cutouts | Fabric | 0.29188 | 3150 | 0.28144 | 1250 |
+| Cutouts | Leather | 0.20872 | 2500 | 0.21036 | 1600 |
+
+A lower bound above the upper bound rules out every ratio in this calculation. Only the leather cutout leaves an overlap, which excludes both the preset and the study's 0.233 m. Widening the allowance to ±0.010 s also admits both fabric models at other ratios. Multiply the lower bounds by 0.105/0.110 and the upper bounds by 0.125/0.120 to check. The study leaves trim and volume conventions uncertain. This diffuse estimate cannot identify an installed material or verify a simulated impulse response.
 
 ### Can one boundary describe an installed leather seat?
 

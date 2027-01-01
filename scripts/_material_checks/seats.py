@@ -168,8 +168,22 @@ def cabin_comparison() -> str:
     return "\n".join(rows)
 
 
+def _decay_limits(profile: MaterialProfile, areas: dict[str, float]) -> str:
+    """Tightest V/S limits from Zhang et al. (2014), Eq. 1 and Fig. 7."""
+    surface = sum(areas.values())
+    lower, upper = [], []
+    for hz in (1250, 1600, 2000, 2500, 3150):
+        _, total = profile.sample_absorption_area_band(areas, hz, width="third-octave")
+        # Allow 0.110–0.120 s in each band. V/S = T * mean absorption / 0.163.
+        lower.append((0.110 * total.min() / surface / 0.163, hz))
+        upper.append((0.120 * total.max() / surface / 0.163, hz))
+    low, low_hz = max(lower)
+    high, high_hz = min(upper)
+    return f"{low:.5f} | {low_hz} | {high:.5f} | {high_hz}"
+
+
 def sedan_trim_comparison() -> str:
-    """Hold the sedan geometry fixed for the whole-cabin comparison with Worreschk et al."""
+    """Hold the sedan area shares fixed for two independent whole-cabin comparisons."""
     from cabinrir.geometry import load_cabin_spec
     from cabinrir.geometry.interior import build_cabin
 
@@ -187,12 +201,21 @@ def sedan_trim_comparison() -> str:
         "| Seats | Hz | Fabric mean | Leather mean | Fabric − leather |",
         "| --- | ---: | ---: | ---: | ---: |",
     ]
+    decay = [
+        f"The preset has V/S = {cabin.report.volume_m3 / surface:.5f} m. "
+        "Compare the bounds for 0.110–0.120 s across five bands.",
+        "",
+        "| Seats | Trim | Lower bound (m) | Set by (Hz) | Upper bound (m) | Set by (Hz) |",
+        "| --- | --- | ---: | ---: | ---: | ---: |",
+    ]
     for name, profile in (("Example", example), ("Cutouts", seat_cutouts(example))):
         fabric = sum(profile.absorption_areas(fabric_areas, frequencies).values()) / surface
         leather = sum(profile.absorption_areas(leather_areas, frequencies).values()) / surface
         for hz, a, b in zip(frequencies, fabric, leather, strict=True):
             rows.append(f"| {name} | {hz} | {a:.4f} | {b:.4f} | {a - b:.4f} |")
-    return "\n".join(rows)
+        for trim, areas in (("Fabric", fabric_areas), ("Leather", leather_areas)):
+            decay.append(f"| {name} | {trim} | {_decay_limits(profile, areas)} |")
+    return "\n".join(rows) + "\n\n" + "\n".join(decay)
 
 
 def tables() -> tuple[str, ...]:

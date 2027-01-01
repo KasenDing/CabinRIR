@@ -100,6 +100,15 @@ def _frequency_grid(frequencies_hz: ArrayLike) -> NDArray[np.float64]:
     return grid
 
 
+def _absorption_band_grid(center_hz: float, width: str) -> NDArray[np.float64]:
+    center = _positive("center_hz", center_hz)
+    if not isinstance(width, str) or width not in ("octave", "third-octave"):
+        raise ValueError("width must be octave or third-octave")
+    half, count = (0.5, 257) if width == "octave" else (1 / 6, 129)
+    with np.errstate(over="ignore"):
+        return center * np.exp2(np.linspace(-half, half, count))
+
+
 def _hz(value: float) -> str:
     """Preserve differences smaller than one hertz at a band edge."""
     return str(float(value)).removesuffix(".0")
@@ -347,9 +356,7 @@ class _MaterialRecords:
         The samples describe variation within an ideal base-two band. No
         measurement filter or spectral weighting is assumed.
         """
-        center = _positive("center_hz", center_hz)
-        if not isinstance(width, str) or width not in ("octave", "third-octave"):
-            raise ValueError("width must be octave or third-octave")
+        grid = _absorption_band_grid(center_hz, width)
         if not isinstance(incidence, str) or incidence not in (
             "normal",
             "diffuse",
@@ -358,9 +365,6 @@ class _MaterialRecords:
             raise ValueError("incidence must be normal, diffuse or extended-diffuse")
         if not isinstance(air, Air):
             raise ValueError("air must be an Air instance")
-        half, count = (0.5, 257) if width == "octave" else (1 / 6, 129)
-        with np.errstate(over="ignore"):
-            grid = center * np.exp2(np.linspace(-half, half, count))
         self.check_source_bands(tag, grid, include_scattering=False)
         surface = self.surfaces[tag]
         try:
@@ -374,7 +378,7 @@ class _MaterialRecords:
             if not np.all((0 <= alpha) & (alpha <= 1)):
                 raise ValueError("absorption must be finite and in [0, 1]")
         except (ArithmeticError, ValueError) as exc:
-            raise ValueError(f"{tag} {width} at {_hz(center)} Hz ({exc})") from exc
+            raise ValueError(f"{tag} {width} at {_hz(center_hz)} Hz ({exc})") from exc
         return grid, alpha
 
 
@@ -431,6 +435,30 @@ class MaterialProfile(_MaterialRecords):
                 raise ValueError(f"{tag}: diffuse absorption must be finite and in [0, 1]")
             contributions[tag] = area * alpha
         return contributions
+
+    def sample_absorption_area_band(
+        self,
+        area_by_tag_m2: Mapping[str, float],
+        center_hz: float,
+        *,
+        width: str,
+        air: Air = Air(),
+        extended_reaction_tags: Sequence[str] = (),
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Return Hz and total diffuse absorption area in m² on one shared band grid.
+
+        Use the same octave or third-octave samples as sample_absorption_band.
+        Sum at each frequency before looking for extrema across the band.
+        """
+        grid = _absorption_band_grid(center_hz, width)
+        areas = self.absorption_areas(
+            area_by_tag_m2, grid, air=air, extended_reaction_tags=extended_reaction_tags
+        )
+        with np.errstate(over="ignore"):
+            total = np.sum(list(areas.values()), axis=0)
+        if not np.all(np.isfinite(total)):
+            raise ValueError("total absorption area must be finite")
+        return grid, total
 
     @staticmethod
     def from_dict(data: dict[str, Any]) -> "MaterialProfile":
