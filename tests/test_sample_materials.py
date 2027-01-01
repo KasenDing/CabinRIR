@@ -1,5 +1,6 @@
 """Exercise the material sampler CLI with two ordered synthetic profiles."""
 
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -98,6 +99,99 @@ def test_linked_draw_matches_api(
     assert saved == sample_material_profile(4, bounds=bounds)
     assert saved.surfaces["headliner"].model_source == "p1.base"
     assert saved.surfaces["dashboard_trim"].model_source == "p0.base"
+
+
+@pytest.mark.parametrize("option", ["--compare-impedance", "--compare-absorption"])
+def test_measurements_check_every_candidate_before_sampling(
+    candidates: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    option: str,
+) -> None:
+    # Z0 = 375 Pa·s/m. The two surfaces have R = 1/2 and 1/4 respectively.
+    for profile, resistance in zip(candidates, (1125, 625), strict=True):
+        data = json.loads(profile.read_bytes())
+        data["surfaces"]["headliner"]["model"] = dict(type="resistive", resistance=resistance)
+        profile.write_text(json.dumps(data), encoding="utf-8")
+    first, second = tmp_path / "one.csv", tmp_path / "two.csv"
+    args = ("--frequencies", "500", "--seed", "19", "--link-zones", "headliner", "carpet")
+    options = ("--response", "headliner", "--air", "1.25", "300", "--max-reflection-error", ".01")
+    if option == "--compare-impedance":
+        options += ("--reflection",)
+        good = "500,0.5,0\n", "1000,0.25,0\n"
+        bad = "1000,-0.25,0\n"  # Same absorption, wrong phase.
+    else:
+        header = "Hz,alpha_min,alpha_max\n"
+        good = header + "500,0.74,0.76\n", header + "1000,0.9375,0.9375\n"
+        bad = header + "1000,1,1\n"
+    first.write_text(good[0], encoding="utf-8")
+    second.write_text(good[1], encoding="utf-8")
+    checks = (*options, option, str(first), option, str(second))
+    plain, checked = tmp_path / "plain.json", tmp_path / "checked.json"
+    _draw(monkeypatch, candidates, plain, *args)
+    _draw(monkeypatch, candidates, checked, *args, *checks)
+    assert plain.read_bytes() == checked.read_bytes()
+    assert load_material_profile(checked).surfaces["headliner"].model_source == "p0.base"
+    text = capsys.readouterr().out
+    for i, path in enumerate((first, second)):
+        text = text.split(f"profiles[{i}] {candidates[i]} | {path}", 1)[1]
+        assert hashlib.sha256(path.read_bytes()).hexdigest() in text
+
+    # Seed 19 skips the second headliner. Its error still blocks the whole draw.
+    monkeypatch.setattr("cabinrir.materials.sample_material_profile", lambda *a, **k: pytest.fail())
+    second.write_text(bad, encoding="utf-8")
+    out = tmp_path / "blocked.json"
+    for failures in (1, 2):
+        if failures == 2:
+            first.write_text("invalid\n", encoding="utf-8")
+        with pytest.raises(SystemExit) as error:
+            _draw(monkeypatch, candidates, out, *args, *checks)
+        result = capsys.readouterr()
+        assert error.value.code == 2 and not out.exists() and not result.out
+        assert "profiles[1]" in result.err and "exceeds the limit" in result.err
+        assert f"{failures} of 2 comparisons failed" in result.err
+
+
+@pytest.mark.parametrize(
+    "options, expected",
+    [
+        (("--air", "1.2", "343"), "require --compare"),
+        (("--reflection",), "requires --compare-impedance"),
+        (("--response", "carpet"), "require --compare"),
+        (("--max-reflection-error", "0.1"), "require --compare"),
+        (("--compare-absorption", "x.csv"), "require --response"),
+    ],
+)
+def test_incomplete_measurement_options_block_export(
+    candidates: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    options: tuple[str, ...],
+    expected: str,
+) -> None:
+    out = tmp_path / "blocked.json"
+    with pytest.raises(SystemExit) as error:
+        _draw(monkeypatch, candidates, out, "--frequencies", "500", "--seed", "19", *options)
+    assert error.value.code == 2 and not out.exists() and expected in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("count", [1, 3])
+def test_csv_count_must_match_profiles(
+    candidates: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    count: int,
+) -> None:
+    args = ("--frequencies", "500", "--seed", "19", "--response", "headliner")
+    checks = ("--air", "1.2", "343", "--max-reflection-error", "0.1")
+    out = tmp_path / "blocked.json"
+    with pytest.raises(SystemExit) as error:
+        _draw(monkeypatch, candidates, out, *args, *checks, *(("--compare-impedance", "x") * count))
+    assert error.value.code == 2 and not out.exists()
+    assert f"one CSV per profile in order, got {count} for 2" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("links", [(), ("--link-zones", "glass", "seats")])
