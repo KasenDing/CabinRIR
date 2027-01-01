@@ -721,6 +721,31 @@ The blue curve falls from 500 Hz to 2 kHz while the illustrative rigid-backed pa
 
 A separate [whole-vehicle experiment by J. Becker and M. Heppelter, DAGA 2002, p. 194, §2 and Fig. 1](https://pub.dega-akustik.de/DAGA_1999-2008/data/articles/000639.pdf) found an increase in 500 Hz octave T₃₀ from about 93 to 109 ms when the rear bench cushion **and** headliner were removed together (solid and dashed curves, roughly 2 ms reading precision). That change includes both parts and cannot isolate a roof coefficient.
 
+### How much lining can the chamber readings allow?
+
+**At most about one fifth of the dashboard could behave like the [steel-backed insulator](#dashboard-transmission-and-reflection) under this test.** The specimens come from different studies. Use the [red curve in Fig. 1](https://pub.dega-akustik.de/DAGA_2011/data/articles/000099.pdf#page=1) above at 1, 2 and 4 kHz (about 0.27, 0.16 and 0.13). Allow ±0.02 for plot reading alone. Omit the 500 Hz band because its lower edge falls outside the insulator source range.
+
+Run with the `materials` extra. The second file uses the [retracted roof cover](#can-a-different-backing-explain-both-roof-cover-states) below, widening each mean by one plotted standard error and 0.01 for reading. These intervals test sensitivity and leave other measurement errors open.
+
+```sh
+out=$(mktemp -d)
+base=configs/materials/illustrative_cabin.json
+python -m cabinrir compose-materials "$base" configs/examples/dash_insulator.json \
+    --zones dashboard_trim --design-band 500 5000 --output "$out/liner.json"
+printf 'Hz,alpha_min,alpha_max\n1000,.25,.29\n2000,.14,.18\n4000,.11,.15\n' > "$out/dash.csv"
+printf 'Hz,alpha_min,alpha_max\n1000,.34,.38\n2000,.23,.27\n4000,.26,.32\n8000,.33,.41\n' > "$out/roof.csv"
+for mode in diffuse extended-diffuse; do
+    python -m cabinrir check-materials "$out/liner.json" --response dashboard_trim \
+        --absorption-band third-octave "$mode" --compare-absorption "$out/dash.csv"
+    python -m cabinrir check-materials "$base" --response headliner --fixed-layers 1 \
+        --absorption-band third-octave "$mode" --compare-absorption "$out/roof.csv"
+done
+```
+
+At 4 kHz even a perfectly reflecting remainder limits the [exposed fraction](../specs/material_impedance_spec.md#how-much-of-the-assembly-could-use-one-material) to 0.15 / 0.758 ≈ 0.198 locally and 0.193 with extended reaction. A **frequency-independent** remainder also fails to explain the drop from 1 to 4 kHz. The local liner retains at least 0.758 / 0.946 of its 1 kHz absorption at 4 kHz. The mixture must retain at least that ratio, yet the chamber intervals allow at most 0.15 / 0.25 = 0.60.
+
+For the roof, the saved panel allows up to 0.508 locally and 0.443 with extended reaction. Allowing any passive backing raises these bounds to 0.668 and 0.519. In the latter case 4 and 8 kHz give almost identical limits (0.51904 and 0.51932). Raising the 4 kHz upper reading by 0.01 switches the limiting band to 8 kHz. Measure the exposed facing before using the result to choose a backing.
+
 ### Can a different backing explain both roof cover states?
 
 **Check the exposed layer and its coverage first.** At 4 and 8 kHz even the lowest sampled absorption for the example panel exceeds both chamber readings. Changing the rear gap alone cannot close that difference under either reaction assumption on this grid.

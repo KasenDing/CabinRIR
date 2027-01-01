@@ -62,6 +62,24 @@ def _separation(predicted: tuple[float, float], low: float, high: float) -> floa
     return 0.0
 
 
+def _area_limit(predicted: tuple[float, float], observed: tuple[Decimal, Decimal]) -> float:
+    """Largest patch share compatible with the band if the remainder can absorb 0 to 1."""
+    lower, upper = predicted
+    low, high = observed
+    # For area fraction p the mixture spans [p * lower, 1 - p * (1 - upper)].
+    if lower > float(high):
+        return float(high) / lower
+    if upper < float(low):
+        return float(1 - low) / (1 - upper)
+    return 1.0
+
+
+def _area_summary(label: str, limits: list[tuple[float, float]]) -> str:
+    fraction, center = min(limits)
+    where = f"at {_hz(center)} Hz" if fraction < 1 else "(no restriction)"
+    return f"{label} area fraction ≤ {fraction:.9g} {where}"
+
+
 def band_report(
     profile: MaterialProfile,
     tag: str,
@@ -91,7 +109,9 @@ def band_report(
         header += " | Measured α | Saved gap"
         if layers is not None:
             header += " | Passive gap"
-    rows.append(header)
+    table = [header]
+    saved_limits: list[tuple[float, float]] = []
+    facing_limits: list[tuple[float, float]] = []
     for i, center in enumerate(frequencies or []):
         grid, alpha = profile.sample_absorption_band(
             tag, center, width=width, incidence=incidence, air=air
@@ -114,8 +134,17 @@ def band_report(
             row += f" | [{low:.9g}, {high:.9g}] | {_separation(saved, low, high):.9g}"
             if passive is not None:
                 row += f" | {_separation(passive, low, high):.9g}"
-        rows.append(row)
-    return rows
+            if incidence != "normal":
+                saved_limits.append((_area_limit(saved, observed[i]), center))
+                if passive is not None:
+                    facing_limits.append((_area_limit(passive, observed[i]), center))
+        table.append(row)
+    if saved_limits:
+        rows.append("Equal diffuse flux | Independent patches | Remainder α in [0, 1] per band")
+        rows.append(_area_summary("Saved", saved_limits))
+        if facing_limits:
+            rows.append(_area_summary("Fixed-layer", facing_limits))
+    return rows + table
 
 
 def common_absorption_bound(
