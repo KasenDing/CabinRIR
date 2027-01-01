@@ -14,9 +14,9 @@ from cabinrir.solvers.crossover import combine_bands, crossover_filters
 @pytest.fixture
 def analysis(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
-    import _steering_overlap
+    from _steering import overlap
 
-    return _steering_overlap
+    return overlap
 
 
 def mix(a: np.ndarray, b: np.ndarray, rate: int) -> np.ndarray:

@@ -284,7 +284,7 @@ def test_hybrid_uses_full_band_and_reverses_early_paths(
             ("Nearest", "Free", "Box", "MPV direct", "MPV"), controls
         ),
     )
-    import _steering_yaw as yaw
+    from _steering import yaw
 
     # A turned source swaps its two microphone gains. The beam stays fixed.
     turns = np.repeat(data.raw[:, None], len(yaw.MOUTH_ANGLES_DEG), axis=1)

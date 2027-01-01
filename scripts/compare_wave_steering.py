@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from zipfile import BadZipFile, ZipFile
 
 import numpy as np
-from compare_beamforming import (
+from _steering.weights import (
     FREQUENCIES,
     Complex,
     Real,
@@ -26,7 +26,7 @@ from cabinrir.calibration.spatial import spatial_loss
 
 if TYPE_CHECKING:
     from _arrivals.early import Experiment, SeatedMPV
-    from _steering_overlap import Overlap
+    from _steering.overlap import Overlap
 
     from cabinrir.solvers.pffdtd_adapter import WaveBandResponse
 
@@ -157,7 +157,7 @@ def cross(
     wave: Real, back: Real, early: tuple[Real, Real], rate: int
 ) -> tuple[Real, float, Overlap]:
     """Cross the forward pressure and the M1 check on their shared emission clock."""
-    from _steering_overlap import overlap
+    from _steering.overlap import overlap
 
     from cabinrir.solvers.crossover import combine_bands
 
@@ -299,7 +299,7 @@ def compare(
     if spatial:
         lines.extend(["", *_array_table(losses)])
     if yaw_csv is not None and records is not None:
-        from _steering_yaw import ordered_sweeps, yaw_report
+        from _steering.yaw import ordered_sweeps, yaw_report
 
         sweeps = transform(ordered_sweeps(records), SAMPLE_RATE_HZ)
         lines.extend(["", yaw_report(models, sweeps, yaw_csv)])

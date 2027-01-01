@@ -8,7 +8,7 @@ from zipfile import BadZipFile, ZipFile
 
 import numpy as np
 from _arrivals.early import DROPS_M, SeatedMPV, _translation, seated_mpv
-from compare_beamforming import FREQUENCIES, Complex, Real, spectrum
+from _steering.weights import FREQUENCIES, Complex, Real, spectrum
 from download_mcvampire import ARCHIVE, CREDIT, verify_archive
 
 from cabinrir.calibration.mcvampire import SAMPLE_RATE_HZ, MeasuredResponse, iter_responses

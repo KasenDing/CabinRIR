@@ -7,8 +7,8 @@ from hashlib import sha256
 from pathlib import Path
 
 import numpy as np
+from _steering.weights import FREQUENCIES, Complex, spectrum
 from check_measured_peaks import SITES
-from compare_beamforming import FREQUENCIES, Complex, spectrum
 from numpy.typing import NDArray
 
 from cabinrir.calibration.mcvampire import SAMPLE_RATE_HZ, MeasuredResponse

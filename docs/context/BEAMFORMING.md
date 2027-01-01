@@ -24,7 +24,7 @@ Use the [three placements](EARLY_WINDOWS.md#placement-assumptions) of the same e
 
 ## Evaluate all ordered seat pairs
 
-Take the complete 85 ms, 24 kHz measurements and 80 ms, 16 kHz early responses. Zero-pad each to 100 ms at its own rate to evaluate 500–4000 Hz in 10 Hz steps. This samples the spectra at 351 frequencies. It adds no information to either record.
+Take the complete 85 ms, 24 kHz measurements and 80 ms, 16 kHz early responses. Zero-pad each to 100 ms at its own rate to evaluate 500–4000 Hz in 10 Hz steps. The [shared calculation](../../scripts/_steering/weights.py) samples the spectra at 351 frequencies. It adds no information to either record.
 
 For each target *t* and frequency *f*, normalize the modeled complex pressure vector *a* across microphones to unit Euclidean norm. Apply the conjugate weights to the measured vector *M* for each seat *s*. Assume independent sources with flat power across the selected bins. Sum powers before converting to decibels. Use the **mean microphone power** for each source as the reference.
 
@@ -212,7 +212,7 @@ python scripts/compare_wave_steering.py --ppw 10 12 --hybrid
 
 ### Check the overlap before scoring
 
-The [overlap check](../../scripts/_steering_overlap.py) uses only simulated pressure. Zero-pad to one second on each output clock. Let *u* and *v* be the wave and early spectra multiplied by their respective complex FIR responses. Verify the full output spectrum against *u* + *v* to within 10⁻¹¹ times the maximum of |*u*| + |*v*| on each channel.
+The [overlap check](../../scripts/_steering/overlap.py) uses only simulated pressure. Zero-pad to one second on each output clock. Let *u* and *v* be the wave and early spectra multiplied by their respective complex FIR responses. Verify the full output spectrum against *u* + *v* to within 10⁻¹¹ times the maximum of |*u*| + |*v*| on each channel.
 
 Sample 1200–1800 Hz at 1 Hz intervals. The table reports the most destructive addition relative to the constructive upper bound. Use absolute values on individual channels and Euclidean norms across all 14 microphones for the array. For consecutive bins, report the largest absolute array level change and the largest angle between unit steering vectors *w*. Removing a common phase leaves the relative microphone phases intact.
 
@@ -298,7 +298,7 @@ python scripts/compare_wave_steering.py --ppw 10 --hybrid --yaw-csv scores.csv
 
 Keep all six controls and both hybrid output clocks at the same forward steering positions, microphone 1 height 1.21 m and sound speed 343.2 m/s. No beam uses a measured response to choose weights. The 14-channel measurements provide eleven signed mouth angles per seat. Zero faces forward and positive angles turn left in the authors' convention. Pair the angles independently for different seats, including when both angles are equal.
 
-For target *t* at angle *a* and interferer *i* at angle *b*, compute `G_tt(a) − G_ti(b)` with the [same integrated powers](#evaluate-all-ordered-seat-pairs). Use the fixed beam for *t* in both terms. The [scorer](../../scripts/_steering_yaw.py) computes each beam's gain on each sweep once. Every CSV row identifies both seats (1–8), their angles in degrees and ΔSIR in dB for each method. Without `--hybrid` the same option scores only the wave comparison band of 500–1800 Hz.
+For target *t* at angle *a* and interferer *i* at angle *b*, compute `G_tt(a) − G_ti(b)` with the [same integrated powers](#evaluate-all-ordered-seat-pairs). Use the fixed beam for *t* in both terms. The [scorer](../../scripts/_steering/yaw.py) computes each beam's gain on each sweep once. Every CSV row identifies both seats (1–8), their angles in degrees and ΔSIR in dB for each method. Without `--hybrid` the same option scores only the wave comparison band of 500–1800 Hz.
 
 The table uses 500–4000 Hz and the 16 kHz hybrid. Median gains use all rows in each group. Subtract Box within each row before taking the median difference. Count wins only for differences above 10⁻¹⁰ dB.
 
