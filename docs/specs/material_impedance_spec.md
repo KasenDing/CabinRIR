@@ -1167,6 +1167,44 @@ For an individual `MaterialSpec`, call `surface.diffuse_absorption([1000, 2000],
 
 **Numerical limit.** For extended reaction in porous layers, integrate with 32 Gauss–Legendre points per equal interval of *t*. Double the number of intervals from 1 to 64. At each frequency require two consecutive refinements with absolute changes at most 10⁻⁸. This tests stability between refinements and cannot guarantee accuracy for an arbitrarily narrow peak. If any frequency remains unresolved, the call raises `ValueError` with the first such frequency. The [tests](../../tests/test_absorption_areas.py) cover a 200 mm rear gap and two sheet resonances that reach this limit.
 
+#### Does mean thickness preserve absorption?
+
+For a tag with exposed area *S*, use `partitioned_absorption_area` to compute *S* ∑ᵢ *pᵢ αᵢ* assuming equal diffuse flux and independent patches. Pass positive area fractions *pᵢ* summing to one (absolute tolerance 10⁻¹² for roundoff). Each profile supplies that tag's model, backing and source limits. Set `extended_reaction=True` only if every patch supports it. The result gives an energy loss in equivalent m². It supplies no coherent reflection or edge coupling.
+
+Run from the repository root with the `materials` extra. Use the [four design depths and area shares](../context/MATERIAL_CHECKS.md#how-much-of-a-floor-has-each-carpet-thickness) on 1 m² of **synthetic foam**. Hold the foam properties and volume fixed. This control omits the PET/EVA/PUF layering.
+
+```python
+from dataclasses import replace
+from cabinrir.materials import load_material_profile, partitioned_absorption_area
+
+base = load_material_profile("configs/materials/illustrative_cabin.json")
+floor = base.surfaces["carpet"]
+source = replace(
+    base.sources["floor_foam"],
+    kind="illustrative",
+    conditions="Same JCA foam at synthetic depths on a rigid wall.",
+)
+
+
+def at_depth(m):
+    patch = replace(floor, model=replace(floor.model, thickness=m))
+    return replace(
+        base,
+        sources={**base.sources, "floor_foam": source},
+        surfaces={**base.surfaces, "carpet": patch},
+    )
+
+
+grid = [500, 1000, 2000, 4000]
+depths = [(0.48, 0.010), (0.08, 0.020), (0.15, 0.030), (0.29, 0.040)]
+patches = [(share, at_depth(m)) for share, m in depths]
+split = partitioned_absorption_area("carpet", 1.0, grid, patches=patches)
+uniform = at_depth(0.0225).absorption_areas({"carpet": 1.0}, grid)["carpet"]
+print(split, uniform)
+```
+
+With local reaction, splitting the surface raises the estimate at 500 Hz (0.208 to 0.226 m²) and lowers it at 4 kHz (0.754 to 0.588 m²). For a cabin total, replace the tag's contribution with the split result for its actual exposed area. Count that area once.
+
 #### Does extended reaction always increase the total?
 
 Run from the repository root with the `geometry` and `materials` extras. Keep the occupied hatchback and its illustrative materials fixed.

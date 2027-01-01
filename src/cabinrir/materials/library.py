@@ -3,6 +3,7 @@
 import json
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
+from math import fsum
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal
@@ -442,6 +443,55 @@ class MaterialProfile:
                 for tag, spec in self.surfaces.items()
             },
         }
+
+
+def partitioned_absorption_area(
+    tag: str,
+    area_m2: float,
+    frequencies_hz: ArrayLike,
+    *,
+    patches: Sequence[tuple[float, MaterialProfile]],
+    air: Air = Air(),
+    extended_reaction: bool = False,
+) -> NDArray[np.float64]:
+    """Equivalent absorption area in m² under equal diffuse flux on independent patches.
+
+    Each (area fraction, profile) uses the same tag. Positive fractions must
+    sum to one within 1e-12. Combine energy losses before scattering.
+    """
+    if not isinstance(tag, str) or tag not in SURFACE_TAGS:
+        raise ValueError(f"unknown surface tag {tag!r}")
+    area = _positive(f"{tag} area in m²", area_m2)
+    grid = _frequency_grid(frequencies_hz)
+    if type(extended_reaction) is not bool:
+        raise ValueError("extended_reaction must be a boolean")
+    if isinstance(patches, (str, bytes)) or not isinstance(patches, Sequence) or not patches:
+        raise ValueError("patches must be a nonempty sequence of (fraction, profile) pairs")
+    parts = []
+    for i, pair in enumerate(patches, 1):
+        if not isinstance(pair, (tuple, list)) or len(pair) != 2:
+            raise ValueError(f"patch {i} requires a (fraction, profile) pair")
+        fraction = _positive(f"patch {i} area fraction", pair[0])
+        if fraction > 1:
+            raise ValueError(f"patch {i} area fraction must be at most 1")
+        if not isinstance(pair[1], MaterialProfile):
+            raise ValueError(f"patch {i} requires a MaterialProfile")
+        parts.append((fraction, pair[1]))
+    total = fsum(fraction for fraction, _ in parts)
+    if abs(total - 1) > 1e-12:
+        raise ValueError(f"{tag} area fractions must sum to 1, got {total}")
+
+    selected = (tag,) if extended_reaction else ()
+    loss = np.zeros_like(grid)
+    for i, (fraction, profile) in enumerate(parts, 1):
+        try:
+            unit = profile.absorption_areas(
+                {tag: 1.0}, grid, air=air, extended_reaction_tags=selected
+            )
+        except ValueError as exc:
+            raise ValueError(f"patch {i}: {exc}") from exc
+        loss += fraction * unit[tag]
+    return area * (loss / total)
 
 
 def _model_dict(model: Boundary) -> dict[str, Any]:

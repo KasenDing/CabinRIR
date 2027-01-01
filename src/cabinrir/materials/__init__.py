@@ -1,6 +1,12 @@
 """Normal-incidence boundaries and profiles. Requires the optional materials extra."""
 
-from .library import MaterialProfile, MaterialSource, MaterialSpec, load_material_profile
+from .library import (
+    MaterialProfile,
+    MaterialSource,
+    MaterialSpec,
+    load_material_profile,
+    partitioned_absorption_area,
+)
 from .models import (
     Air,
     AirLayer,
@@ -41,5 +47,6 @@ __all__ = [
     "ResistiveSheet",
     "RigidAirGap",
     "load_material_profile",
+    "partitioned_absorption_area",
     "sample_material_profile",
 ]

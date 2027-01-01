@@ -1034,6 +1034,12 @@ In the 2008 Accord, [Noguchi et al. (2007), §3.2, Figs. 2–6, pp. 73–74](htt
 
 Record local thickness and pad coverage at the measurement site. The percentage cannot set a uniform thickness multiplier or a distribution across vehicles. The [complete vehicle comparison](https://doi.org/10.69239/hondatechnicalreview.2007_19_2_13) also changes floor beads, dimples and damping sheets. It leaves the installed reflection phase open. Keep the Accord layout separate from both [John's barrier mass](#where-does-the-heavy-layer-go) and the [Camry structural sections](VEHICLE_CHECKS.md#how-much-space-separates-the-roof-and-front-floor).
 
+### How much of a floor has each carpet thickness?
+
+[Peng et al. (2024)](https://doi.org/10.32604/sv.2024.046940), [pp. 34–35, Tables 1–2](https://cdn.techscience.cn/files/sv/2024/TSP_SV-58-1/TSP_SV_46940/TSP_SV_46940.pdf#page=12) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), describe one PET/EVA/PUF floor design. The **whole carpet assembly** is 10, 20, 30 or 40 mm thick over 48%, 8%, 15% and 29% of the carpet area respectively. This gives a mean of 22.5 mm. The last share is 19% on p. 32, leaving 10% unaccounted for. Use Table 1 and the matching description on p. 34. Table 2 reports carpet coverage (99.4%) and leakage (0.30%) separately.
+
+Keep those shares within the covered area of this design. They give neither sampling probabilities across cars nor the location of a reflection point. The floor transmission loss and carpet insertion loss cannot supply the installed complex reflection. [Test the effect of averaging thickness](../specs/material_impedance_spec.md#does-mean-thickness-preserve-absorption) with synthetic foam.
+
 ## Compressed carpets with and without a rear cavity
 
 Deborah Lupescu, Mathieu Robert and Said Elkoun (2025), [*Development of Acoustic Insulating Carpets from Milkweed Fibers Using Air-Laid Spike Process*](https://doi.org/10.3390/fib13010004), *Fibers* 13(1), 4, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We read approximate values from Figures 7 and 9 and computed the predictions below. The specimens are automotive carpet prototypes.
