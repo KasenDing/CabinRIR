@@ -749,6 +749,7 @@ def test_material_patch_selection_and_replay(
     total = saved.metadata["patch_surface_area_m2"]
     assert 0 < area < total
     assert f"Exposed headliner area | {area:.9g} m² in patch | {total:.9g} m² total" in report
+    assert "reaction" not in saved.metadata["material_patch"]
     patch = MaterialPatch.from_dict(saved.metadata["material_patch"])
     profile = load_material_profile(option[1]) if second else None
     assert patch == MaterialPatch("headliner", tag, (0.5, -0.5, 1), (1.1, 0, 1.4), profile=profile)
@@ -792,6 +793,43 @@ def test_material_patch_selection_and_replay(
         np.testing.assert_array_equal(
             by_tag["headliner"] + counts, baseline.metadata["surface_path_counts"]["headliner"]
         )
+
+
+def test_patch_reaction_selection_and_replay(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "patch.h5"
+    box = "--material-patch headliner headliner 0.5 -0.5 1 1.1 0 1.4".split()
+    option = ["--patch-reaction", "extended"]
+    for args, error in (
+        (option, "requires --material-patch"),
+        (box + option * 2, "only once"),
+        (box + ["--patch-reaction", "invalid"], "invalid choice"),
+        (["--material-patch", "headliner", "door_panel", *box[3:], *option], "extended reaction"),
+    ):
+        with pytest.raises(SystemExit, match="2"):
+            _simulate(monkeypatch, path, *args)
+        assert error in capsys.readouterr().err and not path.exists()
+
+    _simulate(monkeypatch, path, *box, *option)
+    assert "Patch reaction | extended" in capsys.readouterr().out
+    saved = load_hdf5(path)
+    assert "extended_reaction_tags" not in saved.metadata
+    patch = saved.metadata["material_patch"]
+    assert patch["reaction"] == "extended"
+    verify_early_rir_tensor(saved)
+    local = tmp_path / "local.h5"
+    _simulate(monkeypatch, local, *box, "--patch-reaction", "local")
+    baseline = load_hdf5(local)
+    assert baseline.metadata["material_patch"]["reaction"] == "local"
+    assert saved.metadata["path_counts"] == baseline.metadata["path_counts"]
+    assert saved.metadata["surface_path_counts"] == baseline.metadata["surface_path_counts"]
+    touched = np.asarray(saved.metadata["patch_path_counts"]).any(axis=-1)
+    assert touched.sum() == 2
+    np.testing.assert_array_equal((saved.rirs != baseline.rirs).any(axis=-1), touched)
+    changed = {**saved.metadata, "material_patch": {**patch, "reaction": "local"}}
+    with pytest.raises(ValueError, match="samples"):
+        verify_early_rir_tensor(replace(saved, metadata=changed))
 
 
 def test_extended_reaction_selection_and_replay(
