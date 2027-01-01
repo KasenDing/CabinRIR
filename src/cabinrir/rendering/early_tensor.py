@@ -66,7 +66,10 @@ def _patterns(
                 for block in iter(lambda: stream.read(1024 * 1024), b""):
                     digest.update(block)
                 stream.seek(0)
-                pattern = load_sofa_directivity(stream, role=role, max_angle_deg=max_angle_deg)
+                try:
+                    pattern = load_sofa_directivity(stream, role=role, max_angle_deg=max_angle_deg)
+                except (OSError, ValueError) as exc:
+                    raise ValueError(f"{role} {i} SOFA {path}: {exc}") from exc
             cache[path] = pattern, digest.hexdigest()
         pattern, checksum = cache[path]
         patterns.append(pattern if center is None else replace(pattern, phase_center=center))

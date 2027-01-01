@@ -14,6 +14,7 @@ from .surfaces import SURFACE_TAGS
 if TYPE_CHECKING:
     from .materials import Air, MaterialBounds, MaterialProfile
     from .materials._report import SweepReference
+    from .rendering import SofaPhaseCenter
     from .solvers.rir_tensor import RIRTensor
 
 
@@ -86,6 +87,36 @@ def _device_mics(
         mics.append(replace(device, position_m=tuple(point.tolist())))
         mapping.append({"receiver_index": receiver, "device_index": index, "offset_m": offset})
     return tuple(mics), mapping
+
+
+def _sofa_channels(
+    args: argparse.Namespace, role: str, count: int
+) -> tuple[list[Path | None], list["SofaPhaseCenter | None"]]:
+    """Expand sparse CLI assignments in physical channel order, including device mics."""
+    from .rendering import SofaPhaseCenter
+
+    files: list[Path | None] = [None] * count
+    centers: list[SofaPhaseCenter | None] = [None] * count
+    for kind, channels in (("sofa", files), ("phase_center", centers)):
+        option = f"--{role}-{kind.replace('_', '-')}"
+        for raw, *values in getattr(args, f"{role}_{kind}") or ():
+            try:
+                index = int(raw)
+            except ValueError as exc:
+                raise ValueError(f"{option} expects an integer index") from exc
+            if not 0 <= index < count:
+                raise ValueError(f"{option} index {index} outside {role} array (size {count})")
+            if channels[index] is not None:
+                raise ValueError(f"duplicate {option} index {index}")
+            if kind == "sofa":
+                files[index] = Path(values[0])
+            else:
+                try:
+                    dx, dy, dz, c0 = map(float, values)
+                    centers[index] = SofaPhaseCenter((dx, dy, dz), c0)
+                except ValueError as exc:
+                    raise ValueError(f"{option} index {index}: {exc}") from exc
+    return files, centers
 
 
 def _array_response(
@@ -166,6 +197,10 @@ def _array_response(
 
     from .rendering import MaterialPatch, early_rir_tensor
 
+    for role, count in (("source", len(sources)), ("receiver", len(receivers))):
+        files, centers = _sofa_channels(args, role, count)
+        settings[f"{role}_sofa"] = files
+        settings[f"{role}_phase_centers"] = centers
     if args.material_patch:
         surface, material, *bounds = args.material_patch
         try:
@@ -176,6 +211,7 @@ def _array_response(
     return early_rir_tensor(
         spec,
         **settings,
+        sofa_max_angle_deg=args.sofa_max_angle_deg,
         air=_air(args),
         extended_reaction_tags=args.extended_reaction or (),
     )
@@ -1155,6 +1191,30 @@ def main() -> None:
         "Early sound only, without low-frequency modes or a diffuse tail.",
     )
     _air_options(early, "the cabin and early paths (default 1.204 343)")
+    for role in ("source", "receiver"):
+        early.add_argument(
+            f"--{role}-sofa",
+            action="append",
+            nargs=2,
+            metavar=("INDEX", "FILE"),
+            help=f"SOFA pattern for one zero-based {role} index (repeat for other channels, "
+            f"incompatible with --{role}-alpha). Device mics follow built-in receivers.",
+        )
+        early.add_argument(
+            f"--{role}-phase-center",
+            action="append",
+            nargs=5,
+            metavar=("INDEX", "DX", "DY", "DZ", "C0"),
+            help="Local offset in meters and measurement sound speed in m/s for one "
+            f"--{role}-sofa index (requires --sofa-max-angle-deg)",
+        )
+    early.add_argument(
+        "--sofa-max-angle-deg",
+        type=float,
+        metavar="DEG",
+        help="Allow angular interpolation for both roles within this limit (0 < DEG < 90). "
+        "Default requires exact measured bearings.",
+    )
     hybrid = commands.add_parser(
         "simulate-hybrid",
         help="Write experimental hybrid responses with an external CPU trial",

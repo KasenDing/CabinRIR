@@ -107,6 +107,19 @@ def early_impulses(
     )
 
 
+def _sofa_gain(pattern: SofaDirectivity, index: int) -> Gain:
+    """Identify the physical channel and local bearing when a path lacks coverage."""
+
+    def gain(bearing: ArrayLike, frequencies: ArrayLike) -> ArrayLike:
+        try:
+            return pattern.gain(bearing, frequencies)
+        except ValueError as exc:
+            xyz = np.asarray(bearing).tolist()
+            raise ValueError(f"{pattern.role} {index} SOFA at local XYZ {xyz}: {exc}") from exc
+
+    return gain
+
+
 def _gains(
     devices: Sequence[DeviceSpec], patterns: Sequence[Pattern] | None, role: Role
 ) -> list[Gain | None]:
@@ -120,14 +133,17 @@ def _gains(
         return [None] * len(devices)
     if not isinstance(patterns, Sequence) or len(patterns) != len(devices):
         raise ValueError(f"expected one {role}_patterns entry per {role}")
+    gains: list[Gain | None] = []
     for i, pattern in enumerate(patterns):
         if pattern is None or isinstance(pattern, FirstOrderDirectivity):
-            continue
-        if not isinstance(pattern, SofaDirectivity) or pattern.role != role:
+            gains.append(pattern.gain if pattern is not None else None)
+        elif isinstance(pattern, SofaDirectivity) and pattern.role == role:
+            gains.append(_sofa_gain(pattern, i))
+        else:
             raise ValueError(
                 f"{role}_patterns[{i}] must be a {role} SOFA pattern, FirstOrderDirectivity or None"
             )
-    return [p.gain if p is not None else None for p in patterns]
+    return gains
 
 
 def directional_impulses(

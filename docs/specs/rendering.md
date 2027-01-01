@@ -314,17 +314,20 @@ Run `python -m pytest tests/test_sofa.py` for [synthetic file and propagation ch
 
 **Exact lookup is the default.** When the file samples rings of constant elevation, you can opt into linear interpolation of complex pressure ratios. Choose a maximum angular distance in degrees after testing withheld bearings from the device. This limits the distance to **every** sample used. It cannot bound the error in phase or level.
 
-Generate the [synthetic microphone file](#render-an-array-through-directional-hdf5) below. Its first two samples are 90° apart, so this midpoint check needs a 45° limit. Use the wide gap only for the arithmetic check.
+Run the [synthetic array example](#render-an-array-through-directional-hdf5) below and keep the same shell. The first two microphone samples are 90° apart, so this midpoint check needs a 45° limit. Use the wide gap only for the arithmetic check.
 
-```python
+```bash
+python - "$d/patterns/mic.sofa" <<'PY'
+import sys
 import numpy as np
 from cabinrir.rendering import load_sofa_directivity
 
-capsule = load_sofa_directivity("outputs/patterns/mic.sofa", role="receiver", max_angle_deg=45)
+capsule = load_sofa_directivity(sys.argv[1], role="receiver", max_angle_deg=45)
 f = np.array([500, 1000, 2000])
 gain = capsule.gain([np.sqrt(0.5), np.sqrt(0.5), 0], f)
 side = 0.5 * np.exp(-2j * np.pi * f * 0.00005)
 np.testing.assert_allclose(gain, (1 + side) / 2)
+PY
 ```
 
 For example, a horizontal ring with samples at 0° and 10° gives the mean of their complex ratios at 5°. The result can be zero for equal and opposite gains. Interpolating at 1° still requires both neighbors to pass the distance check. A limit of 8° rejects the 10° sample in that case.
@@ -502,56 +505,61 @@ Each HDF5 tensor has shape `(2, 2, 1280)` at 16 kHz. The speaker and microphone 
 
 ## Render an array through directional HDF5
 
-Use [`early_rir_tensor`](../../src/cabinrir/rendering/early_tensor.py) to build the trimmed cabin, evaluate [each path with its own SOFA bearings](early_reflections.md#apply-sofa-patterns-to-an-early-batch), and package the summed pressure weights in [RIRTensor v1](rir_tensor.md#filtered-early-responses). The response is **early sound only**, with a default 400–6000 Hz passband, 80 ms record and 15 ms filter delay measured from the start of the digital drive.
+Use `simulate-early` to evaluate [each path with its own SOFA bearings](early_reflections.md#apply-sofa-patterns-to-an-early-batch) and save [RIRTensor v1](rir_tensor.md#filtered-early-responses). The response is **early sound only**, with a default 400–6000 Hz passband, 80 ms record and 15 ms filter delay from the start of the digital drive.
 
-For a self-contained example, run these commands from the repository root on Python 3.12. The [optional writer](../../scripts/make_example_patterns.py) needs a new folder and creates two synthetic patterns. Skip the writer and its `sofar` dependency when supplying your own compatible files.
+- Assign [compatible files](#use-sofa-directivity-on-a-visible-path) by zero-based speaker or microphone index. Each `--device-mic` adds a receiver after the built-in microphones, in command order. Its receiver index can differ from its device index.
+- Unassigned channels are omnidirectional. Each [ideal pattern](early_reflections.md#rotate-ideal-early-patterns) flag applies to an entire side. For example, use `--source-alpha 0.5` with `--receiver-sofa`. To mix ideal and SOFA patterns on the same side, use [`early_rir_tensor`](../../src/cabinrir/rendering/early_tensor.py) with one entry per channel in `source_sofa` or `receiver_sofa` and `None` for each channel without a file.
+- Exact bearings are required by default. To [interpolate on rings](#interpolate-between-measured-bearings), set `--sofa-max-angle-deg` for both sides. Only with interpolation and a [known phase center](#align-a-known-phase-center), add `--source-phase-center INDEX DX DY DZ C0` or `--receiver-phase-center INDEX DX DY DZ C0` for a channel with a file. Use local offsets in meters and the measurement sound speed in m/s. Every integer Hz in the design band must still be present.
+
+Run from the repository root on Python 3.12. The [optional writer](../../scripts/make_example_patterns.py) creates two synthetic patterns. Skip it and its `sofar` dependency when using your own files.
 
 ```bash
 python -m pip install -e ".[geometry,rendering]" sofar==1.3.1
-python scripts/make_example_patterns.py outputs/patterns
-```
-
-Use a fresh HDF5 path. Each pose is in cabin coordinates. The SOFA paths follow the device order. A `None` entry or an omitted list leaves each corresponding point omnidirectional unless you specify an [ideal pattern](early_reflections.md#rotate-ideal-early-patterns).
-
-```python
-import numpy as np
-
+d=$(mktemp -d)
+python scripts/make_example_patterns.py "$d/patterns"
+python - "$d/array.json" <<'PY'
+import json
+import sys
+from dataclasses import replace
+from pathlib import Path
 from cabinrir.geometry import DeviceSpec, load_cabin_spec
-from cabinrir.materials import load_material_profile
-from cabinrir.rendering import early_rir_tensor, render_microphones
-from cabinrir.solvers.rir_tensor import load_hdf5, save_hdf5
-
 
 def pose(x, yaw):
     return DeviceSpec(position_m=(x, -0.55, 0.90), orientation_deg=(0, 0, yaw))
 
-
-rate = 16000
-tensor = early_rir_tensor(
-    load_cabin_spec("configs/vehicles/hatchback.json"),
-    profile=load_material_profile("configs/materials/illustrative_cabin.json"),
-    sources=[pose(0.785, -90), pose(0.815, 0)],
-    receivers=[pose(1.16, 0), pose(1.28, 90), pose(1.32, 0)],
-    source_sofa=["outputs/patterns/source.sofa", None],
-    receiver_sofa=[None, "outputs/patterns/mic.sofa", "outputs/patterns/mic.sofa"],
-    sample_rate_hz=rate,
-    occupants=True,
-    max_order=0,
-    seed=19,
+spec = load_cabin_spec("configs/vehicles/hatchback.json")
+devices = replace(
+    spec.transducers,
+    speaker_layout=(pose(0.785, -90), pose(0.815, 0)),
+    mic_array_layout=(pose(1.16, 0), pose(1.28, 90), pose(1.32, 0)),
 )
-save_hdf5("outputs/early.h5", tensor)
+Path(sys.argv[1]).write_text(json.dumps(replace(spec, transducers=devices).to_dict()), encoding="utf-8")
+PY
+python -m cabinrir simulate-early "$d/array.json" --occupants --seed 19 --max-order 0 \
+    --materials configs/materials/illustrative_cabin.json --output "$d/early.h5" \
+    --source-sofa 0 "$d/patterns/source.sofa" \
+    --receiver-sofa 1 "$d/patterns/mic.sofa" --receiver-sofa 2 "$d/patterns/mic.sofa"
 
-stored = load_hdf5("outputs/early.h5")
+python - "$d/early.h5" <<'PY'
+import sys
+import numpy as np
+from cabinrir.rendering import render_microphones
+from cabinrir.solvers.rir_tensor import load_hdf5
+
+stored = load_hdf5(sys.argv[1])
+rate = stored.sample_rate_hz
 tracks = np.random.default_rng(37).standard_normal((2, rate))
 mixed = render_microphones(stored, tracks, sample_rate_hz=rate)
 assert stored.rirs.shape == (2, 3, round(0.08 * rate))
 assert mixed.shape == (3, rate + stored.rirs.shape[-1] - 1)
 assert stored.metadata["latency_samples"] == round(0.015 * rate)
+assert not mixed[2].any()
+PY
 ```
 
 All six direct paths are visible. The first source has a local +Y pressure gain of 0.6 with 110 µs of extra delay. The middle microphone adds a gain of 0.5 and 50 µs, giving 0.3 and 160 µs together on that path. The last microphone faces away from both sources and has a rear null. Its output is silent. The example returns three tracks of 17,279 samples at 16 kHz or 51,839 at 48 kHz.
 
-The [regression tests](../../tests/test_sofa.py) check gains and phase after float32 storage, compare the mix with direct convolution and repeat the build with the same seed. To include specular reflections set `max_order` to 1, 2 or 3 and provide files covering all required bearings. The generated three-angle files cover this direct example. The renderer needs only the stored tensor and dry tracks once the patterns have been applied.
+The [regression tests](../../tests/test_sofa.py) check gains and phase after float32 storage, compare the mix with direct convolution and repeat the build with the same seed. To include specular reflections set `--max-order` to 1, 2 or 3 and provide files covering all required bearings. The generated three-angle files cover this direct example. The renderer needs only the stored tensor and dry tracks once the patterns have been applied.
 
 ## Channel and time conventions
 

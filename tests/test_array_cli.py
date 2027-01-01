@@ -607,6 +607,29 @@ def test_pickup_phone_array(
     np.testing.assert_array_equal(~tensor.rirs.any(axis=-1), silent)
 
 
+def test_reject_invalid_sofa_options_before_writing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    output = tmp_path / "array.h5"
+    for options, problem in (
+        ("--source-sofa 1 a --source-sofa 01 b", "duplicate --source-sofa index 1"),
+        ("--receiver-sofa 2 a", "outside receiver array"),
+        ("--source-sofa -1 a", "outside source array"),
+        ("--source-sofa 1.0 a", "integer index"),
+        ("--source-alpha 1 --source-sofa 0 a", "both SOFA and alpha"),
+        ("--receiver-sofa 0 a --receiver-alpha 0", "both SOFA and alpha"),
+        ("--sofa-max-angle-deg 5", "requires at least one SOFA file"),
+        ("--sofa-max-angle-deg 5 --sofa-max-angle-deg 6", "only once"),
+        ("--receiver-phase-center 0 0 0 0 343", "receiver 0 phase center requires"),
+        ("--source-phase-center 1 0 0 0 0", "measurement c0"),
+        ("--receiver-phase-center 0 0 0 0 343 " * 2, "duplicate --receiver-phase-center"),
+    ):
+        with pytest.raises(SystemExit) as exc:
+            _simulate(monkeypatch, output, *options.split())
+        assert exc.value.code == 2 and problem in capsys.readouterr().err
+        assert not output.exists()
+
+
 def test_material_patch_selection_and_replay(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
