@@ -1,13 +1,16 @@
 """Synthetic SOFA TF subsets with netCDF dimension scales and no measured data."""
 
 import runpy
+import sys
+from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from cabinrir.geometry import DeviceSpec, load_cabin_spec
+from cabinrir.__main__ import main
+from cabinrir.geometry import DeviceSpec, load_cabin_spec, resolve_transducers
 
 pytest.importorskip("numpy")
 pytest.importorskip("h5py")
@@ -224,6 +227,76 @@ def test_directional_batch_preserves_order_phase_and_nulls(
     replay = early_rir_tensor(**args)
     assert meta == replay.metadata
     np.testing.assert_array_equal(stored.rirs, replay.rirs)
+
+
+def test_cli_assigns_patterns_in_physical_order(
+    tmp_path: Path,
+    cabin: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configs = Path(__file__).resolve().parents[1] / "configs"
+    monkeypatch.chdir(tmp_path)
+    f = np.arange(500.0, 4001.0)
+    angles = np.array(
+        [(az, el, 1) for el in (-45, 0, 45) for az in range(0, 360, 45)] + [(0, -90, 1), (0, 90, 1)]
+    )
+    x = np.cos(np.deg2rad(angles[:, :2])).prod(axis=1)[:, None]
+    src = _write_sofa(tmp_path, "source", f, angles, (0.6 + 0.4 * x) * np.ones_like(f))
+    mic = _write_sofa(tmp_path, "receiver", f, angles, np.exp(-2j * np.pi * f * x * 0.00005))
+    output = tmp_path / "array.h5"
+    command = [
+        "cabinrir",
+        "simulate-early",
+        str(configs / "vehicles/hatchback.json"),
+        "--materials",
+        str(configs / "materials/illustrative_cabin.json"),
+        "--output",
+        str(output),
+        *"--seed 19 --occupants --device-mic 0 0.01 0 0".split(),
+    ]
+    for options, problem in (
+        ("--source-sofa 0 receiver.sofa", "source 0 SOFA receiver.sofa"),
+        ("--receiver-sofa 2 receiver.sofa --design-band 500 4000", "receiver 2 SOFA at local XYZ"),
+        ("--source-sofa 1 source.sofa --sofa-max-angle-deg 65", "frequency is absent"),
+    ):
+        monkeypatch.setattr(sys, "argv", command + options.split())
+        with pytest.raises(SystemExit) as exc:
+            main()
+        assert exc.value.code == 2 and problem in capsys.readouterr().err
+        assert not output.exists()
+
+    options = (
+        "--design-band 500 4000 --sofa-max-angle-deg 65 --source-sofa 1 source.sofa "
+        "--receiver-phase-center 2 0 -0.02 0 342 --source-phase-center 1 0.01 0 0 344 "
+        "--receiver-sofa 2 receiver.sofa --receiver-sofa 0 receiver.sofa"
+    )
+    monkeypatch.setattr(sys, "argv", command + options.split())
+    main()
+    saved = load_hdf5(output)
+    devices = resolve_transducers(cabin["spec"])
+    extra = replace(devices.arbitrary_devices[0], position_m=(0.53, -0.22, 0.85))
+    replay = early_rir_tensor(
+        cabin["spec"],
+        profile=cabin["profile"],
+        sources=devices.speaker_layout,
+        receivers=(*devices.mic_array_layout, extra),
+        occupants=True,
+        sample_rate_hz=16000,
+        seed=19,
+        design_band_hz=(500, 4000),
+        sofa_max_angle_deg=65,
+        source_sofa=[None, src, None, None],
+        receiver_sofa=[mic, None, mic],
+        source_phase_centers=[None, SofaPhaseCenter((0.01, 0, 0), 344), None, None],
+        receiver_phase_centers=[None, None, SofaPhaseCenter((0, -0.02, 0), 342)],
+    )
+    assert saved.metadata == {
+        **replay.metadata,
+        "device_mics": [{"receiver_index": 2, "device_index": 0, "offset_m": [0.01, 0, 0]}],
+    }
+    assert np.asarray(saved.metadata["path_counts"])[..., 1].any()
+    np.testing.assert_array_equal(saved.rirs, replay.rirs)
 
 
 def test_tensor_requires_one_file_per_device(tmp_path: Path, cabin: dict[str, Any]) -> None:
