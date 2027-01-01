@@ -804,15 +804,17 @@ The command checks every file in order against the same saved surface. Each scor
 
 For a normal plane wave in lossless air, add `--plane-tolerance-m E --air RHO0 C0` to `check-materials --response TAG --compare-impedance CSV`. Use a finite nonnegative bound *E* in meters on the **residual** error in the reported reference plane. First remove any [known front air path](#move-a-known-upstream-reference-plane-to-the-face). If the instrument already reports the specimen face, leave `--front-air-m` at zero. Use a tolerance supported by the measurement setup, or label it as a sensitivity test.
 
-With a positive tolerance, the report gives the nominal peak and the worst peak over all shifts from −*E* to +*E*. The latter determines whether `--max-reflection-error` passes. A failure means at least one allowed shift exceeds the limit. The actual shift remains unknown. The RMS, facing and backing checks stay at the nominal plane. Zero leaves the original result unchanged. Run `--all-angles` separately.
+With a positive tolerance, **the worst peak** over −*E* to +*E* determines whether `--max-reflection-error` passes. A failure means at least one allowed shift exceeds the limit. The nominal peak, RMS, facing and backing checks stay at the reported plane. Zero leaves the original result unchanged. Run `--all-angles` separately.
 
-At frequency *f*, a shift *d* rotates the measured pressure reflection by $4\pi f d/c_0$ without changing its magnitude. Let $a,b$ be the measured and predicted magnitudes and $\phi$ their smaller phase separation in radians. The largest reachable separation is $\theta = \min(\pi, \phi + 4\pi f E/c_0)$. The [maximum absolute error](../../src/cabinrir/materials/_reflection.py) is
+Could **one shift** bring the entire sweep within the limit? The last diagnostic bounds the smallest possible peak. A lower bound above the limit rules out every shift. A tested peak within the limit shows one possible shift. Otherwise the result is inconclusive. Each CSV gets its own check. The tested shift does not establish the actual probe position or change the profile.
+
+At frequency *f*, a positive shift *d* multiplies the measured pressure reflection by $\exp(+j4\pi f d/c_0)$, as when removing a front air path. Let $a,b$ be the measured and predicted magnitudes and $\phi$ their smaller phase separation in radians. The largest reachable separation is $\theta = \min(\pi, \phi + 4\pi f E/c_0)$. The [maximum absolute error](../../src/cabinrir/materials/_reflection.py) is
 
 $$
 \sqrt{(a-b)^2 + 4ab\sin^2(\theta/2)}.
 $$
 
-Opposite phases can occur **inside** the interval. Checking only the two ends can miss the maximum. Taking the largest value over frequencies gives the exact worst peak for a single shared displacement, since maximizing over frequency and displacement in either order gives the same result. For a band average the maximizing shift can differ across bins, so this shortcut no longer applies. [Try it on a repeat](../context/TUBE_IMPEDANCE.md#can-reference-plane-error-change-the-decision).
+Opposite phases can occur **inside** the interval. Taking the largest error over frequencies gives the exact worst peak. For the best peak, each frequency may prefer a different shift. On an interval of half-width *w*, take $\phi$ at its center and use $\theta = \max(0, \phi - 4\pi f w/c_0)$ above. The largest of these minima is a lower bound. The search bisects the most promising interval first and tests common shifts at endpoints and centers. It targets a bound width of $10^{-7}$ in absolute reflection error. Long sweeps or many phase wraps can leave wider bounds. [Try it on a repeat](../context/TUBE_IMPEDANCE.md#can-reference-plane-error-change-the-decision).
 
 ##### Can changing the backing explain the sweep?
 

@@ -660,6 +660,25 @@ def test_upstream_sweep_removes_only_the_front_air_path(
     assert hashlib.sha256(sweep.read_bytes()).hexdigest() in out
     assert _sweep_metrics(out)["abs(ΔZ) (Pa·s/m)"][1] < 1e-10
 
+    # Remove 70 mm first. The remaining 5 mm aligns all three bins, but
+    # that possibility cannot rescue a failed worst-case check.
+    with pytest.raises(SystemExit) as exc:
+        _check_materials(
+            monkeypatch,
+            materials,
+            *args,
+            "--front-air-m",
+            "0.07",
+            "--plane-tolerance-m",
+            "0.01",
+            "--max-reflection-error",
+            "0.01",
+        )
+    report = capsys.readouterr().err
+    assert exc.value.code == 2 and "exceeds the limit 0.01" in report
+    marker = "One shared shift | Peak |ΔR| lower bound 0.0 | At 0.005 m | Peak |ΔR| "
+    assert float(report.split(marker)[1].splitlines()[0]) < 1e-14
+
 
 @pytest.mark.parametrize(
     "sheet",

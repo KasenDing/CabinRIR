@@ -1,5 +1,7 @@
 """Local plane-wave pressure reflection errors before scattering."""
 
+from heapq import heappop, heappush
+
 import numpy as np
 from numpy.typing import NDArray
 
@@ -72,6 +74,55 @@ def plane_errors(
     chord = np.hypot(a - b, 2 * np.sqrt(a) * np.sqrt(b) * np.sin(theta / 2))
     worst = np.where(theta == np.pi, a + b, chord)
     return np.maximum(worst, np.abs(measured - predicted))
+
+
+def shared_plane_bounds(
+    measured: ComplexArray, predicted: ComplexArray, phase_radius: RealArray
+) -> tuple[float, float, float]:
+    """Return a lower bound, tested peak and signed fraction of the plane tolerance."""
+    a, b = np.abs(measured), np.abs(predicted)
+    difference = a - b
+    scale = 2 * np.sqrt(a) * np.sqrt(b)
+    target = np.angle(predicted)
+    tolerance = 1e-7
+    roundoff = 64 * np.finfo(float).eps
+    margin = roundoff * (1 + float(phase_radius.max()))
+    best, shift = float(np.max(np.abs(measured - predicted))), 0.0
+    if margin >= tolerance:
+        # Phase at the endpoints is poorly resolved. Magnitudes still apply.
+        return max(0.0, float(np.max(np.abs(difference))) - roundoff), best, shift
+
+    queue: list[tuple[float, float, float]] = []
+
+    def check(center: float, radius: float) -> None:
+        nonlocal best, shift
+        rotated = measured * np.exp(1j * center * phase_radius)
+        peak = float(np.max(np.abs(rotated - predicted)))
+        if peak < best:
+            best, shift = peak, center
+        if radius:
+            # Each bin can close its own phase separation by at most the
+            # half-arc. Their best errors bound any one common displacement.
+            phase = np.abs(np.angle(rotated) - target)
+            separation = np.minimum(phase, 2 * np.pi - phase)
+            theta = np.maximum(0.0, separation - radius * phase_radius)
+            chord = np.hypot(difference, scale * np.sin(theta / 2))
+            lower = max(0.0, float(chord.max()) - margin)
+            heappush(queue, (lower, center, radius))
+
+    check(-1.0, 0.0)
+    check(1.0, 0.0)
+    check(0.0, 1.0)
+    # Limit work on long sweeps and many wraps. The remaining intervals
+    # still cover every shift, so an early stop only widens the bounds.
+    for _ in range(min(4096, 2_000_000 // len(phase_radius))):
+        if best - queue[0][0] <= tolerance:
+            break
+        _, center, radius = heappop(queue)
+        half = radius / 2
+        check(center - half, half)
+        check(center + half, half)
+    return min(queue[0][0], best), best, shift
 
 
 def angular_peak(target: ComplexArray, actual: ComplexArray) -> tuple[RealArray, RealArray]:

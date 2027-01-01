@@ -528,7 +528,9 @@ python -m cabinrir check-materials "$data/A7-G.json" --response headliner \
     --plane-tolerance-m 0.001 --max-reflection-error 0.10
 ```
 
-The command exits with status 2. The nominal peak is 0.060883 at 1436 Hz. The worst peak is 0.101347 at 1466 Hz. Change the tolerance to 0.0005 m and the peak drops to 0.078483 at 1466 Hz. This changes the decision without changing absorption.
+The command exits with status 2. The nominal peak is 0.060883 at 1436 Hz. One shift near +0.117 mm gives 0.058311, but the worst peak reaches 0.101347 at 1466 Hz. Halve the tolerance and the worst peak drops to 0.078483 at 1466 Hz. Absorption stays unchanged.
+
+**Why use one shift for all frequencies?** Fit A8-G on r1 alone and check r2 at ±1 mm with a test limit of 0.05. Allowing each frequency its own shift gives a peak of 0.048708. The allowed intervals at 832 and 880 Hz are disjoint, roughly [+0.654, +1] and [−1, −0.361] mm. The best shared peak is about 0.058435. [Reproduce the interval check](https://github.com/KasenDing/CabinRIR/issues/442).
 
 To check all [21 eligible assemblies](#reproduce-the-repeat-check), export each fit using **r1 only** at 0.15. Omit both `--repeat` arguments so all 21 profiles are available for evaluation. Run the command above on r2 and r3 separately, varying the sample, tolerance and check limit. Count an assembly only when both repeats meet the limit over all 631 frequencies.
 
