@@ -272,6 +272,30 @@ class _MaterialRecords:
         object.__setattr__(self, "sources", MappingProxyType(dict(self.sources)))
         object.__setattr__(self, "surfaces", MappingProxyType(dict(self.surfaces)))
 
+    def to_dict(self) -> dict[str, Any]:
+        """Return a fresh JSON-compatible copy, including the backing model type."""
+        sources = {}
+        for key, source in self.sources.items():
+            fields = asdict(source)
+            if source.frequency_range_hz is None:
+                del fields["frequency_range_hz"]
+            else:
+                fields["frequency_range_hz"] = list(source.frequency_range_hz)
+            sources[key] = fields
+        return {
+            "sources": sources,
+            "surfaces": {
+                tag: {
+                    "model": _model_dict(spec.model),
+                    "scattering": spec.scattering,
+                    "model_source": spec.model_source,
+                    "scattering_source": spec.scattering_source,
+                    **({"backing_source": spec.backing_source} if spec.backing_source else {}),
+                }
+                for tag, spec in self.surfaces.items()
+            },
+        }
+
     def exposed_tags(self, tags: Iterable[str]) -> list[str]:
         """Check the surface names and return one entry per exposed material."""
         if isinstance(tags, str) or not isinstance(tags, Iterable):
@@ -467,30 +491,6 @@ class MaterialProfile(_MaterialRecords):
     def from_dict(data: dict[str, Any]) -> "MaterialProfile":
         """Validate a decoded JSON profile, including one saved in RIR metadata."""
         return _read_records(data, MaterialProfile)
-
-    def to_dict(self) -> dict[str, Any]:
-        """Return a fresh JSON-compatible profile, including the backing model type."""
-        sources = {}
-        for key, source in self.sources.items():
-            fields = asdict(source)
-            if source.frequency_range_hz is None:
-                del fields["frequency_range_hz"]
-            else:
-                fields["frequency_range_hz"] = list(source.frequency_range_hz)
-            sources[key] = fields
-        return {
-            "sources": sources,
-            "surfaces": {
-                tag: {
-                    "model": _model_dict(spec.model),
-                    "scattering": spec.scattering,
-                    "model_source": spec.model_source,
-                    "scattering_source": spec.scattering_source,
-                    **({"backing_source": spec.backing_source} if spec.backing_source else {}),
-                }
-                for tag, spec in self.surfaces.items()
-            },
-        }
 
 
 def partitioned_absorption_area(
