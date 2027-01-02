@@ -250,6 +250,8 @@ def _array_responses(
             ppw=args.ppw,
             all_angles=args.all_angles,
         )
+        if args.wave_band:
+            settings["wave_design_band_hz"] = tuple(args.wave_band)
         if args.other_rate_output is not None:
             return hybrid_rir_tensors(spec, **settings)
         return {
@@ -390,7 +392,7 @@ def _report_array(tensor: "RIRTensor", args: argparse.Namespace, output: Path) -
         f"Experimental hybrid | {shape} | {meta['direction']} | "
         f"Cartesian {meta['wave']['ppw']} PPW | {delay}"
     )
-    if args.design_band:
+    if args.design_band or args.wave_band:
         wave_low, wave_high = meta["wave"]["passband_hz"]
         early_low, early_high = meta["early"]["passband_hz"]
         print(f"Wave {wave_low}–{wave_high} Hz | Early {early_low}–{early_high} Hz")
@@ -1528,7 +1530,7 @@ def main() -> None:
         help="Write experimental hybrid responses with an external CPU trial",
         description="Combine wave and specular pressure at 1500 Hz. "
         "Set first-order directivity on either or both sides (omnidirectional by default). "
-        "The early passband must cover 1200–1800 Hz. Wave materials must cover 200–2000 Hz. "
+        "Both passbands must cover 1200–1800 Hz. "
         "Seats are installed. Requires geometry and rendering extras and a trusted CPU trial.",
     )
     rays = commands.add_parser(
@@ -1641,6 +1643,14 @@ def main() -> None:
         type=Path,
         metavar="HDF5",
         help="Also write the other rate (16000 or 48000 Hz) from the same wave solve",
+    )
+    hybrid.add_argument(
+        "--wave-band",
+        type=int,
+        nargs=2,
+        metavar=("LOW", "HIGH"),
+        help="Wave fit and drive limits in Hz including transitions "
+        "(LOW from 200 to 1000, HIGH 2000, default 200 2000)",
     )
     hybrid.add_argument(
         "--ppw",

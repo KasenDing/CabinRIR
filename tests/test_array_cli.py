@@ -175,13 +175,19 @@ def test_hybrid_array_report_and_handoff(
         assert "No specular path 8/8" in out and "Minimum overlap ratio unavailable" in out
 
 
-def _reciprocal_wave(monkeypatch: pytest.MonkeyPatch, microphones: int) -> Mock:
+def _reciprocal_wave(
+    monkeypatch: pytest.MonkeyPatch, microphones: int, band: tuple[int, int] = (200, 2000)
+) -> Mock:
     from cabinrir.solvers.pffdtd_adapter import WaveBandResponse
 
     dt = 0.999 / (20000 * np.sqrt(3))
     native = np.zeros((4, microphones, int(np.ceil(0.0815 / dt))))
     native[..., 580] = 1
-    solve = Mock(return_value=WaveBandResponse(native, dt, "reciprocal", np.zeros(microphones)))
+    solve = Mock(
+        return_value=WaveBandResponse(
+            native, dt, "reciprocal", np.zeros(microphones), design_band_hz=band
+        )
+    )
     monkeypatch.setattr("cabinrir.rendering.hybrid_tensor.simulate_wave_band", solve)
     return solve
 
@@ -194,15 +200,19 @@ def test_hybrid_other_rate_output(
     capsys: pytest.CaptureFixture[str],
     primary: int,
 ) -> None:
-    solve = _reciprocal_wave(monkeypatch, microphones=3)
+    band = (500, 2000) if primary == 48000 else (200, 2000)
+    solve = _reciprocal_wave(monkeypatch, microphones=3, band=band)
     path, other = tmp_path / "primary.h5", tmp_path / "other.h5"
     args = ["--max-order", "0", "--device-mic", "0", "-0.06", "0", "0"]
     if primary == 48000:
-        args += ["--sample-rate", "48000"]
+        args += ["--sample-rate", "48000", "--wave-band", "500", "2000"]
     _simulate(monkeypatch, path, *args, "--other-rate-output", str(other), trial=trial)
     solve.assert_called_once()
     output = capsys.readouterr().out
     assert output.count("Experimental hybrid") == 2
+    if primary == 48000:
+        assert output.count("Wave 700–1800 Hz | Early 400–6000 Hz") == 2
+    assert solve.call_args.kwargs["design_band_hz"] == band
     assert "Visible early reflections" not in output
     assert output.index(str(path)) < output.index(str(other))
     for file, rate in ((path, primary), (other, 48000 if primary == 16000 else 16000)):
@@ -665,7 +675,7 @@ def limited_profile(tmp_path: Path) -> Path:
     return profile
 
 
-def test_hybrid_still_requires_wave_coverage(
+def test_hybrid_requires_each_branch_to_cover_its_own_band(
     trial: Path,
     limited_profile: Path,
     tmp_path: Path,
@@ -682,6 +692,25 @@ def test_hybrid_still_requires_wave_coverage(
     message = capsys.readouterr().err
     assert error.value.code == 2 and "200 Hz outside" in message and not path.exists()
     worker.assert_not_called()
+
+    solve = _reciprocal_wave(monkeypatch, microphones=2, band=(500, 2000))
+    _simulate(
+        monkeypatch,
+        path,
+        "--design-band",
+        "500",
+        "4000",
+        "--wave-band",
+        "500",
+        "2000",
+        profile=limited_profile,
+        trial=trial,
+    )
+    solve.assert_called_once()
+    assert "Wave 700–1800 Hz | Early 700–3800 Hz" in capsys.readouterr().out
+    meta = load_hdf5(path).metadata
+    assert meta["wave"]["design_band_hz"] == [500, 2000]
+    assert meta["early"]["design_band_hz"] == [500, 4000]
 
 
 def test_hybrid_angular_rejection_before_worker_or_output(

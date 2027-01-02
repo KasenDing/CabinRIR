@@ -145,7 +145,7 @@ def first_order_wave(
 
     Supply one XYZ axis per differentiated device. The pressure weight alpha
     ranges from 0 (dipole) through 0.5 (cardioid) to 1 (omni). Keep the
-    15 ms delay and only the positive 400–1800 Hz bins of the 80 ms record.
+    15 ms delay and only the passband bins of the 80 ms record (default 400–1800 Hz).
     """
     if not isinstance(field, WaveGradientResponse) or field.endpoint not in ("source", "receiver"):
         raise ValueError("expected a wave gradient at the source or receiver")

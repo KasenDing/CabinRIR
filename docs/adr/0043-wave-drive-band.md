@@ -1,6 +1,6 @@
 # ADR-0043 — Keep the point impulse inside the fitted material band
 
-**Status** Accepted for [#590](https://github.com/KasenDing/CabinRIR/issues/590). Related to [early reflections](0007-early-response-interval.md).
+**Status** Accepted for [#590](https://github.com/KasenDing/CabinRIR/issues/590). Related to [early reflections](0007-early-response-interval.md). Extended by [ADR-0044](0044-hybrid-wave-band.md) for gradients and hybrid arrays.
 
 ## Context
 
