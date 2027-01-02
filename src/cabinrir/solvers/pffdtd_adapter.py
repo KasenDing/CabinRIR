@@ -136,10 +136,12 @@ class WaveBandResponse:
     fmax_hz: int = FMAX
     engine: str = "PFFDTD CPU"
     monitor_energy_fraction: NDArray[np.float64] | None = None
+    duration_s: float = wave.OUTPUT_S
     latency_s: ClassVar[float] = wave.LATENCY_S
     passband_hz: tuple[int, int] = field(init=False, default=wave.PASSBAND_HZ)
 
     def __post_init__(self) -> None:
+        wave.validate_duration_s(self.duration_s)
         object.__setattr__(
             self, "passband_hz", wave.passband_hz(self.design_band_hz, fmax_hz=self.fmax_hz)
         )
@@ -149,14 +151,18 @@ class WaveBandResponse:
             raise ValueError("boundary fit does not match design_band_hz")
 
     def at_rate(self, sample_rate_hz: int) -> NDArray[np.float64]:
-        """Return 80 ms of impulse weights at 16 or 48 kHz, including 15 ms latency."""
+        """Return impulse weights at 16 or 48 kHz for duration_s, including 15 ms latency."""
         cutoff = (
             4000.0
             if self.design_band_hz[1] <= 3500
             else min(float(self.design_band_hz[1]) + 1000.0, 0.45 * sample_rate_hz)
         )
         return wave.resample(
-            self.native_samples, self.native_time_step_s, sample_rate_hz, cutoff_hz=cutoff
+            self.native_samples,
+            self.native_time_step_s,
+            sample_rate_hz,
+            cutoff_hz=cutoff,
+            duration_s=self.duration_s,
         )
 
 
@@ -216,8 +222,9 @@ def _read_response(
     fmax_hz: int = FMAX,
     compiled: bool = False,
     engine: str = "PFFDTD CPU",
+    output_duration_s: float = wave.OUTPUT_S,
 ) -> BurstResponse:
-    duration_s = wave.OUTPUT_S + wave.LOOKAHEAD_S if wave_band is not None else DURATION
+    duration_s = output_duration_s + wave.LOOKAHEAD_S if wave_band is not None else DURATION
     with np.load(path, allow_pickle=False) as data:
         if wave_band is not None and (
             "design_band_hz" not in data or not np.array_equal(data["design_band_hz"], wave_band)
@@ -335,6 +342,7 @@ def simulate_wave_band(
     cuda_device: int | str | None = None,
     max_branches: int = 8,
     fmax_hz: int = FMAX,
+    duration_s: float = wave.OUTPUT_S,
 ) -> WaveBandResponse:
     """Run the isolated PFFDTD solver at 343.2 m/s, default passband 400–1800 Hz.
 
@@ -346,6 +354,7 @@ def simulate_wave_band(
     boundary check follow simulate_burst.
     """
     wave.validate_fmax_hz(fmax_hz)
+    duration_s = wave.validate_duration_s(duration_s)
     wave.passband_hz(design_band_hz, fmax_hz=fmax_hz)
     native, fits = _simulate(
         shell,
@@ -365,6 +374,7 @@ def simulate_wave_band(
         cuda_device=cuda_device,
         max_branches=max_branches,
         fmax_hz=fmax_hz,
+        output_duration_s=duration_s,
     )
     return WaveBandResponse(
         native.samples,
@@ -376,6 +386,7 @@ def simulate_wave_band(
         fmax_hz=fmax_hz,
         engine=native.engine,
         monitor_energy_fraction=native.monitor_energy_fraction,
+        duration_s=duration_s,
     )
 
 
@@ -421,6 +432,7 @@ def _simulate(
     cuda_device: int | str | None = None,
     max_branches: int = 8,
     fmax_hz: int = FMAX,
+    output_duration_s: float = wave.OUTPUT_S,
 ) -> tuple[BurstResponse, dict[str, BoundaryFit]]:
     from .pffdtd_scene import export_scene
 
@@ -438,6 +450,8 @@ def _simulate(
     command = [str(Path(python_executable).absolute()), "-B", cpu.__file__, "--ppw", str(ppw)]
     if fmax_hz != FMAX:
         command.extend(["--fmax", str(fmax_hz)])
+    if wave_band is not None and output_duration_s != wave.OUTPUT_S:
+        command.extend(["--duration-s", str(output_duration_s)])
     if wave_band is not None:
         command.extend(["--wave-band", *map(str, wave_band)])
     if fcc:
@@ -509,5 +523,6 @@ def _simulate(
             fmax_hz=fmax_hz,
             compiled=exe is not None,
             engine=engine_label,
+            output_duration_s=output_duration_s,
         )
         return response, grids[grid_folder(root / "fits", ppw, fcc)]
