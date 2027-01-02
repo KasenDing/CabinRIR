@@ -1016,6 +1016,40 @@ def test_fixed_screen_counts_only_explicit_layers_and_keeps_the_saved_load(
     assert not result.out and "cushion" in result.err and "outside" in result.err
 
 
+def test_passive_backing_with_one_plane_shift_keeps_the_saved_model_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pytest.importorskip("numpy")
+    roof = SEDAN.parents[1] / "examples/layered_headliner.json"
+    sweep = tmp_path / "roof.csv"
+    # Approximate in-car readings from Aretz Fig. 9.11. Keep the blanket and screen.
+    sweep.write_text("1000,3.4,-4.4\n2000,0.6,-2.4\n", encoding="utf-8")
+    args = ("--response", "headliner", "--normalized", "--air", "1.204", "343")
+    args += ("--compare-impedance", str(sweep), "--fixed-layers", "2")
+    _check_materials(monkeypatch, roof, *args)
+    nominal = capsys.readouterr().out
+    assert "Complex R | 1/2" in nominal and "Passive load | Shared shift" not in nominal
+    _check_materials(monkeypatch, roof, *args, "--plane-tolerance-m", "0")
+    assert capsys.readouterr().out == nominal
+
+    for distance, expected in [(0.001, 0.11202924), (0.002, 0.05190382), (0.005, 0.0)]:
+        check = (*args, "--plane-tolerance-m", str(distance), "--max-reflection-error", "0.1")
+        with pytest.raises(SystemExit) as error:
+            _check_materials(monkeypatch, roof, *check)
+        result = capsys.readouterr()
+        assert error.value.code == 2 and not result.out
+        assert "Peak exceeds the limit 0.1" in result.err
+        assert _sweep_metrics(result.err) == _sweep_metrics(nominal)
+        line = next(
+            s for s in result.err.splitlines() if s.startswith("Passive load | Shared shift")
+        )
+        lower = float(line.split("lower bound ")[1].split()[0])
+        tested = float(line.split()[-1])
+        assert lower == pytest.approx(expected, abs=1e-7)
+        assert lower <= tested <= lower + 1e-7
+        assert 0 < float(line.split("At ")[1].split()[0]) <= distance
+
+
 def test_fixed_layers_use_corrected_face_and_keep_full_model_errors(
     materials: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1075,6 +1109,12 @@ def test_fixed_layers_use_corrected_face_and_keep_full_model_errors(
     assert "Complex R | 0/3 | 0 | 0 | —" in rejected.err
     assert gap_bound(rejected.err) == pytest.approx(0, abs=1e-8)
     assert _sweep_metrics(rejected.err) == _sweep_metrics(reference)
+    _check_materials(
+        monkeypatch, materials, *args, *fixed, "0", "0", "--plane-tolerance-m", "0.001"
+    )
+    shifted = capsys.readouterr().out
+    assert gap_bound(shifted) == gap_bound(rejected.err)
+    assert "Passive load | Shared shift within ±0.001 m | Peak |ΔR| lower bound 0.0 |" in shifted
 
     # The unmodified saved stack has a dissipative second layer. A free load
     # after the first layer can reproduce it, but a rigid-backed air gap cannot.

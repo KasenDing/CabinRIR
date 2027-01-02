@@ -108,7 +108,13 @@ def backing_errors(
     layers: Layers, f_hz: ArrayLike, target: NDArray[np.complex128], *, air: Air
 ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
     """Passive magnitude and complex errors, then complex error for a rigid-backed air gap."""
-    center, radius = reflection_disk(layers, f_hz, air=air)
+    return disk_errors(*reflection_disk(layers, f_hz, air=air), target)
+
+
+def disk_errors(
+    center: NDArray[np.complex128], radius: NDArray[np.float64], target: NDArray[np.complex128]
+) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+    """Measure the nominal errors against the same disks used for plane shifts."""
     if target.shape != center.shape or not np.isfinite(target).all():
         raise ValueError("expected one finite pressure reflection per frequency")
     # With phase discarded, the target can take the phase of the disk center.

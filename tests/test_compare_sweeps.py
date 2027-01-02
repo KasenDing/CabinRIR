@@ -382,6 +382,20 @@ def test_one_plane_cannot_align_individually_correctable_frequencies() -> None:
     assert peak == np.max(np.abs(measured * np.exp(1j * x * radius) - predicted))
 
 
+def test_one_shift_for_two_passive_reflection_disks() -> None:
+    # Each bin can reach its center at a different endpoint. Choose unequal
+    # radii so the decreasing and increasing distances meet at x = -1/4.
+    a = np.pi / 6
+    phase = np.array([a, 2 * a])
+    centers = np.array([0.5, 0.5], complex)
+    measured = centers * np.exp(1j * np.array([-a, 2 * a]))
+    radii = np.sin([5 * a / 8, 3 * a / 4]) - 0.2
+    lower, peak, x = shared_plane_bounds(measured, centers, phase, disk_radius=radii)
+    assert lower <= 0.2 <= peak + 1e-15 and peak - lower <= 1e-7
+    assert x == pytest.approx(-0.25)
+    assert peak == np.max(np.abs(measured * np.exp(1j * x * phase) - centers) - radii)
+
+
 @pytest.mark.parametrize("x", [-1.0, -0.37, 0.0, 1.0])
 def test_shared_plane_recovers_a_shift_across_phase_wraps(x: float) -> None:
     radius = np.array([0.5, 7.0, 13.2, 26.8])
@@ -398,6 +412,11 @@ def test_unresolved_plane_keeps_magnitude_bound_and_nominal_peak() -> None:
     lower, peak, shift = shared_plane_bounds(measured, predicted, np.array([1e20, 2e20]))
     assert lower == pytest.approx(0.3) and shift == 0
     assert peak == np.max(abs(measured - predicted))
+    lower, peak, shift = shared_plane_bounds(
+        measured, predicted, np.array([1e20, 2e20]), disk_radius=np.array([0.25, 0.2])
+    )
+    assert lower == pytest.approx(0.05) and shift == 0
+    assert peak == pytest.approx(abs(0.5j - 0.6) - 0.2)
 
 
 def test_covering_radius_handles_degenerate_triangles() -> None:

@@ -77,9 +77,24 @@ def plane_errors(
 
 
 def shared_plane_bounds(
-    measured: ComplexArray, predicted: ComplexArray, phase_radius: RealArray
+    measured: ComplexArray,
+    predicted: ComplexArray,
+    phase_radius: RealArray,
+    *,
+    disk_radius: RealArray | None = None,
 ) -> tuple[float, float, float]:
-    """Return a lower bound, tested peak and signed fraction of the plane tolerance."""
+    """Bound the best common shift against predicted reflections or disks around them.
+
+    Return a lower bound, tested peak and signed fraction of the plane tolerance.
+    """
+
+    def peak_error(distances: RealArray) -> float:
+        # Each frequency can choose its own passive load, but all share the
+        # shift. Subtract each radius before taking the largest distance.
+        if disk_radius is not None:
+            distances = distances - disk_radius
+        return max(0.0, float(distances.max()))
+
     a, b = np.abs(measured), np.abs(predicted)
     difference = a - b
     scale = 2 * np.sqrt(a) * np.sqrt(b)
@@ -87,17 +102,17 @@ def shared_plane_bounds(
     tolerance = 1e-7
     roundoff = 64 * np.finfo(float).eps
     margin = roundoff * (1 + float(phase_radius.max()))
-    best, shift = float(np.max(np.abs(measured - predicted))), 0.0
+    best, shift = peak_error(np.abs(measured - predicted)), 0.0
     if margin >= tolerance:
         # Phase at the endpoints is poorly resolved. Magnitudes still apply.
-        return max(0.0, float(np.max(np.abs(difference))) - roundoff), best, shift
+        return max(0.0, peak_error(np.abs(difference)) - roundoff), best, shift
 
     queue: list[tuple[float, float, float]] = []
 
     def check(center: float, radius: float) -> None:
         nonlocal best, shift
         rotated = measured * np.exp(1j * center * phase_radius)
-        peak = float(np.max(np.abs(rotated - predicted)))
+        peak = peak_error(np.abs(rotated - predicted))
         if peak < best:
             best, shift = peak, center
         if radius:
@@ -107,7 +122,7 @@ def shared_plane_bounds(
             separation = np.minimum(phase, 2 * np.pi - phase)
             theta = np.maximum(0.0, separation - radius * phase_radius)
             chord = np.hypot(difference, scale * np.sin(theta / 2))
-            lower = max(0.0, float(chord.max()) - margin)
+            lower = max(0.0, peak_error(chord) - margin)
             heappush(queue, (lower, center, radius))
 
     check(-1.0, 0.0)

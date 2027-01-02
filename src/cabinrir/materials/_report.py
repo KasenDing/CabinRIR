@@ -12,7 +12,7 @@ from numpy.typing import NDArray
 
 from ._absorption import absorption_bounds, band_report, common_absorption_bound
 from ._acquisitions import AcquisitionLog
-from ._backing import ROUND_OFF, Layers, backing_errors, shared_gap_report
+from ._backing import ROUND_OFF, Layers, disk_errors, reflection_disk, shared_gap_report
 from ._measurements import (
     PROBE_COLUMNS,
     RATIO_RTOL,
@@ -420,6 +420,10 @@ def plane_tolerance(value: float | None, *, all_angles: bool) -> float:
     return tolerance
 
 
+def _plane_phase(grid: list[float], air: Air, tolerance: float) -> NDArray[np.float64]:
+    return 4 * np.pi * np.asarray(grid) * tolerance / air.c0
+
+
 def _plane_inputs(
     grid: list[float],
     moving: NDArray[np.complex128],
@@ -428,7 +432,7 @@ def _plane_inputs(
     tolerance: float,
 ) -> tuple[NDArray[np.complex128], NDArray[np.complex128], NDArray[np.float64]]:
     """Return both face reflections and the maximum round-trip phase change."""
-    phase = 4 * np.pi * np.asarray(grid) * tolerance / air.c0
+    phase = _plane_phase(grid, air, tolerance)
     a = (moving - air.z0) / (moving + air.z0)
     b = (fixed - air.z0) / (fixed + air.z0)
     return a, b, phase
@@ -606,10 +610,12 @@ def _backing_report(
     measured: NDArray[np.complex128],
     air: Air,
     gap_range_m: tuple[float, float] | None,
+    plane_tolerance_m: float,
 ) -> list[str]:
     with np.errstate(over="raise", divide="raise", invalid="raise"):
         target = (measured - air.z0) / (measured + air.z0)
-        magnitude, pressure, gap = backing_errors(layers, grid, target, air=air)
+        center, radius = reflection_disk(layers, grid, air=air)
+        magnitude, pressure, gap = disk_errors(center, radius, target)
     rows = [
         f"Passive load after layer {len(layers)} | Independent at each frequency | "
         f"Errors ≤ {ROUND_OFF:g} counted as zero",
@@ -628,6 +634,14 @@ def _backing_report(
         )
     if gap_range_m is not None:
         rows.append(shared_gap_report(layers, grid, gap_range_m, air=air, reflection=target))
+    if plane_tolerance_m:
+        phase = _plane_phase(grid, air, plane_tolerance_m)
+        lower, tested, fraction = shared_plane_bounds(target, center, phase, disk_radius=radius)
+        rows.append(
+            f"Passive load | Shared shift within ±{plane_tolerance_m} m | "
+            f"Peak |ΔR| lower bound {lower} "
+            f"| At {fraction * plane_tolerance_m} m | Peak |ΔR| {tested}"
+        )
     return rows
 
 
@@ -733,7 +747,9 @@ def response_report(
 
     try:
         if layers is not None:
-            rows.extend(_backing_report(layers, grid, measured, air, gap_range_m))
+            rows.extend(
+                _backing_report(layers, grid, measured, air, gap_range_m, plane_tolerance_m)
+            )
         if isinstance(surface.model, Facing):
             rows.extend(_required_facing(surface.model, grid, measured, air))
         rows.extend(_errors(grid, predicted, measured, z0))
