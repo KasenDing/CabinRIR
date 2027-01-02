@@ -1104,7 +1104,9 @@ def main() -> None:
         nargs=2,
         metavar=("WIDTH", "INCIDENCE"),
         help="Sample absorption across each band. Choose octave or third-octave and normal, "
-        "diffuse (local) or extended-diffuse. With --response TAG, supply the band centers "
+        "diffuse (local), extended-diffuse or local-range (all angles, local reaction). "
+        "With local-range, compare intervals to find the minimum angle limit from normal. "
+        "With --response TAG, supply the band centers "
         "in Hz through --frequencies or a --compare-absorption CSV.",
     )
     view.add_argument(

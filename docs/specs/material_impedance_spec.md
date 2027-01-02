@@ -903,6 +903,8 @@ In Python, `f, alpha = profile.sample_absorption_band("carpet", 2000, width="oct
 
 For measured bands, replace `--frequencies` with `--compare-absorption CSV` and keep `--absorption-band`. Use the [interval format](#check-normal-absorption-intervals) `Hz,alpha_min,alpha_max` with increasing band centers and dimensionless α in [0, 1]. Repeat the option for separate files. **Saved gap** gives the distance in α from the measured interval to the sampled range, positive when the model lies above it, negative below and zero for overlap or contact. With `--fixed-layers N`, **Passive gap** compares the same interval to the limits below.
 
+For an unknown incident field, use `local-range` with the saved surface and omit `--fixed-layers`. The center column stays at normal incidence. The extrema and gap cover all angles from normal through the grazing limit under [local reaction](#specular-pressure-gain-at-oblique-incidence). With a CSV, **Minimum angle limit** gives the smallest θ in 0.01° steps for which the range over 0–θ and all sampled frequencies overlaps the interval. Zero allows normal incidence alone. `unreachable` means even 90° falls short. This assumes arbitrary nonnegative incident power weights in each band. See the [installed roof comparison](../context/MATERIAL_CHECKS.md#how-oblique-must-the-sound-reaching-the-roof-be).
+
 Narrow resonances can fall between samples. A measured average also depends on the filter and incident spectrum. Overlap alone cannot establish a match. The pointwise options `--max-reflection-error` and `--gap-range-m` do not apply to bands. See [two nonwoven mats](../context/MATERIAL_CHECKS.md#do-the-same-mats-match-both-tube-and-chamber-readings) for an example.
 
 ##### How much of the assembly could use one material?
