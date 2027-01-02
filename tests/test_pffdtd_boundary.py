@@ -14,6 +14,7 @@ import numpy as np
 
 from cabinrir.materials import (
     Air,
+    DoublePanel,
     JCALModel,
     JCAModel,
     KelvinVoigtPlate,
@@ -26,7 +27,7 @@ from cabinrir.materials import (
     ResistiveMaterial,
     ThinPlate,
 )
-from cabinrir.solvers.pffdtd_boundary import fit_boundary
+from cabinrir.solvers.pffdtd_boundary import BoundaryFit, _panel_centers, fit_boundary
 
 AIR = Air(c0=343.2)
 DT = 0.999 / 16000
@@ -206,6 +207,101 @@ def test_refine_narrow_peak_between_log_samples() -> None:
     assert peak <= fit.max_error + 1e-7
     with pytest.raises(ValueError, match="complex reflection error"):
         replace(fit, max_reflection_error=peak * 0.999)
+
+
+def _sheet_reflections(panel: DoublePanel, f: np.ndarray, air: Air) -> np.ndarray:
+    """Sum the round trips between independent mass sheets at normal incidence."""
+    front, rear = (
+        MassLawPanel(mass).plane_wave_reflection(f, incidence_cosine=1, air=air)
+        for mass in (panel.front_surface_mass, panel.rear_surface_mass)
+    )
+    echo = rear * np.exp(-4j * np.pi * f * panel.air_gap / air.c0)
+    return front + (1 - front) ** 2 * echo / (1 - front * echo)
+
+
+def test_double_panel_rechecks_narrow_cavity_peak_between_log_samples() -> None:
+    # A mass-like fit previously reported 0.0152 over this band. Its actual
+    # error at this phase crossing was 0.4, with a half width of just 0.0033 Hz.
+    panel = DoublePanel(20, 10, 0.033)
+    settings = dict(air=Air(), time_step_s=1 / 48000, frequency_range_hz=(500, 8000))
+    with pytest.raises(ValueError, match="complex reflection error"):
+        fit_boundary(panel, **settings, max_reflection_error=0.02)
+    fit = BoundaryFit(
+        model=panel,
+        coefficients=((20 / Air().z0, 0.0001, 0),),
+        max_reflection_error=0.5,
+        **settings,
+    )
+    f = np.linspace(5200.09, 5200.12, 30001)
+    error = abs(fit.reflection(f) - _sheet_reflections(panel, f, Air())).max()
+    assert error > 0.39
+    assert fit.max_error == pytest.approx(error, rel=1e-5)
+    with pytest.raises(ValueError, match="complex reflection error"):
+        replace(fit, max_reflection_error=0.02)
+    # The same rows meet a 0.5 normal budget but miss it near grazing.
+    assert fit.angular_error([5200.10601011513])[0][0] > 1.9
+    with pytest.raises(ValueError, match="complex reflection error"):
+        replace(fit, all_angles=True)
+
+
+def test_double_panel_resolves_a_matching_center_with_the_wrong_width() -> None:
+    # The discrete branch agrees at the center but is about ten times too narrow.
+    panel = DoublePanel(20, 10, 0.033)
+    air = Air()
+    dt = 1 / 48000
+    center = 5200.10601011513
+    omega = 2 * np.tan(np.pi * center * dt) / dt
+    resistance = panel.surface_impedance([center])[0].real / air.z0
+    fit = BoundaryFit(
+        model=panel,
+        air=air,
+        time_step_s=dt,
+        frequency_range_hz=(500, 8000),
+        coefficients=((1000, resistance, 1000 * omega**2),),
+        max_reflection_error=0.5,
+    )
+    f = center + np.linspace(-0.005, 0.005, 10001)
+    errors = abs(fit.reflection(f) - _sheet_reflections(panel, f, air))
+    assert errors[5000] < 0.001
+    assert errors.max() > 0.32
+    assert fit.max_error == pytest.approx(errors.max(), rel=1e-3)
+    with pytest.raises(ValueError, match="complex reflection error"):
+        replace(fit, max_reflection_error=0.02)
+
+
+def test_double_panel_finds_each_in_band_round_trip() -> None:
+    panel = DoublePanel(20, 10, 0.2)
+    air = Air(rho0=1.12, c0=355)
+    f = _panel_centers(panel, air, 1000, 4000)
+    # Half-wave orders 2 through 4 lie in the band. Each round trip must
+    # return in phase, accounting for the pressure reflections at both sheets.
+    np.testing.assert_array_equal(np.floor(2 * panel.air_gap * f / air.c0), [2, 3, 4])
+    trip = np.exp(-4j * np.pi * f * panel.air_gap / air.c0)
+    for mass in (panel.front_surface_mass, panel.rear_surface_mass):
+        trip *= MassLawPanel(mass).plane_wave_reflection(f, incidence_cosine=1, air=air)
+    np.testing.assert_allclose(np.angle(trip), 0, atol=1e-13)
+    assert not _panel_centers(panel, air, 1000, 1500).size
+    with pytest.raises(ValueError, match="too many double-panel resonances"):
+        fit_boundary(replace(panel, air_gap=1e6), **SETTINGS)
+
+
+@pytest.mark.parametrize("rate", [16000, 48000])
+def test_door_wave_fit_against_independent_states(rate: int) -> None:
+    panel = DoublePanel(2.835, 5.523, 0.0135)
+    fit = fit_boundary(
+        panel,
+        air=AIR,
+        time_step_s=1 / rate,
+        frequency_range_hz=(125, 2000),
+        max_reflection_error=0.02,
+    )
+    f = np.r_[np.geomspace(125, 2000, 8193), np.linspace(340, 410, 7001)]
+    actual = _state_reflection(np.asarray(fit.coefficients), fit.time_step_s, f)
+    error = abs(actual - _sheet_reflections(panel, f, AIR)).max()
+    assert error < 0.02
+    assert error == pytest.approx(fit.max_error, abs=1e-6)
+    with pytest.raises(ValueError, match="complex reflection error"):
+        replace(fit, max_reflection_error=error / 2)
 
 
 @pytest.mark.parametrize("all_angles", [False, True])
