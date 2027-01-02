@@ -42,6 +42,101 @@ def test_band_intervals_compare_ranges_in_absorption_units(
     )
 
 
+def test_local_range_without_measurements_reports_the_normal_center_and_angle_extrema(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from cabinrir.materials import load_material_profile
+
+    path = CONFIG / "illustrative_cabin.json"
+    args = "--response headliner --frequencies 1000 --absorption-band octave local-range".split()
+    monkeypatch.setattr(sys, "argv", ["cabinrir", "check-materials", str(path), *args])
+    main()
+    output = capsys.readouterr().out
+    assert "Normal center α" in output and "Minimum angle limit" not in output
+    row = output.splitlines()[-1].split(" | ")
+    profile = load_material_profile(path)
+    grid, alpha = profile.sample_absorption_band(
+        "headliner", 1000, width="octave", incidence="normal"
+    )
+    assert row[3] == "257" and float(row[4]) == pytest.approx(alpha[128])
+    assert row[5] == "0" and float(row[6]) == pytest.approx(
+        profile.absorption_range("headliner", grid)[:, 1].max()
+    )
+
+
+def test_local_range_finds_the_first_angle_limit_on_either_side_of_a_peak(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "window.csv"
+    path.write_text(HEADER + "500,.16,.20\n630,.01,.05\n1000,.009,.01\n2000,1,1\n4000,0,0\n")
+    args = "--air 1.15 350 --absorption-band third-octave local-range".split()
+    _run(monkeypatch, CONFIG / "illustrative_cabin.json", "glass_side_rear", path, *args)
+    text = capsys.readouterr().out
+    assert sha256(path.read_bytes()).hexdigest() in text
+    assert "Minimum angle limit (deg)" in text and "area fraction" not in text
+    rows = [line.split(" | ") for line in text.splitlines()[-5:]]
+    # For a pure resistance solve α = 4x/(1+x)² with x = R cos(θ)/Z0.
+    # Moving from normal to grazing meets the larger root first.
+    ratio = 41000 / (1.15 * 350)
+    x = 0.16 / (1 + np.sqrt(1 - 0.16)) ** 2
+    y = 0.01 / (1 + np.sqrt(1 - 0.01)) ** 2
+    angles = np.degrees(np.arccos(np.array([1 / x, y, 1]) / ratio))
+    actual = [float(row[-1]) for row in rows]
+    assert actual[1] == 0 and actual[-1] == 90
+    np.testing.assert_array_equal([actual[0], actual[2], actual[3]], np.ceil(angles * 100) / 100)
+    assert all(row[5:7] == ["0", "1"] and float(row[-2]) == 0 for row in rows)
+
+
+def test_local_range_compares_the_full_band_with_the_installed_roof(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from cabinrir.materials import Air
+    from cabinrir.materials.randomizer import _load_for_surface
+
+    path = tmp_path / "roof.csv"
+    path.write_text(HEADER + "630,.29,.33\n1000,.27,.31\n")
+    args = "--absorption-band third-octave local-range".split()
+    _run(monkeypatch, CONFIG / "illustrative_cabin.json", "headliner", path, *args)
+    first, second = capsys.readouterr().out.splitlines()[-2:]
+    assert first.endswith(" | unreachable") and float(first.split(" | ")[-2]) < -0.06
+    assert second.endswith(" | 60.09")
+
+    donor = CONFIG.parent / "examples/layered_headliner.json"
+    _run(monkeypatch, donor, "headliner", path, *args)
+    rows = capsys.readouterr().out.splitlines()[-2:]
+    model = _load_for_surface(donor, "headliner").surfaces["headliner"].model
+    for row, center, upper in zip(rows, (630, 1000), (0.33, 0.31)):
+        grid = center * np.exp2(np.linspace(-1 / 6, 1 / 6, 129))
+        z = model.surface_impedance(grid) / Air().z0
+        limit = float(row.split(" | ")[-1])
+        assert 88 < limit < 89
+        # The lower envelope is at one of the two endpoints. Normal is too high.
+        assert np.min(1 - abs((z - 1) / (z + 1)) ** 2) > upper
+        edge = z * np.cos(np.deg2rad([limit - 0.01, limit]))[:, None]
+        lower = np.min(1 - abs((edge - 1) / (edge + 1)) ** 2, axis=1)
+        assert lower[0] > upper >= lower[1]
+
+
+def test_local_range_rejects_partial_bands_and_unknown_loads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    donor = CONFIG.parent / "examples/layered_headliner.json"
+    path = tmp_path / "valid.csv"
+    path.write_text(HEADER + "1000,.27,.31\n")
+    other = tmp_path / "invalid.csv"
+    args = "--absorption-band third-octave local-range".split()
+    for center in (500, 2000):
+        other.write_text(HEADER + f"{center},.2,.3\n")
+        with pytest.raises(SystemExit):
+            _run(monkeypatch, donor, "headliner", path, *args, "--compare-absorption", str(other))
+        result = capsys.readouterr()
+        assert not result.out and "outside [500, 2000] Hz" in result.err
+    with pytest.raises(SystemExit):
+        _run(monkeypatch, donor, "headliner", path, *args, "--fixed-layers", "1")
+    result = capsys.readouterr()
+    assert not result.out and "--fixed-layers" in result.err
+
+
 @pytest.mark.parametrize("incidence", ["diffuse", "extended-diffuse"])
 def test_third_octave_comparison_uses_requested_incidence_and_air(
     tmp_path: Path,

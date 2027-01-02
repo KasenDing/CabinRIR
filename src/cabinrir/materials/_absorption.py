@@ -80,6 +80,29 @@ def _area_summary(label: str, limits: list[tuple[float, float]]) -> str:
     return f"{label} area fraction ≤ {fraction:.9g} {where}"
 
 
+def _minimum_angle_limit(
+    profile: _MaterialRecords,
+    tag: str,
+    grid: NDArray[np.float64],
+    air: Air,
+    low: float,
+    high: float,
+) -> str:
+    """Smallest limit in hundredths of a degree for an attainable interval."""
+    # The range over [0, limit] can only widen, even if absorption peaks
+    # before grazing. Keep the upper end of the bracket feasible.
+    steps_per_degree = 100
+    left, right = -1, 90 * steps_per_degree
+    while right - left > 1:
+        mid = (left + right) // 2
+        bounds = profile.absorption_range(tag, grid, air=air, max_angle_deg=mid / steps_per_degree)
+        if bounds[:, 0].min() <= high and bounds[:, 1].max() >= low:
+            right = mid
+        else:
+            left = mid
+    return f"{right / steps_per_degree:.2f}"
+
+
 def band_report(
     profile: _MaterialRecords,
     tag: str,
@@ -93,7 +116,15 @@ def band_report(
     """Keep band measurements in absorption units even at normal incidence."""
     width, incidence = band
     rows = [f"Ideal {width} | {incidence} | Log-spaced samples, no band averaging"]
-    header = "Center Hz | Low Hz | High Hz | Samples | Center α | Sampled min | Sampled max"
+    local_range = incidence == "local-range"
+    center_label = "Normal center α" if local_range else "Center α"
+    header = f"Center Hz | Low Hz | High Hz | Samples | {center_label} | Sampled min | Sampled max"
+    if local_range:
+        if layers is not None:
+            raise ValueError("local-range checks the saved surface only, omit --fixed-layers")
+        rows.append(
+            "Local reaction | All angles from normal to grazing | Nonnegative power weights"
+        )
     if layers is not None:
         rows.append(
             f"Passive load after layer {len(layers)} | Independent at each frequency and angle"
@@ -107,6 +138,9 @@ def band_report(
         rows.append(f"SHA-256 | {digest}")
         rows.append("Sampled α gap | Positive above measurement, negative below, zero overlaps")
         header += " | Measured α | Saved gap"
+        if local_range:
+            rows.append("Angle limit | First 0.01° step from normal allowing interval overlap")
+            header += " | Minimum angle limit (deg)"
         if layers is not None:
             header += " | Passive gap"
     table = [header]
@@ -114,9 +148,13 @@ def band_report(
     facing_limits: list[tuple[float, float]] = []
     for i, center in enumerate(frequencies or []):
         grid, alpha = profile.sample_absorption_band(
-            tag, center, width=width, incidence=incidence, air=air
+            tag, center, width=width, incidence="normal" if local_range else incidence, air=air
         )
-        saved = (float(alpha.min()), float(alpha.max()))
+        if local_range:
+            bounds = profile.absorption_range(tag, grid, air=air)
+            saved = (float(bounds[:, 0].min()), float(bounds[:, 1].max()))
+        else:
+            saved = (float(alpha.min()), float(alpha.max()))
         row = (
             f"{_hz(center)} | {_hz(grid[0])} | {_hz(grid[-1])} | {len(grid)} | "
             f"{alpha[len(grid) // 2]:.9g} | {saved[0]:.9g} | {saved[1]:.9g}"
@@ -131,10 +169,18 @@ def band_report(
             row += f" | {passive[0]:.9g} | {passive[1]:.9g}"
         if observed is not None:
             low, high = map(float, observed[i])
-            row += f" | [{low:.9g}, {high:.9g}] | {_separation(saved, low, high):.9g}"
+            gap = _separation(saved, low, high)
+            row += f" | [{low:.9g}, {high:.9g}] | {gap:.9g}"
+            if local_range:
+                limit = (
+                    "unreachable"
+                    if gap != 0
+                    else _minimum_angle_limit(profile, tag, grid, air, low, high)
+                )
+                row += f" | {limit}"
             if passive is not None:
                 row += f" | {_separation(passive, low, high):.9g}"
-            if incidence != "normal":
+            if incidence in ("diffuse", "extended-diffuse"):
                 saved_limits.append((_area_limit(saved, observed[i]), center))
                 if passive is not None:
                     facing_limits.append((_area_limit(passive, observed[i]), center))
