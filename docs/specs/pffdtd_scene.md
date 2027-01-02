@@ -202,6 +202,79 @@ Additional RTX 4090 checks on the same occupied hatchback:
 - **Hybrid array (`hybrid_rir_tensors`, 8 PPW, 11-branch passive boundaries, 16 & 48 kHz)**: forward and reciprocal float32 `RIRTensor` outputs agreed identically (`−inf dB` reciprocity error; shapes `(2, 1, 1536)` and `(2, 1, 4608)`).
 - **Opt-in GPU test suite**: run `CABINRIR_PFFDTD_TRIAL="$trial" CABINRIR_PFFDTD_GPU_BIN="$trial/pffdtd/c_cuda/fdtd_main_gpu_double.x" CABINRIR_CUDA_DEVICE=2 python -m pytest -qs tests/test_pffdtd_gpu_external.py`.
 
+### Single-precision vs double-precision hybrid Pareto verification
+
+To determine when `precision="single"` (`fdtd_main_gpu_single.x`, using `SimComms.diff_source()` plus its exact trapezoidal inverse) is acoustically lossless for full-band hybrid RIR generation (`diffuse_tail=True`, `max_branches=11`, 16 and 48 kHz), run the 27-cell RTX 4090 Pareto benchmark in [`scripts/build_multivehicle_bench.py`](../../scripts/build_multivehicle_bench.py):
+
+```bash
+python scripts/build_multivehicle_bench.py --mode pareto \
+    --python "$trial/env/bin/python" --pffdtd-root "$trial/pffdtd" \
+    --cuda-devices 0,2,3,4 --duration-s 0.25 \
+    --json-out outputs/pareto_single_vs_double_v1.json
+```
+
+#### Track A: Sourced 7-zone automotive materials (`default_automotive_materials.json`, 1.5 kHz crossover, 250 ms)
+
+`default_automotive_materials.json` declares a 500–2000 Hz shared literature evidence band (`andra_headliner` and `camry_door_trim` cap at 2000 Hz), so `crossover_hz=1500` with `design_band_hz=(500, 2000)` and `wave_design_band_hz=(500, 2000)` tests all three occupied vehicles (`hatchback`, `sedan`, `mpv_3row`) across 8, 10, and 12 PPW (installed door speakers require ≥ 10 PPW at `fmax=2000 Hz`; interior hatchback points cover 8, 10, and 12 PPW):
+
+| Vehicle & layout | PPW | Double / Single wall (s) | RMS err 16 / 48 kHz (dB) | Single reciprocity (dB) | Max \|ΔEDT\| (ms) | Max \|ΔT60@1k\| (ms) | Max \|ΔDRR\| (dB) | Max \|ΔC50\| (dB) | Max \|ΔMSC@1k\| |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `hatchback` (interior) | 8 | 94.18 / 33.56 | −77.29 / −80.26 | −76.09 | 0.00024 | 0.00028 | 0.00003 | 0.00284 | 0.00002 |
+| `hatchback` (interior) | 10 | 126.89 / 39.02 | −75.17 / −78.14 | −73.06 | 0.00036 | 0.00051 | 0.00006 | 0.00712 | 0.00002 |
+| `hatchback` (interior) | 12 | 91.92 / 23.80 | −73.66 / −76.56 | −68.11 | 0.00043 | 0.00044 | 0.00009 | 0.00767 | 0.00004 |
+| `hatchback` (installed) | 10 | 107.66 / 34.27 | −69.60 / −74.31 | −67.73 | 0.00029 | 0.00047 | 0.00021 | 0.02577 | 0.00004 |
+| `hatchback` (installed) | 12 | 42.01 / 38.09 | −73.40 / −78.06 | −71.92 | 0.00043 | 0.00035 | 0.00037 | 0.00046 | 0.00008 |
+| `sedan` (installed) | 10 | 52.80 / 66.43 | −74.01 / −77.90 | −74.42 | 0.00035 | 0.00093 | 0.00050 | 0.00578 | 0.00009 |
+| `sedan` (installed) | 12 | 85.50 / 70.43 | −71.09 / −74.91 | −68.74 | 0.00061 | 0.00816 | 0.00072 | 0.01554 | 0.00014 |
+| `mpv_3row` (installed) | 10 | 140.72 / 114.14 | −71.11 / −74.06 | −64.46 | 0.00097 | 0.10547 | 0.00042 | 0.01308 | 0.00021 |
+| `mpv_3row` (installed) | 12 | 191.95 / 145.92 | −68.04 / −71.00 | — | 0.14207 | 0.07100 | 0.00073 | 0.05867 | 0.00026 |
+
+Across all 9 sourced automotive cells, `double` reciprocity stayed below `−222.3 dB` and `single` reciprocity stayed between `−64.46` and `−76.09 dB` (well below CabinRIR's `−40 dB` gate). Every acoustic descriptor matched `double` within `0.14 ms` (EDT/T60), `0.0008 dB` (DRR), `0.06 dB` (C50), and `0.0003` (MSC).
+
+#### Track B: Multi-crossover sweep (`illustrative_cabin.json`, 1.5 / 2.5 / 4.0 kHz) and DC-integrator failure mode
+
+Testing higher crossovers (2.5 and 4.0 kHz, requiring wave grids up to `fmax=3200` and `5000 Hz`) with `illustrative_cabin.json` (18 cells across occupied `hatchback`, `sedan`, and `mpv_3row` at 8, 10, and 12 PPW, `duration_s=0.25` s at 1.5/2.5 kHz and `0.16` s at 4.0 kHz) exposed an important numerical limitation of `precision="single"`:
+
+- **Measured discrepancy on `illustrative_cabin.json`**: Full-band RMS error vs `double` degraded to `−39.91` to `−54.34 dB`, single-precision reciprocity degraded to `−39.93 dB` (`1.5 kHz`), `−31.75 dB` (`2.5 kHz`), and `−27.82 dB` (`4.0 kHz`, failing `< −40 dB`), and `C50` shifted by `2.24` to `22.11 dB` (even while `DRR` stayed within `0.098 dB` and 1 kHz `T60` within `0.62 ms`).
+- **Root cause verified by spectral decomposition**: `99.60%` of the `illustrative_cabin.json` single-precision error power lies **below 50 Hz** (`99.85%` below 200 Hz); in-band (`≥ 200 Hz`) RMS error remains `−64.40 dB` (compared with `−76.72 dB` in-band on `default_automotive_materials.json`). Because `illustrative_cabin.json` models glazing, doors, and dashboard as nearly rigid DC resistors (`25–41 kPa·s/m`, `R(0) ≈ +0.98`), `float32` roundoff accumulates in the zero-frequency bulk mode over 10k–26k steps and is amplified by the unit-pole trapezoidal integrator `1 / (1 − z⁻¹)` used to invert `SimComms.diff_source()`. That sub-50 Hz ramp passes through the hybrid low-pass branch into the `> 50 ms` tail and biases `C50`. By contrast, `default_automotive_materials.json` (and every `automotive_material_bounds()` draw) models glazing and dashboard as `MassLawPanel` (`Z(0) = Z₀`), which naturally damps DC drift.
+- **GPU kernel vs end-to-end speedup**: On isolated RTX 4090 kernel runs (excluding single-threaded Python CadQuery/voxelization/fitting overhead), `fdtd_main_gpu_single.x` achieved `1.88×–3.54×` kernel speedup on 1.0–7.4M-voxel grids (`hatchback` 1.5 kHz `18.53 -> 5.23 s`, `3.54×`; `mpv_3row` 1.5 kHz `6.91 -> 3.67 s`, `1.88×`; `hatchback` 4.0 kHz `13.70 -> 6.60 s`, `2.08×`), whereas end-to-end hybrid wall-clock speedup on small/medium grids is typically `1.1×–1.7×` (up to `3.1×–3.9×` when JIT/cache-warmed or GPU-bound) because host Python voxelization (`5.7–36.1 s`) dominates Amdahl's law. At `fmax=3200 Hz` on `0.25 s` `illustrative_cabin.json` grids, `float32` subnormal decay without `-ftz=true` also slowed single-precision kernels below `double` (`0.35×–0.63×`), reinforcing the recommendation below.
+
+#### Engineering guidance: `single` vs `double` precision
+
+| Use case | Recommended precision | Rationale |
+| --- | --- | --- |
+| Multi-vehicle speech-ML corpus generation with `default_automotive_materials.json` or `automotive_material_bounds()` at `1.5 kHz` (`≤ 0.25 s`) | `"single"` | Acoustically lossless (`−68` to `−80 dB` RMS, `< −64 dB` reciprocity, `≤ 0.14 ms` T60/EDT, `≤ 0.0008 dB` DRR, `≤ 0.06 dB` C50), `1.9×–3.5×` faster GPU kernels, half VRAM bandwidth. |
+| High-Q / nearly-rigid-at-DC resistive profiles (e.g. `illustrative_cabin.json`), crossovers `≥ 2.5 kHz`, physical reciprocity/calibration anchors, or gradient-pair solves | `"double"` | Eliminates `< 50 Hz` trapezoidal-integrator random walk and subnormal stalls; preserves `< −220 dB` reciprocity and exact `C50` across arbitrary durations and boundary models. |
+
+### Multi-GPU parallel RIR factory
+
+[`src/cabinrir/solvers/batch_runner.py`](../../src/cabinrir/solvers/batch_runner.py) and [`scripts/build_multivehicle_bench.py`](../../scripts/build_multivehicle_bench.py) provide a deterministic, fault-tolerant multi-GPU batch scheduler built on [`parse_cuda_devices`](../../src/cabinrir/solvers/pffdtd_cuda.py), [`resolve_pffdtd_binary`](../../src/cabinrir/solvers/pffdtd_cuda.py), and [`select_idle_cuda_devices`](../../src/cabinrir/solvers/pffdtd_cuda.py):
+
+- **Deterministic jobs (`BatchJob`)**: Supports all 6 vehicle presets (`coupe`, `hatchback`, `pickup`, `sedan`, `suv`, `mpv_3row`), custom occupancy masks, fabric/leather seat trim overrides, installed arrays, A-pillar microphones, smartphone poses (`dashboard`, `handheld`, `lap`), and bounded literature material draws via `automotive_material_bounds()`, each driven by an explicit integer `seed`.
+- **Parallel GPU scheduling & isolation**: Spawns one isolated worker process per CUDA device (`multiprocessing.get_context("spawn")`), caps host BLAS/OpenMP/Numba threads (`= 1`) to avoid CPU oversubscription, and dispatches jobs dynamically across workers as GPUs finish.
+- **Fault tolerance & integrity**: Writes every HDF5 `RIRTensor` atomically (`tmp` + `os.replace`), verifies finiteness and passive energy decay (`0 <= monitor_energy_fraction < 1`), appends structured UTC telemetry events to `progress.jsonl`, checkpoints `manifest.json` atomically after each job, and automatically skips SHA-256-verified outputs on resume (regenerating only missing or corrupted files).
+- **Offline CPU unit tests**: [`tests/test_batch_runner.py`](../../tests/test_batch_runner.py) exercises job validation, 6-preset resolution, atomic HDF5 persistence, SHA-256 resume, corrupt-file recovery, non-passive rejection, fault isolation, and `spawn` process-pool scheduling with zero CUDA dependency.
+
+Example multi-GPU corpus build (generates 36 full-band 16 kHz hybrid RIRs across all 6 vehicle presets):
+
+```bash
+python scripts/build_multivehicle_bench.py --mode bench \
+    --python "$trial/env/bin/python" --pffdtd-root "$trial/pffdtd" \
+    --cuda-devices 0,5,6,7 --precision single \
+    --variants-per-vehicle 6 --sample-rates 16000 \
+    --crossover-hz 1500 --duration-s 0.25 --ppw 10 \
+    --scaling-check --output-dir outputs/multivehicle_bench_v1
+```
+
+Verified 4× RTX 4090 build (`CabinRIR-MultiVehicle-Bench`, 36 jobs = 1,112 source–receiver paths across all 6 vehicle classes, 16 kHz, 250 ms, `precision="single"`, `diffuse_tail=True`, 19.29 MiB total HDF5):
+
+| Metric | Measured result |
+| --- | --- |
+| Jobs completed / failed | `36 / 36` completed (`0` failed, `0` non-passive; worst `monitor_energy_fraction = 5.79 × 10⁻⁴`) |
+| 36-job 4-GPU wall-clock vs sum of job times | `555.93 s` wall vs `1,981.64 s` cumulative (`3.56×` effective parallel speedup, `89.1%` efficiency) |
+| 6-job (1 per vehicle) head-to-head scaling check | `362.84 s` (1 GPU) → `155.90 s` (4 GPUs), `2.33×` speedup (bounded by single `mpv_3row` job latency) |
+| Full SHA-256 verified resume rerun | `36 / 36` skipped and verified in `4.25 s` |
+
 ## Check point clearance offline
 
 Checking that a point is inside the cabin is only the first step. The interpolation corners and their neighbors need space too. With the `geometry` extra, inspect the [configured array](parametric_cabin_spec.md#resolve-channel-counts) before installing the external engine or fitting any materials. Use the CPU experiment's sound speed when building the mesh.
