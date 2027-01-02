@@ -517,6 +517,9 @@ def test_saved_boundaries_match_worker_files(
     sent = {}
 
     def worker(cmd: list[str], *, cwd: Path, **kwargs: object) -> None:
+        index = cmd.index("--wave-band") + 1
+        wave_band = tuple(map(int, cmd[index : index + 2]))
+        assert wave_band == (200, 2000)
         scene = json.loads((cwd / "scene.json").read_text(encoding="utf-8"))
         dt = 0.999 / (20000 * np.sqrt(3))
         for tag in scene["mats_hash"]:
@@ -535,6 +538,7 @@ def test_saved_boundaries_match_worker_files(
             reciprocal=False,
             samples=np.ones((1, 1, int(np.ceil(0.0815 / dt)))),
             time_step_s=dt,
+            design_band_hz=wave_band,
             energy_fraction=[0.4],
         )
 
