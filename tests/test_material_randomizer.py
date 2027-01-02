@@ -105,6 +105,39 @@ def test_compose_rejects_ambiguous_or_unknown_zones(zones: object) -> None:
         compose_material_profile(*CANDIDATES, zones=zones, frequencies_hz=FREQUENCIES)
 
 
+def test_additional_donor_preserves_local_sources_and_backing() -> None:
+    base, donor = CANDIDATES
+    result = compose_material_profile(
+        base,
+        donor,
+        zones=["carpet"],
+        frequencies_hz=FREQUENCIES,
+        additional_donors=[(base, ["seats", "occupant"]), (donor, ["glass"])],
+    )
+    expected = (
+        (base, ("headliner", "dashboard_trim", "door_panel")),
+        (donor, ("carpet",)),
+        (base, ("seat_fabric", "seat_leather", "occupant")),
+        (donor, ("glass_windshield", "glass_side_rear")),
+    )
+    for index, (source, tags) in enumerate(expected):
+        for tag in tags:
+            assert _construction(result, tag) == _construction(source, tag)
+            assert all(key.startswith(f"p{index}.") for key in result.surfaces[tag].source_ids())
+    assert result.surfaces["seat_leather"].backing_source == "p2.foam"
+    assert MaterialProfile.from_dict(result.to_dict()) == result
+
+
+@pytest.mark.parametrize(
+    "extra", [None, "xy", ["ab"], [(None, ["glass"])], [(CANDIDATES[0], "seats")]]
+)
+def test_invalid_additional_donors(extra: object) -> None:
+    with pytest.raises(ValueError, match="donor|zones"):
+        compose_material_profile(
+            *CANDIDATES, zones=["glass"], frequencies_hz=FREQUENCIES, additional_donors=extra
+        )
+
+
 def test_seven_independent_choices_and_replay(tmp_path: Path) -> None:
     bounds = MaterialBounds(profiles=CANDIDATES, frequencies_hz=FREQUENCIES, air=Air(c0=350))
     path = tmp_path / "sample.json"

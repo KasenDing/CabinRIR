@@ -55,6 +55,46 @@ def test_compose_seats_across_the_cutout_band(
     assert exc.value.code == 2 and out.read_bytes() == before
 
 
+def test_replace_floor_and_roof_on_one_grid(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    configs = Path(__file__).resolve().parents[1] / "configs"
+    base = configs / "materials/trim_comparison.json"
+    roof = configs / "examples/layered_headliner.json"
+    floor = configs / "materials/illustrative_cabin.json"
+    glass = configs / "examples/camry_glass.json"
+    out = tmp_path / "assembled.json"
+    grid = ["--design-band", "500", "2000"]
+    # Both original zones start at 1500 Hz. Neither intermediate cabin covers the grid.
+    for path, zone, other in [(roof, "headliner", "carpet"), (floor, "carpet", "headliner")]:
+        with pytest.raises(SystemExit, match="2"):
+            _compose(monkeypatch, base, path, out, "--zones", zone, *grid)
+        assert f"{other} source" in capsys.readouterr().err and not out.exists()
+
+    options = [
+        "--zones",
+        "carpet",
+        "--add-donor",
+        str(roof),
+        "headliner",
+        "--add-donor",
+        str(glass),
+        "glass",
+    ]
+    with pytest.raises(SystemExit, match="2"):
+        _compose(monkeypatch, base, floor, out, *options, "--frequencies", "2001")
+    assert "p2.headliner" in capsys.readouterr().err and not out.exists()
+    _compose(monkeypatch, base, floor, out, *options, *grid)
+    assert "Replaced carpet, headliner, glass | 1501 frequencies" in capsys.readouterr().out
+    profile = load_material_profile(out)
+    assert profile.surfaces["seat_fabric"].model_source == "p0.cutouts"
+    assert profile.surfaces["carpet"].model_source == "p1.floor_foam"
+    assert profile.surfaces["headliner"].model_source == "p2.headliner"
+    for tag in ("glass_windshield", "glass_side_rear"):
+        assert profile.surfaces[tag].source_ids() == ("p3.camry", "p3.car_simulation")
+    assert "p0.pet" not in profile.sources and "p0.lupescu" not in profile.sources
+
+
 @pytest.fixture
 def candidates(tmp_path: Path) -> tuple[Path, Path]:
     paths = tmp_path / "z.json", tmp_path / "a.json"  # Deliberately reverse lexical order.
@@ -71,6 +111,38 @@ def candidates(tmp_path: Path) -> tuple[Path, Path]:
         data = dict(surfaces=surfaces, sources=dict(base=source, foam=source))
         path.write_text(json.dumps(data), encoding="utf-8")
     return paths
+
+
+@pytest.mark.parametrize(
+    "extra,message",
+    [([], "zone"), (["glass"], "repeated zone"), (["seat_fabric"], "unknown zone")],
+)
+def test_bad_additional_donor_stops_export(
+    candidates: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    extra: list[str],
+    message: str,
+) -> None:
+    base, donor = candidates
+    out = tmp_path / "out.json"
+    with pytest.raises(SystemExit, match="2"):
+        _compose(
+            monkeypatch,
+            base,
+            donor,
+            out,
+            "--zones",
+            "glass",
+            "--add-donor",
+            str(base),
+            *extra,
+            "--frequencies",
+            "500",
+        )
+    report = capsys.readouterr()
+    assert message in report.err and not report.out and not out.exists()
 
 
 def test_contribute_one_zone(
@@ -134,6 +206,7 @@ def test_incomplete_zone_is_not_filled_from_base(
         )
 
 
+@pytest.mark.parametrize("additional", [False, True])
 @pytest.mark.parametrize("problem", ["duplicate", "source", "leather", "unknown"])
 def test_invalid_donor_stops_export(
     candidates: tuple[Path, Path],
@@ -141,6 +214,7 @@ def test_invalid_donor_stops_export(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     problem: str,
+    additional: bool,
 ) -> None:
     base, donor = candidates
     data = load_material_profile(donor).to_dict()
@@ -157,8 +231,10 @@ def test_invalid_donor_stops_export(
         text = text.replace('"scattering":', '"scattering": 0.3, "scattering":')
     donor.write_text(text, encoding="utf-8")
     out = tmp_path / "out.json"
+    first = base if additional else donor
+    zones = ["glass", "--add-donor", str(donor), "seats"] if additional else ["seats"]
     with pytest.raises(SystemExit, match="2"):
-        _compose(monkeypatch, base, donor, out, "--zones", "seats", "--frequencies", "500")
+        _compose(monkeypatch, base, first, out, "--zones", *zones, "--frequencies", "500")
     report = capsys.readouterr()
     assert str(donor) in report.err and not report.out and not out.exists()
     expected = dict(
