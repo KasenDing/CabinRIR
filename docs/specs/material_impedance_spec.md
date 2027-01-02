@@ -1002,7 +1002,7 @@ The command checks every file in order against the same saved surface. Each scor
 
 For a normal plane wave in lossless air, add `--plane-tolerance-m E --air RHO0 C0` to `check-materials --response TAG --compare-impedance CSV`. Use a finite nonnegative bound *E* in meters on the **residual** error in the reported reference plane. First remove any [known front air path](#move-a-known-upstream-reference-plane-to-the-face). If the instrument already reports the specimen face, leave `--front-air-m` at zero. Use a tolerance supported by the measurement setup, or label it as a sensitivity test.
 
-With a positive tolerance, **the worst peak** over −*E* to +*E* determines whether `--max-reflection-error` passes. A failure means at least one allowed shift exceeds the limit. The nominal peak, RMS, facing and backing checks stay at the reported plane. Zero leaves the original result unchanged. Run `--all-angles` separately.
+With a positive tolerance, **the worst peak** over −*E* to +*E* determines whether `--max-reflection-error` passes. A failure means at least one allowed shift exceeds the limit. The nominal errors, facing and rigid gap checks stay at the reported plane. [Fixed layers](#can-changing-the-backing-explain-the-sweep) also give a separate bound for passive backings. Zero leaves the original result unchanged. Run `--all-angles` separately.
 
 Could **one shift** bring the entire sweep within the limit? The last diagnostic bounds the smallest possible peak. A lower bound above the limit rules out every shift. A tested peak within the limit shows one possible shift. Otherwise the result is inconclusive. Each CSV gets its own check. The tested shift does not establish the actual probe position or change the profile.
 
@@ -1018,29 +1018,24 @@ Opposite phases can occur **inside** the interval. Taking the largest error over
 
 Before choosing an air gap or fitting a support, add `--fixed-layers N` to the [sweep comparison](#compare-a-profile-with-a-local-sweep). It asks how closely **any passive load** could match the measurement behind the first N layers. The original model and its three error rows stay unchanged.
 
-Try one synthetic pressure reflection at 1 kHz with the illustrative fabric seat. Use the `materials` extra and run from the repository root.
+Use the `materials` extra to compare the [four-layer roof](../context/MATERIAL_CHECKS.md#can-a-different-backing-recover-the-headliner-peak) with [two in-car readings from Aretz, Fig. 9.11](../context/MATERIAL_CHECKS.md#can-one-moving-sheet-explain-both-roof-readings). Keep the blanket and screen fixed. Put both approximate normalized impedances in **one CSV** so both frequencies share one reference plane.
 
 ```sh
 d=$(mktemp -d)
-printf '1000,0.2,0.2\n' > "$d/face.csv"
-python -m cabinrir check-materials configs/materials/illustrative_cabin.json \
-    --response seat_fabric --compare-impedance "$d/face.csv" --reflection \
-    --air 1.204 343 --fixed-layers 1
+printf '1000,3.4,-4.4\n2000,0.6,-2.4\n' > "$d/roof.csv"
+python -m cabinrir check-materials configs/examples/layered_headliner.json \
+    --response headliner --compare-impedance "$d/roof.csv" --normalized \
+    --air 1.204 343 --fixed-layers 2 --plane-tolerance-m 0.001
 ```
 
-```text
-Reflection error floor | Outside | RMS | Peak | Peak Hz
-Magnitude only | 0/1 | 0 | 0 | —
-Complex R | 1/1 | 0.322937833 | 0.322937833 | 1000
-Complex R with rigid-backed air gap | 1/1 | 0.322937833 | 0.322937833 | 1000
-```
+At the nominal plane, independent passive loads can match both magnitudes. The minimum complex reflection error at 2 kHz is about 0.172. Read **Passive load | Shared shift** for the best peak error across both frequencies. Allowing ±1 mm gives 0.112. With ±2 mm it falls to 0.052. These are sensitivity tests across different assemblies. The actual offset and measurement uncertainty are unknown.
 
-The unreflected fraction is 0.92. A passive backing can match that fraction, yet even the best such load misses the complex reflection by 0.323. Change the row to `1000,0.2,-0.2` and rerun. The fraction stays at 0.92. Now a passive load can reproduce the complex reflection exactly, while a lossless air gap against a rigid wall still misses it by at least 0.0667. The original rigid-backed model misses it by 0.074.
+With a positive [plane tolerance](#how-much-does-the-reference-plane-matter), the search above measures distance to each disk center, subtracts that disk's radius and clips at zero before taking the largest error. Each frequency can use its own passive load. Even zero error cannot establish one causal backing. Only the **worst** peak of the saved model controls acceptance.
 
 - **Count from the cabin.** A single Miki, JCA or JCAL layer takes `1`. For a `porous_stack`, count every entry in `layers`, including air and sheets. The unknown load replaces everything after entry N, including any rear gap and termination. A final mass sheet shifts reactance and lossless air rotates reflection. Both preserve the set of passive loads at each frequency. A final resistive screen raises the minimum load resistance by *R*ₛ. For a [stationary screen](#stationary-resistive-facing) count the facing first. To hold the backing fixed instead, [check the required facing](#can-changing-the-facing-alone-explain-a-measurement).
 - **Read the first two rows in pressure units relative to the incident wave.** For each frequency, the [allowed reflections form a disk](../context/MATERIAL_CHECKS.md#can-a-different-backing-recover-the-headliner-peak) with center C and radius r. The complex error floor is max(0, |R − C| − r). Discarding phase gives max(0, ||R| − |C|| − r).
 - **Check the third row before adjusting a rear gap.** For lossless air of depth *h* against a rigid wall, the normalized load −*j* cot(2π*f h* / *c*₀) covers the imaginary axis and the rigid limit over half a wavelength. The front reflection traces the disk boundary. The shortest distance is ||R − C| − r|, positive even for a target strictly inside the disk. Try the [installed roof and floor readings](../context/MATERIAL_CHECKS.md#can-a-rear-air-gap-explain-the-installed-readings). Each frequency can choose a different depth. Zero error leaves open whether a single depth works across the band.
-- **Keep the original sweep conventions.** All three rows use normal incidence at the nominal corrected face, including with `--all-angles` or `--plane-tolerance-m`. A rear cavity changes the load behind the layer. A front air correction changes the reference plane. The count, RMS and first peak use distances above 10⁻¹², with smaller distances and ties at that threshold set to zero. A dash means no point exceeds this numerical threshold. Check measurement uncertainty separately. Only the saved model determines the decision against `--max-reflection-error`.
+- **Keep the original sweep conventions.** All three rows use normal incidence at the nominal corrected face, including with `--all-angles` or `--plane-tolerance-m`. A rear cavity changes the load behind the layer. A front air correction changes the reference plane. The count, RMS and first peak use distances above 10⁻¹², with smaller distances and ties at that threshold set to zero. A dash means no point exceeds this numerical threshold. The [shared rear gap](#can-one-rear-gap-explain-the-whole-sweep) also uses the nominal plane.
 
 The [tube check on stack 41](../context/TUBE_IMPEDANCE.md#can-a-passive-backing-rescue-the-reversed-order) tests two front layers against the same target. The [in-car roof check](../context/MATERIAL_CHECKS.md#can-one-moving-sheet-explain-both-roof-readings) uses two frequencies to test one sheet and cavity even when the sheet mass is unknown.
 

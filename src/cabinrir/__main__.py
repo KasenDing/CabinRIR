@@ -1432,7 +1432,8 @@ def main() -> None:
         metavar="E",
         help="Check the saved model over ±E metres of residual reference-plane error after "
         "any front-air correction. Bound the best peak for one shift and apply the limit to "
-        "the worst peak. Requires --compare-impedance and --air. Normal incidence only.",
+        "the worst peak. With --fixed-layers also bound the best peak over passive backings. "
+        "Requires --compare-impedance and --air. Normal incidence only.",
     )
     materials.add_argument(
         "--fixed-layers",
@@ -1449,7 +1450,7 @@ def main() -> None:
         nargs=2,
         metavar=("MIN", "MAX"),
         help="With --fixed-layers, check one rigid-backed air gap across all frequencies "
-        "in each file. Give the inclusive depth range in metres. The limit still applies "
+        "at the nominal plane. Give the inclusive depth range in metres. The limit still applies "
         "to the saved model.",
     )
     check_grid.add_argument(
