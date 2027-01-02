@@ -4,15 +4,20 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 from typing import Literal
 
-import check_free_field as free
+_SCRIPTS = str(Path(__file__).resolve().parents[1])
+if _SCRIPTS not in sys.path:
+    sys.path.insert(0, _SCRIPTS)
+
 import numpy as np
 from _floor_modes import reflected
 from _resistive_floor import ADMITTANCE, errors
 from _rigid_box import A, check_floor, room_data
 
+from archive import check_free_field as free
 from cabinrir.solvers import _pffdtd_cpu as cpu
 
 

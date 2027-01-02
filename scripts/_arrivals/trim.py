@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 from _steering.weights import Complex, spectrum_10hz
-from check_measured_peaks import SITES
+from archive.check_measured_peaks import SITES
 from numpy.typing import NDArray
 
 from cabinrir.calibration.mcvampire import SAMPLE_RATE_HZ, MeasuredResponse

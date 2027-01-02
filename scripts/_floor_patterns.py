@@ -5,9 +5,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-import check_free_field as free
 import numpy as np
 from _rigid_box import check_floor
+from archive import check_free_field as free
 
 from cabinrir.solvers import _pffdtd_cpu as cpu
 from cabinrir.solvers.wave_gradient import Endpoint, _centered_gradient, _probes

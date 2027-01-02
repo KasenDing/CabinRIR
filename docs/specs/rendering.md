@@ -187,7 +187,7 @@ The bearing points from that endpoint toward the other point or its image. The l
 Use the [isolated CPU trial](pffdtd_scene.md#run-the-cpu-reference) from the repository root.
 
 ```bash
-PYTHONPATH="$PWD/src:$trial/pffdtd/python" "$trial/env/bin/python" -B scripts/check_rigid_floor.py --patterns --ppw 8 10 12
+PYTHONPATH="$PWD/src:$trial/pffdtd/python" "$trial/env/bin/python" -B scripts/archive/check_rigid_floor.py --patterns --ppw 8 10 12
 ```
 
 Reuse the [rigid floor](wave_grid.md#isolate-one-rigid-reflection) with a source at (0, 0, 0.12) m and receivers at (0, 0, 0.21) and (0.16, 0, 0.13) m. Excite the source to differentiate at both receivers. Excite each receiver to differentiate at the source. Repeat each drive in air and in the box. Subtract the air records before analyzing the floor return. On the vertical path, +Z dipoles at opposite endpoints have opposite signs for direct sound. Both see the floor image below them, so the reflected signs agree.
@@ -259,7 +259,7 @@ Repeat the [rigid-floor experiment](#check-the-near-field-and-a-rigid-reflection
 
 ```bash
 python -m pytest -q tests/test_floor_patterns.py
-PYTHONPATH="$PWD/src:$trial/pffdtd/python" "$trial/env/bin/python" -B scripts/check_rigid_floor.py --paired-patterns --ppw 8 10 12
+PYTHONPATH="$PWD/src:$trial/pffdtd/python" "$trial/env/bin/python" -B scripts/archive/check_rigid_floor.py --paired-patterns --ppw 8 10 12
 ```
 
 Divide each absolute complex error by the corresponding exact **omnidirectional** magnitude. Take the maximum over both receivers, all 113 frequencies and all 36 combinations of ±X, ±Y and ±Z at the two ends. The [pulse control](../../tests/test_floor_patterns.py) uses the same grid step as the solver and isolates the effect of centered differences. The [CPU experiment](../../scripts/_floor_patterns.py) includes grid propagation and interpolation.

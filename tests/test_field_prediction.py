@@ -118,7 +118,7 @@ def test_bipolar_run_keeps_energy_clock_and_rejects_exterior(
 ) -> None:
     from types import SimpleNamespace
 
-    import compare_low_frequency as trial
+    from archive import compare_low_frequency as trial
 
     weights = np.arange(1, 9, dtype=float) / 36
     commands = SimpleNamespace(

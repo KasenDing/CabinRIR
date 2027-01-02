@@ -16,11 +16,11 @@ import numpy as np
 from _arrivals.early import AIR, RATE, _translation, seated_mpv
 from _digit_features import features
 from _shoebox import impulses
-from check_measured_taps import resample_taps
 from download_mcvampire import ARCHIVE, CREDIT, MD5, verify_archive
 from numpy.typing import NDArray
 from scipy.signal import fftconvolve
 
+from archive.check_measured_taps import resample_taps
 from cabinrir.calibration.mcvampire import MeasuredResponse, iter_responses
 from cabinrir.rendering import early_impulses
 from cabinrir.rendering._early_signal import _bandpass

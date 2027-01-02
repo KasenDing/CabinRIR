@@ -23,11 +23,11 @@ from _arrivals.early import (
     seated_mpv,
     window_db,
 )
-from compare_wave_steering import reciprocity, run_grid
 from download_mcvampire import ARCHIVE, CREDIT, verify_archive
 from numpy.typing import NDArray
 from scipy.signal import fftconvolve, firwin, resample_poly
 
+from archive.compare_wave_steering import reciprocity, run_grid
 from cabinrir.calibration.mcvampire import SAMPLE_RATE_HZ, iter_responses
 from cabinrir.materials import Air
 from cabinrir.solvers.pffdtd_adapter import C0

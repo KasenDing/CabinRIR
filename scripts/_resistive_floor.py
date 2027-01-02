@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import check_free_field as free
 import numpy as np
+from archive import check_free_field as free
 
 from cabinrir.solvers import _pffdtd_cpu as cpu
 

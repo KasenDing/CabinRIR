@@ -12,7 +12,9 @@ import numpy as np
 
 from cabinrir.solvers import _pffdtd_cpu as cpu
 
-SCRIPT = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/check_free_field.py"))
+SCRIPT = runpy.run_path(
+    str(Path(__file__).resolve().parents[1] / "scripts/archive/check_free_field.py")
+)
 
 
 @pytest.mark.parametrize("axis", range(3))

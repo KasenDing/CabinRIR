@@ -92,7 +92,7 @@ def test_ambiguous_plane(links: ModuleType, plane: Plane) -> None:
 
 
 def test_endpoints_match_free_field_corner_sum(links: ModuleType) -> None:
-    import check_free_field as free
+    from archive import check_free_field as free
 
     corners = np.indices((2, 2, 2)).reshape(3, -1).T
     weights = np.prod(np.where(corners, 0.25, 0.75), axis=1)

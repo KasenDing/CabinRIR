@@ -1,10 +1,16 @@
 """Check Cartesian receiver gradients against an outgoing spherical wave."""
 
 import argparse
+import sys
+from pathlib import Path
 
-import check_free_field as free
+_SCRIPTS = str(Path(__file__).resolve().parents[1])
+if _SCRIPTS not in sys.path:
+    sys.path.insert(0, _SCRIPTS)
+
 import numpy as np
 
+from archive import check_free_field as free
 from cabinrir.solvers import _pffdtd_cpu as cpu
 from cabinrir.solvers.wave_gradient import _centered_gradient, _probes
 

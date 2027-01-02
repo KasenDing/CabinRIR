@@ -6,10 +6,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [2.0.0] — 2027-01-03
+
+Full `v2.0.0` release delivering repository hygiene, high-frequency two-zone & directivity physics, McVAMPIRE array diagnostics, double-talk-aware neural AEC & target-conditioned MVDR, multi-GPU parallel RIR batch production, dynamic LTV cabin rendering, ICC & multi-mic KWS benchmarks, and the consolidated `v2.0` Technical Report (PRs `#622`–`#627`; closed Issues `#618`, `#619`, `#620`, `#621`).
+
+### Added
+- **High-Frequency Physics & Array Diagnostics (`#620`, PR `#623`)**: Directivity-factor $Q(f)$ coupling (first-order, Morse–Ingard baffled & unbaffled circular piston, SOFA TF & `SimpleFreeFieldHRIR` spherical Voronoi quadrature) and two-zone upper-reflective/lower-porous coupled-cavity diffuse decay with ISO 9613-1 air attenuation (`diffuse_tail.py`, `hybrid_tensor.py`), plus deterministic 3D direct-arrival TDOA registration with LOMO CV, cross-frequency M13 polarity & `+92.9 µs` group-delay diagnostic, and `AUTOMOTIVE_SI_LIMITS`-bounded sensitivity (`calibration/registration.py`).
+- **Multi-GPU Parallel RIR Factory & Single-Precision Pareto (`#621`, PR `#624`)**: CUDA device discovery/precision helpers (`pffdtd_cuda.py`), fault-tolerant `spawn`-isolated multi-GPU parallel RIR factory with atomic HDF5 writes, SHA-256 resume, and passivity gating (`batch_runner.py`, `scripts/build_multivehicle_bench.py`), 27-cell RTX 4090 single-vs-double Pareto verification (documenting lossless `single` on sourced mass-law profiles and the `< 50 Hz` DC-integrator failure mode on resistive profiles), and 36-job 4-GPU `CabinRIR-MultiVehicle-Bench` (3.56× speedup, 0 non-passive).
+- **Double-Talk-Aware Neural AEC & Target-Conditioned MVDR (`#619`, PR `#625`)**: Strictly causal micro time-varying echo-path perturbation (`cabinrir.augmentation.echo_path`) and asymmetric/DC-blocked playback (`playback.py`), polarity-safe polar-CRM `NeuralAECNet` (lifting McVAMPIRE DT-SDR by `+15.58 dB` to `+10.584 dB` `28/32` and AEC-Challenge DT-PESQ to `1.338` `28/40`), and distortionless `TargetConditionedMVDRNet` with seek-based bilingual loaders and held-out AISHELL-5 `Eval1` evaluation (eliminating 0 dB SIR permutation ambiguity; lowest neural CER on AISHELL-5 `Dev` `59.43%` and `Eval1` `59.60%`).
+- **Dynamic LTV Cabin RIR Rendering & ICC / Multi-Mic KWS Benchmarks (`#621`, PR `#626`)**: Strictly linear time-varying periodic Hann WOLA renderer with exact stationary LTI equivalence (`< 1e-12`), continuous first-order directional rotation, and per-channel physical delay-aligned translation interpolation (`src/cabinrir/rendering/dynamic.py`), plus bidirectional 14-speed ICC (`mpv_3row` & `sedan`) and 8-seat public FSDD + McVAMPIRE multi-mic KWS benchmarks (`scripts/benchmark_icc_kws.py`, `docs/specs/dynamic_rir.md`).
+- **Consolidated Technical Report (`#621`, PR `#627`)**: Published [`docs/TECHNICAL_REPORT.md`](docs/TECHNICAL_REPORT.md) synthesizing all verified `v0.1`–`v2.0` physics, GPU scaling, calibration, and real-vehicle speech ML results alongside honest limitations.
+
 ### Changed
-- Archive 19 completed historical single-experiment replay scripts under [`scripts/archive/`](scripts/archive/) with updated imports, tests, and documentation references ([#618](https://github.com/KasenDing/CabinRIR/issues/618)).
-- Register `pytest` markers (`geometry`, `solvers_cpu`, `solvers_gpu`, `external`) in [`pyproject.toml`](pyproject.toml) and switch [`.github/workflows/checks.yml`](.github/workflows/checks.yml) to automated marker-based test discovery ([#618](https://github.com/KasenDing/CabinRIR/issues/618)).
-- Align [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/VISION_AND_MASTER_PLAN.md`](docs/VISION_AND_MASTER_PLAN.md), [`CONTRIBUTING.md`](CONTRIBUTING.md), and [`docs/COMPLETED_CHECKS.md`](docs/COMPLETED_CHECKS.md) with the shipped `v1.0.0` baseline ([#618](https://github.com/KasenDing/CabinRIR/issues/618)).
+- Archived 25 completed historical single-experiment replay scripts (19 in PR `#622` + 6 remaining wave/floor/low-frequency scripts in PR `#627`) cleanly under [`scripts/archive/`](scripts/archive/) with updated imports, tests, and documentation references ([#618](https://github.com/KasenDing/CabinRIR/issues/618), [#621](https://github.com/KasenDing/CabinRIR/issues/621)).
+- Registered `pytest` markers (`geometry`, `solvers_cpu`, `solvers_gpu`, `external`) in [`pyproject.toml`](pyproject.toml) and switched [`.github/workflows/checks.yml`](.github/workflows/checks.yml) to automated marker-based test discovery ([#618](https://github.com/KasenDing/CabinRIR/issues/618)).
+- Bumped package version to `2.0.0` and synchronized [`README.md`](README.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/ROADMAP.md`](docs/ROADMAP.md), [`docs/COMPLETED_CHECKS.md`](docs/COMPLETED_CHECKS.md), and [`scripts/README.md`](scripts/README.md).
 
 ## [1.0.0] — 2027-01-02
 

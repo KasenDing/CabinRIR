@@ -90,7 +90,7 @@ The results describe these measurements only. The [point span check](VEHICLE_CHE
 The clearest shared feature lies near **145 Hz**. A weaker match near 303 Hz depends on the prominence threshold. The following comparison uses all 94 source conditions from the [verified local archive](#download-and-inspect). With the `calibration` extra installed, run
 
 ```bash
-python scripts/check_measured_peaks.py
+python scripts/archive/check_measured_peaks.py
 ```
 
 Derived from Kaspar Müller and Tobias Wolff (Cerence GmbH), Zenodo (2024), https://doi.org/10.5281/zenodo.12806684, CC-BY-4.0.
@@ -141,7 +141,7 @@ A [spatial sampling check](../specs/wave_grid.md#can-the-microphone-layout-disti
 Run this with the same local archive and `calibration` extra. The default command above still reports pooled power.
 
 ```bash
-python scripts/check_measured_peaks.py --patterns
+python scripts/archive/check_measured_peaks.py --patterns
 ```
 
 Use the two [four-path comparison](#what-remains-after-cancelling-microphone-and-source-gains) bands. Preserve relative microphone phase and amplitude in the untapered records. At each integer Hz, give each receiver site equal weight and normalize each source across the array. Compute the [best single-pattern share and cross-family overlap](../specs/rir_metrics.md#pressure-patterns-across-sources) before averaging the 21 scores in each band. The eight forward mouths give 48 comparisons with the six built-ins per frequency. Including all eleven angles gives 528.
@@ -167,14 +167,14 @@ Use the [verified local archive](#download-and-inspect), [MPV export](../specs/w
 
 ```sh
 archive=data/mcvampire/In-Car_McVAMPIRE_V1.0.zip
-python scripts/compare_low_frequency.py --box "$archive"
+python scripts/archive/compare_low_frequency.py --box "$archive"
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 NUMBA_NUM_THREADS=1 PYTHONPATH="$trial/pffdtd/python:$PWD/src" \
-    "$trial/env/bin/python" -B scripts/compare_low_frequency.py --wave "$trial/mpv-scenes" "$archive"
+    "$trial/env/bin/python" -B scripts/archive/compare_low_frequency.py --wave "$trial/mpv-scenes" "$archive"
 ```
 
 ### What the engine computes
 
-The [CPU run](../../scripts/compare_low_frequency.py) uses the seated MPV, eight forward mouth positions and all fourteen microphones. Keep the [assumed translation](../specs/wave_grid.md#can-the-microphone-layout-distinguish-nearby-modes) placing M1 at (0.635, −0.420, 1.21) m. Only the 16 and 20 PPW grids at 500 Hz support every point. Check all interpolation corners against the enclosed air region and exclude wall nodes. Use 343.2 m/s and omnidirectional points in both directions.
+The [CPU run](../../scripts/archive/compare_low_frequency.py) uses the seated MPV, eight forward mouth positions and all fourteen microphones. Keep the [assumed translation](../specs/wave_grid.md#can-the-microphone-layout-distinguish-nearby-modes) placing M1 at (0.635, −0.420, 1.21) m. Only the 16 and 20 PPW grids at 500 Hz support every point. Check all interpolation corners against the enclosed air region and exclude wall nodes. Use 343.2 m/s and omnidirectional points in both directions.
 
 Keep the [reference resistors](../specs/pffdtd_scene.md#what-the-experiment-checks) at 1000 + 100*i* Pa·s/m for alphabetical tag index *i* starting at zero. Repeat with **ten times** those values on identical links. Both sets are synthetic. These resistances exceed the air impedance, so increasing them reduces normal-incidence absorption. Neither setting uses the measured paths for tuning.
 
@@ -224,12 +224,12 @@ Derived from Kaspar Müller and Tobias Wolff (Cerence GmbH), [In-Car McVAMPIRE V
 
 ### Check the recordings without a solver
 
-Run the [diagnostic](../../scripts/check_microphone_polarity.py) with the `calibration` extra. It checks the local archive and reads one speed at a time. For the optional comparison, download `Anechoic_McVAMPIRE_V1.0.zip` from the [companion record](https://doi.org/10.5281/zenodo.12818781) outside Git. The second command verifies its [published size and checksum](https://zenodo.org/api/records/12818781/files) and adds the HATS results.
+Run the [diagnostic](../../scripts/archive/check_microphone_polarity.py) with the `calibration` extra. It checks the local archive and reads one speed at a time. For the optional comparison, download `Anechoic_McVAMPIRE_V1.0.zip` from the [companion record](https://doi.org/10.5281/zenodo.12818781) outside Git. The second command verifies its [published size and checksum](https://zenodo.org/api/records/12818781/files) and adds the HATS results.
 
 ```bash
 archive=data/mcvampire/In-Car_McVAMPIRE_V1.0.zip
-python scripts/check_microphone_polarity.py "$archive"
-python scripts/check_microphone_polarity.py "$archive" --anechoic data/mcvampire/Anechoic_McVAMPIRE_V1.0.zip
+python scripts/archive/check_microphone_polarity.py "$archive"
+python scripts/archive/check_microphone_polarity.py "$archive" --anechoic data/mcvampire/Anechoic_McVAMPIRE_V1.0.zip
 ```
 
 For each channel, find the first sample reaching 10% of its own absolute peak. Take 12 signed samples starting there (0.5 ms at 24 kHz). Normalize each snippet to unit length. Compute its cosine with the sum of the **other 13** unit snippets from that sweep. A negative cosine indicates opposing waveforms. Only this local diagnostic aligns onsets. The prediction and noise checks retain the synchronized clocks.

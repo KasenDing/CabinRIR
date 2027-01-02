@@ -27,10 +27,9 @@ Each script name links to its reproduction instructions. Check the guide before 
 | Task | Scripts |
 | --- | --- |
 | Patterns | [`make_example_patterns.py`](../docs/specs/rendering.md#render-an-array-through-directional-hdf5) |
-| Wave engine and hybrid crossover | [`check_pffdtd.py`](../docs/specs/pffdtd_scene.md#run-the-cpu-reference) · [`check_pffdtd_gpu.py`](../docs/specs/pffdtd_scene.md#run-on-cuda-gpu-solvers-gpu) · [`check_hybrid_crossover.py`](../docs/specs/crossover.md#full-band-gpu-crossover-1540-khz-and-diffuse-tail) · [`check_wave_gradients.py`](../docs/specs/pffdtd_scene.md#record-a-pressure-gradient) |
-| Direct sound and floor references | [`check_free_field.py`](../docs/specs/wave_grid.md#check-spherical-spreading) · [`check_rigid_floor.py`](../docs/specs/wave_grid.md#isolate-one-rigid-reflection) |
-| Recorded channels and low-frequency checks | [`measure_mcvampire.py`](../docs/context/IN_CAR_MCVAMPIRE.md#evaluate-the-measurements) · [`check_microphone_polarity.py`](../docs/context/IN_CAR_MCVAMPIRE.md#check-the-recordings-without-a-solver) · [`check_measured_peaks.py`](../docs/context/IN_CAR_MCVAMPIRE.md#which-low-frequency-peaks-recur) · [`compare_low_frequency.py`](../docs/context/IN_CAR_MCVAMPIRE.md#can-low-frequency-wave-responses-predict-an-omitted-site) |
-| Speech benchmarks | [`benchmark_speech_ml.py`](../docs/context/SPEECH_BENCHMARK.md#run-from-a-checkout) · [`generate_sim2real_corpus.py`](../docs/context/SPEECH_BENCHMARK.md#multi-vehicle-sim-to-real-harness) · [`run_sim2real_benchmark.py`](../docs/context/SPEECH_BENCHMARK.md#multi-vehicle-sim-to-real-harness) · [`train_eval_sim2real_gpu.py`](../docs/context/SPEECH_BENCHMARK.md#multi-vehicle-sim-to-real-harness) |
+| Wave engine, GPU factory, and hybrid crossover | [`check_pffdtd.py`](../docs/specs/pffdtd_scene.md#run-the-cpu-reference) · [`check_pffdtd_gpu.py`](../docs/specs/pffdtd_scene.md#run-on-cuda-gpu-solvers-gpu) · [`check_hybrid_crossover.py`](../docs/specs/crossover.md#full-band-gpu-crossover-1540-khz-and-diffuse-tail) · [`build_multivehicle_bench.py`](../docs/specs/pffdtd_scene.md#multi-gpu-parallel-rir-factory) |
+| Recorded vehicle measurements | [`measure_mcvampire.py`](../docs/context/IN_CAR_MCVAMPIRE.md#evaluate-the-measurements) |
+| Speech, ICC, and KWS benchmarks | [`benchmark_speech_ml.py`](../docs/context/SPEECH_BENCHMARK.md#run-from-a-checkout) · [`generate_sim2real_corpus.py`](../docs/context/SPEECH_BENCHMARK.md#multi-vehicle-sim-to-real-harness) · [`run_sim2real_benchmark.py`](../docs/context/SPEECH_BENCHMARK.md#multi-vehicle-sim-to-real-harness) · [`train_eval_sim2real_gpu.py`](../docs/context/SPEECH_BENCHMARK.md#multi-vehicle-sim-to-real-harness) · [`benchmark_icc_kws.py`](../docs/specs/dynamic_rir.md#3-in-car-communication-icc-benchmark-mpv_3row--sedan) |
 
 ## Reproduce a published experiment
 
@@ -63,3 +62,9 @@ Completed single-experiment replays live under `scripts/archive/` (invoke as `py
 | [Band-limited and hybrid wave steering](../docs/context/BEAMFORMING.md#band-limited-wave-steering) | [`compare_wave_steering.py`](archive/compare_wave_steering.py) |
 | [First-reflection surface ablation for steering](../docs/context/BEAMFORMING.md#which-first-reflections-affect-steering) | [`check_steering_surfaces.py`](archive/check_steering_surfaces.py) |
 | [Spoken-digit transfer benchmark](../docs/context/SPOKEN_DIGITS.md#run-from-a-checkout) | [`benchmark_digits.py`](archive/benchmark_digits.py) |
+| [Free-field spherical spreading and crossover check](../docs/specs/wave_grid.md#check-spherical-spreading) | [`check_free_field.py`](archive/check_free_field.py) |
+| [Isolated rigid and resistive floor reflection check](../docs/specs/wave_grid.md#isolate-one-rigid-reflection) | [`check_rigid_floor.py`](archive/check_rigid_floor.py) |
+| [Cartesian pressure-gradient near-field check](../docs/specs/pffdtd_scene.md#record-a-pressure-gradient) | [`check_wave_gradients.py`](archive/check_wave_gradients.py) |
+| [Measured McVAMPIRE recurrent spectral peaks](../docs/context/IN_CAR_MCVAMPIRE.md#which-low-frequency-peaks-recur) | [`check_measured_peaks.py`](archive/check_measured_peaks.py) |
+| [Measured microphone relative polarity check](../docs/context/IN_CAR_MCVAMPIRE.md#check-the-recordings-without-a-solver) | [`check_microphone_polarity.py`](archive/check_microphone_polarity.py) |
+| [Low-frequency wave vs. omitted measured site prediction](../docs/context/IN_CAR_MCVAMPIRE.md#can-low-frequency-wave-responses-predict-an-omitted-site) | [`compare_low_frequency.py`](archive/compare_low_frequency.py) |

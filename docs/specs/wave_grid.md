@@ -335,11 +335,11 @@ To isolate a full 30 ms drive by time gating alone at 343.2 m/s would require ov
 
 ## Check spherical spreading
 
-Run the [free-field diagnostic](../../scripts/check_free_field.py) after the same isolated CPU setup. It creates temporary HDF5 inputs with no interior boundaries or materials. No scene file is needed.
+Run the [free-field diagnostic](../../scripts/archive/check_free_field.py) after the same isolated CPU setup. It creates temporary HDF5 inputs with no interior boundaries or materials. No scene file is needed.
 
 ```bash
 OPENBLAS_NUM_THREADS=1 NUMBA_NUM_THREADS=2 PYTHONPATH="$trial/pffdtd/python:$PWD/src" \
-    "$trial/env/bin/python" -B scripts/check_free_field.py --ppw 8 10 12
+    "$trial/env/bin/python" -B scripts/archive/check_free_field.py --ppw 8 10 12
 ```
 
 The two sources are at (0, 0, 0) and (0.007, −0.004, 0.003) m. Four receivers sit on grid nodes at 0.1716 m times (1, 0, 0), (2, 0, 0), (1, 1, 0) and (1, 1, 1). The other two are at (0.1505, 0.024, −0.035) and (0.296, 0.152, 0.065) m. All points are omnidirectional and fixed in meters across grids.
@@ -374,7 +374,7 @@ How much does the direct response change when the distance and direction stay fi
 
 ```bash
 OPENBLAS_NUM_THREADS=1 NUMBA_NUM_THREADS=1 PYTHONPATH="$trial/pffdtd/python:$PWD/src" \
-    "$trial/env/bin/python" -B scripts/check_free_field.py --ppw 10 12 --subcell
+    "$trial/env/bin/python" -B scripts/archive/check_free_field.py --ppw 10 12 --subcell
 ```
 
 Use receiver offsets **v** of (0.3432, 0, 0) and (0.1716, 0.1716, 0.1716) m from the source. Every component spans a whole number of cells on both grids. Move all three points by *ah* along **each** axis, where *h* is 17.16 mm at 10 PPW and 14.30 mm at 12 PPW. The same fraction *a* therefore represents different physical translations across grids.
@@ -407,11 +407,11 @@ This check isolates a common shift on two short direct paths. It cannot bound ch
 
 ## Isolate one rigid reflection
 
-A rigid plane in air has a positive pressure image. Use the same [isolated CPU environment](pffdtd_scene.md#run-the-cpu-reference), pulse, clock and 113 frequencies as above. The [script](../../scripts/check_rigid_floor.py) builds its own room in a temporary directory.
+A rigid plane in air has a positive pressure image. Use the same [isolated CPU environment](pffdtd_scene.md#run-the-cpu-reference), pulse, clock and 113 frequencies as above. The [script](../../scripts/archive/check_rigid_floor.py) builds its own room in a temporary directory.
 
 ```bash
 OPENBLAS_NUM_THREADS=1 NUMBA_NUM_THREADS=1 PYTHONPATH="$trial/pffdtd/python:$PWD/src" \
-    "$trial/env/bin/python" -B scripts/check_rigid_floor.py --ppw 8 10 12
+    "$trial/env/bin/python" -B scripts/archive/check_rigid_floor.py --ppw 8 10 12
 ```
 
 The [inward box](../../scripts/_rigid_box.py) spans [−*a*, *a*] along X and Y and [0, *a*] along Z with *a* = 1.3728 m. All 12 triangles use the engine's rigid tag. Extend the grid down to −*a* with a 3.5-cell offset at both ends, placing the floor halfway between Z layers. Use a source at (0, 0, 0.12) m. R1 at (0, 0, 0.21) m and R2 at (0.16, 0, 0.13) m have image distances of 0.3300 and 0.2968 m. Add two shadow probes by negating the receivers' Z coordinates.
@@ -463,7 +463,7 @@ How much of a single reflection's phase error can the position of the blocked li
 
 ```bash
 OPENBLAS_NUM_THREADS=1 NUMBA_NUM_THREADS=1 PYTHONPATH="$trial/pffdtd/python:$PWD/src" \
-    "$trial/env/bin/python" -B scripts/check_rigid_floor.py --ppw 8 10 12 --shift-floor-grid
+    "$trial/env/bin/python" -B scripts/archive/check_rigid_floor.py --ppw 8 10 12 --shift-floor-grid
 ```
 
 The [link check](../../scripts/_rigid_box.py) verifies that the two layers straddle the physical floor at *s* − *h*/2 and *s* + *h*/2. The rigid Cartesian update has a discrete mirror plane at their midpoint. In free air, record the two original receivers and the two probes mirrored about that midpoint. A receiver at height *z* has its mirror at 2*s* − *z*. Keep the material-free box, direct subtraction, shadow silence, energy, finite-window, reciprocity and other-wall checks above. Only the numerical shadow probes move.
@@ -566,7 +566,7 @@ python scripts/archive/check_plane_returns.py "$base/scene"
 python -m pytest tests/test_rigid_plane.py
 ```
 
-Keep M1 and S4 in place. Replace each surface separately by an infinite rigid plane through its specular hit. Tags identify the original surfaces only. The image paths measure 2.1402 m and 1.5320 m. Use the scene minimum minus 3.5 grid steps as the origin on each axis, *h* = 343.2 / (2000 × PPW) m and *Δt* = λ*h* / 343.2 s with λ = 0.999 / √3. Use the [unit-sum Gaussian](../../scripts/check_free_field.py) with σ = 0.16 ms. Record pressure before each update for 18 ms.
+Keep M1 and S4 in place. Replace each surface separately by an infinite rigid plane through its specular hit. Tags identify the original surfaces only. The image paths measure 2.1402 m and 1.5320 m. Use the scene minimum minus 3.5 grid steps as the origin on each axis, *h* = 343.2 / (2000 × PPW) m and *Δt* = λ*h* / 343.2 s with λ = 0.999 / √3. Use the [unit-sum Gaussian](../../scripts/archive/check_free_field.py) with σ = 0.16 ms. Record pressure before each update for 18 ms.
 
 Subtract the free-air waveform from the plane waveform before evaluating the spectrum. Divide by the drive spectrum times the [interpolated image pressure](#isolate-the-hatchback-endpoint-weights). Use the corresponding direct reference for free air. No time or level adjustment is fitted.
 
@@ -641,7 +641,7 @@ A point source near a resistive plane produces a return that continues after the
 
 ```bash
 OPENBLAS_NUM_THREADS=1 NUMBA_NUM_THREADS=1 PYTHONPATH="$trial/pffdtd/python:$PWD/src" \
-    "$trial/env/bin/python" -B scripts/check_rigid_floor.py --ppw 8 10 12 --resistive
+    "$trial/env/bin/python" -B scripts/archive/check_rigid_floor.py --ppw 8 10 12 --resistive
 ```
 
 ### Discrete boundary

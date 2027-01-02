@@ -1,10 +1,15 @@
 """Check recurrent spectral peaks in a verified In-Car McVAMPIRE V1.0 ZIP."""
 
 import argparse
+import sys
 from collections.abc import Iterable
 from math import ceil
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
+
+_SCRIPTS = str(Path(__file__).resolve().parents[1])
+if _SCRIPTS not in sys.path:
+    sys.path.insert(0, _SCRIPTS)
 
 import numpy as np
 from _field_prediction import spherical_field

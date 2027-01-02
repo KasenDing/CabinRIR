@@ -31,7 +31,7 @@ Use the [free-field setup](wave_grid.md#check-spherical-spreading) and its isola
 
 ```bash
 OPENBLAS_NUM_THREADS=1 NUMBA_NUM_THREADS=2 PYTHONPATH="$trial/pffdtd/python:$PWD/src" \
-    "$trial/env/bin/python" -B scripts/check_free_field.py --ppw 8 10 12 --crossover
+    "$trial/env/bin/python" -B scripts/archive/check_free_field.py --ppw 8 10 12 --crossover
 ```
 
 1. Capture both propagation directions using the short Gaussian. Convolve each 3.5 ms capture with the [30 ms wave drive](pffdtd_scene.md#run-a-band-limited-impulse) on the native clock. Right-pad with zeros through the interpolation lookahead and convert the digital weights to 16 and 48 kHz. Keep the Gaussian in the output.
@@ -56,7 +56,7 @@ The table summarizes the **combined** transfer at the 49 overlap frequencies fro
 | Cartesian | 12 | 0.030769 | 0.028544 | 0.0195 | 0.00271 |
 | FCC | 12 | 0.069649 | 0.012566 | 0.0575 | 0.00120 |
 
-The [script](../../scripts/check_free_field.py) checks that error stays below 0.19 and phase below 0.08 rad for this point set. It also rejects adjacent changes of 0.2 dB or 0.01 rad or more. These regression limits apply at the sampled frequencies. The largest relative difference between reciprocal waveforms after combination was **1.10e-15**, below the 0.01 limit. The geometric branch is identical by construction under reversal for omnidirectional free-space points. The reverse test therefore measures how the numerical wave paths affect the combined result.
+The [script](../../scripts/archive/check_free_field.py) checks that error stays below 0.19 and phase below 0.08 rad for this point set. It also rejects adjacent changes of 0.2 dB or 0.01 rad or more. These regression limits apply at the sampled frequencies. The largest relative difference between reciprocal waveforms after combination was **1.10e-15**, below the 0.01 limit. The geometric branch is identical by construction under reversal for omnidirectional free-space points. The reverse test therefore measures how the numerical wave paths affect the combined result.
 
 The output-clock change is small compared with propagation error. The [offline tests](../../tests/test_free_field.py) use exact delayed pulses and reject changed gain, swapped monitors, a small echo that introduces spectral ripple, and an incorrect latency. The short capture excludes boundary returns. Its window sensitivity cannot bound the unrecorded tail or establish equivalence to driving the engine for 81.5 ms. These are filtered direct-path tests. Blocked pairs, low cabin modes and emission-aligned HDF5 output remain separate work.
 
@@ -68,8 +68,8 @@ Use the same [isolated CPU setup](wave_grid.md#isolate-one-rigid-reflection) as 
 
 ```bash
 export OPENBLAS_NUM_THREADS=1 NUMBA_NUM_THREADS=1
-PYTHONPATH="$trial/pffdtd/python:$PWD/src" "$trial/env/bin/python" -B scripts/check_rigid_floor.py --ppw 8 10 12 --crossover
-PYTHONPATH="$trial/pffdtd/python:$PWD/src" "$trial/env/bin/python" -B scripts/check_rigid_floor.py --ppw 8 10 12 --crossover --resistive
+PYTHONPATH="$trial/pffdtd/python:$PWD/src" "$trial/env/bin/python" -B scripts/archive/check_rigid_floor.py --ppw 8 10 12 --crossover
+PYTHONPATH="$trial/pffdtd/python:$PWD/src" "$trial/env/bin/python" -B scripts/archive/check_rigid_floor.py --ppw 8 10 12 --crossover --resistive
 ```
 
 1. Keep direct and reflected pressure together in the 3.5 ms wave capture. Use the same drive, output filters and 1500 Hz crossover as in the [direct check](#cross-an-isolated-direct-path). On the geometric branch add the direct path and one image with pressure gain (μ − β)/(μ + β), where μ is the incidence cosine and β is 0 or 0.5. Use each path's own flight time and spreading. Neither point has directivity.

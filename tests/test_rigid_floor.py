@@ -15,7 +15,7 @@ from cabinrir.solvers import _pffdtd_cpu as cpu
 def script(monkeypatch: pytest.MonkeyPatch) -> dict:
     scripts = Path(__file__).resolve().parents[1] / "scripts"
     monkeypatch.syspath_prepend(str(scripts))
-    return runpy.run_path(str(scripts / "check_rigid_floor.py"))
+    return runpy.run_path(str(scripts / "archive" / "check_rigid_floor.py"))
 
 
 @pytest.fixture

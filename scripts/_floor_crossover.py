@@ -1,8 +1,8 @@
 """Cross the complete pressure on the two front probes of the floor experiment."""
 
-import check_free_field as free
 import numpy as np
 from _resistive_floor import image_response
+from archive import check_free_field as free
 
 from cabinrir.solvers import _pffdtd_cpu as cpu
 from cabinrir.solvers.crossover import combine_bands, estimate_delay_samples
