@@ -13,7 +13,7 @@ from ..materials import MaterialProfile
 from . import _wave_signal as wave
 from ._arrays import xyz_rows
 from ._pffdtd_cpu import C0, FMAX, PPW_VALUES
-from .pffdtd_adapter import WaveBandResponse, simulate_wave_band
+from .pffdtd_adapter import Precision, WaveBandResponse, simulate_wave_band
 
 if TYPE_CHECKING:
     from ..geometry import CabinSpec
@@ -39,7 +39,17 @@ class WaveGradientResponse:
 
     def gradient_at_rate(self, sample_rate_hz: int) -> NDArray[np.float64]:
         """Return 80 ms at 16 or 48 kHz with the same 15 ms latency as pressure."""
-        return wave.resample(self.native_gradient, self.pressure.native_time_step_s, sample_rate_hz)
+        cutoff = (
+            4000.0
+            if self.pressure.design_band_hz[1] <= 3500
+            else min(float(self.pressure.design_band_hz[1]) + 1000.0, 0.45 * sample_rate_hz)
+        )
+        return wave.resample(
+            self.native_gradient,
+            self.pressure.native_time_step_s,
+            sample_rate_hz,
+            cutoff_hz=cutoff,
+        )
 
 
 @dataclass(frozen=True)
@@ -59,10 +69,11 @@ class WaveGradientPair:
     step_m: float
 
 
-def _step_m(ppw: int) -> float:
+def _step_m(ppw: int, *, fmax_hz: int = FMAX) -> float:
+    wave.validate_fmax_hz(fmax_hz)
     if type(ppw) is not int or ppw not in PPW_VALUES:
         raise ValueError("expected 8, 10 or 12 PPW")
-    return C0 / (FMAX * ppw)
+    return C0 / (fmax_hz * ppw)
 
 
 def _probes(points: NDArray[np.float64], step_m: float) -> NDArray[np.float64]:
@@ -101,6 +112,11 @@ def simulate_wave_gradient(
     ppw: int = 8,
     all_angles: bool = False,
     design_band_hz: tuple[int, int] = wave.DESIGN_BAND_HZ,
+    compiled_executable: str | Path | None = None,
+    precision: Precision = "double",
+    cuda_device: int | str | None = None,
+    max_branches: int = 8,
+    fmax_hz: int = FMAX,
 ) -> WaveGradientResponse:
     """Run one Cartesian wave-band batch with a one-cell centered difference.
 
@@ -111,7 +127,7 @@ def simulate_wave_gradient(
     """
     if not isinstance(endpoint, str) or endpoint not in ("source", "receiver"):
         raise ValueError("endpoint must be source or receiver")
-    step_m = _step_m(ppw)
+    step_m = _step_m(ppw, fmax_hz=fmax_hz)
     sources = xyz_rows(source_positions, "source_positions")
     receivers = xyz_rows(receiver_positions, "receiver_positions")
     ns, nr = len(sources), len(receivers)
@@ -119,6 +135,20 @@ def simulate_wave_gradient(
         sources = _probes(sources, step_m)
     else:
         receivers = _probes(receivers, step_m)
+
+    extra: dict[str, object] = {}
+    if compiled_executable is not None:
+        extra["compiled_executable"] = compiled_executable
+        extra["precision"] = precision
+        if cuda_device is not None:
+            extra["cuda_device"] = cuda_device
+    elif precision != "double" or cuda_device is not None:
+        extra["precision"] = precision
+        extra["cuda_device"] = cuda_device
+    if max_branches != 8:
+        extra["max_branches"] = max_branches
+    if fmax_hz != FMAX:
+        extra["fmax_hz"] = fmax_hz
 
     batch = simulate_wave_band(
         shell,
@@ -133,6 +163,7 @@ def simulate_wave_gradient(
         fcc=False,
         all_angles=all_angles,
         design_band_hz=design_band_hz,
+        **extra,
     )
     # The adapter has already restored physical channel order for either direction.
     if endpoint == "source":
@@ -156,6 +187,11 @@ def simulate_wave_gradient_pair(
     ppw: int = 8,
     all_angles: bool = False,
     design_band_hz: tuple[int, int] = wave.DESIGN_BAND_HZ,
+    compiled_executable: str | Path | None = None,
+    precision: Precision = "double",
+    cuda_device: int | str | None = None,
+    max_branches: int = 8,
+    fmax_hz: int = FMAX,
 ) -> WaveGradientPair:
     """Capture both first derivatives and their mixed terms in one Cartesian batch.
 
@@ -163,9 +199,23 @@ def simulate_wave_gradient_pair(
     device on the smaller side, sources on ties. Use simulate_wave_gradient
     when only one side is directional. All probes share design_band_hz.
     """
-    step_m = _step_m(ppw)
+    step_m = _step_m(ppw, fmax_hz=fmax_hz)
     sources = xyz_rows(source_positions, "source_positions")
     receivers = xyz_rows(receiver_positions, "receiver_positions")
+    extra: dict[str, object] = {}
+    if compiled_executable is not None:
+        extra["compiled_executable"] = compiled_executable
+        extra["precision"] = precision
+        if cuda_device is not None:
+            extra["cuda_device"] = cuda_device
+    elif precision != "double" or cuda_device is not None:
+        extra["precision"] = precision
+        extra["cuda_device"] = cuda_device
+    if max_branches != 8:
+        extra["max_branches"] = max_branches
+    if fmax_hz != FMAX:
+        extra["fmax_hz"] = fmax_hz
+
     batch = simulate_wave_band(
         shell,
         spec=spec,
@@ -179,6 +229,7 @@ def simulate_wave_gradient_pair(
         fcc=False,
         all_angles=all_angles,
         design_band_hz=design_band_hz,
+        **extra,
     )
     values = batch.native_samples.reshape(len(sources), 7, len(receivers), 7, -1).swapaxes(1, 2)
     center = replace(batch, native_samples=values[:, :, 0, 0].copy())

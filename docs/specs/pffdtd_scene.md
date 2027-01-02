@@ -159,7 +159,48 @@ With GCC 14.2 and HDF5 1.14.5, the 32 paired excitations gave these maxima over 
 | Synthetic resistors | 2.566 × 10⁻¹⁴ | 2.459 × 10⁻¹⁴ | −280.85 | −277.82 |
 | Fitted profile | 3.804 × 10⁻¹⁴ | 3.595 × 10⁻¹⁴ | −278.54 | −276.14 |
 
-All Python runs passed energy balance and decay checks. The compiled program exports no global energy history. These results check double-precision CPU agreement on one fixture. Grid sensitivity still applies, and CUDA and single precision remain untested.
+All Python runs passed energy balance and decay checks. The compiled program exports no global energy history. These results check double-precision CPU agreement on one fixture. Grid sensitivity still applies.
+
+## Run on CUDA GPU (`solvers-gpu`)
+
+Install the host dependencies with `python -m pip install -e ".[geometry,solvers-gpu]"` (plus `rendering` for hybrid HDF5 export). The CUDA wave engine is the MIT-licensed upstream PFFDTD C/CUDA binary compiled outside CabinRIR; CPU-only tests remain completely independent of CUDA.
+
+Upstream `c_cuda/gpu_engine.h` accesses `cudaDeviceProp.memoryClockRate`, which CUDA 13.0 removed, and upstream `Makefile` targets `-arch=sm_35`. [`build_pffdtd_binary`](../../src/cabinrir/solvers/pffdtd_cuda.py) stages `c_cuda/` into a temporary directory (leaving the upstream checkout untouched), replaces `prop.memoryClockRate` with `cudaDeviceGetAttribute(&mem_clock_khz, cudaDevAttrMemoryClockRate, i)`, and compiles `fdtd_main_gpu_double.x` (or `gpu_single`, `cpu_double`, `cpu_single`) for the target GPU architecture (e.g. `sm_89` for RTX 4090).
+
+Pass `compiled_executable`, optional `cuda_device` (sets `CUDA_VISIBLE_DEVICES` for the child binary only), optional `precision` (`"double"` default, or `"single"` which applies `SimComms.diff_source()` and its exact trapezoidal inverse after simulation), and optional `max_branches` (1–12, e.g. `11` for 11-band passive boundaries) to `simulate_burst`, `simulate_wave_band`, `simulate_wave_gradient`, `simulate_wave_gradient_pair`, `hybrid_rir_tensor`, `hybrid_rir_tensors`, or `python -m cabinrir simulate-hybrid --compiled ...`.
+
+Because the compiled binary does not export the global 3D grid Hamiltonian `H_tot`, compiled responses set `energy_fraction = None` and instead compute and verify `monitor_energy_fraction` (post-drive tail-quarter to early-quarter mean-square monitor energy ratio, required to lie in `[0, 1)`).
+
+### Verified RTX 4090 CUDA 13.0 results
+
+On an NVIDIA GeForce RTX 4090 (`sm_89`, CUDA 13.0 `V13.0.48`, GCC 11.4, HDF5 1.10.7) using the occupied hatchback fixture (410 triangles, 2.508657 m³, seed 19, `configs/materials/illustrative_cabin.json`, `max_branches=11`, two interior sources and two receivers, 80 ms band-limited impulse at 16 and 48 kHz):
+
+```bash
+python scripts/check_pffdtd_gpu.py \
+    --python "$trial/env/bin/python" --pffdtd-root "$trial/pffdtd" \
+    --gpu-double "$trial/pffdtd/c_cuda/fdtd_main_gpu_double.x" \
+    --gpu-single "$trial/pffdtd/c_cuda/fdtd_main_gpu_single.x" \
+    --cuda-device 2 --ppw 8 10 12
+```
+
+| Grid | PPW | CPU wall (s) | GPU double wall (s) | End-to-end speedup | GPU vs CPU (16 / 48 kHz) | GPU reciprocity (16 / 48 kHz) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cartesian | 8 | 53.97 | 13.04 | 4.14× | 3.359 × 10⁻¹⁴ | −273.18 dB |
+| FCC | 8 | 38.60 | 9.74 | 3.96× | 1.640 × 10⁻¹⁴ | −274.39 dB |
+| Cartesian | 10 | 98.40 | 14.67 | 6.71× | 5.526 × 10⁻¹⁴ | −276.42 dB |
+| FCC | 10 | 60.91 | 17.74 | 3.43× | 1.819 × 10⁻¹⁴ | −283.55 dB |
+| Cartesian | 12 | 185.29 | 27.88 | 6.65× | 7.885 × 10⁻¹⁴ | −282.38 dB |
+| FCC | 12 | 97.05 | 19.40 | 5.00× | 2.685 × 10⁻¹⁴ | −281.75 dB |
+
+Wall-clock times include host-side Python voxelization, material fitting, and resampling (which remain on CPU for both columns). All six CPU baselines passed the global Hamiltonian energy balance and monotonic decay checks (remaining grid energy `4.45 × 10⁻⁵` to `8.36 × 10⁻⁵`), and GPU double matched every 16 and 48 kHz waveform to `< 8 × 10⁻¹⁴`.
+
+Additional RTX 4090 checks on the same occupied hatchback:
+
+- **Single precision (`fdtd_main_gpu_single.x`, 8 PPW burst, `diff_source` + trapezoidal integration)**: agreed with GPU double to `1.005 × 10⁻⁴` (Cartesian, reciprocity `−76.39 dB`) and `6.766 × 10⁻⁵` (FCC, reciprocity `−88.00 dB`).
+- **Pressure gradients (`simulate_wave_gradient`, 8 PPW, 16 & 48 kHz)**: reciprocity `−273.18 dB` (pressure) and `−276.63 dB` (gradient).
+- **Paired mixed gradients (`simulate_wave_gradient_pair`, 8 PPW)**: mixed-derivative reciprocity `−284.91 dB`.
+- **Hybrid array (`hybrid_rir_tensors`, 8 PPW, 11-branch passive boundaries, 16 & 48 kHz)**: forward and reciprocal float32 `RIRTensor` outputs agreed identically (`−inf dB` reciprocity error; shapes `(2, 1, 1536)` and `(2, 1, 4608)`).
+- **Opt-in GPU test suite**: run `CABINRIR_PFFDTD_TRIAL="$trial" CABINRIR_PFFDTD_GPU_BIN="$trial/pffdtd/c_cuda/fdtd_main_gpu_double.x" CABINRIR_CUDA_DEVICE=2 python -m pytest -qs tests/test_pffdtd_gpu_external.py`.
 
 ## Check point clearance offline
 
