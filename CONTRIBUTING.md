@@ -1,24 +1,27 @@
 # Contributing to CabinRIR
 
+<a name="before-you-start"></a>
+<a name="ways-to-contribute"></a>
+
 ## First contributions
 
-Small pull requests are welcome without a prior issue. Check the [milestone](docs/ROADMAP.md#current-milestone) and [open issues](https://github.com/KasenDing/CabinRIR/issues) for related work. If an issue asks you to claim it, comment with your scope and verification plan first. Maintainers continue work on the milestone.
+Check the [current milestone](docs/ROADMAP.md#current-milestone) and [open issues](https://github.com/KasenDing/CabinRIR/issues) for related work. Small PRs are welcome without a prior issue. If an issue asks you to claim it, comment with your scope and verification plan. Maintainers continue work on the milestone.
 
-Pick one offline check after [setting up Python](#local-checks).
-
-- **Geometry** — Use the [minimal sedan](configs/examples/sedan_envelope.json) to test one [envelope dimension](docs/specs/parametric_cabin_spec.md#21-cabin-envelope-9-parameters) at its upper bound and just above it. Check [existing tests](tests/test_cabin_spec.py) first. Only `dev` is needed.
-- **Materials** — Trace one source in the [example profile](configs/materials/illustrative_cabin.json). With `dev` and `materials`, try the leather seat.
+**Try the installed materials check ([#4](https://github.com/KasenDing/CabinRIR/issues/4)).** From the repository root in an [activated virtual environment](#local-checks), reproduce the first table without CAD, a vehicle or a dataset download.
 
 ```bash
 python -m pip install -e ".[dev,materials]"
-python -m cabinrir check-materials configs/materials/illustrative_cabin.json --frequencies 250 1000 4000
-python scripts/check_material_evidence.py --topic seats --topic textiles
-python -m pytest tests/test_material_evidence.py::test_facing_mass_sensitivity
+python scripts/check_material_evidence.py --topic installed
+python -m pytest tests/test_material_evidence.py::test_cabin_trim_octaves_use_normal_incidence_and_full_bands
 ```
 
-The `seat_leather` row lists three sources. The [PVC study](docs/context/MATERIAL_CHECKS.md#automotive-synthetic-leather) supports the facing mass. The cushion and scattering are assumptions. An `unknown` band means the source declares no limits. You can also [check a headliner](docs/context/MATERIAL_CHECKS.md#can-a-different-backing-recover-the-headliner-peak) or [contribute one zone](docs/specs/material_impedance_spec.md#replace-selected-zones).
+At 1000 Hz look for center values 0.478 for `carpet` and 0.165 for `headliner`. The test compares the [published example table](docs/context/MATERIAL_CHECKS.md#check-the-octave-bands) against the calculation. Compare the sampled ranges with the in-car readings above that table. To contribute, trace one discrepancy to a source or a mounting assumption. Include the figure, units, applicable band and any uncertainty.
 
-For [#15](https://github.com/KasenDing/CabinRIR/issues/15), check the [Camry headrests](docs/context/VEHICLE_CHECKS.md#front-headrests-in-the-camry) or compare the [footwell and tunnel](docs/context/VEHICLE_CHECKS.md#does-the-front-floor-reach-the-windshield-base) at the same X. Share part IDs and dimensions. For [#4](https://github.com/KasenDing/CabinRIR/issues/4), check [which array paths touch a surface](docs/specs/early_reflections.md#which-paths-use-a-material) with fixed seed and layout or use the table below.
+You can also start with one of these offline checks.
+
+- **Geometry** (`dev`) — Check [existing tests](tests/test_cabin_spec.py), then use the [minimal sedan](configs/examples/sedan_envelope.json) to test an [envelope dimension](docs/specs/parametric_cabin_spec.md#21-cabin-envelope-9-parameters) at its upper bound and just above it.
+- **Materials** (`dev,materials`) — Trace `seat_leather` in the [example profile](configs/materials/illustrative_cabin.json). The [PVC study](docs/context/MATERIAL_CHECKS.md#automotive-synthetic-leather) supports the facing mass. The cushion and scattering are assumptions. An `unknown` band means the source declares no limits. Run `python scripts/check_material_evidence.py --topic seats --topic textiles` or [contribute one zone](docs/specs/material_impedance_spec.md#replace-selected-zones).
+- **Vehicle evidence** ([#15](https://github.com/KasenDing/CabinRIR/issues/15)) — Check the [Camry headrests](docs/context/VEHICLE_CHECKS.md#front-headrests-in-the-camry) or compare the [footwell and tunnel](docs/context/VEHICLE_CHECKS.md#does-the-front-floor-reach-the-windshield-base) at the same X. Share part IDs and dimensions.
 
 ### Material measurements
 
@@ -190,44 +193,26 @@ The [echo comparison](docs/context/ECHO_REPLAY.md) uses local speech files and m
 
 </details>
 
-## Ways to Contribute
-
-- Refine vehicle dimensions, seat geometry or occupant placement.
-- Cite open material data and [check one input](#material-measurements).
-- Check the [license survey](docs/context/ECOSYSTEM_SURVEY.md) before proposing a solver adapter.
-- Compare simulations with [measured vehicle responses](docs/context/IN_CAR_MCVAMPIRE.md) or speech benchmarks.
-- Improve a specification, reproduce an example or clarify a derivation.
-
-## Before You Start
-
-1. Read [AGENTS.md](AGENTS.md) to review the project's **coordinate system**, **SI unit conventions**, **watertight mesh invariants**, and **license hygiene rules**.
-2. Browse [docs/ROADMAP.md](docs/ROADMAP.md) and existing [GitHub Issues](https://github.com/KasenDing/CabinRIR/issues) to avoid duplicate effort.
-3. For major architectural changes, open an issue or draft an Architecture Decision Record (`docs/adr/NNNN-title.md`) first so maintainers can align on interfaces early.
-
 ## Development Workflow
 
-1. **Fork and branch** from `main`:
-   - Use descriptive branch names: `feat/sedan-preset`, `fix/watertight-check`, `docs/material-bounds`.
-   - Name work after the capability it changes. Keep phase numbers in the roadmap so modules and links stay useful as the project evolves.
-2. **Follow code & documentation standards**:
-   - Python 3.10+, type hints on public functions, `ruff` for formatting/linting, and `pytest` for tests.
-   - Update `docs/specs/` whenever you modify geometry parameters, semantic surface tags, or material schemas.
-   - Keep the README focused on first runs and the [roadmap](docs/ROADMAP.md) on pending checks. Document an experiment's inputs, command, results and limits in its topic guide. When a milestone check passes, link the evidence from [completed checks](docs/COMPLETED_CHECKS.md). Report routine test runs in the PR.
-   - Check the [script index](scripts/README.md) before adding an entry point. Prefer a small offline test for a regression. Archive standalone replays of fixed experiments in `scripts/archive/` and update their examples, imports and tests together. Keep shared helpers and active commands in place.
-   - Never commit large binary datasets (`.wav`, `.h5`, `.stl`, `.obj`, `.sofa`) to the repository.
-3. **Commit message convention**:
-   - Use [Conventional Commits](https://www.conventionalcommits.org/):
-     - `feat(geometry): add 3-row MPV seat layout preset`
-     - `fix(materials): enforce Miki validity range check`
-     - `docs(specs): document headrest diffraction rules`
-     - `test(solvers): add acoustic reciprocity unit test`
-4. **Open a Pull Request**:
-   - Fill out `.github/PULL_REQUEST_TEMPLATE.md` completely.
-   - Reference related issues when applicable (e.g., `Closes #12`).
+1. Read the [engineering conventions](AGENTS.md) and locate the relevant [module and contract](docs/ARCHITECTURE.md#1-end-to-end-pipeline). For major architectural changes, discuss the scope in an issue or draft an [architecture decision](docs/adr/). For changes to the coordinate frame, tags, HDF5 schema or crossover strategy, [record the decision](docs/VISION_AND_MASTER_PLAN.md#maintaining-the-contracts) first.
+2. Fork and branch from `main`. Name branches and modules after capabilities, e.g. `feat/sedan-preset` or `fix/watertight-check`. Keep phase numbers in the roadmap.
+3. Use Python 3.10+, type hints on public functions and the [local checks](#local-checks). Prefer a small offline regression test. Run the relevant tests and Ruff before submitting.
+4. Use [Conventional Commits](https://www.conventionalcommits.org/), e.g. `test(solvers): check acoustic reciprocity`. Complete the [PR template](.github/PULL_REQUEST_TEMPLATE.md). Use `Refs #4` for a partial contribution to issue #4. Reserve `Closes` for an issue whose acceptance checks all pass.
+
+### Where to record a change
+
+| Change | Update |
+| --- | --- |
+| Geometry, material, tag, coordinate or output contract | The relevant [specification](docs/specs/) and tests in the same PR. Keep the [architecture](docs/ARCHITECTURE.md) consistent. |
+| Experiment | Its [topic guide](docs/context/) or specification. Include inputs, command, results and limits. Distinguish simulations from measurements. |
+| Command | Check the [script index](scripts/README.md) first. Keep shared helpers and active commands in place. Archive standalone replays of fixed experiments in `scripts/archive/` with their examples, imports and tests updated together. |
+| Milestone evidence | Link the result from [completed checks](docs/COMPLETED_CHECKS.md), update the [roadmap](docs/ROADMAP.md#current-milestone) and leave the next open question on the issue. |
+| Routine verification | Report commands, outcomes and skips in the PR. Keep the [README](README.md) focused on first runs. |
 
 ## License & Data Compliance
 
-All code and documentation contributed to CabinRIR are licensed under the **MIT License**.
+All code and documentation contributed to CabinRIR are licensed under the **MIT License**. Check the [license survey](docs/context/ECOSYSTEM_SURVEY.md) before proposing a backend. Keep datasets and generated binaries outside Git.
 
 - Do **not** submit code copied from AGPL/GPL-only projects or datasets/3D models restricted to non-commercial (`CC-BY-NC`) or `No AI` / `Editorial Only` terms.
 - When citing published material parameters or acoustic benchmarks, always include the exact paper title, authors, year, and DOI/URL.

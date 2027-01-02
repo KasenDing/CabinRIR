@@ -18,13 +18,13 @@
   <a href="#simulate-the-configured-array">First array</a> &nbsp;&middot;&nbsp;
   <a href="#vehicle--material-coverage">Vehicles &amp; materials</a> &nbsp;&middot;&nbsp;
   <a href="scripts/README.md">Experiments</a> &nbsp;&middot;&nbsp;
-  <a href="docs/ROADMAP.md">Roadmap</a> &nbsp;&middot;&nbsp;
+  <a href="docs/ROADMAP.md#current-milestone">Current work</a> &nbsp;&middot;&nbsp;
   <a href="#contributing">Contributing</a>
 </p>
 
 CabinRIR builds a closed cabin from a JSON preset. Use it to study how a driver blocks a speaker, how trim changes a reflection or where to place a phone array.
 
-The examples run on CPU with synthetic geometry and illustrative materials. [Validation against real vehicles](#real-vehicle-measurements) is in progress. See the [physical assumptions](docs/PROBLEM_STATEMENT.md) and [long-term goals](docs/VISION_AND_MASTER_PLAN.md).
+The **CPU examples** reproduce early reflections and microphone signals using synthetic cabins and illustrative materials. See the [physical assumptions](docs/PROBLEM_STATEMENT.md) and [ongoing real-vehicle validation](#real-vehicle-measurements). The [full-band GPU solver](docs/VISION_AND_MASTER_PLAN.md) is a release goal.
 
 ## Quickstart
 
@@ -125,11 +125,11 @@ Check the [In-Car McVAMPIRE](docs/context/IN_CAR_MCVAMPIRE.md) license, size and
 
 ## Roadmap
 
-The [current milestone](docs/ROADMAP.md#current-milestone) is a traceable library of installed materials. Explore [open questions](docs/ROADMAP.md#where-to-start), [completed checks](docs/COMPLETED_CHECKS.md) and [experiment commands](scripts/README.md).
+The [current milestone](docs/ROADMAP.md#current-milestone) is a traceable library of installed materials. See [what each open issue needs](docs/ROADMAP.md#where-to-start) or [find a completed check](docs/COMPLETED_CHECKS.md).
 
 ## Contributing
 
-Start with [one material source or geometry test](CONTRIBUTING.md#first-contributions). See [local checks](CONTRIBUTING.md#local-checks) by dependency, the [architecture](docs/ARCHITECTURE.md) and [engineering conventions](AGENTS.md).
+[Reproduce the floor and roof comparison](CONTRIBUTING.md#first-contributions) without CAD or a dataset download. Find the [code behind each step](docs/ARCHITECTURE.md#1-end-to-end-pipeline), [local tests](CONTRIBUTING.md#local-checks) and [PR workflow](CONTRIBUTING.md#development-workflow).
 
 ## License
 

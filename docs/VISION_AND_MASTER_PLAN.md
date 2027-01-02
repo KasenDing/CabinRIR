@@ -1,59 +1,42 @@
-# Vision, Long-Horizon Master Plan & Anti-Drift Guardrails (v0.1 → v1.0)
+# Vision and release goals
 
-This document defines CabinRIR's long-horizon technical direction from foundation (`v0.1`) to a validated open-source release (`v1.0`). It exists to keep parallel teams and contributors aligned on **what CabinRIR is building, what it deliberately avoids, and how independent tracks converge without architectural drift**.
+<a name="vision-long-horizon-master-plan--anti-drift-guardrails-v01--v10"></a>
+<a name="1-long-horizon-north-star"></a>
 
-## 1. Long-Horizon North Star
+CabinRIR aims to be an MIT-licensed reference for automotive acoustics. On one workstation, a researcher should be able to vary cabin geometry, occupants and devices, predict the sound at every microphone and test whether those predictions improve speech systems in real cars. The aim is coherent phase across microphones over the full speech band, including diffraction around seats, headrests and occupants.
 
-By `v1.0`, CabinRIR should be the **open, MIT-licensed reference platform for parametric automotive cabin acoustics**:
+For work on `main`, start with the [current milestone](ROADMAP.md#current-milestone), [implemented interfaces](ARCHITECTURE.md) and [completed checks](COMPLETED_CHECKS.md). The [release goals](#release-goals) include work still to do, even where a CPU prototype exists.
 
-- **Physically faithful across the full speech band**: Accurate low/mid-frequency standing-wave modes, seat/headrest/occupant diffraction, and coherent inter-microphone phase via GPU FDTD, seamlessly stitched with phased high-frequency ray tracing.
-- **Parametric and multi-vehicle by design**: One validated YAML/JSON specification generates watertight, semantically tagged cavities across six passenger vehicle classes (`sedan`, `hatchback`, `suv`, `mpv_3row`, `pickup`, `coupe`) with tunable seat layouts, occupants, built-in speakers/mic arrays, and arbitrary smartphones.
-- **Anchored to real vehicles, built for speech ML**: Quantitatively verified against real measured car RIRs (`In-Car McVAMPIRE`) and real-vehicle geometry anchors (`CCSA FE`), with reproducible downstream AEC, beamforming, ICC, and KWS benchmarks proving measurable sim-to-real gains over shoebox ISM baselines.
+<a name="2-six-anti-drift-guardrails-non-negotiable-red-lines"></a>
 
-## 2. Six Anti-Drift Guardrails (Non-Negotiable Red Lines)
+## Design principles
 
-Automotive acoustic simulation projects commonly derail in six predictable ways. Every milestone, PR, and design review must enforce these guardrails:
+| Guardrail | How to check it |
+| --- | --- |
+| 1. Resolve acoustically relevant geometry | Keep the envelope, seats, headrests, dashboard, console and occupants. Apply the [minimum feature size](specs/parametric_cabin_spec.md#1-coordinate-frame-and-minimum-feature-size) `c0 / (4 * target_transition_hz)`. Represent unresolved trim through scattering (`s ≥ 0.1`). |
+| 2. Preserve phase and causality | Model standing waves and diffraction at low frequencies. Use physical models or passive fits with nonnegative resistance for [impedance](specs/material_impedance_spec.md). Scalar absorption alone cannot determine phase. |
+| 3. Check multiple vehicles | Keep the parametric generator independent of any single measured vehicle. Include [CCSA geometry](context/VEHICLE_CHECKS.md) and [In-Car McVAMPIRE](context/IN_CAR_MCVAMPIRE.md) checks at each minor release. |
+| 4. Verify the hybrid response | Hybrid solver PRs must pass the reciprocity threshold (error below −40 dB), automated group-delay alignment and octave-band energy continuity checks across the target 1.5–4.0 kHz crossover range. |
+| 5. Keep impulse responses linear | Model speaker distortion, noise and time variation separately from the [linear array](specs/rir_tensor.md). See [playback](specs/playback.md) and [noise](specs/noise.md). |
+| 6. Keep the validator lightweight and the core MIT-compatible | Isolate CAD and solvers in [optional dependencies](../pyproject.toml). Review [third-party terms](context/ECOSYSTEM_SURVEY.md) and keep large assets outside Git. |
 
-| Drift Risk | What Going Off-Track Looks Like | CabinRIR Guardrail |
-| :--- | :--- | :--- |
-| **1. Cosmetic CAD bloat** | Spending months modeling steering-wheel spokes, HVAC louvers, buttons, or sculpted trims (< 2.5 cm), which collapses FDTD CFL time steps without acoustic benefit. | Enforce the acoustic detail floor (`c0 / (4 * target_transition_hz)`). Keep macro-geometry (envelope, separated seats, headrests, console, dashboard, occupants) and compensate micro-trim via high-frequency scattering (`s >= 0.1`). |
-| **2. Phase-blind / non-causal shortcuts** | Falling back to energy-only ray tracing below the 300–600 Hz Schroeder frequency, or inverting scalar `α(f)` directly into complex `Z_n(f)`. | All wave-domain boundaries must come from causal physical models (`Miki`, `JCA`, limp-membrane/resonant models, or passive pole-residue fitting) with `Re(Z_n) >= 0`. Never invert scalar `α(f)` into unconstrained impedance. |
-| **3. Single-car overfitting vs. zero real-car anchoring** | Either hardcoding one scraped OEM mesh (losing multi-vehicle ML generalization) or generating purely synthetic RIRs with no measurement validation. | Keep the parametric generator as the primary engine for ML diversity, and require objective `In-Car McVAMPIRE` & `CCSA` anchor checks at every minor release. |
-| **4. Discontinuous hybrid stitching** | Combining voxelized FDTD and continuous ray tracing without correcting sub-voxel staircasing delay or crossover energy/phase steps. | Every hybrid solver PR must pass reciprocity error `< -40 dB`, automated group-delay alignment across `f_c ∈ [1.5, 4.0] kHz`, and smooth octave-band energy continuity. |
-| **5. Conflating LTI RIRs with full AEC realism** | Treating linear RIRs as sufficient for automotive AEC, or entangling nonlinear speaker distortion and road noise inside the physical wave solver. | Keep the physical LTI `RIRTensor` pipeline pure; place loudspeaker nonlinearity, time-varying head/window perturbations, and multi-speed road/wind/HVAC noise in the dedicated post-RIR `augmentation/` layer. |
-| **6. Dependency & license creep** | Pulling in AGPL (`gpuRIR`), `CC-BY-NC` (`RLR-Audio-Propagation`, `ShapeNetCore`), or `No AI` 3D assets, or breaking the lightweight CPU validator with heavy CAD/CUDA imports. | Preserve MIT core hygiene, isolate heavy libraries in optional extras (`[yaml]`, `[geometry]`, `[solvers-cpu]`, `[solvers-gpu]`), and never commit large binaries (`.wav`, `.h5`, `.stl`, `.obj`, `.sofa`) to git. |
+<a name="3-release-train-v01--v10"></a>
 
-## 3. Release Train (v0.1 → v1.0)
+## Release goals
 
-| Release | Core Capability & Convergence Gate | Key Tracks / Issues |
-| :--- | :--- | :--- |
-| **`v0.1` — Geometry & Causal Materials** | Watertight, semantically tagged parametric cabins across all 6 body classes (including coupled cargo, separated seats, dashboard/console, and seated occupants) + verified 7-zone causal Miki/JCA/leather impedance library & bounded domain randomizer. | [sedan (#2)](https://github.com/KasenDing/CabinRIR/issues/2), [layouts (#3)](https://github.com/KasenDing/CabinRIR/issues/3), [shells (#10)](https://github.com/KasenDing/CabinRIR/issues/10), [interiors (#11)](https://github.com/KasenDing/CabinRIR/issues/11), [materials (#4)](https://github.com/KasenDing/CabinRIR/issues/4), [randomization (#7)](https://github.com/KasenDing/CabinRIR/issues/7), [vehicle checks (#15)](https://github.com/KasenDing/CabinRIR/issues/15) |
-| **`v0.2` — Real-Vehicle Anchors & CPU Baseline** | `In-Car McVAMPIRE` downloader + objective octave-band metric suite (`T60`, `EDT`, `DRR`, `C50`, `MSC`) + `RIRTensor` HDF5 contract + `pyroomacoustics v0.10+` CPU ray-tracing baseline running end-to-end on generated CabinRIR meshes. | [measurements (#5)](https://github.com/KasenDing/CabinRIR/issues/5), [CPU baseline (#6)](https://github.com/KasenDing/CabinRIR/issues/6) |
-| **`v0.3` — Hybrid GPU Wave + Ray-Tracing Core** | `PFFDTD` CUDA adapter with 11-band passive boundary fitting + acoustic reciprocity batching (pressure & gradient recording) + phase/delay-aligned crossover stitching (`f_c ∈ [1.5, 4.0] kHz`) + optional `AcoustiX` GPU phased RT backend + CCSA geometric anchor check. | [wave solver and crossover (#12)](https://github.com/KasenDing/CabinRIR/issues/12) |
-| **`v0.4` — Multi-Device Rendering & AEC Realism** | Arbitrary in-cabin device rendering (overhead/A-pillar/headrest arrays, dashboard/handheld/lap smartphones), SOFA talker/mic directivity synthesis, and modular post-RIR AEC augmentation (loudspeaker nonlinearity, clipping, multi-speed road/wind/HVAC noise). | [rendering and augmentation (#13)](https://github.com/KasenDing/CabinRIR/issues/13) |
-| **`v1.0` — Open Sim-to-Real Speech ML Benchmark** | Reproducible benchmark proving measurable generalization gains of CabinRIR hybrid RIRs over shoebox ISM and pure GA baselines on real in-car AEC (ERLE/PESQ/SDR), beamforming (SIR/WER), and KWS evaluations; frozen v1.0 schemas and documentation. | [sim-to-real benchmark (#13)](https://github.com/KasenDing/CabinRIR/issues/13) |
+| Release | Capability and acceptance criteria | Related issues |
+| --- | --- | --- |
+| **`v0.1` — Geometry and materials** | Generate tagged, watertight cabins from [JSON or YAML](specs/parametric_cabin_spec.md) for six body classes, including coupled cargo, individual seats, dashboard, console and occupants. Verify seven zones of causal impedance models (Miki, JCA and leather assemblies) and bounds for material sampling. | [sedan (#2)](https://github.com/KasenDing/CabinRIR/issues/2), [layouts (#3)](https://github.com/KasenDing/CabinRIR/issues/3), [shells (#10)](https://github.com/KasenDing/CabinRIR/issues/10), [interiors (#11)](https://github.com/KasenDing/CabinRIR/issues/11), [materials (#4)](https://github.com/KasenDing/CabinRIR/issues/4), [randomization (#7)](https://github.com/KasenDing/CabinRIR/issues/7), [vehicle checks (#15)](https://github.com/KasenDing/CabinRIR/issues/15) |
+| **`v0.2` — CPU baseline** | Run [CPU ray tracing](specs/cpu_ray_tracing.md#run-a-synthetic-example) on generated meshes. Store arrays in HDF5. Support McVAMPIRE downloads and octave-band metrics (T60, EDT, DRR, C50 and MSC). | [measurements (#5)](https://github.com/KasenDing/CabinRIR/issues/5), [CPU baseline (#6)](https://github.com/KasenDing/CabinRIR/issues/6) |
+| **`v0.3` — Hybrid GPU solver** | Run PFFDTD on CUDA with 11-band passive boundary fits and reciprocal pressure and gradient batches. Align phase and delay at 1.5–4.0 kHz crossovers. Evaluate AcoustiX for phase-preserving rays and check geometry against CCSA. | [wave solver and crossover (#12)](https://github.com/KasenDing/CabinRIR/issues/12) |
+| **`v0.4` — Devices and playback** | Render overhead, pillar, headrest and phone arrays with SOFA source and microphone patterns. Model loudspeaker nonlinearity, clipping and road, wind and HVAC noise at different speeds for echo cancellation. | [rendering and augmentation (#13)](https://github.com/KasenDing/CabinRIR/issues/13) |
+| **`v1.0` — Speech benchmarks** | Demonstrate gains over shoebox and geometric baselines on real in-car echo cancellation (ERLE, PESQ, SDR), beamforming (SIR, WER), in-car communication and keyword spotting. Publish reproducible benchmarks and freeze schemas and documentation. | [sim-to-real benchmark (#13)](https://github.com/KasenDing/CabinRIR/issues/13) |
 
-## 4. Module Convergence & Parallel Handoff Architecture
+<a name="4-module-convergence--parallel-handoff-architecture"></a>
+<a name="5-governance--autonomy-guidelines-for-contributors"></a>
 
-Independent teams can advance simultaneously by respecting five frozen handoff contracts:
+## Maintaining the contracts
 
-```text
-CabinSpec (JSON/YAML, ADR-0002 right-handed frame, SI units)
-   ├──► geometry/      ──► CabinShell (watertight Trimesh + per-face semantic tags)
-   └──► materials/     ──► MaterialProfile (7-zone causal Z_n(f), octave α(f), scattering s)
-                              │
-                              ▼
-                        solvers/ (PFFDTD low/mid wave + PRA/AcoustiX high GA + crossover)
-                              │
-                              ▼
-                        RIRTensor (HDF5 / SOFA: float32 [S, M, T] + full provenance metadata)
-                              ├──► calibration/  (In-Car McVAMPIRE metrics & inverse fitting)
-                              └──► rendering/ & augmentation/ (SOFA directivity, devices, AEC realism)
-```
+Use the [implementation map](ARCHITECTURE.md#1-end-to-end-pipeline) to follow a change from a cabin preset to microphone signals. Keep changes small and verifiable on CPU. Write an [architecture decision](adr/) before changing the coordinate frame, surface tags, HDF5 schema or crossover strategy.
 
-## 5. Governance & Autonomy Guidelines for Contributors
-
-1. **Small, verifiable PRs**: Prefer focused PRs (one module or capability per PR) with CPU-runnable unit tests and explicit separation of optional extras.
-2. **ADR-first for contract changes**: Any change to the coordinate frame, semantic surface tag vocabulary, `RIRTensor` HDF5 schema, or crossover strategy requires an ADR under `docs/adr/NNNN-short-title.md`.
-3. **Honest status reporting**: Distinguish clearly in docs and PRs between *analytical estimates*, *synthetic simulation outputs*, and *real-vehicle measurements*.
-4. **Update the roadmap on completion**: Whenever a PR closes a milestone issue, check off the item in `docs/ROADMAP.md` and promote the next active milestone in the same PR.
+Separate analytical estimates, simulations and measurements when [recording a result](../CONTRIBUTING.md#where-to-record-a-change). When a milestone passes, link its evidence and promote the next deliverable in the [roadmap](ROADMAP.md) in the same PR.

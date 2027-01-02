@@ -12,19 +12,15 @@ Build a **reproducible, permissively licensed (MIT), parametric automotive cabin
 
 ## 2. Context Map (Read Before Coding)
 
-Always load the relevant source-of-truth document before making architectural or numerical changes:
+Start with the [current milestone and open work](docs/ROADMAP.md#current-milestone). Follow the linked issue for scope and evidence. Before architectural or numerical changes, read the relevant specification and [design decisions](docs/adr/).
 
-| Topic | Source of Truth |
-| :--- | :--- |
-| Why this project exists & physical failure modes | `docs/PROBLEM_STATEMENT.md` |
-| Long-horizon master plan (v0.1 → v1.0) & anti-drift guardrails | `docs/VISION_AND_MASTER_PLAN.md` |
-| End-to-end architecture, coordinate frame, data contracts | `docs/ARCHITECTURE.md` |
-| Current milestone, open questions and acceptance criteria | `docs/ROADMAP.md` |
-| Completed experiments, reproduction commands and archived scripts | [Checks by topic](docs/COMPLETED_CHECKS.md) and [script index](scripts/README.md) |
-| Vehicle parameters, 6 body presets, watertight mesh rules | `docs/specs/parametric_cabin_spec.md` |
-| 7-zone automotive materials, Miki/JCA bounds, calibration | `docs/specs/material_impedance_spec.md` |
-| Survey of open solvers, public datasets, and license boundaries | `docs/context/ECOSYSTEM_SURVEY.md` |
-| Architecture and coordinate decisions | [Hybrid simulation](docs/adr/0001-hybrid-wave-ga-and-parametric-cabin.md) and [cabin frame](docs/adr/0002-cabin-coordinate-frame.md) |
+| Question | Where to look |
+| --- | --- |
+| What is the goal? | [Physical problem](docs/PROBLEM_STATEMENT.md) and [release goals](docs/VISION_AND_MASTER_PLAN.md) |
+| Where is the implementation? | [Modules, contracts and tests](docs/ARCHITECTURE.md#1-end-to-end-pipeline) and [coordinate frame](docs/adr/0002-cabin-coordinate-frame.md) |
+| Which assumptions apply? | [Cabin geometry](docs/specs/parametric_cabin_spec.md), [materials](docs/specs/material_impedance_spec.md), [early paths](docs/specs/early_reflections.md), [crossover](docs/specs/crossover.md) and [array format](docs/specs/rir_tensor.md) |
+| How do I reproduce a result? | [Completed checks](docs/COMPLETED_CHECKS.md), [active and archived commands](scripts/README.md) and [external licenses](docs/context/ECOSYSTEM_SURVEY.md) |
+| How do I hand over a change? | [Local checks](CONTRIBUTING.md#local-checks), [where to record results](CONTRIBUTING.md#where-to-record-a-change) and the [PR checklist](.github/PULL_REQUEST_TEMPLATE.md) |
 
 ## 3. Non-Negotiable Physical & Engineering Invariants
 
