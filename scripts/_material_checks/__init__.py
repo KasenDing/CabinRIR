@@ -5,6 +5,9 @@ from pathlib import Path
 from cabinrir.materials import MaterialProfile
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "configs/materials/illustrative_cabin.json"
+DEFAULT_PROFILE = (
+    Path(__file__).resolve().parents[2] / "configs/materials/default_automotive_materials.json"
+)
 
 
 def _unused_source_id(base: MaterialProfile, preferred: str) -> str:

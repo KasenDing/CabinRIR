@@ -13,7 +13,7 @@ from cabinrir.materials import (
 )
 from cabinrir.materials._backing import _transfer, backing_errors
 
-from . import EXAMPLE
+from . import DEFAULT_PROFILE, EXAMPLE
 from .roof import _panel_models
 from .seats import seat_cutouts
 
@@ -255,6 +255,40 @@ def front_trim_comparison(profile: MaterialProfile) -> str:
     return "\n".join(rows)
 
 
+def default_profile_comparison() -> str:
+    """Compare default_automotive_materials.json against illustrative_cabin.json and in-car data."""
+    air = Air()
+    example = load_material_profile(EXAMPLE)
+    default = load_material_profile(DEFAULT_PROFILE)
+    hz = [500, 1000, 2000]
+    # Aretz (2012) Figs. 9.8 and 9.11, approximate in-car normalized Z/Z0 at 1 kHz.
+    targets = {
+        "carpet": (1.7 - 3.3j, (0.17, 0.27, 0.44)),
+        "headliner": (ROOF_Z[0], (0.28, 0.38, 0.58)),
+    }
+    rows = [
+        "| Surface | Profile | 500 Hz α | 1 kHz α | 2 kHz α | 1 kHz Z/Z₀ | 1 kHz |ΔR| vs car |",
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for tag, (z_car, pyzik) in targets.items():
+        r_car = (z_car - 1) / (z_car + 1)
+        for label, profile in (("Illustrative", example), ("Default", default)):
+            profile.check_source_bands(tag, hz, include_scattering=False)
+            model = profile.surfaces[tag].model
+            alpha = model.absorption(hz, air=air)
+            z_norm = model.surface_impedance([1000], air=air)[0] / air.z0
+            r_pred = (z_norm - 1) / (z_norm + 1)
+            rows.append(
+                f"| {tag} | {label} | {alpha[0]:.3f} | {alpha[1]:.3f} | {alpha[2]:.3f} | "
+                f"{z_norm.real:.2f}{z_norm.imag:+.2f}j | {abs(r_pred - r_car):.4f} |"
+            )
+        rows.append(
+            f"| {tag} | Pyzik / Aretz ref | {pyzik[0]:.2f} | {pyzik[1]:.2f} | {pyzik[2]:.2f} | "
+            f"{z_car.real:.1f}{z_car.imag:+.1f}j | — |"
+        )
+    return "\n".join(rows)
+
+
 def tables() -> tuple[str, ...]:
     example = load_material_profile(EXAMPLE)
     return (
@@ -265,4 +299,5 @@ def tables() -> tuple[str, ...]:
         assembly_comparison(example),
         cabin_angle_comparison(example),
         front_trim_comparison(example),
+        default_profile_comparison(),
     )

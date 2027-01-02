@@ -4,15 +4,15 @@ The [CPU walkthrough](../README.md#quickstart) generates and replays an array fr
 
 ## Current milestone
 
-**Build a traceable seven-zone material library** ([#4](https://github.com/KasenDing/CabinRIR/issues/4)). The [example](../configs/materials/illustrative_cabin.json) covers all nine tags. At 1 kHz it overestimates carpet absorption and underestimates headliner absorption against [published in-car readings](context/MATERIAL_CHECKS.md#check-the-octave-bands). Keep it illustrative until the installed constructions are verified.
+**Seven-zone literature material library published** ([#4](https://github.com/KasenDing/CabinRIR/issues/4), [#7](https://github.com/KasenDing/CabinRIR/issues/7)). [configs/materials/default_automotive_materials.json](../configs/materials/default_automotive_materials.json) provides primary-literature impedance models across all nine tags over a shared **500–2000 Hz** band and resolves the illustrative 1 kHz carpet overestimation and headliner underestimation against [published in-car readings](context/MATERIAL_CHECKS.md#sourced-default-profile-versus-in-car-readings). [`automotive_material_bounds()`](specs/material_impedance_spec.md#4-sampling-material-profiles) provides a SI-bounded seven-zone candidate population (3,240 combinations) verified across 200 seeds. The older [illustrative profile](../configs/materials/illustrative_cabin.json) remains available as a wide-band control.
 
-- **Without a vehicle**, [reproduce the discrepancy](../CONTRIBUTING.md#first-contributions), then trace one layer or scattering input to its source. [Assemble all seven zones](specs/material_impedance_spec.md#combine-several-contributions) to check their common band.
-- **With a vehicle**, take [two independent complex sweeps](specs/material_impedance_spec.md#check-a-second-measurement-before-export) at one marked floor or roof site without remounting. Record [layer order](context/MATERIAL_CHECKS.md#which-side-of-the-foam-holds-the-screen), backing, gap, reference plane, air properties and usable band. [Verify both runs](specs/material_impedance_spec.md#match-sweeps-to-acquisition-records) before and after export. [Separate remounts, sites and cars](context/MATERIAL_CHECKS.md#what-varies-between-measurements-in-a-car).
+- **Without a vehicle**, validate the sourced default with `python -m cabinrir check-materials configs/materials/default_automotive_materials.json --coefficients --frequencies 500 1000 2000` or draw bounded multi-vehicle variations with `automotive_material_bounds()`.
+- **With a vehicle**, take [two independent complex sweeps](specs/material_impedance_spec.md#check-a-second-measurement-before-export) at one marked floor or roof site without remounting to replace literature defaults with matched same-car complex impedances and measured scattering. Record [layer order](context/MATERIAL_CHECKS.md#which-side-of-the-foam-holds-the-screen), backing, gap, reference plane, air properties and usable band. [Verify both runs](specs/material_impedance_spec.md#match-sweeps-to-acquisition-records) before and after export. [Separate remounts, sites and cars](context/MATERIAL_CHECKS.md#what-varies-between-measurements-in-a-car).
 
 **Acceptance checks**
 
-- [ ] Verify the remaining trim, seat, clothing and scattering inputs against primary sources. Record which [illustrative layer assumptions](specs/material_impedance_spec.md#what-the-example-establishes) hold for an installed assembly.
-- [ ] Publish the sourced default profile and compare its impedance and absorption to reference data over the common valid bands.
+- [x] Verify the remaining trim, seat, clothing and scattering inputs against primary sources. Record which [illustrative layer assumptions](specs/material_impedance_spec.md#what-the-example-establishes) hold and what remains unmeasured (installed cavities, bending/coincidence, elastic frame motion and in-car scattering).
+- [x] Publish the sourced default profile and compare its impedance and absorption to reference data over the common valid bands ([#4](https://github.com/KasenDing/CabinRIR/issues/4)).
 
 ### Where to start
 
@@ -44,8 +44,8 @@ The [six cabin presets](COMPLETED_CHECKS.md#cabin-geometry) need real-vehicle co
 
 Use the [material and calibration checks](COMPLETED_CHECKS.md#materials-and-calibration) for [default inputs](https://github.com/KasenDing/CabinRIR/issues/4) and [sampling bounds](https://github.com/KasenDing/CabinRIR/issues/7).
 
-- [ ] Publish `configs/materials/default_automotive_materials.json` covering glass, fabric seats, leather seats, headliner, carpet, plastic/soft trim, and seated occupants
-- [ ] Source a population of compatible automotive constructions including clothing variations. Document the supported mounting conditions and frequency ranges before enabling default draws.
+- [x] Publish `configs/materials/default_automotive_materials.json` covering glass, fabric seats, leather seats, headliner, carpet, plastic/soft trim, and seated occupants ([#4](https://github.com/KasenDing/CabinRIR/issues/4))
+- [x] Source a population of compatible automotive constructions including clothing variations. Document the supported mounting conditions and frequency ranges before enabling default draws ([#7](https://github.com/KasenDing/CabinRIR/issues/7)).
 - [ ] Verify the array placement and reflected arrivals against surveyed dimensions before fitting multiple material parameters.
 
 ## Phase 3 — Hybrid Wave + Ray-Tracing Solver Pipeline

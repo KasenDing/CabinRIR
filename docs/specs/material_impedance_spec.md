@@ -40,6 +40,31 @@ The [COMSOL car cabin example](https://www.comsol.com/model/car-cabin-acoustics-
 
 See the [material evidence checks](../context/MATERIAL_CHECKS.md) for a polyester panel, three headliner assemblies and a jute felt spectrum. A [second polyester specimen](../context/MATERIAL_CHECKS.md#polyester-reflection-phase-with-a-rear-cavity) shows how close absorption predictions can conceal a large phase difference with the same air gap. Production seat measurements in A. McMullan and M. Mealman (2001), [*An Investigation of Automotive Seat Fabric Sound Absorption*](https://doi.org/10.4271/2001-01-1454), compare covers on the same seat foam. The reported improvement from perforating leather limits use of the impervious sheet model below. The abstract gives no membrane mass or full foam parameters.
 
+### Sourced default automotive profile
+
+**Modeled at 1 kHz over the common 500–2000 Hz valid band.** [configs/materials/default_automotive_materials.json](../../configs/materials/default_automotive_materials.json) (also available via `default_automotive_profile()`) supplies primary-literature impedance models across all nine surface tags (seven sampling zones), replacing the synthetic resistances and single-layer illustrative defaults while declaring each source's verified frequency band and mounting assumptions.
+
+| Zone | Surface | Model & primary source | Band (Hz) | Normal α (1 kHz) | Diffuse α (1 kHz) | *s* |
+| --- | --- | --- | :---: | ---: | ---: | ---: |
+| glass | `glass_windshield` | `mass_law_panel` (12.8075 kg/m²), [CCSA/FHWA 2012 Camry v5a](../context/MATERIAL_CHECKS.md#can-the-side-and-rear-windows-share-one-mass) | 500–4000 | 0.00011 | 0.00021 | 0.10 |
+| glass | `glass_side_rear` | `mass_law_panel` (9.049228 kg/m²), CCSA/FHWA 2012 Camry v5a area-weighted 7 panes | 500–4000 | 0.00021 | 0.00042 | 0.10 |
+| seats | `seat_fabric` | `permeable_facing` + 2-layer JCA stack, [Jain et al. (2013), SAE 2013-26-0105](https://doi.org/10.4271/2013-26-0105) | 500–4000 | 0.98479 | 0.85764 | 0.10 |
+| seats | `seat_leather` | `limp_membrane` (0.075 kg/m²) + 40 mm JCA cushion, [Jain et al. (2013)](https://doi.org/10.4271/2013-26-0105) | 500–4000 | 0.75463 | 0.65738 | 0.10 |
+| headliner | `headliner` | 4-layer JCA stack (Audi A6), [Andrä et al. (2009), NAG/DAGA](https://pub.dega-akustik.de/NAG_DAGA_2009/data/articles/000089.pdf#page=3) | 500–2000 | 0.40381 | 0.55180 | 0.10 |
+| carpet | `carpet` | Rigid-backed 11.50 mm JCA polyfelt A1, [Liu (2018), Table 6.1](https://doi.org/10.25439/rmt.27599475) | 50–6400 | 0.31017 | 0.41165 | 0.30 |
+| dashboard_trim | `dashboard_trim` | `mass_law_panel` (2.745 kg/m²), CCSA/FHWA 2012 Camry v5a part 2000685 (`937_dashmain`) | 500–4000 | 0.00229 | 0.00440 | 0.10 |
+| door_panel | `door_panel` | `double_panel` (2.835 & 5.523 kg/m², 13.5 mm gap), [Camry v5a parts 2000902 & 2000359](../context/MATERIAL_CHECKS.md#how-does-door-trim-spacing-affect-transmission) | 125–2000 | 0.00001 | 0.00001 | 0.10 |
+| occupant | `occupant` | `permeable_facing` over 20 mm rigid air gap, [Tang et al. (2018), C-2](https://doi.org/10.1177/1528083717725912) | 100–6300 | 0.88245 | 0.93539 | 0.75 |
+
+Reproduce the summary and coefficients with the `materials` extra:
+
+```bash
+python -m cabinrir check-materials configs/materials/default_automotive_materials.json
+python -m cabinrir check-materials configs/materials/default_automotive_materials.json --coefficients --frequencies 500 1000 2000
+```
+
+All nine surfaces pass PFFDTD passive boundary fitting (`fit_profile`) over 500–2000 Hz on both Cartesian and FCC 8 PPW clocks within a 0.02 complex reflection budget at both normal incidence and all oblique angles (`all_angles=True`). See the [in-car comparison](../context/MATERIAL_CHECKS.md#sourced-default-profile-versus-in-car-readings) for improvements against Pyzik (2016) and Aretz (2012). **Limits:** each zone originates from a distinct published vehicle or laboratory specimen; glass, dashboard and door panel models omit bending stiffness, coincidence and cavity damping; the rigid-frame headliner omits elastic frame motion near 800 Hz; and scattering retains the assumed 0.10 simulation value ([Pinardi et al., 2021](https://doi.org/10.1109/I3DA48870.2021.9610977)) plus illustrative 0.30 (carpet) and 0.75 (occupant) fractions because measured in-car scattering data are unavailable.
+
 ## 3. Causal Impedance Requirement
 
 Direct inversion of scalar absorption α(*f*) into complex surface impedance *Z*<sub>n</sub>(*f*) is ill-posed because reflection phase is discarded, causing severe modal frequency errors below 500 Hz.
@@ -1409,7 +1434,28 @@ At 3 kHz the seat loss outweighs both gains, reducing the total by 0.0314 m². A
 
 ## 4. Sampling material profiles
 
-Use [`MaterialBounds`](../../src/cabinrir/materials/randomizer.py) to define a finite set of allowed constructions for each zone. Supply an ordered sequence of complete profiles, the frequencies required by the experiment in Hz and optionally `air=Air(...)`. There is no default population.
+Use [`MaterialBounds`](../../src/cabinrir/materials/randomizer.py) to define a finite set of allowed constructions for each zone. Supply an ordered sequence of complete profiles, the frequencies required by the experiment in Hz and optionally `air=Air(...)`.
+
+For multi-vehicle RIR dataset generation over the shared **500–2000 Hz** band, [`automotive_material_bounds()`](../../src/cabinrir/materials/candidates.py) provides a literature-sourced seven-zone candidate population built on `default_automotive_materials.json` (3 glass, 3 seat, 4 headliner, 3 carpet, 3 dashboard, 2 door and 5 occupant constructions — 3,240 combinations) with explicit SI bounds (`AUTOMOTIVE_SI_LIMITS`) and per-specimen combination tables (`AUTOMOTIVE_ALLOWED_COMBINATIONS`) enforced at construction time so incompatible parameters are never mixed across papers:
+
+```python
+from cabinrir.materials import automotive_material_bounds, sample_material_profile
+
+bounds = automotive_material_bounds(frequencies_hz=(500.0, 1000.0, 2000.0))
+profile = sample_material_profile(seed=19, bounds=bounds)
+```
+
+| Zone | Candidates & sources | Mounting & band | Enforced SI limits |
+| --- | --- | --- | --- |
+| `glass` | Camry v5a laminate/side-rear; Lu (2017) C-LG5/C-LG7 + Camry front/rear door panes | Infinite limp panes, 500–4000 Hz | Windshield 6.6–12.8075 kg/m²; side/rear 7.719–10.65222 kg/m² |
+| `seats` | Jain et al. (2013) cutouts; Atiénzar-Navarro et al. (2020) T1/T2 + Li et al. (2024) PVC & CF/PVC on Jain cushion | Rigid backing, 500–3150 Hz | Fabric 0.006–0.478 kg/m², 30–408.6 Pa·s/m; leather 0.075–0.773 kg/m² on 0.04 m cushion |
+| `headliner` | Andrä et al. (2009) 4-layer; Xu & Lin (2021) jute felt; Egab et al. (2012) SM200L & SM300L | Rigid backing, 0 m gap, 500–2000 Hz | Exposed layer 4–21 mm, σ 12,742–36,000 Pa·s/m², φ 0.96–0.99 |
+| `carpet` | Liu (2018) A1 & B1; Cai et al. (2026) 30 mm PU floor foam | Rigid backing, 200–4000 Hz | 11.5–30.0 mm, σ 15,000–120,207 Pa·s/m², φ 0.97–0.98 |
+| `dashboard_trim` | Camry v5a parts 2000685, 2000719, 2000718 (3.00, 2.52, 3.70 mm PP) | Infinite limp panel, 500–4000 Hz | 2.3058–3.3855 kg/m² |
+| `door_panel` | Camry v5a parts 2000902 & 2000359 at X = −1.85 m and −2.35 m | Double panel, 125–2000 Hz | Front 2.835 kg/m², rear 5.523 kg/m², gap 0.0135–0.0841 m |
+| `occupant` | Tang et al. (2018) cotton corduroys C-1 through C-5 | Fixed 0.020 m rigid air gap, 100–6300 Hz | 0.2663–0.2856 kg/m², 472–2038 Pa·s/m |
+
+Uniform draws across these finite literature candidates provide reproducible physical variation rather than measured fleet prevalence; all [tests](../../tests/test_default_automotive_materials.py) verify SI limits, specimen combinations, passivity and deterministic replay across 200 seeds.
 
 ### Check limits for one experiment
 
