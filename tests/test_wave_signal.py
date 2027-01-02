@@ -21,35 +21,44 @@ def dt(request: pytest.FixtureRequest, ppw: int) -> float:
     return courant / (2000 * ppw)
 
 
-def test_drive_is_flat_and_delayed_inside_the_fitted_band(dt: float) -> None:
-    drive = wave.drive(dt)
+@pytest.mark.parametrize("design", [(200, 2000), (500, 2000), (500, 901), (360, 1470)])
+def test_drive_is_flat_and_delayed_inside_the_fitted_band(
+    dt: float, design: tuple[int, int]
+) -> None:
+    low, high = design
+    drive = wave.drive(dt, design_band_hz=design)
+    if design == (200, 2000):
+        np.testing.assert_array_equal(drive, wave.drive(dt))
     assert drive.dtype == np.float64 and drive.shape == (ceil(0.030 / dt),)
     assert abs(drive.sum()) < 1e-15
     nfft = 131072
     f = np.fft.rfftfreq(nfft, dt)
     response = np.fft.rfft(drive, nfft)
-    band = (f >= 400) & (f <= 1800)
+    band = (f >= low + 200) & (f <= high - 200)
     ideal = np.exp(-2j * np.pi * f[band] * 0.015)
     assert np.max(abs(response[band] - ideal)) < 6e-5
-    assert np.max(abs(response[(f <= 200) | (f >= 2000)])) < 6e-5
+    assert np.max(abs(response[(f <= low) | (f >= high)])) < 6e-5
 
 
+@pytest.mark.parametrize("design", [(200, 2000), (500, 2000)])
 @pytest.mark.parametrize("rate", [16000, 48000])
-def test_fractional_arrivals_and_free_field_gain(dt: float, rate: int) -> None:
+def test_fractional_arrivals_and_free_field_gain(
+    dt: float, rate: int, design: tuple[int, int]
+) -> None:
     # Each synthetic path delays the native drive by an integer number of ticks.
     # The output delay is generally fractional. Compare complex gain without fitting.
     offsets = np.array([[11, 20, 39], [23, 14, 37]])
     distance = 343.2 * dt * offsets
     gain = 1 / (4 * np.pi * distance)
     native = np.zeros((2, 3, ceil(0.0815 / dt)))
-    drive = wave.drive(dt)
+    drive = wave.drive(dt, design_band_hz=design)
     for path in np.ndindex(offsets.shape):
         start = offsets[path]
         native[path][start : start + drive.size] = gain[path] * drive
     result = wave.resample(native, dt, rate)
     assert result.dtype == np.float64 and result.shape == (2, 3, round(0.080 * rate))
     f = np.fft.rfftfreq(result.shape[-1], 1 / rate)
-    band = (f >= 400) & (f <= 1800)
+    band = (f >= design[0] + 200) & (f <= design[1] - 200)
     delay = 0.015 + distance / 343.2
     ideal = np.exp(-2j * np.pi * delay[..., None] * f[band])
     actual = np.fft.rfft(result)[..., band] / gain[..., None]

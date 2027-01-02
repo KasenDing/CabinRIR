@@ -7,27 +7,54 @@ from numpy.typing import NDArray
 
 LATENCY_S = 0.015
 DRIVE_S = 2 * LATENCY_S
-PASSBAND_HZ = (400, 1800)
+DESIGN_BAND_HZ = (200, 2000)
+_TRANSITION_HZ = 200
 OUTPUT_S = 0.080
 LOOKAHEAD_S = 0.0015
 
 Samples = NDArray[np.float64]
 
 
-def _lowpass(t: Samples, cutoff_hz: float, radius_s: float) -> Samples:
+def passband_hz(design_band_hz: tuple[int, int]) -> tuple[int, int]:
+    """Reserve the two transitions inside the fitted interval on the fixed grid."""
+    if (
+        not isinstance(design_band_hz, tuple)
+        or len(design_band_hz) != 2
+        or not all(type(hz) is int for hz in design_band_hz)
+    ):
+        raise ValueError("design_band_hz must be a pair of integer frequencies in Hz")
+    low, high = design_band_hz
+    if not DESIGN_BAND_HZ[0] <= low < high <= DESIGN_BAND_HZ[1]:
+        raise ValueError("design_band_hz must increase within 200–2000 Hz")
+    if high - low <= 2 * _TRANSITION_HZ:
+        raise ValueError("design_band_hz leaves no passband after two 200 Hz transitions")
+    return low + _TRANSITION_HZ, high - _TRANSITION_HZ
+
+
+PASSBAND_HZ = passband_hz(DESIGN_BAND_HZ)
+
+
+def _lowpass(t: Samples, cutoff_hz: float, radius_s: float, *, beta: float = 8.6) -> Samples:
     """Unit-DC Kaiser-windowed sinc on each actual sampling phase."""
     radius = np.abs(t) / radius_s
-    window = np.i0(8.6 * np.sqrt(np.maximum(0, 1 - radius**2)))
+    window = np.i0(beta * np.sqrt(np.maximum(0, 1 - radius**2)))
     taps = np.where(radius <= 1, window * np.sinc(2 * cutoff_hz * t), 0)
     # Normalization includes the native time step and cancels the window scale.
     return taps / taps.sum(axis=-1, keepdims=True)
 
 
-def drive(time_step_s: float) -> Samples:
+def drive(time_step_s: float, *, design_band_hz: tuple[int, int] = DESIGN_BAND_HZ) -> Samples:
     """Return native FIR taps with zero DC and a fixed 15 ms emission delay."""
+    low, high = passband_hz(design_band_hz)
+    # Preserve the reference drive. On shorter bands the two filters' ripple
+    # can add, so use a stronger taper with the same duration and delay.
+    beta = 8.6 if design_band_hz == DESIGN_BAND_HZ else 9.4
     # The filter center need not fall on a native sample.
     t = np.arange(ceil(DRIVE_S / time_step_s)) * time_step_s - LATENCY_S
-    return _lowpass(t, 1900, LATENCY_S) - _lowpass(t, 300, LATENCY_S)
+    half = _TRANSITION_HZ / 2
+    return _lowpass(t, high + half, LATENCY_S, beta=beta) - _lowpass(
+        t, low - half, LATENCY_S, beta=beta
+    )
 
 
 def resample(samples: Samples, time_step_s: float, sample_rate_hz: int) -> Samples:

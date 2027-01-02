@@ -270,13 +270,27 @@ assert band.at_rate(16000).shape == (1, 2, 1280)
 assert band.at_rate(48000).shape == (1, 2, 3840)
 ```
 
-**Time and level.** The [drive](../../src/cabinrir/solvers/_wave_signal.py) is a 30 ms digital filter with a 15 ms delay. Subtract two unit-DC low-pass filters at 1900 and 300 Hz, both Kaiser-windowed with β = 8.6. Evaluate the center at exactly 15 ms even when it falls between native ticks. The resulting impulse has approximately unit magnitude from 400 to 1800 Hz and suppresses excitation outside the 200–2000 Hz boundary fit. Preserve the [upstream source weights](https://github.com/bsxfun/pffdtd/blob/aa319f6c86517cb95aabfae8656277da62c3ead5/python/fdtd/sim_comms.py#L63-L104), including interpolation and cell volume. For a free path of length *r* the target in that band is the [point transfer](rendering.md#check-a-direct-path) in 1/m multiplied by exp(−2πi *f* × 0.015). There is no microphone sensitivity or Pa calibration.
+**Time and level.** The [drive](../../src/cabinrir/solvers/_wave_signal.py) is a 30 ms digital filter with a 15 ms delay. By default, subtract two unit-DC low-pass filters at 1900 and 300 Hz, both Kaiser-windowed with β = 8.6. Evaluate the center at exactly 15 ms even when it falls between native ticks. The resulting impulse has approximately unit magnitude from 400 to 1800 Hz and suppresses excitation outside the 200–2000 Hz boundary fit. Preserve the [upstream source weights](https://github.com/bsxfun/pffdtd/blob/aa319f6c86517cb95aabfae8656277da62c3ead5/python/fdtd/sim_comms.py#L63-L104), including interpolation and cell volume. For a free path of length *r* the target in that band is the [point transfer](rendering.md#check-a-direct-path) in 1/m multiplied by exp(−2πi *f* × 0.015). There is no microphone sensitivity or Pa calibration.
 
 **Output clock.** `native_samples` includes 1.5 ms of extra simulation after 80 ms. `native_time_step_s` gives the native sample spacing. A symmetric 4 kHz windowed sinc uses that lookahead and zero field before launch. Each output phase has unit interpolation gain. Digital impulse weights also include their sampling interval, so multiply interpolated values by Δ*t*<sub>out</sub> / Δ*t*<sub>native</sub>. The 16 kHz samples equal three times the 48 kHz weights at common instants. A unit peak normalization would change relative levels across paths.
 
 **Limits.** Each 80 ms result includes the drive latency (240 or 720 samples), physical travel time and part of the decay. `energy_fraction` compares final grid energy including the lookahead with the first post-drive value. A short capture can truncate late energy. This passband covers the 1200–1800 Hz alignment interval of a [1500 Hz crossover](crossover.md). It does not resolve low cabin modes below 400 Hz. Keep the latency explicit and the samples separate from emission-aligned, full-band HDF5 output.
 
 The [offline tests](../../tests/test_wave_signal.py) use all six native clocks. They compare the complex drive with a pure delay and check rejection outside the fit on a 131072-point FFT grid. Six synthetic direct paths per clock preserve gain and fractional output delay to within 10⁻⁴ relative complex error at the passband bins. A separate synthetic impulse pair exercises alignment and coherent reconstruction in the crossover interval at both rates. These checks isolate the filters from grid dispersion.
+
+### Choose a shared material band
+
+Pass `design_band_hz=(500, 2000)` to `simulate_wave_band` above when the exposed materials cover that interval. Check `band.design_band_hz` for the fit and `band.passband_hz` for the usable **700–1800 Hz** response. The isolated worker checks the band stored in each material file. An unsupported surface stops the batch before propagation.
+
+Use a pair of integer frequencies within 200–2000 Hz, more than 400 Hz apart. Each transition uses 200 Hz, with the cutoff halfway through it. Narrowed bands use Kaiser β = 9.4. The grid still resolves 2 kHz and the delay stays at 15 ms. Use one interval for both directions and every condition being compared. See [ADR-0043](../adr/0043-wave-drive-band.md) for the scope.
+
+To repeat the [seven-zone comparison](https://github.com/KasenDing/CabinRIR/issues/4#issuecomment-8295036448), use the CPU trial above with the `dev` extra. The [test](../../tests/test_pffdtd_external.py) composes the profile locally with cloth C-2 over 20 mm of air. It checks the first point pair from the example on the occupied hatchback (seed 19), both directions, 8 PPW Cartesian and FCC.
+
+```bash
+CABINRIR_PFFDTD_TRIAL="$trial" python -m pytest -qs tests/test_pffdtd_external.py -k seven_zone_impulse
+```
+
+In a local binary64 run, relative waveform error between directions stayed below 2 × 10⁻¹⁵ at 16 and 48 kHz. Final energy fractions ranged from 0.00018 to 0.0223 across the four excitations. Reciprocity checks numerical consistency on this pair. Grid convergence and the installed materials still need independent checks.
 
 ### Check the effect of a boundary refit
 

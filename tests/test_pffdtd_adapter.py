@@ -16,7 +16,7 @@ pytest.importorskip("scipy")
 import numpy as np
 
 from cabinrir.geometry import load_cabin_spec, pillar_microphones, resolve_transducers
-from cabinrir.materials import load_material_profile
+from cabinrir.materials import compose_material_profile, load_material_profile
 from cabinrir.solvers import _pffdtd_cpu as cpu
 from cabinrir.solvers._wave_signal import drive
 from cabinrir.solvers.pffdtd_adapter import (
@@ -269,21 +269,40 @@ def test_clearance_error_names_only_failing_physical_channels(
         assert "receiver[1] gap 0.025 m" in receiver and "none" in receiver
 
 
+@pytest.mark.parametrize("design", [(200, 2000), (500, 2000)])
 def test_wave_band_handoff(
-    sedan: tuple["CabinShell", dict[str, object]], monkeypatch: pytest.MonkeyPatch
+    sedan: tuple["CabinShell", dict[str, object]],
+    monkeypatch: pytest.MonkeyPatch,
+    design: tuple[int, int],
 ) -> None:
     shell, settings = sedan
     args = dict(**settings, source_positions=SOURCES, receiver_positions=RECEIVERS)
+    if design != (200, 2000):
+        args["design_band_hz"] = design
+        args["profile"] = compose_material_profile(
+            args["profile"],
+            ROOT / "configs/examples/camry_glass.json",
+            zones=["glass"],
+            frequencies_hz=design,
+        )
     dt = 0.999 / (16000 * np.sqrt(3))
     gains = np.array([[0.1, -0.2], [0.3, 0.4], [-0.5, 0.6]])
     native = np.zeros((3, 2, int(np.ceil(0.0815 / dt))))
-    pulse = drive(dt)
+    pulse = drive(dt, design_band_hz=design)
     native[..., 20 : 20 + pulse.size] = gains[..., None] * pulse
 
     def worker(cmd: list[str], *, cwd: Path, **kwargs: object) -> None:
         assert "--wave-band" in cmd and "--reciprocal" in cmd
+        index = cmd.index("--wave-band") + 1
+        assert cmd[index : index + 2] == list(map(str, design))
+        sim = SimpleNamespace(fcc=False, c=343.2, Ts=dt)
+        tags = sorted(set(shell.tags))
+        cpu.read_materials(cwd / "fits", 8, sim, tags, design_band_hz=design)
+        with pytest.raises(ValueError, match="incompatible fitted boundary"):
+            cpu.read_materials(cwd / "fits", 8, sim, tags, design_band_hz=(300, 2000))
         np.savez(
             cwd / "response.npz",
+            design_band_hz=design,
             samples=native.swapaxes(0, 1),
             time_step_s=dt,
             sources=SOURCES,
@@ -297,7 +316,11 @@ def test_wave_band_handoff(
     assert isinstance(result, WaveBandResponse)
     assert not any(fit.all_angles for fit in result.boundary_fits.values())
     assert result.direction == "reciprocal" and result.native_time_step_s == dt
-    assert result.latency_s == 0.015 and result.passband_hz == (400, 1800)
+    assert result.latency_s == 0.015 and result.passband_hz == (design[0] + 200, 1800)
+    assert result.design_band_hz == design
+    assert all(fit.frequency_range_hz == design for fit in result.boundary_fits.values())
+    with pytest.raises(ValueError, match="boundary fit does not match"):
+        replace(result, design_band_hz=(300, 2000))
     np.testing.assert_array_equal(result.native_samples, native)
     np.testing.assert_array_equal(result.energy_fraction, [0.45, 0.35])
     for rate in (16000, 48000):
@@ -317,6 +340,36 @@ def test_wave_band_handoff(
     native = native[..., :-1]  # Losing even one lookahead sample invalidates the handoff.
     with pytest.raises(ValueError):
         simulate_wave_band(shell, **args)
+
+
+def test_invalid_or_unsupported_impulse_band_prevents_launch(
+    sedan: tuple["CabinShell", dict[str, object]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shell, settings = sedan
+    monkeypatch.setattr(subprocess, "run", lambda *a, **kw: pytest.fail("worker started"))
+    args = dict(**settings, source_positions=SOURCES, receiver_positions=RECEIVERS)
+    for band in (
+        None,
+        (),
+        (500,),
+        [500, 2000],
+        (True, 2000),
+        (500.0, 2000),
+        (199, 2000),
+        (200, 2001),
+        (500, 900),
+        (1200, 700),
+    ):
+        with pytest.raises(ValueError, match="design_band_hz"):
+            simulate_wave_band(shell, **args, design_band_hz=band)
+    args["profile"] = compose_material_profile(
+        args["profile"],
+        ROOT / "configs/examples/camry_glass.json",
+        zones=["glass"],
+        frequencies_hz=[500, 2000],
+    )
+    with pytest.raises(ValueError, match="499 Hz outside"):
+        simulate_wave_band(shell, **args, design_band_hz=(499, 2000))
 
 
 def test_angular_budget_failure_prevents_launch(
@@ -390,6 +443,24 @@ def test_bad_handoff(tmp_path: Path) -> None:
         np.savez(path, **{**fields, **change})
         with pytest.raises(ValueError):
             _read_response(path, SOURCES, RECEIVERS, 8, False, True)
+
+
+def test_reject_missing_or_changed_worker_band(tmp_path: Path) -> None:
+    path = tmp_path / "response.npz"
+    dt = 0.999 / 16000
+    for metadata in ({}, {"design_band_hz": (200, 2000)}, {"design_band_hz": (500, 1800)}):
+        np.savez(
+            path,
+            sources=SOURCES,
+            receivers=RECEIVERS,
+            reciprocal=True,
+            samples=np.ones((2, 3, int(np.ceil(0.0815 / dt)))),
+            energy_fraction=[0.1, 0.2],
+            time_step_s=dt,
+            **metadata,
+        )
+        with pytest.raises(ValueError, match="worker response does not match"):
+            _read_response(path, SOURCES, RECEIVERS, 8, True, True, wave_band=(500, 2000))
 
 
 def test_windshield_trim_reduces_pillar_microphone_clearance() -> None:
@@ -506,6 +577,7 @@ def test_gradient_batch(
         np.savez(
             cwd / "response.npz",
             samples=(gain.T if reverse else gain)[..., None] * pulse,
+            design_band_hz=cpu.BAND,
             time_step_s=dt,
             sources=s,
             receivers=r,
@@ -575,6 +647,7 @@ def test_gradient_pair_batch(
         np.savez(
             cwd / "response.npz",
             samples=(gain.T if reverse else gain)[..., None] * pulse,
+            design_band_hz=cpu.BAND,
             time_step_s=dt,
             sources=s,
             receivers=r,

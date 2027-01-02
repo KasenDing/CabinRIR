@@ -17,7 +17,7 @@ import trimesh
 from cabinrir.geometry import DeviceSpec, load_cabin_spec, resolve_transducers
 from cabinrir.geometry.interior import build_cabin
 from cabinrir.geometry.shell import build_shell
-from cabinrir.materials import load_material_profile
+from cabinrir.materials import compose_material_profile, load_material_profile
 from cabinrir.solvers import _wave_signal as wave
 from cabinrir.solvers.pffdtd_adapter import simulate_burst, simulate_wave_band
 from cabinrir.solvers.wave_gradient import (
@@ -142,6 +142,56 @@ def test_wave_band(fcc: bool) -> None:
         difference = np.linalg.norm(a - b) / np.linalg.norm(b)
         print(f"Burst consistency {difference:.6g}")
         assert difference < 1e-9
+
+
+@pytest.mark.parametrize("fcc", [False, True])
+def test_seven_zone_impulse(fcc: bool) -> None:
+    from scripts.check_material_evidence import corduroy_bounds
+
+    examples = ROOT / "configs/examples"
+    band = (500, 2000)
+    profile = compose_material_profile(
+        load_material_profile(ROOT / "configs/materials/trim_comparison.json"),
+        SETTINGS["profile"],
+        zones=["carpet"],
+        additional_donors=[
+            (examples / "layered_headliner.json", ["headliner"]),
+            (examples / "camry_glass.json", ["glass"]),
+            (examples / "dash_insulator.json", ["dashboard_trim"]),
+            (examples / "camry_door_trim.json", ["door_panel"]),
+        ],
+        frequencies_hz=band,
+    )
+    # Use the same C-2 tube specimen and 20 mm gap as the early comparison.
+    cloth = corduroy_bounds(profile, gap_m=0.020, frequencies_hz=band).profiles[1]
+    spec = load_cabin_spec(ROOT / "configs/vehicles/hatchback.json")
+    shell = build_cabin(spec, occupants=True, seed=19, c0=343.2)
+    settings = dict(
+        SETTINGS,
+        spec=spec,
+        profile=cloth,
+        design_band_hz=band,
+        fcc=fcc,
+        source_positions=[[0.81, -0.05, 0.77]],
+        receiver_positions=[[1.24, 0.045, 0.86]],
+    )
+    forward = simulate_wave_band(shell, direction="forward", **settings)
+    reverse = simulate_wave_band(shell, direction="reciprocal", **settings)
+    assert forward.direction == "forward" and reverse.direction == "reciprocal"
+    assert forward.native_time_step_s == reverse.native_time_step_s
+    for response in (forward, reverse):
+        assert response.latency_s == 0.015 and response.passband_hz == (700, 1800)
+        assert set(response.boundary_fits) == set(shell.tags)
+        assert all(fit.frequency_range_hz == band for fit in response.boundary_fits.values())
+        assert 0 <= response.energy_fraction.item() < 1
+        print(f"{response.direction} post-drive fraction {response.energy_fraction.item():.8g}")
+    for rate in (16000, 48000):
+        a, b = forward.at_rate(rate), reverse.at_rate(rate)
+        assert a.shape == b.shape == (1, 1, round(rate * 0.080))
+        relative = np.linalg.norm(a - b) / np.linalg.norm(a)
+        print(f"{rate} Hz relative error {relative:.6g}")
+        assert relative < 0.01
+    np.testing.assert_allclose(forward.at_rate(16000), 3 * a[..., ::3], atol=1e-13, rtol=0)
 
 
 @pytest.mark.parametrize("leather_fcc", [False, True], ids=["fabric-cartesian", "leather-fcc"])
