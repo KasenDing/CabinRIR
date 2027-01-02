@@ -13,6 +13,7 @@ from cabinrir.materials import (
     LimpSheet,
     MikiModel,
     PorousStack,
+    ResistiveFacing,
     ResistiveSheet,
 )
 from cabinrir.materials._backing import (
@@ -105,6 +106,47 @@ def test_reactive_loads_trace_the_boundary_in_each_layer_order() -> None:
             np.testing.assert_allclose(shifted, (center, radius), atol=1e-13, rtol=0)
 
 
+@pytest.mark.parametrize("ratio", [0.5, 1.0, 10.5])
+def test_stationary_screen_over_any_passive_load(ratio: float) -> None:
+    screen = (ResistiveSheet(AIR.z0 * ratio),)
+    for u in (0.01, 0.5, 1.0):
+        center, radius = reflection_disk(screen, F, air=AIR, cosine=u)
+        np.testing.assert_allclose(center, u * ratio / (1 + u * ratio))
+        np.testing.assert_allclose(radius, 1 / (1 + u * ratio))
+    # A passive load can supply any missing resistance. Air alone cannot.
+    zero = np.zeros_like(F, dtype=complex)
+    _, passive, gap = backing_errors(screen, F, zero, air=AIR)
+    mismatch = (ratio - 1) / (ratio + 1)
+    np.testing.assert_allclose(passive, max(0, mismatch))
+    np.testing.assert_allclose(gap, abs(mismatch))
+    limits = absorption_limits(screen, F, air=AIR, incidence="normal")
+    np.testing.assert_allclose(limits[:, 1], 1 - max(0, mismatch) ** 2)
+    # At quarter wavelength the pressure behind the screen vanishes.
+    depth = AIR.c0 / 4000
+    lower, upper, _ = shared_gap_bounds(screen, [1000], (0, depth), air=AIR, reflection=zero[:1])
+    assert lower - 1e-9 <= abs(mismatch) <= upper + 1e-9
+
+
+@pytest.mark.parametrize("mode", ["diffuse", "extended-diffuse"])
+def test_screen_diffuse_limit_splits_at_the_matching_angle(mode: str) -> None:
+    # For u = cos(theta) up to 1/r the passive load can complete the match.
+    # Above it, integrate 2u * 4ru/(1+ru)^2 directly.
+    r = 4337 / AIR.z0
+    upper = (1 + 8 * (r - 1 - 2 * np.log((1 + r) / 2) + 0.5 - 1 / (1 + r))) / r**2
+    bounds = absorption_limits((ResistiveSheet(4337),), F, air=AIR, incidence=mode)
+    np.testing.assert_allclose(bounds[:, 0], 0, atol=1e-12)
+    np.testing.assert_allclose(bounds[:, 1], upper, atol=1e-8, rtol=0)
+
+
+def test_exposed_screen_keeps_the_stack_in_cabin_order() -> None:
+    screen = ResistiveSheet(630)
+    layers = (FACE, AirLayer(0.01), PAD, ResistiveSheet(350))
+    model = ResistiveFacing(630, PorousStack(layers, air_gap=0.02))
+    z = model.surface_impedance(F, air=AIR) / AIR.z0
+    center, radius = reflection_disk((screen, *layers), F, air=AIR)
+    np.testing.assert_allclose(abs((z - 1) / (z + 1) - center), radius, atol=1e-13)
+
+
 def test_last_fixed_screen_restricts_the_passive_load() -> None:
     layers = (FACE, ResistiveSheet(420))
     center, radius = reflection_disk(layers, F, air=AIR)
@@ -165,7 +207,7 @@ def test_strong_attenuation_leaves_only_the_first_interface() -> None:
     np.testing.assert_allclose(radius, 0, atol=1e-13)
 
 
-def test_require_a_porous_front_and_one_finite_target_per_frequency() -> None:
+def test_reject_a_limp_front_and_require_one_finite_target_per_frequency() -> None:
     with pytest.raises(ValueError, match="porous"):
         reflection_disk((SHEET, FACE), F, air=AIR)
     with pytest.raises(ValueError, match="Miki"):

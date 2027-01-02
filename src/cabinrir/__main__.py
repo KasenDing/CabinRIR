@@ -1434,8 +1434,9 @@ def main() -> None:
         "--fixed-layers",
         type=int,
         metavar="N",
-        help="Allow any passive load behind the first N layers, counting internal air layers "
-        "and sheets. Bound absorption with --absorption-band or reflection errors with a sweep. "
+        help="Allow any passive load behind the first N layers. Count a stationary resistive "
+        "facing first if present, then porous layers, internal air and sheets. "
+        "Bound absorption with --absorption-band or reflection errors with a sweep. "
         "Complex sweeps also test a lossless air gap against a rigid wall.",
     )
     materials.add_argument(

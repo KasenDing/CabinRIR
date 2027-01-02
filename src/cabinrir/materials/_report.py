@@ -28,7 +28,16 @@ from ._reflection import (
     shared_plane_bounds,
 )
 from .library import Boundary, Facing, MaterialProfile, _hz, _MaterialRecords, _model_kind
-from .models import Air, MikiModel, PassiveImpedance, PorousLayer, PorousStack, _positive
+from .models import (
+    Air,
+    MikiModel,
+    PassiveImpedance,
+    PorousLayer,
+    PorousStack,
+    ResistiveFacing,
+    ResistiveSheet,
+    _positive,
+)
 
 
 @dataclass(frozen=True)
@@ -571,12 +580,19 @@ def _required_facing(
 
 def _fixed_layers(model: Boundary, count: int) -> Layers:
     """Keep the first count layers in incident order."""
-    if isinstance(model, PorousStack):
-        layers = model.layers
-    elif isinstance(model, PorousLayer):
-        layers = (model,)
+    layers: Layers = ()
+    if isinstance(model, ResistiveFacing):
+        # The exposed screen has the same pressure jump as an internal one.
+        layers = (ResistiveSheet(model.specific_resistance),)
+        body = model.backing
     else:
-        raise ValueError("--fixed-layers requires a porous layer or porous stack")
+        body = model
+    if isinstance(body, PorousStack):
+        layers += body.layers
+    elif isinstance(body, PorousLayer):
+        layers += (body,)
+    elif not layers:
+        raise ValueError("--fixed-layers requires a porous layer, porous stack or resistive facing")
     if not 1 <= count <= len(layers):
         raise ValueError(
             f"--fixed-layers must be positive and at most {len(layers)} for this model"

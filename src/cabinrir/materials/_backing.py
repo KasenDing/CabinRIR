@@ -11,6 +11,7 @@ from .models import (
     InternalSheet,
     LimpSheet,
     PorousLayer,
+    ResistiveSheet,
     StackLayer,
     _frequencies,
     _incidence_cosine,
@@ -26,8 +27,8 @@ GAP_TOLERANCE = 1e-7
 def _transfer(
     layers: Layers, f: NDArray[np.float64], air: Air, *, cosine: float = 1.0, extended: bool = False
 ) -> NDArray[np.complex128]:
-    if not layers or not isinstance(layers[0], PorousLayer):
-        raise ValueError("expected a porous first layer")
+    if not layers or not isinstance(layers[0], (PorousLayer, ResistiveSheet)):
+        raise ValueError("expected a porous first layer or a resistive facing")
     # The rows convert (p, Z0 u) at the exposed face to reflected and incident
     # pressure up to a common factor. Only extended reaction changes propagation.
     transfer = np.broadcast_to(np.array([[cosine, -1], [cosine, 1]], complex), (len(f), 2, 2))
