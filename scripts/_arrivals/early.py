@@ -367,6 +367,7 @@ def experiment(
     all_angles: bool = False,
     max_order: int = 2,
     design_band_hz: tuple[int, int] = DESIGN_BAND_HZ,
+    surface_pressure_tags: tuple[str, ...] = (),
 ) -> Experiment:
     """Use the dataset's seat order and one shared translation for each trial."""
     mouths = (
@@ -393,6 +394,7 @@ def experiment(
             air=mpv.air,
             max_order=max_order,
             design_band_hz=design_band_hz,
+            surface_pressure_tags=surface_pressure_tags,
         )
         _, gaps, _ = closest_point_naive(shell.mesh, np.vstack([sources, mics]) + shift)
         runs.append((shift, float(gaps.min()), response))

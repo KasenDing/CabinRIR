@@ -158,7 +158,7 @@ def test_batch_by_order_matches_complex_paths_and_reciprocity(
         spec=SPEC, profile=_roof_band(band) if band else PROFILE, air=AIR, max_order=highest
     )
     scene["extended_reaction_tags"] = tags
-    args = dict(**scene, sample_rate_hz=rate)
+    args = dict(**scene, sample_rate_hz=rate, surface_pressure_tags=tuple(PROFILE.surfaces))
     if band:
         args["design_band_hz"] = band
     result = early_impulses(shell, source_positions=[SOURCE], receiver_positions=MICS, **args)
@@ -182,6 +182,11 @@ def test_batch_by_order_matches_complex_paths_and_reciprocity(
     f = np.arange(1200, 1801, 12.5)
     measured = np.fft.rfft(result.by_order[0], axis=-1)[..., 96:145]
     measured *= np.exp(2j * np.pi * f * result.latency_s)
+    spectra = {
+        tag: np.fft.rfft(weights[0], axis=-1)[..., 96:145]
+        * np.exp(2j * np.pi * f * result.latency_s)
+        for tag, weights in result.surface_by_order.items()
+    }
     for i, mic in enumerate(MICS):
         ref = early_response(
             shell,
@@ -193,8 +198,14 @@ def test_batch_by_order_matches_complex_paths_and_reciprocity(
         for order in range(highest + 1):
             paths = [p for p in ref.paths if len(p.reflections) == order]
             for tag, values in result.surface_path_counts.items():
-                expected = sum(any(hit.tag == tag for hit in p.reflections) for p in paths)
-                assert values[0, i, order] == expected
+                touched = [p for p in paths if any(hit.tag == tag for hit in p.reflections)]
+                assert values[0, i, order] == len(touched)
+                if touched:
+                    scale = sum(1 / (4 * np.pi * p.distance_m) for p in touched)
+                    target = sum(p.transfer for p in touched)
+                    assert abs(spectra[tag][i, order] - target).max() < 1e-4 * scale
+                else:
+                    assert not result.surface_by_order[tag][0, i, order].any()
             if not paths:
                 assert not result.by_order[0, i, order].any()
                 continue
@@ -207,6 +218,13 @@ def test_batch_by_order_matches_complex_paths_and_reciprocity(
     for tag, values in result.surface_path_counts.items():
         assert not values.flags.writeable
         np.testing.assert_array_equal(reverse.surface_path_counts[tag].swapaxes(0, 1), values)
+        assert not result.surface_by_order[tag].flags.writeable
+        np.testing.assert_allclose(
+            reverse.surface_by_order[tag].swapaxes(0, 1),
+            result.surface_by_order[tag],
+            atol=1e-13,
+            rtol=0,
+        )
     np.testing.assert_allclose(reverse.by_order.swapaxes(0, 1), result.by_order, atol=1e-13, rtol=0)
 
 
@@ -248,11 +266,37 @@ def test_reflected_paths_need_the_full_design_band(shell: CabinShell) -> None:
         assert early_impulses(shell, **args, max_order=0).samples.any()
 
 
+def test_omitting_a_material_matches_zero_specular_gain(shell: CabinShell) -> None:
+    tag = "glass_side_rear"
+    full = early_impulses(shell, **BATCH, max_order=3, surface_pressure_tags=(tag,))
+    surfaces = dict(PROFILE.surfaces)
+    surfaces[tag] = replace(surfaces[tag], scattering=1.0)
+    muted = early_impulses(
+        shell, **dict(BATCH, profile=replace(PROFILE, surfaces=surfaces)), max_order=3
+    )
+    assert not muted.surface_by_order
+    assert set(full.surface_by_order) == {tag}
+    np.testing.assert_array_equal(muted.path_counts, full.path_counts)
+    np.testing.assert_allclose(
+        full.by_order - full.surface_by_order[tag], muted.by_order, atol=1e-14, rtol=0
+    )
+
+
 def test_patch_counts_paths_once_and_checks_only_applied_sources(shell: CabinShell) -> None:
     glass = "glass_side_rear"
     box = ((-1, -1, -1), (3, 1, 2))
     patch = MaterialPatch(glass, "headliner", *box)
-    result = early_impulses(shell, material_patch=patch, max_order=2, **BATCH)
+    result = early_impulses(
+        shell,
+        material_patch=patch,
+        max_order=2,
+        surface_pressure_tags=(glass, "headliner"),
+        **BATCH,
+    )
+    assert not result.surface_by_order[glass].any()
+    np.testing.assert_array_equal(
+        result.surface_by_order["headliner"][0, 0, 2], result.by_order[0, 0, 2]
+    )
     assert result.patch_path_counts[0, 0, 2] == 5  # Includes a path between two windows.
     assert not result.patch_path_counts.flags.writeable
     assert not result.surface_path_counts[glass].any()
@@ -336,6 +380,10 @@ def test_invalid_batch_and_material_coverage(shell: CabinShell) -> None:
         {"extended_reaction_tags": "carpet"},
         {"extended_reaction_tags": None},
         {"extended_reaction_tags": [False]},
+        {"surface_pressure_tags": "carpet"},
+        {"surface_pressure_tags": None},
+        {"surface_pressure_tags": ["roof"]},
+        {"surface_pressure_tags": ["headliner", "headliner"]},
         {"max_order": 4},
         {"source_positions": SOURCE},
         {"receiver_positions": []},

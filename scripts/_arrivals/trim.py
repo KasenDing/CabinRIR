@@ -33,11 +33,26 @@ def _bins(design_band_hz: tuple[int, int]) -> NDArray[np.int64]:
 
 
 def _scores(
-    measured: Complex, direct: Complex, original: Complex, trim: Complex, mask: NDArray[np.bool_]
-) -> str:
-    """Remove an entire microphone site from both predictions and the target before scoring."""
+    measured: Complex,
+    direct: Complex,
+    original: Complex,
+    trim: Complex,
+    mask: NDArray[np.bool_],
+    reduced: dict[str, tuple[Complex, Complex]],
+) -> tuple[str, dict[str, str]]:
+    """Keep the same microphones and direct control when omitting a material."""
     keep = mask[..., None]
-    baseline, old, new = (spatial_loss(x * keep, measured * keep) for x in (direct, original, trim))
+    target = measured * keep
+    baseline, old, new = (spatial_loss(x * keep, target) for x in (direct, original, trim))
+
+    def direct_wins(a: NDArray[np.float64], b: NDArray[np.float64]) -> int:
+        return int(np.count_nonzero(np.minimum(a, b) - baseline > 1e-10))
+
+    deltas = {}
+    for tag, pair in reduced.items():
+        x, y = (spatial_loss(r * keep, target) for r in pair)
+        deltas[tag] = f"{(x - old).mean():+.6f} | {(y - new).mean():+.6f} | {direct_wins(x, y)}"
+
     changes = []
     for site in SITES:
         rest = mask.copy()
@@ -47,12 +62,12 @@ def _scores(
         subset = rest[..., None]
         a, b = (spatial_loss(x * subset, measured * subset) for x in (original, trim))
         changes.append((b - a).mean())
-    direct_wins = np.count_nonzero(np.minimum(old, new) - baseline > 1e-10)
-    return (
+    summary = (
         f"{baseline.mean():.6f} | {old.mean():.6f} | {new.mean():.6f} | "
         f"{np.count_nonzero(old - new > 1e-10)} | {min(changes):+.6f} | "
-        f"{max(changes):+.6f} | {direct_wins}"
+        f"{max(changes):+.6f} | {direct_wins(old, new)}"
     )
+    return summary, deltas
 
 
 def _polarity_report(
@@ -121,10 +136,16 @@ def summarize(
         "| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
 
-    def predicted(response: EarlyBandResponse, order: int) -> Complex:
-        pressure = response.by_order[..., : order + 1, :].sum(axis=2)
-        return spectrum_10hz(pressure, response.sample_rate_hz)[..., bins]
+    def predicted(response: EarlyBandResponse, order: int, omit: str | None = None) -> Complex:
+        weights = response.by_order[..., : order + 1, :]
+        if omit is not None:
+            weights = weights - response.surface_by_order[omit][..., : order + 1, :]
+        return spectrum_10hz(weights.sum(axis=2), response.sample_rate_hz)[..., bins]
 
+    tags = runs[0][1].surface_by_order.keys()
+    if any(r.surface_by_order.keys() != tags for _, a, b in runs for r in (a, b)):
+        raise ValueError("expected matching pressure tags for all profiles and placements")
+    omissions = []
     fields = []
     for z, a, b in runs:
         if not np.array_equal(a.path_counts, b.path_counts) or not np.array_equal(
@@ -139,9 +160,26 @@ def summarize(
             if polarity:
                 fields.append((z, f"{reference} ≤{order}", original))
                 fields.append((z, f"{candidate} ≤{order}", trim))
+            reduced = {tag: (predicted(a, order, tag), predicted(b, order, tag)) for tag in tags}
             for label, mask in (("Common", common), ("All", np.ones_like(common))):
-                scores = _scores(measured, direct, original, trim, mask)
-                rows.append(f"| {z:.2f} | {label} | {order} | {scores} |")
+                scores, deltas = _scores(measured, direct, original, trim, mask, reduced)
+                row = f"{z:.2f} | {label} | {order}"
+                rows.append(f"| {row} | {scores} |")
+                for tag, delta in deltas.items():
+                    omissions.append(f"| {tag} | {row} | {delta} |")
+    if omissions:
+        rows.extend(
+            [
+                "",
+                "Omit one material at a time with released signs. Δ is mean loss without its "
+                "paths minus full loss. Negative values favor omission. Direct wins count seats "
+                "where Direct beats both reduced predictions.",
+                "",
+                f"| Omitted | Z (m) | Mics | Order | Δ {reference} | Δ {candidate} | Direct wins |",
+                "| --- | ---: | --- | ---: | ---: | ---: | ---: |",
+                *omissions,
+            ]
+        )
     if polarity:
         rows.extend(["", _polarity_report(measured, common, fields)])
     return "\n".join(rows)
@@ -177,6 +215,7 @@ def compare(
     responses: Iterable[MeasuredResponse],
     *,
     paths: tuple[Path, Path] | None = None,
+    omit_surfaces: tuple[str, ...] = (),
     design_band_hz: tuple[int, int] = DESIGN,
     polarity: bool = False,
 ) -> str:
@@ -205,7 +244,13 @@ def compare(
         try:
             scene = replace(mpv, profile=profile)
             experiments.append(
-                experiment(mouths, mpv=scene, max_order=3, design_band_hz=design_band_hz)
+                experiment(
+                    mouths,
+                    mpv=scene,
+                    max_order=3,
+                    design_band_hz=design_band_hz,
+                    surface_pressure_tags=omit_surfaces,
+                )
             )
         except ValueError as exc:
             raise ValueError(f"{label}: {exc}") from exc

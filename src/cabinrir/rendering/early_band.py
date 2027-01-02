@@ -44,7 +44,11 @@ class _PathError(ValueError):
 
 @dataclass(frozen=True, eq=False)
 class EarlyBandResponse:
-    """Pressure weights [source, receiver, order, sample] and visible path counts."""
+    """Pressure weights [source, receiver, order, sample] and visible path counts.
+
+    Each requested surface_by_order entry has the same axes as by_order.
+    A path can contribute to several entries. Never sum across material tags.
+    """
 
     by_order: NDArray[np.float64]
     path_counts: NDArray[np.int64]
@@ -53,6 +57,7 @@ class EarlyBandResponse:
     design_band_hz: tuple[int, int] = signal.DESIGN_BAND_HZ
     surface_path_counts: Mapping[str, NDArray[np.int64]] = field(default_factory=dict)
     patch_path_counts: NDArray[np.int64] | None = None
+    surface_by_order: Mapping[str, NDArray[np.float64]] = field(default_factory=dict)
     direction: ClassVar[str] = "forward"
 
     @property
@@ -79,12 +84,14 @@ def early_impulses(
     material_patch: MaterialPatch | None = None,
     design_band_hz: tuple[int, int] = signal.DESIGN_BAND_HZ,
     path_duration_s: float = signal.OUTPUT_S,
+    surface_pressure_tags: Sequence[str] = (),
 ) -> EarlyBandResponse:
     """Render early sound for omnidirectional points at 16 or 48 kHz (default 80 ms).
 
     Positions are rows of XYZ coordinates in meters. The default 200–7000 Hz
     design interval gives a 400–6000 Hz passband. Each reflection requires
     coverage over the design interval. Missing paths have zero weight and zero count.
+    Use surface_pressure_tags to retain signed contributions as in directional_impulses.
     """
 
     def points(positions: ArrayLike, name: str) -> list[DeviceSpec]:
@@ -106,6 +113,7 @@ def early_impulses(
         material_patch=material_patch,
         design_band_hz=design_band_hz,
         path_duration_s=path_duration_s,
+        surface_pressure_tags=surface_pressure_tags,
     )
 
 
@@ -164,6 +172,7 @@ def directional_impulses(
     material_patch: MaterialPatch | None = None,
     design_band_hz: tuple[int, int] = signal.DESIGN_BAND_HZ,
     path_duration_s: float = signal.OUTPUT_S,
+    surface_pressure_tags: Sequence[str] = (),
 ) -> EarlyBandResponse:
     """Render early sound forward from ordered source poses to receiver poses.
 
@@ -174,12 +183,23 @@ def directional_impulses(
     Increase path_duration_s from 0.08 for longer filters. The passband starts 200 Hz
     above the lower edge and ends 200 Hz below the upper edge or at 6000 Hz,
     whichever is lower.
+
+    For each tag in surface_pressure_tags, retain one extra array of pressure
+    weights for paths using that material after any patch. Repeated hits count
+    once per path, preserving all reflection gains. Direct sound stays separate.
     """
     from ..solvers._cavity import verify_points
 
     tags = _check_settings(profile, air, max_order, extended_reaction_tags, material_patch)
     if type(sample_rate_hz) is not int or sample_rate_hz not in (16000, 48000):
         raise ValueError("sample_rate_hz must be 16000 or 48000")
+    if isinstance(surface_pressure_tags, (str, bytes)) or not isinstance(
+        surface_pressure_tags, Sequence
+    ):
+        raise ValueError("surface_pressure_tags must be a sequence of surface tags")
+    tracked = profile.exposed_tags(surface_pressure_tags) if surface_pressure_tags else []
+    if len(tracked) != len(surface_pressure_tags):
+        raise ValueError("duplicate surface in surface_pressure_tags")
     samples = signal.path_samples(path_duration_s, sample_rate_hz)
     f = signal.frequencies_hz(design_band_hz)
     source_gains = _gains(sources, source_patterns, "source")
@@ -191,6 +211,7 @@ def directional_impulses(
     by_surface = {tag: np.zeros_like(counts) for tag in sorted(profile.surfaces)}
     patched = np.zeros_like(counts) if material_patch is not None else None
     weights = np.zeros((*counts.shape, samples))
+    pressure = {tag: np.zeros_like(weights) for tag in tracked}
 
     for i, source in enumerate(sources):
         for j, receiver in enumerate(receivers):
@@ -227,11 +248,13 @@ def directional_impulses(
                 # meet the same material several times, e.g. on opposite windows.
                 for tag in set(path.material_tags):
                     by_surface[tag][i, j, order] += 1
+                    if tag in pressure:
+                        pressure[tag][i, j, order] += impulse
                 if patched is not None and path.patch_hits:
                     patched[i, j, order] += 1
 
     counts.flags.writeable = weights.flags.writeable = False
-    for values in by_surface.values():
+    for values in (*by_surface.values(), *pressure.values()):
         values.flags.writeable = False
     if patched is not None:
         patched.flags.writeable = False
@@ -242,4 +265,5 @@ def directional_impulses(
         design_band_hz,
         surface_path_counts=by_surface,
         patch_path_counts=patched,
+        surface_by_order=pressure,
     )
