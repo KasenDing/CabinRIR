@@ -252,6 +252,16 @@ def _array_responses(
         )
         if args.wave_band:
             settings["wave_design_band_hz"] = tuple(args.wave_band)
+        if args.compiled is not None:
+            settings["compiled_executable"] = args.compiled
+            settings["precision"] = args.precision
+            if args.cuda_device is not None:
+                settings["cuda_device"] = args.cuda_device
+        elif args.precision != "double" or args.cuda_device is not None:
+            settings["precision"] = args.precision
+            settings["cuda_device"] = args.cuda_device
+        if args.max_branches != 8:
+            settings["max_branches"] = args.max_branches
         if args.other_rate_output is not None:
             return hybrid_rir_tensors(spec, **settings)
         return {
@@ -1671,6 +1681,30 @@ def main() -> None:
         default="auto",
         help="Excitation order (default auto uses the smaller group after counting "
         "seven probes per device on each side with directivity)",
+    )
+    hybrid.add_argument(
+        "--compiled",
+        type=Path,
+        metavar="EXE",
+        help="Optional trusted compiled PFFDTD CUDA/C executable (e.g. fdtd_main_gpu_double.x)",
+    )
+    hybrid.add_argument(
+        "--precision",
+        choices=("double", "single"),
+        default="double",
+        help="Precision mode for --compiled (default double)",
+    )
+    hybrid.add_argument(
+        "--cuda-device",
+        type=str,
+        metavar="ID",
+        help="Optional CUDA_VISIBLE_DEVICES ID(s) for --compiled (e.g. 2)",
+    )
+    hybrid.add_argument(
+        "--max-branches",
+        type=int,
+        default=8,
+        help="Maximum passive DEF branches per surface, 1–12 (default 8; use 11 for 11-band fits)",
     )
     early.add_argument(
         "--material-patch",

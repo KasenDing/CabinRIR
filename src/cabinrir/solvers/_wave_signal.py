@@ -8,6 +8,7 @@ from numpy.typing import NDArray
 LATENCY_S = 0.015
 DRIVE_S = 2 * LATENCY_S
 DESIGN_BAND_HZ = (200, 2000)
+FMAX_RANGE_HZ = (2000, 6000)
 _TRANSITION_HZ = 200
 OUTPUT_S = 0.080
 LOOKAHEAD_S = 0.0015
@@ -15,10 +16,23 @@ LOOKAHEAD_S = 0.0015
 Samples = NDArray[np.float64]
 
 
+def validate_fmax_hz(fmax_hz: int) -> int:
+    """Validate the FDTD grid ceiling frequency in Hz."""
+    if type(fmax_hz) is not int or not FMAX_RANGE_HZ[0] <= fmax_hz <= FMAX_RANGE_HZ[1]:
+        raise ValueError(
+            f"fmax_hz must be an integer between {FMAX_RANGE_HZ[0]} and {FMAX_RANGE_HZ[1]} Hz"
+        )
+    return fmax_hz
+
+
 def passband_hz(
-    design_band_hz: tuple[int, int], *, name: str = "design_band_hz"
+    design_band_hz: tuple[int, int],
+    *,
+    name: str = "design_band_hz",
+    fmax_hz: int = DESIGN_BAND_HZ[1],
 ) -> tuple[int, int]:
-    """Reserve the two transitions inside the fitted interval on the fixed grid."""
+    """Reserve the two transitions inside the fitted interval on the selected grid."""
+    validate_fmax_hz(fmax_hz)
     if (
         not isinstance(design_band_hz, tuple)
         or len(design_band_hz) != 2
@@ -26,8 +40,8 @@ def passband_hz(
     ):
         raise ValueError(f"{name} must be a pair of integer frequencies in Hz")
     low, high = design_band_hz
-    if not DESIGN_BAND_HZ[0] <= low < high <= DESIGN_BAND_HZ[1]:
-        raise ValueError(f"{name} must increase within 200–2000 Hz")
+    if not DESIGN_BAND_HZ[0] <= low < high <= fmax_hz:
+        raise ValueError(f"{name} must increase within {DESIGN_BAND_HZ[0]}–{fmax_hz} Hz")
     if high - low <= 2 * _TRANSITION_HZ:
         raise ValueError(f"{name} leaves no passband after two 200 Hz transitions")
     return low + _TRANSITION_HZ, high - _TRANSITION_HZ
@@ -45,9 +59,14 @@ def _lowpass(t: Samples, cutoff_hz: float, radius_s: float, *, beta: float = 8.6
     return taps / taps.sum(axis=-1, keepdims=True)
 
 
-def drive(time_step_s: float, *, design_band_hz: tuple[int, int] = DESIGN_BAND_HZ) -> Samples:
+def drive(
+    time_step_s: float,
+    *,
+    design_band_hz: tuple[int, int] = DESIGN_BAND_HZ,
+    fmax_hz: int = DESIGN_BAND_HZ[1],
+) -> Samples:
     """Return native FIR taps with zero DC and a fixed 15 ms emission delay."""
-    low, high = passband_hz(design_band_hz)
+    low, high = passband_hz(design_band_hz, fmax_hz=fmax_hz)
     # Preserve the reference drive. On shorter bands the two filters' ripple
     # can add, so use a stronger taper with the same duration and delay.
     beta = 8.6 if design_band_hz == DESIGN_BAND_HZ else 9.4
@@ -59,10 +78,18 @@ def drive(time_step_s: float, *, design_band_hz: tuple[int, int] = DESIGN_BAND_H
     )
 
 
-def resample(samples: Samples, time_step_s: float, sample_rate_hz: int) -> Samples:
+def resample(
+    samples: Samples,
+    time_step_s: float,
+    sample_rate_hz: int,
+    *,
+    cutoff_hz: float = 4000.0,
+) -> Samples:
     """Convert impulse weights on the last axis to the output clock."""
     if type(sample_rate_hz) is not int or sample_rate_hz not in (16000, 48000):
         raise ValueError("sample_rate_hz must be 16000 or 48000")
+    if not np.isfinite(cutoff_hz) or not 0 < cutoff_hz < 0.5 * sample_rate_hz:
+        raise ValueError("cutoff_hz must be positive and below output Nyquist")
     if not np.isfinite(samples).all():
         raise ValueError("native wave samples must be finite")
     if samples.shape[-1] < ceil((OUTPUT_S + LOOKAHEAD_S) / time_step_s):
@@ -71,7 +98,7 @@ def resample(samples: Samples, time_step_s: float, sample_rate_hz: int) -> Sampl
     half = ceil(LOOKAHEAD_S / time_step_s)
     centers = np.floor(times / time_step_s).astype(np.intp)
     indices = centers[:, None] + np.arange(-half, half + 1)
-    taps = _lowpass(times[:, None] - indices * time_step_s, 4000, LOOKAHEAD_S)
+    taps = _lowpass(times[:, None] - indices * time_step_s, cutoff_hz, LOOKAHEAD_S)
     # Before t=0 the field is zero. Normalize the whole kernel before excluding it.
     outside = (indices < 0) | (indices >= samples.shape[-1])
     taps[outside] = 0

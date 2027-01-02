@@ -18,7 +18,13 @@ from ..solvers._directivity import first_order_patterns, pattern_weights
 from ..solvers._wave_signal import passband_hz as wave_passband_hz
 from ..solvers.crossover import combine_bands, crossover_filters
 from ..solvers.early_frequencies import DESIGN_BAND_HZ, passband_hz
-from ..solvers.pffdtd_adapter import _use_reciprocity, required_clearance_m, simulate_wave_band
+from ..solvers.pffdtd_adapter import (
+    Precision,
+    _use_reciprocity,
+    _validate_compiled_options,
+    required_clearance_m,
+    simulate_wave_band,
+)
 from ..solvers.rir_tensor import RIRTensor
 from ..solvers.wave_gradient import Endpoint, simulate_wave_gradient, simulate_wave_gradient_pair
 from .devices import device_axis
@@ -117,6 +123,10 @@ def hybrid_rir_tensor(
     max_order: int = 2,
     design_band_hz: tuple[int, int] = DESIGN_BAND_HZ,
     wave_design_band_hz: tuple[int, int] = cpu.BAND,
+    compiled_executable: str | Path | None = None,
+    precision: Precision = "double",
+    cuda_device: int | str | None = None,
+    max_branches: int = 8,
 ) -> RIRTensor:
     """Combine a CPU wave solve and specular sound at 1500 Hz.
 
@@ -156,6 +166,10 @@ def hybrid_rir_tensor(
         max_order=max_order,
         design_band_hz=design_band_hz,
         wave_design_band_hz=wave_design_band_hz,
+        compiled_executable=compiled_executable,
+        precision=precision,
+        cuda_device=cuda_device,
+        max_branches=max_branches,
     )[sample_rate_hz]
 
 
@@ -180,6 +194,10 @@ def hybrid_rir_tensors(
     max_order: int = 2,
     design_band_hz: tuple[int, int] = DESIGN_BAND_HZ,
     wave_design_band_hz: tuple[int, int] = cpu.BAND,
+    compiled_executable: str | Path | None = None,
+    precision: Precision = "double",
+    cuda_device: int | str | None = None,
+    max_branches: int = 8,
 ) -> dict[int, RIRTensor]:
     """Render both clocks from one experimental CPU wave batch.
 
@@ -208,6 +226,10 @@ def hybrid_rir_tensors(
         max_order=max_order,
         design_band_hz=design_band_hz,
         wave_design_band_hz=wave_design_band_hz,
+        compiled_executable=compiled_executable,
+        precision=precision,
+        cuda_device=cuda_device,
+        max_branches=max_branches,
     )[0]
 
 
@@ -254,6 +276,10 @@ def hybrid_scattering_sweep(
     max_order: int = 2,
     design_band_hz: tuple[int, int] = DESIGN_BAND_HZ,
     wave_design_band_hz: tuple[int, int] = cpu.BAND,
+    compiled_executable: str | Path | None = None,
+    precision: Precision = "double",
+    cuda_device: int | str | None = None,
+    max_branches: int = 8,
 ) -> list[dict[int, RIRTensor]]:
     """Compare scattering profiles with one experimental CPU wave batch.
 
@@ -292,6 +318,9 @@ def hybrid_scattering_sweep(
     src = [list(s.position_m) for s in sources]
     mic = [list(r.position_m) for r in receivers]
     required_clearance_m(ppw, fcc=fcc)  # Validate grid settings before building the cabin.
+    exe, device, _ = _validate_compiled_options(
+        compiled_executable, precision, cuda_device, max_branches
+    )
     src_patterns = first_order_patterns(source_alpha, len(src), "source")
     mic_patterns = first_order_patterns(receiver_alpha, len(mic), "receiver")
     src_weights, mic_weights = pattern_weights(src_patterns), pattern_weights(mic_patterns)
@@ -353,7 +382,7 @@ def hybrid_scattering_sweep(
                 raise
             raise error from None
 
-    settings = dict(
+    settings: dict[str, Any] = dict(
         spec=spec,
         profile=profiles[0],
         source_positions=src,
@@ -365,6 +394,13 @@ def hybrid_scattering_sweep(
         all_angles=all_angles,
         design_band_hz=wave_design_band_hz,
     )
+    if exe is not None:
+        settings["compiled_executable"] = exe
+        settings["precision"] = precision
+        if device is not None:
+            settings["cuda_device"] = device
+    if max_branches != 8:
+        settings["max_branches"] = max_branches
     at_rate: Callable[[int], NDArray[np.float64]]
     if src_weights is not None and mic_weights is not None:
         pair = simulate_wave_gradient_pair(shell, **settings)
@@ -416,13 +452,30 @@ def hybrid_scattering_sweep(
         "time_origin": "digital_drive_start",
         "crossover_hz": _CROSSOVER_HZ,
         "wave": {
-            "engine": "PFFDTD CPU",
+            "engine": getattr(wave, "engine", "PFFDTD CPU"),
             **directivity,
             "python_source_sha256": _source_digest(Path(pffdtd_root) / "python"),
+            **(
+                {
+                    "compiled_executable_sha256": sha256(exe.read_bytes()).hexdigest(),
+                    "precision": precision,
+                }
+                if exe is not None
+                else {}
+            ),
             "ppw": ppw,
             "fcc": fcc,
             "native_time_step_s": wave.native_time_step_s,
-            "energy_fraction": wave.energy_fraction.tolist(),
+            **(
+                {"energy_fraction": wave.energy_fraction.tolist()}
+                if wave.energy_fraction is not None
+                else {}
+            ),
+            **(
+                {"monitor_energy_fraction": wave.monitor_energy_fraction.tolist()}
+                if getattr(wave, "monitor_energy_fraction", None) is not None
+                else {}
+            ),
             "boundary_fits": {
                 tag: {
                     "coefficients": [list(row) for row in fit.coefficients],

@@ -6,6 +6,8 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
+import subprocess
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -85,9 +87,9 @@ def check_loaded_materials(eng: Any, tags: list[str], expected: dict[str, np.nda
             raise ValueError(f"loaded branches changed for {tag}")
 
 
-def check_clock(sim: Any, ppw: int, fcc: bool) -> None:
+def check_clock(sim: Any, ppw: int, fcc: bool, *, fmax_hz: int = FMAX) -> None:
     """Check the physical medium and the scheme's stability margin independently."""
-    h = C0 / (FMAX * ppw)
+    h = C0 / (fmax_hz * ppw)
     courant = 0.999 if fcc else 0.999 / np.sqrt(3)
     expected = [C0, h, courant * h / C0, courant, courant**2]
     actual = [sim.c, sim.h, sim.Ts, sim.l, sim.l2]
@@ -172,6 +174,27 @@ def check_energy(energy: np.ndarray, losses: np.ndarray, work: np.ndarray, first
     return float(energy[-1] / energy[first])
 
 
+def check_monitor_decay(raw_corners: np.ndarray, first: int) -> float:
+    """Verify finite non-silent decay across monitor corners for compiled runs without H_tot."""
+    if (
+        raw_corners.ndim != 2
+        or not raw_corners.size
+        or raw_corners.dtype != np.float64
+        or not np.isfinite(raw_corners).all()
+        or not np.any(raw_corners)
+    ):
+        raise ValueError("invalid, nonfinite or silent compiled monitor response")
+    if not 0 < first < raw_corners.shape[1] - 3:
+        raise ValueError("insufficient post-drive samples for monitor decay check")
+    post = raw_corners[:, first:]
+    quarter = max(1, post.shape[1] // 4)
+    early = float(np.mean(post[:, :quarter] ** 2))
+    tail = float(np.mean(post[:, -quarter:] ** 2))
+    if not (np.isfinite(early) and np.isfinite(tail) and early > 0 and 0 <= tail < early):
+        raise ValueError("no net post-drive monitor energy decay in compiled response")
+    return float(tail / early)
+
+
 def check_points(com: Any, eng: Any) -> None:
     """Guard injection and physical monitor order across the HDF5 handoff."""
     if (
@@ -211,6 +234,7 @@ def load_engine(
     materials: dict[str, np.ndarray],
     *,
     energy_on: bool,
+    fmax_hz: int = FMAX,
 ) -> Any:
     """Check the handoff and initialize the pinned CPU solver in the scratch directory."""
     import numba
@@ -221,7 +245,7 @@ def load_engine(
         Path.cwd(), energy_on=energy_on, nthreads=min(2, numba.config.NUMBA_NUM_THREADS)
     )
     eng.load_h5_data()
-    check_clock(eng, ppw, fcc)
+    check_clock(eng, ppw, fcc, fmax_hz=fmax_hz)
     check_loaded_materials(eng, tags, materials)
     check_points(com, eng)
     eng.setup_mask()
@@ -229,6 +253,67 @@ def load_engine(
     eng.set_coeffs()
     eng.checks()
     return eng
+
+
+def run_compiled_excitation(
+    executable: Path,
+    com: Any,
+    fcc: bool,
+    *,
+    precision: str = "double",
+    cuda_device: str | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Rotate, fold (FCC), sort and execute a trusted PFFDTD C/CUDA binary on private copies."""
+    import h5py
+    from fdtd.rotate_sim_data import fold_fcc_sim_data, rotate_sim_data, sort_sim_data
+
+    com.save()
+    env = dict(os.environ)
+    if cuda_device is not None:
+        env["CUDA_VISIBLE_DEVICES"] = cuda_device
+    with TemporaryDirectory() as name:
+        folder = Path(name)
+        for filename in ("sim_consts.h5", "vox_out.h5", "sim_mats.h5", "comms_out.h5"):
+            shutil.copyfile(filename, folder / filename)
+        rotate_sim_data(folder)
+        if fcc:
+            fold_fcc_sim_data(folder)
+        sort_sim_data(folder)
+        with h5py.File(folder / "sim_consts.h5", "r") as constants:
+            if constants["fcc_flag"][()] != (2 if fcc else 0):
+                raise ValueError("expected Cartesian or folded FCC data")
+        proc = subprocess.run(
+            [str(executable)],
+            cwd=folder,
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            check=False,
+        )
+        if proc.returncode != 0:
+            detail = proc.stderr.decode(errors="replace").strip()[-2048:]
+            raise RuntimeError(f"compiled PFFDTD binary failed (exit {proc.returncode})\n{detail}")
+        with h5py.File(folder / "sim_outs.h5", "r") as out_file:
+            data = out_file.get("u_out")
+            expected_shape = (len(com.out_ixyz), com.in_sigs.shape[1])
+            if (
+                not isinstance(data, h5py.Dataset)
+                or data.shape != expected_shape
+                or data.dtype != np.float64
+            ):
+                raise ValueError("expected float64 u_out matching physical monitor corners")
+            # The compiled C/CUDA writer already applied out_reorder.
+            raw = data[...]
+    if not np.isfinite(raw).all():
+        raise ValueError("compiled PFFDTD output contains nonfinite values")
+    if precision == "single":
+        from scipy.signal import lfilter
+
+        # Exact algebraic inverse of SimComms.diff_source() bilinear differentiator.
+        raw = lfilter([0.5 * com.Ts, 0.5 * com.Ts], [1.0, -1.0], raw, axis=-1)
+    corners = raw.reshape(len(com.out_alpha), 8, -1)
+    signals = np.einsum("ri,rit->rt", com.out_alpha, corners)
+    return signals, raw
 
 
 def receiver_signals(eng: Any) -> np.ndarray:
@@ -248,6 +333,10 @@ def simulate(
     reciprocal: bool,
     wave_band: tuple[int, int] | None = None,
     check_excitation: Callable[[Any], None] | None = None,
+    compiled_executable: Path | None = None,
+    precision: str = "double",
+    cuda_device: str | None = None,
+    fmax_hz: int = FMAX,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Run one excitation per row and retain the raw monitor order."""
     sources, receivers = (room.Rxyz, room.Sxyz) if reciprocal else (room.Sxyz, room.Rxyz)
@@ -258,21 +347,38 @@ def simulate(
         duration = wave.OUTPUT_S + wave.LOOKAHEAD_S if wave_band is not None else DURATION
         com.prepare_source_signals(duration, sig_type="impulse")
         if wave_band is not None:
-            pulse = wave.drive(com.Ts, design_band_hz=wave_band)
+            pulse = wave.drive(com.Ts, design_band_hz=wave_band, fmax_hz=fmax_hz)
         else:
             t = com.Ts * np.arange(com.in_sigs.shape[1])
             t = t[t < DRIVE]
             pulse = np.sin(np.pi * t / DRIVE) ** 4 * np.sin(2000 * np.pi * t)
         # Preserve the solver's cell volume and source interpolation factors.
         com.in_sigs[:, : pulse.size] = com.in_sigs[:, :1] * pulse[None, :]
-        eng = load_engine(com, ppw, fcc, room.mat_str, materials, energy_on=True)
-        eng.run_all(nsteps=1)
-        if np.any(eng.u0.flat[eng.bna_ixyz]) or np.any(eng.u1.flat[eng.bna_ixyz]):
-            raise ValueError("nonzero field on the exterior grid boundary at the end of the run")
-        fractions.append(check_energy(eng.H_tot, eng.E_lost, eng.E_in, pulse.size))
-        signals.append(receiver_signals(eng))
-        if check_excitation is not None:
-            check_excitation(eng)
+        if compiled_executable is not None:
+            if precision == "single":
+                com.diff_source()
+            rec, raw = run_compiled_excitation(
+                compiled_executable,
+                com,
+                fcc,
+                precision=precision,
+                cuda_device=cuda_device,
+            )
+            fractions.append(check_monitor_decay(raw, pulse.size))
+            signals.append(rec)
+        else:
+            eng = load_engine(
+                com, ppw, fcc, room.mat_str, materials, energy_on=True, fmax_hz=fmax_hz
+            )
+            eng.run_all(nsteps=1)
+            if np.any(eng.u0.flat[eng.bna_ixyz]) or np.any(eng.u1.flat[eng.bna_ixyz]):
+                raise ValueError(
+                    "nonzero field on the exterior grid boundary at the end of the run"
+                )
+            fractions.append(check_energy(eng.H_tot, eng.E_lost, eng.E_in, pulse.size))
+            signals.append(receiver_signals(eng))
+            if check_excitation is not None:
+                check_excitation(eng)
     return np.stack(signals), np.array(fractions)
 
 
@@ -283,6 +389,7 @@ def voxelize(
     materials: Path | None,
     *,
     design_band_hz: tuple[int, int] = BAND,
+    fmax_hz: int = FMAX,
 ) -> tuple[Any, Any, dict[str, np.ndarray], float]:
     """Prepare a single grid in a fresh working directory for one or both directions."""
     import h5py
@@ -294,8 +401,8 @@ def voxelize(
 
     if not np.all(room.mat_side == 2) or not room.vol < 0:
         raise ValueError("expected inward triangles with materials on the front")
-    sim = SimConsts(Tc=20, rh=50, fmax=FMAX, PPW=ppw, fcc=fcc)
-    check_clock(sim, ppw, fcc)
+    sim = SimConsts(Tc=20, rh=50, fmax=fmax_hz, PPW=ppw, fcc=fcc)
+    check_clock(sim, ppw, fcc, fmax_hz=fmax_hz)
     root = Path.cwd()
     sim.save(root)
     if materials is None:
@@ -363,18 +470,30 @@ def main() -> None:
     parser.add_argument("--fcc", action="store_true")
     parser.add_argument("--reciprocal", action="store_true")
     parser.add_argument("--wave-band", nargs="*", type=int, metavar="HZ")
+    parser.add_argument("--fmax", type=int, default=FMAX)
+    parser.add_argument("--compiled", type=Path, default=None)
+    parser.add_argument("--precision", choices=("double", "single"), default="double")
+    parser.add_argument("--cuda-device", type=str, default=None)
     args = parser.parse_args()
     if not __debug__:
         parser.error("PFFDTD requires Python assertions")
+    fmax_hz = wave.validate_fmax_hz(args.fmax)
+    default_band = (BAND[0], fmax_hz)
     band = None
     if args.wave_band is not None:
-        band = tuple(args.wave_band) if args.wave_band else BAND
-        wave.passband_hz(band)
+        band = tuple(args.wave_band) if args.wave_band else default_band
+        wave.passband_hz(band, fmax_hz=fmax_hz)
+    compiled = args.compiled.resolve(strict=True) if args.compiled is not None else None
     path, fits = Path("scene.json").resolve(strict=True), Path("fits").resolve(strict=True)
     with scratch_directory():
         room = read_scene(path)
         grid, scene, matrices, dt = voxelize(
-            room, args.ppw, args.fcc, fits, design_band_hz=band or BAND
+            room,
+            args.ppw,
+            args.fcc,
+            fits,
+            design_band_hz=band or default_band,
+            fmax_hz=fmax_hz,
         )
         samples, fractions = simulate(
             room,
@@ -385,18 +504,25 @@ def main() -> None:
             matrices,
             reciprocal=args.reciprocal,
             wave_band=band,
+            compiled_executable=compiled,
+            precision=args.precision,
+            cuda_device=args.cuda_device,
+            fmax_hz=fmax_hz,
         )
+    payload: dict[str, Any] = {
+        "samples": samples,
+        "design_band_hz": band or default_band,
+        "time_step_s": dt,
+        "sources": room.Sxyz,
+        "receivers": room.Rxyz,
+        "reciprocal": args.reciprocal,
+    }
+    if compiled is not None:
+        payload["monitor_energy_fraction"] = fractions
+    else:
+        payload["energy_fraction"] = fractions
     with Path("response.npz").open("xb") as stream:
-        np.savez(
-            stream,
-            samples=samples,
-            design_band_hz=band or BAND,
-            energy_fraction=fractions,
-            time_step_s=dt,
-            sources=room.Sxyz,
-            receivers=room.Rxyz,
-            reciprocal=args.reciprocal,
-        )
+        np.savez(stream, **payload)
 
 
 if __name__ == "__main__":
