@@ -23,7 +23,7 @@ These shares describe specific modeled boundaries and the assumed field. They ca
 | headliner | `headliner` | 0.16524 | 0.21041 | 0.10 | Check [screen placement](../context/MATERIAL_CHECKS.md#which-side-of-the-foam-holds-the-screen), adhesive and [installed gap](#what-the-example-establishes). |
 | carpet | `carpet` | 0.47793 | 0.47754 | 0.30 | The [cab foam](#what-the-example-establishes) omits the [mat and backing](../context/MATERIAL_CHECKS.md#check-the-mounting-before-transferring-impedance). |
 | dashboard_trim | `dashboard_trim` | 0.05358 | 0.09859 | 0.10 | Check [incident angles in the car](../context/MATERIAL_CHECKS.md#can-incidence-explain-the-dashboard-trend) separately from [chamber measurements](../context/MATERIAL_CHECKS.md#assembled-roof-doors-and-dashboard). |
-| door_panel | `door_panel` | 0.06395 | 0.11631 | 0.10 | Check the [complete door](../context/MATERIAL_CHECKS.md#assembled-roof-doors-and-dashboard) across bands before using a constant resistance. |
+| door_panel | `door_panel` | 0.06395 | 0.11631 | 0.10 | Compare [complete doors](../context/MATERIAL_CHECKS.md#assembled-roof-doors-and-dashboard) with the [trim and inner sheet](../context/MATERIAL_CHECKS.md#how-does-door-trim-spacing-affect-transmission). |
 | occupant | `occupant` | 0.38424 | 0.39500 | 0.75 | The [clothing layer](../context/MATERIAL_CHECKS.md#worn-clothing-and-the-occupant-layer) is synthetic. Absorption area per person in m² cannot serve as α. |
 
 Reproduce with the `materials` extra from the repository root.
@@ -117,6 +117,14 @@ Use `MassLawPanel(surface_mass=6.6)` as a control for an infinite, limp, impervi
 With `panel.plane_wave_reflection(f_hz, incidence_cosine=μ)`, the outgoing wave presents *Z*₀ / μ. For *x* = π*f m′* / *Z*₀, pressure reflection is *R* = *j x*μ / (1 + *j x*μ) and transmission is *T* = 1 − *R*. The cabin loss 1 − |*R*|² equals |*T*|². All of it travels into the exterior. The panel itself dissipates zero power.
 
 Select [extended reaction](early_reflections.md#compare-local-and-extended-reaction) to use that angular response. The hemispherical mean transmission integrates 2μ / (1 + *x*²μ²) from 0 to 1, giving ln(1 + *x*²) / *x*². See the [laminate comparison](../context/MATERIAL_CHECKS.md#when-does-the-heavier-pane-transmit-more-sound) and [limits](../adr/0031-mass-law-panel.md) before using a pane mass.
+
+#### Double panel
+
+`DoublePanel(front_surface_mass=2.835, rear_surface_mass=5.523, air_gap=0.0135)` places two parallel limp sheets in identical air. The [door trim comparison](../context/MATERIAL_CHECKS.md#how-does-door-trim-spacing-affect-transmission) gives the inputs and an array replay.
+
+For incidence cosine μ, scale normal velocity as *u* = *Z*₀*v*/μ. Start behind the rear sheet with (*p*, *u*) = (1, 1). Add *jωm′μu* / *Z*₀ to *p* at each sheet, rear first. Between them propagate (*p*, *u*) to (*cp* + *jsu*, *jsp* + *cu*), where *c* and *s* are the cosine and sine of *ωμd* / *c*₀ for spacing *d*.
+
+At the front, `plane_wave_reflection` gives (*p* − *u*) / (*p* + *u*) and `plane_wave_transmission` gives 2 / (*p* + *u*). Both take `(f_hz, incidence_cosine=μ)`. The default local load uses *Z*₀*p* / *u* at μ = 1. With [extended reaction](early_reflections.md#compare-local-and-extended-reaction), diffuse loss equals `diffuse_transmission(f_hz)`, the power mean with weight 2μ dμ. Unresolved angular resonances raise a convergence error. See [ADR-0042](../adr/0042-double-panel.md).
 
 #### Thin plate
 
@@ -372,7 +380,7 @@ The [carpet comparison](../context/MATERIAL_CHECKS.md#does-the-incidence-angle-m
 
 For a **contact sheet**, calculate the pressure jump at the same normal velocity as the porous backing. Add the sheet impedance to the angle-dependent backing impedance, then apply μ to the sum once. The sheet law remains local. This applies to a limp membrane, a stationary resistive facing or a mobile permeable facing. It excludes tension, bending and propagation along the sheet. Internal limp sheets also keep normal velocity continuous.
 
-To retain the scattering split, call `MaterialSpec.specular_gain(..., extended_reaction=True)`. Check `surface.supports_extended_reaction` for a [mass-law panel](#mass-law-panel), [thin plate](#thin-plate) or a Miki, JCA, JCAL or porous stack body, bare or covered. A single layer uses a one-layer stack. A standalone resistor or a fitted load, even behind a facing, supplies no internal propagation model. The [early renderer](early_reflections.md#compare-local-and-extended-reaction) and [diffuse area estimate](#diffuse-absorption-area) accept selected tags. Wave boundary export retains its local model.
+To retain the scattering split, call `MaterialSpec.specular_gain(..., extended_reaction=True)`. Check `surface.supports_extended_reaction` for a [mass-law panel](#mass-law-panel), [double panel](#double-panel), [thin plate](#thin-plate) or a Miki, JCA, JCAL or porous stack body, bare or covered. A single layer uses a one-layer stack. A standalone resistor or a fitted load, even behind a facing, supplies no internal propagation model. The [early renderer](early_reflections.md#compare-local-and-extended-reaction) and [diffuse area estimate](#diffuse-absorption-area) accept selected tags. Wave boundary export retains its local model.
 
 #### Fit a complex impedance sweep
 
@@ -461,6 +469,7 @@ A `limp_membrane`, `permeable_facing` or `resistive_facing` surface can also inc
 | :--- | :--- |
 | `resistive` | `resistance` (Pa·s/m) |
 | [`mass_law_panel`](#mass-law-panel) | `surface_mass` (kg/m²). Radiates into identical air, alone or behind a stack. |
+| [`double_panel`](#double-panel) | Positive `front_surface_mass` and `rear_surface_mass` (kg/m²) and `air_gap` (m). Standalone pair, front toward the cabin. |
 | [`thin_plate`](#thin-plate) | `surface_mass` (kg/m²) and `flexural_rigidity` (N·m). Standalone elastic plate. |
 | [`kelvin_voigt_plate`](#viscous-bending-loss) | Same as `thin_plate` plus `bending_viscosity` (N·m·s). |
 | `passive_impedance` | [Continuous SI triples](#fit-a-complex-impedance-sweep) in `branches` and two inclusive limits in `frequency_range_hz`. Represents the whole boundary, the load behind a facing or the termination of a stack. |
@@ -779,7 +788,7 @@ python -m cabinrir check-materials "$out/assembled.json" --coefficients --freque
 
 Repeat `--add-donor FILE ZONE [ZONE ...]` for each additional file. In Python, pass a list of pairs to `compose_material_profile`, for example `additional_donors=[(roof_path, ["headliner"])]`. Source IDs follow input order from `p0.` (base) through `p4.` (dash) here. Each file must supply complete zones with its own sources. Assign each zone once. Only the finished profile must cover the grid.
 
-At 1 kHz the [four-layer roof](../context/MATERIAL_CHECKS.md#can-a-different-backing-recover-the-headliner-peak) and [floor foam](#what-the-example-establishes) give normal absorption of 0.40381 and 0.47793. At 2001 Hz the roof source blocks export. The foam has no declared band. The door and occupant remain synthetic and scattering is assumed. This comparison combines separate studies and cannot establish an installed default.
+At 1 kHz the [four-layer roof](../context/MATERIAL_CHECKS.md#can-a-different-backing-recover-the-headliner-peak) and [floor foam](#what-the-example-establishes) give normal absorption of 0.40381 and 0.47793. At 2001 Hz the roof source blocks export. The foam has no declared band. The door and occupant remain synthetic and scattering is assumed. Try the [door trim example](../context/MATERIAL_CHECKS.md#how-does-door-trim-spacing-affect-transmission) for a sixth zone with structural or material data. This comparison combines separate studies and cannot establish an installed default.
 
 #### Run the trim comparison
 
@@ -1317,7 +1326,7 @@ Only model and backing source bands constrain this estimate. Scattering redistri
 
 For a fixed geometry, changing a single surface shifts the cabin mean by its fraction of exposed area times the change in diffuse absorption. [Compare two sedan trims](../context/MATERIAL_CHECKS.md#can-seat-area-explain-the-sedan-trim-difference) to see how matching the difference can hide errors in both means. The measurements describe whole cars and cannot supply individual seat impedances.
 
-For an individual `MaterialSpec`, call `surface.diffuse_absorption([1000, 2000], extended_reaction=True)` to recompute *z* at each angle using [continuous layers](#plane-waves-in-continuous-porous-layers). Only a profile has the source records to check declared bands. Use `profile.absorption_areas(..., extended_reaction_tags=...)` to select each exposed tag at most once. Select a porous body with a rigid or mass-law termination (optional gap and facing), a standalone [mass-law panel](#mass-law-panel) or a [thin plate](#thin-plate). Both methods accept `air=Air(...)` and default to local reaction. See [ADR 0024](../adr/0024-diffuse-extended-reaction.md) and the [automotive pad comparison](../context/MATERIAL_CHECKS.md#diffuse-absorption-of-automotive-pads).
+For an individual `MaterialSpec`, call `surface.diffuse_absorption([1000, 2000], extended_reaction=True)` to recompute *z* at each angle using [continuous layers](#plane-waves-in-continuous-porous-layers). Only a profile has the source records to check declared bands. Use `profile.absorption_areas(..., extended_reaction_tags=...)` to select each exposed tag at most once. Select a porous body with a rigid or mass-law termination (optional gap and facing), a standalone [mass-law panel](#mass-law-panel), [double panel](#double-panel) or [thin plate](#thin-plate). Both methods accept `air=Air(...)` and default to local reaction. See [ADR 0024](../adr/0024-diffuse-extended-reaction.md) and the [automotive pad comparison](../context/MATERIAL_CHECKS.md#diffuse-absorption-of-automotive-pads).
 
 **Numerical limit.** For extended reaction in porous layers, integrate with 32 Gauss–Legendre points per equal interval of *t*. Double the number of intervals from 1 to 64. At each frequency require two consecutive refinements with absolute changes at most 10⁻⁸. This tests stability between refinements and cannot guarantee accuracy for an arbitrarily narrow peak. If any frequency remains unresolved, the call raises `ValueError` with the first such frequency. The [tests](../../tests/test_absorption_areas.py) cover a 200 mm rear gap and two sheet resonances that reach this limit.
 

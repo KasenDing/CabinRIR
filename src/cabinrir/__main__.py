@@ -1676,7 +1676,7 @@ def main() -> None:
         "--extended-reaction",
         action="append",
         metavar="TAG",
-        help="Use oblique waves for porous layers, mass-law panels or thin plates (repeat per tag)",
+        help="Use oblique waves for porous layers, single or double panels and thin plates (repeat per tag)",
     )
     verify = commands.add_parser(
         "verify-early", help="Recompute a saved early array and check every sample"

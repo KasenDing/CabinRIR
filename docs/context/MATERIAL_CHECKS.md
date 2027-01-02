@@ -731,6 +731,34 @@ Run `python scripts/check_material_evidence.py --topic installed` with the `mate
 - **Interaction.** Adding the IP changes the upper-band carpet effect by −2.0 dB in the empty body and +2.6 dB with seats and shelf. Subtracting those changes gives +4.6 dB. Allow ±0.05 dB for each of eight printed levels. This bounds rounding alone. The four pairs cannot establish measurement repeatability, a surface impedance or a distribution across vehicles.
 - **Separate mechanical test.** Hammer excitation covered six configurations. With IP, rear seats and shelf, adding carpets changed the 20–600 Hz level by −3.4 dB for Z excitation of the front suspension/chassis group and +0.6 dB for Z excitation of the rear group ([Table 3.9, p. 35](https://odr.chalmers.se/bitstreams/5d0aa4f7-04bd-4ce7-927c-5abc986756e2/download#page=44), Actual columns). That carpet-on configuration lacks an acoustic counterpart in Table 3.2. The excitation paths and frequency limits differ too.
 
+## How does door trim spacing affect transmission?
+
+**Moving 0.50 m along one front door changes the predicted normal transmission peak from 376 to 149 Hz.** The [door example](../../configs/examples/camry_door_trim.json) uses the first station as a sensitivity check. The [double panel](../specs/material_impedance_spec.md#double-panel) treats the shell separation as the spacing of two infinite parallel sheets.
+
+Use the [verified Camry v5a archive](VEHICLE_CHECKS.md#reproduce-the-comparison) from CCSA at George Mason University and FHWA. In `camry-detailed-v5a.key` follow each `*PART` to its `*SECTION_SHELL` and `*MAT_PIECEWISE_LINEAR_PLASTICITY`. Convert the common corner thickness to m and density to kg/m³ [as for the glass](#can-the-side-and-rear-windows-share-one-mass). Lower trim 2000902 gives 0.00270 × 1050 = **2.835 kg/m²**. Inner sheet 2000359 gives 0.00070 × 7890 = **5.523 kg/m²**.
+
+In the original vehicle coordinates, split undeformed shell quads on diagonal 1–3. At *Z* = 0.550 m cast a ray from *Y* = 0 along +*Y* through these two parts. Interpolate *Y* on each intersected triangle. Rounding the difference to 0.0001 m gives the same spacings with diagonal 2–4.
+
+| Native X (m) | Trim Y (m) | Steel Y (m) | Spacing (m) | Normal peak (Hz) | Diffuse transmission at 500, 1000, 2000 Hz |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| −1.850 | 0.771354 | 0.784859 | 0.0135 | 376 | 0.06513, 0.01640, 0.00410 |
+| −2.350 | 0.700321 | 0.784428 | 0.0841 | 149 | 0.02721, 0.00680, 0.00170 |
+
+The [offline test](../../tests/test_double_panel.py) scans 125–500 Hz in 1 Hz steps with default air and checks the angular mean against repeated reflections. The shells are inclined and the clear air gap is unknown. The model excludes the outer skin, openings, attachments, frame and damping. The [whole doors below](#assembled-roof-doors-and-dashboard) lost about 0.34 at 1 kHz in a different assembly. These point predictions cannot establish installed absorption or phase.
+
+To replay the first station, add `--add-donor configs/examples/camry_door_trim.json door_panel` before `--design-band` when [combining zones](../specs/material_impedance_spec.md#combine-several-contributions). Install the `geometry` and `rendering` extras and run both rates.
+
+```bash
+for rate in 16000 48000; do
+    python -m cabinrir simulate-early configs/vehicles/hatchback.json --materials "$out/assembled.json" \
+        --occupants --seed 19 --sample-rate "$rate" --design-band 500 2000 --max-order 2 \
+        --extended-reaction door_panel --path-duration-s 0.2 --show-surfaces --output "$out/$rate.h5"
+    python -m cabinrir verify-early "$out/$rate.h5"
+done
+```
+
+All eight pairs have door reflections. With extended reaction the default 80 ms record fails the [finite path check](../specs/early_reflections.md#extend-a-filtered-path) at 700 Hz on the first source and microphone. The 200 ms record passes at both rates. Local reaction passes at 80 ms. The passband is 700–1800 Hz.
+
 ## Assembled roof, doors and dashboard
 
 **The example misses the frequency dependence of the hard trim.** At 1 kHz it predicts about one third of the door absorption. At 2 kHz the two values nearly coincide. A constant resistance cannot reproduce both points.

@@ -16,6 +16,7 @@ from ..surfaces import SURFACE_TAGS
 from .models import (
     Air,
     AirLayer,
+    DoublePanel,
     FacingBacking,
     JCALModel,
     JCAModel,
@@ -41,11 +42,12 @@ from .models import (
 )
 
 Facing = LimpMembrane | PermeableFacing | ResistiveFacing
-Boundary = FacingBacking | Facing | ResistiveMaterial | MassLawPanel
-_ExtendedModel = MassLawPanel | tuple[PorousStack, Facing | None]
+_Panel = MassLawPanel | DoublePanel
+Boundary = FacingBacking | Facing | ResistiveMaterial | _Panel
+_ExtendedModel = _Panel | tuple[PorousStack, Facing | None]
 _EXTENDED_ERROR = (
     "extended reaction requires a porous layer or stack with a rigid or mass-law termination, "
-    "a mass-law panel or a thin plate"
+    "a mass-law panel, double panel or thin plate"
 )
 _INTERNAL = {"air_layer": AirLayer, "limp_sheet": LimpSheet, "resistive_sheet": ResistiveSheet}
 _MODELS = {
@@ -55,6 +57,7 @@ _MODELS = {
     "porous_stack": PorousStack,
     "resistive": ResistiveMaterial,
     "mass_law_panel": MassLawPanel,
+    "double_panel": DoublePanel,
     "thin_plate": ThinPlate,
     "kelvin_voigt_plate": KelvinVoigtPlate,
     "passive_impedance": PassiveImpedance,
@@ -165,7 +168,7 @@ class MaterialSpec:
         return tuple(ids)
 
     def _extended_model(self) -> _ExtendedModel | None:
-        if isinstance(self.model, MassLawPanel):
+        if isinstance(self.model, _Panel):
             return self.model
         facing = self.model if isinstance(self.model, Facing) else None
         body = facing.backing if facing is not None else self.model
@@ -197,7 +200,7 @@ class MaterialSpec:
         model = self._reaction_model(extended_reaction)
         if model is None:
             return self.model.diffuse_absorption(f_hz, air=air)
-        if isinstance(model, MassLawPanel):
+        if isinstance(model, _Panel):
             return model._extended_diffuse(f_hz, air)
         body, facing = model
         return body._extended_diffuse(f_hz, air, facing)
@@ -212,7 +215,7 @@ class MaterialSpec:
     ) -> NDArray[np.complex128]:
         """Complex pressure gain after scattering, with optional extended reaction."""
         model = self._reaction_model(extended_reaction)
-        if isinstance(model, MassLawPanel):
+        if isinstance(model, _Panel):
             reflection = model.plane_wave_reflection(
                 f_hz, incidence_cosine=incidence_cosine, air=air
             )

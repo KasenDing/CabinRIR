@@ -10,6 +10,7 @@ from .library import (
 from .models import (
     Air,
     AirLayer,
+    DoublePanel,
     JCALModel,
     JCAModel,
     KelvinVoigtPlate,
@@ -31,6 +32,7 @@ from .randomizer import MaterialBounds, compose_material_profile, sample_materia
 __all__ = [
     "Air",
     "AirLayer",
+    "DoublePanel",
     "JCALModel",
     "JCAModel",
     "KelvinVoigtPlate",
