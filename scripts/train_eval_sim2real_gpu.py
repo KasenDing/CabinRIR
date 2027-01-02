@@ -34,10 +34,14 @@ from _speech_ml.datasets import (
     RealAECPair,
     SpeechUtterance,
     load_aec_challenge_real_pairs,
+    load_aishell1_splits,
     load_librispeech_splits,
+    load_mcvampire_driving_noise,
     load_mcvampire_eval_assets,
     load_public_noise_paths,
+    load_public_prefixed_audio_paths,
     read_audio_mono_16k,
+    read_audio_segment_16k,
 )
 from _speech_ml.metrics import (
     bss_sir_sdr,
@@ -48,13 +52,19 @@ from _speech_ml.metrics import (
     sdr_db,
     segmental_erle_db,
     si_sdr_db,
+    snr_db,
     word_error_rate,
 )
 from _speech_ml.models import (
     AdaptiveNLMSAEC,
     build_neural_aec_net,
     build_neural_mask_beamformer,
+    build_target_conditioned_mvdr_net,
+    estimate_gcc_phat_tdoa,
+    geometric_mvdr_beamform,
+    geometric_tdoa_seconds,
     rir_energy_prior,
+    steered_delay_and_sum,
 )
 from _speech_ml.trainer import (
     AECTrainConfig,
@@ -278,8 +288,9 @@ def _eval_bf_models_on_mcvampire(
     m_idx = [0, 1, 2, 3]
     # Ordered seat pairs: driver (1) vs passenger (2) and row-2 (3, 4)
     seat_pairs = [(1, 2), (2, 1), (1, 3), (2, 4), (3, 1), (4, 2), (1, 4), (2, 3)]
+    mic_pos = assets.microphones_m[m_idx] if assets.microphones_m is not None else None
 
-    cases: list[tuple[Real, Real, Real, Real, str]] = []
+    cases: list[tuple[Real, Real, Real, Real, Real, str]] = []
     for i in range(n_cases):
         tgt_utt = test_utts[i % len(test_utts)]
         itf_utt = test_utts[(i + len(test_utts) // 2) % len(test_utts)]
@@ -298,6 +309,11 @@ def _eval_bf_models_on_mcvampire(
         )
         nse = assets.driving_noise[spd][m_idx, :]
 
+        if mic_pos is not None and assets.mouth_positions_m and t_seat in assets.mouth_positions_m:
+            tdoa = geometric_tdoa_seconds(assets.mouth_positions_m[t_seat], mic_pos, ref_mic=0)
+        else:
+            tdoa = np.zeros(len(m_idx), dtype=np.float64)
+
         mix = synthesize_beamforming_mixture(
             tgt_t,
             tgt_w[None, :],
@@ -311,22 +327,44 @@ def _eval_bf_models_on_mcvampire(
             snr_db=5.0,
         )
         cases.append(
-            (mix.mic_mix, mix.target_mic, mix.interferer_mic, mix.noise_mic, tgt_utt.transcript)
+            (
+                mix.mic_mix,
+                mix.target_mic,
+                mix.interferer_mic,
+                mix.noise_mic,
+                tdoa,
+                tgt_utt.transcript,
+            )
         )
 
     results: dict[str, dict[str, Any]] = {}
     for name, fn in bf_processors.items():
-        sirs, d_sirs, sisdrs, d_sisdrs, pesqs = [], [], [], [], []
+        sirs, d_sirs, d_snrs, sisdrs, d_sisdrs, pesqs = [], [], [], [], [], []
         refs, hyps = [], []
-        for mic_mix, tgt_mic, itf_mic, _nse_mic, transcript in cases:
-            est = np.asarray(fn(mic_mix), dtype=np.float64)
+        for mic_mix, tgt_mic, itf_mic, nse_mic, tdoa, transcript in cases:
+            est = np.asarray(fn(mic_mix, tdoa, 0), dtype=np.float64)
             ref_tgt = tgt_mic[0]
             ref_itf = itf_mic[0]
+            ref_nse = nse_mic[0]
             ref_mix = mic_mix[0]
             bss_out = bss_sir_sdr(ref_tgt, ref_itf, est)
             bss_in = bss_sir_sdr(ref_tgt, ref_itf, ref_mix)
             sirs.append(bss_out.sir_db)
             d_sirs.append(bss_out.sir_db - bss_in.sir_db)
+            # Projection-based output SNR relative to reference noise component.
+            t_proj = (
+                float(np.dot(est, ref_tgt)) / (float(np.dot(ref_tgt, ref_tgt)) + 1e-12)
+            ) * ref_tgt
+            n_proj = (
+                float(np.dot(est, ref_nse)) / (float(np.dot(ref_nse, ref_nse)) + 1e-12)
+            ) * ref_nse
+            snr_in = snr_db(ref_tgt, ref_nse)
+            snr_out = (
+                snr_db(t_proj, n_proj)
+                if (np.dot(t_proj, t_proj) > 1e-12 and np.dot(n_proj, n_proj) > 1e-12)
+                else snr_in
+            )
+            d_snrs.append(snr_out - snr_in)
             s_out = si_sdr_db(ref_tgt, est)
             s_in = si_sdr_db(ref_tgt, ref_mix)
             sisdrs.append(s_out)
@@ -336,7 +374,6 @@ def _eval_bf_models_on_mcvampire(
             except Exception:
                 pass
             if whisper_model is not None:
-                # Normalize output level before ASR decoding.
                 peak = float(np.max(np.abs(est)))
                 audio_asr = (est / peak * 0.85 if peak > 1e-6 else est).astype(np.float32)
                 dec = whisper_model.transcribe(audio_asr, language="en", fp16=True)
@@ -347,6 +384,7 @@ def _eval_bf_models_on_mcvampire(
         results[name] = {
             "sir_db": sirs,
             "delta_sir_db": d_sirs,
+            "delta_snr_db": d_snrs,
             "si_sdr_db": sisdrs,
             "delta_si_sdr_db": d_sisdrs,
             "pesq_wb": pesqs,
@@ -360,17 +398,17 @@ def _eval_aec_models_on_aishell5(
     aishell5_dir: Path,
     aec_processors: dict[str, Any],
     *,
-    sessions: Sequence[str] = ("004", "007", "008", "012", "018"),
+    sessions: Sequence[str] | None = None,
     max_windows: int = 30,
     window_sec: float = 4.0,
     min_corr: float = 0.20,
 ) -> dict[str, dict[str, list[float]]] | None:
     """Evaluate AEC models on verified live in-car AISHELL-5 playback single-talk windows.
 
-    Selects ``window_sec`` segments from ``DX01C01.wav`` and stereo playback reference
-    ``0.5 * (DX05C01 + DX06C01)`` where ``DX01C01.TextGrid`` has zero active passenger
-    speech and cross-correlation confirms a causal ``+4..18 ms`` acoustic/hardware lag
-    with normalized correlation >= ``min_corr``.
+    Auto-discovers sessions containing ``DX01C01.wav``, ``DX05C01.wav``, ``DX06C01.wav``,
+    and ``DX01C01.TextGrid`` (or uses ``sessions`` when given), selects ``window_sec``
+    segments with zero active passenger speech, and verifies a causal ``+4..20 ms``
+    acoustic/hardware lag with normalized correlation >= ``min_corr``.
     """
     import re
 
@@ -381,16 +419,28 @@ def _eval_aec_models_on_aishell5(
     win = int(window_sec * rate)
     windows: list[tuple[Real, Real]] = []
 
-    for sid in sessions:
-        d = aishell5_dir / sid
+    if sessions is None:
+        session_dirs = sorted(p for p in aishell5_dir.iterdir() if p.is_dir())
+    else:
+        session_dirs = [aishell5_dir / sid for sid in sessions]
+    eligible_dirs = [
+        d
+        for d in session_dirs
+        if all(
+            (d / name).is_file()
+            for name in ("DX01C01.wav", "DX05C01.wav", "DX06C01.wav", "DX01C01.TextGrid")
+        )
+    ]
+    if not eligible_dirs:
+        return None
+
+    for d in eligible_dirs:
         m_path, r5_path, r6_path, tg_path = (
             d / "DX01C01.wav",
             d / "DX05C01.wav",
             d / "DX06C01.wav",
             d / "DX01C01.TextGrid",
         )
-        if not all(p.is_file() for p in (m_path, r5_path, r6_path, tg_path)):
-            continue
         mic = read_audio_mono_16k(m_path, target_rate=rate)
         ref = 0.5 * (
             read_audio_mono_16k(r5_path, target_rate=rate)
@@ -415,18 +465,16 @@ def _eval_aec_models_on_aishell5(
             yc = y - np.mean(y)
             nfft = 1 << (win * 2 - 1).bit_length()
             cc = np.fft.irfft(np.fft.rfft(yc, nfft) * np.conj(np.fft.rfft(xc, nfft)), nfft)
-            # Causal lag window: 64..320 samples (4..20 ms)
             lag_lo, lag_hi = 64, 320
             seg = cc[lag_lo:lag_hi]
             corr = float(seg.max() / (np.linalg.norm(xc) * np.linalg.norm(yc) + 1e-12))
             if corr < min_corr:
                 continue
-            # Scale reference to comparable RMS scale (does not alter microphone echo energy).
             x_scaled = x * (m_rms / (r_rms + 1e-12))
             windows.append((y.copy(), x_scaled.copy()))
             found_session += 1
             if (
-                found_session >= max_windows // max(len(sessions), 1) + 2
+                found_session >= max_windows // max(len(eligible_dirs), 1) + 2
                 or len(windows) >= max_windows
             ):
                 break
@@ -489,33 +537,19 @@ def _eval_bf_models_on_aishell5(
     if not segments:
         return None
 
-    def _read_segment_16k(path: Path, t0: float, t1: float) -> Real:
-        try:
-            import soundfile as sf
-
-            with sf.SoundFile(str(path)) as handle:
-                fs = int(handle.samplerate)
-                start = max(0, int(t0 * fs))
-                frames = max(0, int((t1 - t0) * fs))
-                handle.seek(start)
-                data = handle.read(frames=frames, dtype="float64", always_2d=True)
-            mono = data.mean(axis=1)
-            if fs != 16000:
-                from scipy.signal import resample_poly
-
-                mono = resample_poly(mono, 16000, fs)
-            return np.ascontiguousarray(mono, dtype=np.float64)
-        except ImportError:
-            full = read_audio_mono_16k(path, target_rate=16000)
-            return full[int(t0 * 16000) : int(t1 * 16000)]
-
-    clips: list[tuple[Real, str]] = []
+    clips: list[tuple[Real, Real, int, str]] = []
     for ch_files, t0, t1, txt in segments:
-        ch_arrs = [_read_segment_16k(p, t0, t1) for p in ch_files]
+        ch_arrs = [
+            read_audio_segment_16k(p, start_seconds=t0, duration_seconds=t1 - t0, target_rate=16000)
+            for p in ch_files
+        ]
         min_l = min(len(a) for a in ch_arrs)
         if min_l < 16000:
             continue
-        clips.append((np.stack([a[:min_l] for a in ch_arrs], axis=0), txt))
+        mic4 = np.stack([a[:min_l] for a in ch_arrs], axis=0)
+        tdoa = estimate_gcc_phat_tdoa(mic4, sample_rate_hz=16000, ref_mic=0, max_tdoa_s=0.003)
+        nearest_mic = int(np.argmin(tdoa))
+        clips.append((mic4, tdoa, nearest_mic, txt))
 
     if not clips:
         return None
@@ -523,8 +557,8 @@ def _eval_bf_models_on_aishell5(
     out: dict[str, dict[str, Any]] = {}
     for name, fn in bf_processors.items():
         refs, hyps = [], []
-        for mic4, txt in clips:
-            est = np.asarray(fn(mic4), dtype=np.float64)
+        for mic4, tdoa, _nearest_mic, txt in clips:
+            est = np.asarray(fn(mic4, tdoa, 0), dtype=np.float64)
             peak = float(np.max(np.abs(est)))
             audio_asr = (est / peak * 0.85 if peak > 1e-6 else est).astype(np.float32)
             dec = whisper_model.transcribe(audio_asr, language="zh", fp16=True)
@@ -561,11 +595,24 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--mcvampire-zip", type=Path, required=True)
     parser.add_argument("--aec-farend-dir", type=Path, required=True)
     parser.add_argument("--aishell5-dir", type=Path, default=None)
+    parser.add_argument("--aishell5-eval-dir", type=Path, default=None)
+    parser.add_argument("--aishell1-dir", type=Path, default=None)
+    parser.add_argument("--aishell3-dir", type=Path, default=None)
+    parser.add_argument(
+        "--use-mcvampire-train-noise",
+        action="store_true",
+        help="Include disjoint McVAMPIRE speeds (30,40,60..150 km/h; excluding eval 50/100/130) in BF training",
+    )
+    parser.add_argument(
+        "--blind-bf",
+        action="store_true",
+        help="Train unconditioned blind NeuralMaskBeamformer instead of TargetConditionedMVDRNet",
+    )
     parser.add_argument("--work-dir", type=Path, required=True)
     parser.add_argument("--device", type=str, default="cuda")
-    parser.add_argument("--epochs", type=int, default=18)
-    parser.add_argument("--train-examples", type=int, default=800)
-    parser.add_argument("--val-examples", type=int, default=120)
+    parser.add_argument("--epochs", type=int, default=24)
+    parser.add_argument("--train-examples", type=int, default=1600)
+    parser.add_argument("--val-examples", type=int, default=200)
     parser.add_argument("--whisper-en", type=str, default="base.en")
     parser.add_argument("--whisper-multi", type=str, default="small")
     parser.add_argument("--seed", type=int, default=42)
@@ -586,26 +633,61 @@ def main(argv: list[str] | None = None) -> None:
     generators: tuple[GeneratorName, ...] = manifest.generators
 
     print(
-        "[1/6] Loading public LibriSpeech, noise, McVAMPIRE, and AEC-Challenge splits...",
+        "[1/6] Loading public speech (English + optional Mandarin), noise, McVAMPIRE, and AEC-Challenge...",
         flush=True,
     )
     ls_splits = load_librispeech_splits(
         args.librispeech_dir, train_speakers=24, val_speakers=8, test_speakers=8
     )
-    train_speech = [read_audio_mono_16k(u.audio_path) for u in ls_splits["train"][:300]]
-    val_speech = [read_audio_mono_16k(u.audio_path) for u in ls_splits["val"][:80]]
-    noise_paths = load_public_noise_paths(args.noise_dir, max_files=120)
+    train_speech = [read_audio_mono_16k(u.audio_path) for u in ls_splits["train"][:350]]
+    val_speech = [read_audio_mono_16k(u.audio_path) for u in ls_splits["val"][:90]]
+
+    zh_train_count = 0
+    zh_val_count = 0
+    if args.aishell1_dir is not None and args.aishell1_dir.is_dir():
+        a1 = load_aishell1_splits(
+            args.aishell1_dir, train_speakers=60, val_speakers=15, max_utts_per_speaker=6
+        )
+        zh_tr = [read_audio_mono_16k(p) for p in a1["train"][:280]]
+        zh_va = [read_audio_mono_16k(p) for p in a1["val"][:70]]
+        train_speech.extend(zh_tr)
+        val_speech.extend(zh_va)
+        zh_train_count += len(zh_tr)
+        zh_val_count += len(zh_va)
+    if args.aishell3_dir is not None and args.aishell3_dir.is_dir():
+        a3_paths = load_public_prefixed_audio_paths(
+            args.aishell3_dir, allowed_prefixes=("aishell3_",), max_files=240
+        )
+        zh_tr3 = [read_audio_mono_16k(p) for p in a3_paths[:180]]
+        zh_va3 = [read_audio_mono_16k(p) for p in a3_paths[180:220]]
+        train_speech.extend(zh_tr3)
+        val_speech.extend(zh_va3)
+        zh_train_count += len(zh_tr3)
+        zh_val_count += len(zh_va3)
+
+    noise_paths = load_public_noise_paths(args.noise_dir, max_files=140)
     noise_waves = [
         w
         for p in noise_paths
         if (w := read_audio_mono_16k(p, max_seconds=12.0)).size >= 16000
         and float(np.sqrt(np.mean(w**2))) > 1e-4
-    ][:80]
+    ][:100]
     mcvampire = load_mcvampire_eval_assets(args.mcvampire_zip, speeds_kph=(50, 100, 130))
+    multich_train_noise: list[Real] | None = None
+    if args.use_mcvampire_train_noise:
+        # Strictly disjoint speeds from evaluation (50, 100, 130 km/h held out).
+        train_noise_map = load_mcvampire_driving_noise(
+            args.mcvampire_zip,
+            speeds_kph=(30, 40, 60, 70, 80, 90, 110, 120, 140, 150),
+            target_rate=16000,
+        )
+        multich_train_noise = [train_noise_map[s] for s in sorted(train_noise_map)]
     aec_real_pairs = load_aec_challenge_real_pairs(args.aec_farend_dir, max_items=60)
     print(
-        f"Loaded train_utts={len(train_speech)}, val_utts={len(val_speech)}, "
+        f"Loaded train_utts={len(train_speech)} (zh={zh_train_count}), "
+        f"val_utts={len(val_speech)} (zh={zh_val_count}), "
         f"test_utts={len(ls_splits['test'])}, public_noise={len(noise_waves)}, "
+        f"mcv_train_speeds={len(multich_train_noise) if multich_train_noise else 0}, "
         f"aec_real_pairs={len(aec_real_pairs)}",
         flush=True,
     )
@@ -621,6 +703,7 @@ def main(argv: list[str] | None = None) -> None:
         n_val_examples=args.val_examples,
         epochs=args.epochs,
         seed=args.seed,
+        conditioned=not args.blind_bf,
     )
     dev = torch.device(args.device)
 
@@ -684,24 +767,38 @@ def main(argv: list[str] | None = None) -> None:
 
         aec_processors[f"neural:{gen}"] = _make_aec_fn(net)
 
+    bf_label = "target_mvdr" if bf_cfg.conditioned else "neural_mvdr"
     print(
-        f"[3/6] Training identical 4-mic NeuralMaskBeamformer across {list(generators)}...",
+        f"[3/6] Training identical 4-mic {bf_label} across {list(generators)}...",
         flush=True,
     )
     bf_processors: dict[str, Any] = {
-        "unprocessed_ch0": lambda mic4: mic4[0],
-        "delay_sum_naive": lambda mic4: mic4.mean(axis=0),
+        "unprocessed_ch0": lambda mic4, _tdoa, _ref: mic4[0],
+        "delay_sum_naive": lambda mic4, _tdoa, _ref: mic4.mean(axis=0),
+        "delay_sum_steered": lambda mic4, tdoa, _ref: steered_delay_and_sum(
+            mic4, tdoa, sample_rate_hz=16000
+        ),
+        "geometric_mvdr": lambda mic4, tdoa, ref: geometric_mvdr_beamform(
+            mic4, tdoa, sample_rate_hz=16000, ref_mic=ref
+        ),
     }
     for gen in generators:
-        ckpt = args.work_dir / "checkpoints" / f"neural_bf_{gen}.pt"
+        ckpt = args.work_dir / "checkpoints" / f"{bf_label}_{gen}.pt"
         if args.resume_checkpoints and ckpt.is_file():
-            net = build_neural_mask_beamformer(
-                n_mics=bf_cfg.n_mics, hidden_dim=bf_cfg.hidden_dim
-            ).to(dev)
+            if bf_cfg.conditioned:
+                net = build_target_conditioned_mvdr_net(
+                    n_mics=bf_cfg.n_mics,
+                    hidden_dim=bf_cfg.hidden_dim,
+                    sample_rate_hz=bf_cfg.sample_rate_hz,
+                ).to(dev)
+            else:
+                net = build_neural_mask_beamformer(
+                    n_mics=bf_cfg.n_mics, hidden_dim=bf_cfg.hidden_dim
+                ).to(dev)
             net.load_state_dict(torch.load(ckpt, map_location=dev, weights_only=True))
             net.eval()
             train_logs["bf"][gen] = "resumed"
-            print(f"  NeuralMaskBeamformer[{gen}] loaded from {ckpt}", flush=True)
+            print(f"  {bf_label}[{gen}] loaded from {ckpt}", flush=True)
         else:
             net, log = train_neural_bf_model(
                 manifest,
@@ -713,22 +810,31 @@ def main(argv: list[str] | None = None) -> None:
                 config=bf_cfg,
                 device=args.device,
                 checkpoint_path=ckpt,
+                multich_noise_waves=multich_train_noise,
             )
             train_logs["bf"][gen] = log["best_val_loss"]
             print(
-                f"  NeuralMaskBeamformer[{gen}] best_val_loss={log['best_val_loss']:.4f}",
+                f"  {bf_label}[{gen}] best_val_loss={log['best_val_loss']:.4f}",
                 flush=True,
             )
 
-        def _make_bf_fn(model: Any) -> Any:
-            def _run(mic4: Real) -> Real:
+        def _make_bf_fn(model: Any, *, is_cond: bool) -> Any:
+            def _run(mic4: Real, tdoa: Real, ref_mic: int) -> Real:
                 with torch.no_grad():
                     x_t = torch.from_numpy(mic4.astype(np.float32))[None, :, :].to(dev)
+                    if is_cond:
+                        td_t = torch.from_numpy(tdoa.astype(np.float32))[None, :].to(dev)
+                        return (
+                            model(x_t, td_t, output_ref_mic=ref_mic)[0]
+                            .cpu()
+                            .numpy()
+                            .astype(np.float64)
+                        )
                     return model(x_t)[0].cpu().numpy().astype(np.float64)
 
             return _run
 
-        bf_processors[f"neural_mvdr:{gen}"] = _make_bf_fn(net)
+        bf_processors[f"{bf_label}:{gen}"] = _make_bf_fn(net, is_cond=bf_cfg.conditioned)
 
     print(
         "[4/6] Evaluating AEC models on In-Car McVAMPIRE & real Microsoft AEC-Challenge...",
@@ -750,9 +856,12 @@ def main(argv: list[str] | None = None) -> None:
 
     aec_aishell5 = None
     bf_aishell5 = None
+    aec_aishell5_eval = None
+    bf_aishell5_eval = None
+    w_zh = None
     if args.aishell5_dir is not None and args.aishell5_dir.is_dir():
         print(
-            "[6/6] Evaluating live AISHELL-5 AEC (DX05/DX06->DX01) & 4-Mic BF (Whisper Chinese CER)...",
+            "[6/6] Evaluating live AISHELL-5 Dev AEC & 4-Mic BF (Whisper Chinese CER)...",
             flush=True,
         )
         aec_aishell5 = _eval_aec_models_on_aishell5(args.aishell5_dir, aec_processors)
@@ -760,7 +869,18 @@ def main(argv: list[str] | None = None) -> None:
         bf_aishell5 = _eval_bf_models_on_aishell5(
             args.aishell5_dir, bf_processors, whisper_model=w_zh
         )
-    else:
+    if args.aishell5_eval_dir is not None and args.aishell5_eval_dir.is_dir():
+        print(
+            "[6b/6] Evaluating held-out AISHELL-5 Eval1 AEC & 4-Mic BF (Whisper Chinese CER)...",
+            flush=True,
+        )
+        aec_aishell5_eval = _eval_aec_models_on_aishell5(args.aishell5_eval_dir, aec_processors)
+        if w_zh is None:
+            w_zh = whisper.load_model(args.whisper_multi, device=args.device)
+        bf_aishell5_eval = _eval_bf_models_on_aishell5(
+            args.aishell5_eval_dir, bf_processors, whisper_model=w_zh
+        )
+    if aec_aishell5 is None and aec_aishell5_eval is None:
         print(
             "[6/6] AISHELL-5 directory not supplied; skipping live AISHELL-5 evaluation.",
             flush=True,
@@ -774,25 +894,25 @@ def main(argv: list[str] | None = None) -> None:
         "",
         f"Elapsed wall-clock: {elapsed:.1f} s. Python {platform.python_version()}, PyTorch {torch.__version__}.",
         f"Training vehicles (disjoint from test): `{list(manifest.train_vehicles)}`. "
-        f"Held-out vehicles: real In-Car McVAMPIRE (Mercedes V-Class minivan), real Microsoft AEC-Challenge hardware recordings"
-        + (", and real AISHELL-5 live in-car recordings." if bf_aishell5 else "."),
+        f"Bilingual speech pool: train={len(train_speech)} (Mandarin={zh_train_count}), val={len(val_speech)} (Mandarin={zh_val_count}). "
+        f"BF model: `{bf_label}`.",
         "",
         "## 1. Real In-Car McVAMPIRE AEC (Measured RIRs + Real Driving Noise 50/100/130 km/h + Held-Out Speakers)",
         "",
-        "| Model | ERLE (dB) | ΔERLE vs Shoebox | Seg-ERLE (dB) | SDR (dB) | ΔSI-SDR (dB) | PESQ (WB) |",
-        "| --- | ---: | --- | ---: | ---: | ---: | ---: |",
+        "| Model | ERLE (dB) | ΔERLE vs Shoebox | Seg-ERLE (dB) | DT SDR (dB) | ΔDT-SDR vs Shoebox | ΔSI-SDR (dB) | PESQ (WB) | ΔPESQ vs Shoebox |",
+        "| --- | ---: | --- | ---: | ---: | --- | ---: | ---: | --- |",
     ]
     for name, m in aec_mcv.items():
         fam = name.split(":")[0]
         base_key = f"{fam}:{base_gen}"
-        delta = (
-            _paired_str(m["erle_db"], aec_mcv[base_key]["erle_db"])
-            if (":" in name and name != base_key and base_key in aec_mcv)
-            else "—"
-        )
+        has_pair = ":" in name and name != base_key and base_key in aec_mcv
+        d_erle = _paired_str(m["erle_db"], aec_mcv[base_key]["erle_db"]) if has_pair else "—"
+        d_sdr = _paired_str(m["sdr_db"], aec_mcv[base_key]["sdr_db"]) if has_pair else "—"
+        d_pesq = _paired_str(m["pesq_wb"], aec_mcv[base_key]["pesq_wb"]) if has_pair else "—"
         lines.append(
-            f"| {name} | {_med(m['erle_db'])} | {delta} | {_med(m['seg_erle_db'])} | "
-            f"{_med(m['sdr_db'])} | {_med(m['delta_si_sdr_db'])} | {_med(m['pesq_wb'])} |"
+            f"| {name} | {_med(m['erle_db'])} | {d_erle} | {_med(m['seg_erle_db'])} | "
+            f"{_med(m['sdr_db'])} | {d_sdr} | {_med(m['delta_si_sdr_db'])} | "
+            f"{_med(m['pesq_wb'])} | {d_pesq} |"
         )
 
     lines.extend(
@@ -800,82 +920,103 @@ def main(argv: list[str] | None = None) -> None:
             "",
             "## 2. Real Recorded Hardware AEC (Microsoft AEC-Challenge Aligned Real Mic/Ref Pairs)",
             "",
-            "| Model | Real ERLE (dB) | ΔERLE vs Shoebox | Seg-ERLE (dB) | DT SDR (dB) | DT ΔSI-SDR (dB) | DT PESQ (WB) |",
-            "| --- | ---: | --- | ---: | ---: | ---: | ---: |",
+            "| Model | Real ERLE (dB) | ΔERLE vs Shoebox | Seg-ERLE (dB) | DT SDR (dB) | ΔDT-SDR vs Shoebox | DT ΔSI-SDR (dB) | DT PESQ (WB) | ΔPESQ vs Shoebox |",
+            "| --- | ---: | --- | ---: | ---: | --- | ---: | ---: | --- |",
         ]
     )
     for name, m in aec_real.items():
         fam = name.split(":")[0]
         base_key = f"{fam}:{base_gen}"
-        delta = (
-            _paired_str(m["erle_db"], aec_real[base_key]["erle_db"])
-            if (":" in name and name != base_key and base_key in aec_real)
-            else "—"
-        )
+        has_pair = ":" in name and name != base_key and base_key in aec_real
+        d_erle = _paired_str(m["erle_db"], aec_real[base_key]["erle_db"]) if has_pair else "—"
+        d_sdr = _paired_str(m["sdr_db"], aec_real[base_key]["sdr_db"]) if has_pair else "—"
+        d_pesq = _paired_str(m["pesq_wb"], aec_real[base_key]["pesq_wb"]) if has_pair else "—"
         lines.append(
-            f"| {name} | {_med(m['erle_db'])} | {delta} | {_med(m['seg_erle_db'])} | "
-            f"{_med(m['sdr_db'])} | {_med(m['delta_si_sdr_db'])} | {_med(m['pesq_wb'])} |"
+            f"| {name} | {_med(m['erle_db'])} | {d_erle} | {_med(m['seg_erle_db'])} | "
+            f"{_med(m['sdr_db'])} | {d_sdr} | {_med(m['delta_si_sdr_db'])} | "
+            f"{_med(m['pesq_wb'])} | {d_pesq} |"
         )
 
     lines.extend(
         [
             "",
-            "## 3. Real In-Car McVAMPIRE 4-Mic Beamforming (M1-M4 + Real Driving Noise + Held-Out Speakers + Whisper WER)",
+            "## 3. Real In-Car McVAMPIRE 4-Mic Beamforming (M1-M4 + 0 dB SIR + 5 dB Driving Noise + Whisper WER)",
             "",
-            "| Model | SIR (dB) | ΔSIR (dB) | Paired ΔSIR vs Shoebox | ΔSI-SDR (dB) | PESQ (WB) | WER |",
-            "| --- | ---: | ---: | --- | ---: | ---: | ---: |",
+            "| Model | SIR (dB) | ΔSIR (dB) | Paired ΔSIR vs Shoebox | ΔSNR (dB) | ΔSI-SDR (dB) | PESQ (WB) | WER |",
+            "| --- | ---: | ---: | --- | ---: | ---: | ---: | ---: |",
         ]
     )
     for name, m in bf_mcv.items():
-        base_key = f"neural_mvdr:{base_gen}"
+        base_key = f"{bf_label}:{base_gen}"
         delta = (
             _paired_str(m["delta_sir_db"], bf_mcv[base_key]["delta_sir_db"])
-            if (name.startswith("neural_mvdr:") and name != base_key and base_key in bf_mcv)
+            if (name.startswith(f"{bf_label}:") and name != base_key and base_key in bf_mcv)
             else "—"
         )
         wer_s = f"{m['wer']:.2%}" if m["wer"] is not None else "—"
         lines.append(
             f"| {name} | {_med(m['sir_db'])} | {_med(m['delta_sir_db'])} | {delta} | "
-            f"{_med(m['delta_si_sdr_db'])} | {_med(m['pesq_wb'])} | {wer_s} |"
+            f"{_med(m['delta_snr_db'])} | {_med(m['delta_si_sdr_db'])} | {_med(m['pesq_wb'])} | {wer_s} |"
         )
 
-    if aec_aishell5:
+    def _append_aishell5_aec(title: str, res: dict[str, dict[str, list[float]]] | None) -> None:
+        if not res:
+            return
         lines.extend(
             [
                 "",
-                "## 4. Real Live In-Car AEC (AISHELL-5 Dev, Verified DX05/DX06->DX01 Playback Single-Talk Windows)",
+                f"## {title}",
                 "",
                 "| Model | Live Car ERLE (dB) | ΔERLE vs Shoebox | Seg-ERLE (dB) | Windows |",
                 "| --- | ---: | --- | ---: | ---: |",
             ]
         )
-        for name, m in aec_aishell5.items():
+        for name, m in res.items():
             fam = name.split(":")[0]
             base_key = f"{fam}:{base_gen}"
             delta = (
-                _paired_str(m["erle_db"], aec_aishell5[base_key]["erle_db"])
-                if (":" in name and name != base_key and base_key in aec_aishell5)
+                _paired_str(m["erle_db"], res[base_key]["erle_db"])
+                if (":" in name and name != base_key and base_key in res)
                 else "—"
             )
             lines.append(
                 f"| {name} | {_med(m['erle_db'])} | {delta} | {_med(m['seg_erle_db'])} | {len(m['erle_db'])} |"
             )
 
-    if bf_aishell5:
+    def _append_aishell5_bf(title: str, res: dict[str, dict[str, Any]] | None) -> None:
+        if not res:
+            return
         lines.extend(
             [
                 "",
-                "## 5. Real Live In-Car Multi-Mic Recordings (AISHELL-5 Dev, Held-Out Vehicle, Chinese CER)",
+                f"## {title}",
                 "",
                 "| Model | CER | S / D / I | Ref Chars | Utterances |",
                 "| --- | ---: | --- | ---: | ---: |",
             ]
         )
-        for name, m in bf_aishell5.items():
+        for name, m in res.items():
             lines.append(
                 f"| {name} | {m['cer']:.2%} | {m['substitutions']}/{m['deletions']}/{m['insertions']} | "
                 f"{m['ref_chars']} | {m['n_utts']} |"
             )
+
+    _append_aishell5_aec(
+        "4. Real Live In-Car AEC (AISHELL-5 Dev, Verified Playback Single-Talk Windows)",
+        aec_aishell5,
+    )
+    _append_aishell5_bf(
+        "5. Real Live In-Car 4-Mic Recordings (AISHELL-5 Dev, Chinese CER)",
+        bf_aishell5,
+    )
+    _append_aishell5_aec(
+        "6. Real Live In-Car AEC (AISHELL-5 Held-Out Eval1, Verified Playback Single-Talk Windows)",
+        aec_aishell5_eval,
+    )
+    _append_aishell5_bf(
+        "7. Real Live In-Car 4-Mic Recordings (AISHELL-5 Held-Out Eval1, Chinese CER)",
+        bf_aishell5_eval,
+    )
 
     md_text = "\n".join(lines) + "\n"
     report_md = args.work_dir / "sim2real_report.md"
@@ -885,9 +1026,11 @@ def main(argv: list[str] | None = None) -> None:
         "train_logs": train_logs,
         "aec_mcvampire": aec_mcv,
         "aec_real_challenge": aec_real,
-        "aec_aishell5": aec_aishell5,
+        "aec_aishell5_dev": aec_aishell5,
+        "aec_aishell5_eval1": aec_aishell5_eval,
         "bf_mcvampire": bf_mcv,
-        "bf_aishell5": bf_aishell5,
+        "bf_aishell5_dev": bf_aishell5,
+        "bf_aishell5_eval1": bf_aishell5_eval,
         "script_sha256": sha256(Path(__file__).read_bytes()).hexdigest(),
         "elapsed_sec": elapsed,
     }

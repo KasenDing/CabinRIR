@@ -181,4 +181,34 @@ def test_synthetic_dataset_builders_deterministic_shapes(
         talk_t, speech, noise, n_examples=6, config=bf_cfg, seed=9
     )
     assert bf_a["mic"].shape == (6, 4, 2000) and bf_a["target"].shape == (6, 2000)
+    assert bf_a["target_tdoa_s"].shape == (6, 4)
+    assert np.all(bf_a["target_tdoa_s"][:, 0] == 0.0)
     np.testing.assert_array_equal(bf_a["mic"], bf_b["mic"])
+    np.testing.assert_array_equal(bf_a["target_tdoa_s"], bf_b["target_tdoa_s"])
+
+
+def test_seek_segment_reader_and_aishell1_disjoint_loader(
+    pr2_mods: tuple[ModuleType, ModuleType, ModuleType], tmp_path: Path
+) -> None:
+    _, datasets, _ = pr2_mods
+    sig = (np.sin(2 * np.pi * 440.0 * np.arange(32000) / 16000.0) * 16000).astype(np.int16)
+    wav_path = tmp_path / "tone.wav"
+    wavfile.write(wav_path, 16000, sig)
+    full = datasets.read_audio_mono_16k(wav_path, target_rate=16000)
+    seg = datasets.read_audio_segment_16k(
+        wav_path, start_seconds=0.5, duration_seconds=0.75, target_rate=16000
+    )
+    assert len(seg) == 12000
+    np.testing.assert_allclose(seg, full[8000:20000], atol=1e-6)
+
+    a1_root = tmp_path / "aishell1" / "data_aishell" / "wav" / "train"
+    for spk in ("S0001", "S0002", "S0003"):
+        d = a1_root / spk
+        d.mkdir(parents=True)
+        wavfile.write(d / f"{spk}_01.wav", 16000, sig[:1600])
+    splits = datasets.load_aishell1_splits(
+        tmp_path / "aishell1", train_speakers=2, val_speakers=1, max_utts_per_speaker=2
+    )
+    assert len(splits["train"]) == 2 and len(splits["val"]) == 1
+    assert {p.parent.name for p in splits["train"]} == {"S0001", "S0002"}
+    assert {p.parent.name for p in splits["val"]} == {"S0003"}
