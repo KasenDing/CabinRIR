@@ -975,6 +975,47 @@ def test_facing_residual_uses_the_corrected_face_and_measured_air(
     assert "Resistance | 120 | 500\nReactance | 20 | 1000" in capsys.readouterr().out
 
 
+def test_fixed_screen_counts_only_explicit_layers_and_keeps_the_saved_load(
+    materials: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    data = json.loads(materials.read_bytes())
+    seat = data["surfaces"]["seat_fabric"]
+    foam = seat["model"]
+    seat["backing_source"] = "cushion"
+    # Z0 = 400. The saved backing gives a perfect match. A cavity cannot supply resistance.
+    fit = dict(type="passive_impedance", branches=[[0, 200, 0]], frequency_range_hz=[500, 2000])
+    screen = dict(type="resistive_facing", specific_resistance=200, backing=fit)
+    seat["model"] = screen
+    materials.write_text(json.dumps(data))
+    sweep = materials.with_suffix(".csv")
+    sweep.write_text("1000,400,0\n")
+    args = ("--response", "seat_fabric", "--air", "1.25", "320", "--compare-impedance", str(sweep))
+    _check_materials(monkeypatch, materials, *args, "--fixed-layers", "1")
+    out = capsys.readouterr().out
+    assert "Complex R | 0/1" in out and "Complex R with rigid-backed air gap | 1/1" in out
+    assert "Resistance | 200 | 1000" in out and _sweep_metrics(out)["abs(ΔZ) (Pa·s/m)"][1] == 0
+    with pytest.raises(SystemExit):
+        _check_materials(monkeypatch, materials, *args, "--fixed-layers", "2")
+    assert "at most 1" in capsys.readouterr().err
+
+    screen["backing"] = dict(
+        type="porous_stack",
+        layers=[foam, dict(type="air_layer", thickness=0.01), foam],
+        air_gap=0.02,
+    )
+    materials.write_text(json.dumps(data))
+    _check_materials(monkeypatch, materials, *args, "--fixed-layers", "4")
+    assert "Passive load after layer 4" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        _check_materials(monkeypatch, materials, *args, "--fixed-layers", "5")
+    assert "at most 4" in capsys.readouterr().err
+    sweep.write_text("1000,400,0\n8100,400,0\n")
+    with pytest.raises(SystemExit):
+        _check_materials(monkeypatch, materials, *args, "--fixed-layers", "1")
+    result = capsys.readouterr()
+    assert not result.out and "cushion" in result.err and "outside" in result.err
+
+
 def test_fixed_layers_use_corrected_face_and_keep_full_model_errors(
     materials: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

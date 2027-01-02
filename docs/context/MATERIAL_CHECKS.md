@@ -1162,6 +1162,19 @@ T. K. John (2008), [*Design & Analysis of Acoustically Improved Vehicle Floor Ca
 
 At 1 kHz the normal-incidence tube curves read roughly 0.10 for the production mat and 0.35 for the prototype. These are visual estimates from Figure 8.5. The separate in-car noise tests cannot establish installed surface impedance. The example uses 30 mm of polyurethane alone, with no facing or resistance layer. Neither mat supports treating that construction as a verified automotive floor.
 
+### Can the whole carpet resistance go at the face?
+
+**A stationary screen of 4337 Pa·s/m rules out the reported 4 kHz absorption for any passive backing.** S. Nishio and T. Hattori (2010), [*Automobile floor carpet and method for manufacturing the same*, US 7,846,282 B2, Table 4](https://patentimages.storage.googleapis.com/47/70/8a/a235b81d2e10b8/US7846282.pdf#page=9), report two laminates with needle-punched and polyester nonwovens bonded with polyethylene. Identify the columns by resistance. The [methods](https://patentimages.storage.googleapis.com/47/70/8a/a235b81d2e10b8/US7846282.pdf#page=10) use a 124.5 Pa permeability test across the whole carpet and separate ISO 10534-2 normal-incidence measurements.
+
+| Whole resistance (Pa·s/m) | α at 1, 2 and 4 kHz | Maximum α with a fixed screen | Peak magnitude error bound, passive load per frequency | One rear gap |
+| ---: | --- | ---: | ---: | ---: |
+| 4337 | 0.11, 0.28, 0.63 | 0.318 | 0.21374 | 0.21374 |
+| 493 | 0.08, 0.16, 0.47 | 0.992 | 0 | 0.01215 |
+
+For a [stationary facing](../specs/material_impedance_spec.md#stationary-resistive-facing), let *r* be screen resistance divided by ρ₀*c*₀. Both cases have *r* > 1 in default air. A passive load adds nonnegative resistance, so the largest possible α is 4*r*/(1 + *r*)² at zero backing impedance. Allow ±0.005 for rounding each printed α. At 4 kHz the 4337 Pa·s/m case allows a reflection magnitude up to √(1 − 0.625) ≈ 0.6124. The screen requires at least (*r* − 1)/(*r* + 1) ≈ 0.8261.
+
+[Replay both columns](https://github.com/KasenDing/CabinRIR/issues/594) with `--fixed-layers 1 --gap-range-m 0 0.1715`. The last column uses one rigid-backed gap for all frequencies. Half a wavelength at 1 kHz spans a full period for all three. This checks a proposed use of the airflow data. The small-signal sheet impedance, measurement uncertainty, installed backing and reflection phase remain unknown.
+
 ### Where does the heavy layer go?
 
 John's [Chapter 3, Figure 3.1 and Eqs. 3.4–3.6, pp. 52–54](https://ndownloader.figshare.com/files/50729844#page=72) describes a production floor with **6.5 mm of tufting and substrate, a 1.7 kg/m² barrier, then 34 mm of PU decoupler**. Use the barrier alone for the internal sheet mass. Equation 3.3 includes the tufting and half the decoupler in a separate mechanical oscillator. Chapter 4, p. 67 lists a different 5 kg/m² barrier. Keep these cases separate.

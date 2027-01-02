@@ -299,6 +299,46 @@ def test_absorption_can_rule_out_a_model_but_cannot_verify_its_phase(
     assert "Peak |ΔR| 1.33333" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    "resistance, readings, gap_error",
+    [(4337, (0.11, 0.28, 0.63), 0.21374359), (493, (0.08, 0.16, 0.47), 0.0121504)],
+)
+def test_whole_carpet_resistance_at_the_face(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    resistance: int,
+    readings: tuple[float, float, float],
+    gap_error: float,
+) -> None:
+    # Nishio and Hattori, US 7846282 B2, Table 4. The saved 20 mm gap is synthetic.
+    data = json.loads((CONFIG / "illustrative_cabin.json").read_bytes())
+    carpet = data["surfaces"]["carpet"]
+    carpet["model_source"] = "trim"
+    carpet["model"] = dict(
+        type="resistive_facing",
+        specific_resistance=resistance,
+        backing=dict(type="rigid_air_gap", depth=0.020),
+    )
+    profile = tmp_path / "profile.json"
+    profile.write_text(json.dumps(data))
+    path = tmp_path / "carpet.csv"
+    rows = [
+        f"{hz},{a - 0.005:.3f},{a + 0.005:.3f}\n" for hz, a in zip((1000, 2000, 4000), readings)
+    ]
+    path.write_text(HEADER + "".join(rows))
+    args = "--fixed-layers 1 --gap-range-m 0 0.1715".split()
+    _run(monkeypatch, profile, "carpet", path, *args)
+    passive, gap = capsys.readouterr().out.splitlines()[-2:]
+    z0 = 1.204 * 343
+    minimum = (resistance - z0) / (resistance + z0)
+    expected = max(0, minimum - np.sqrt(1 - (max(readings) - 0.005)))
+    assert "Passive load after layer 1" in passive
+    assert float(passive.split("lower bound ")[1].split()[0]) == pytest.approx(expected)
+    assert "One rigid-backed air gap" in gap
+    assert float(gap.split("lower bound ")[1].split()[0]) == pytest.approx(gap_error, abs=1e-7)
+
+
 def test_saved_stack_and_free_backing_have_different_bounds(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
