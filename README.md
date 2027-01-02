@@ -22,13 +22,13 @@
   <a href="#contributing">Contributing</a>
 </p>
 
-CabinRIR builds a closed cabin from a JSON preset and computes the response from each source to each microphone. Use it to study how a driver blocks a door speaker, how seat trim changes a reflection or where to place a phone array.
+CabinRIR builds a closed cabin from a JSON preset. Use it to study how a driver blocks a speaker, how trim changes a reflection or where to place a phone array.
 
 The examples run on CPU with synthetic geometry and illustrative materials. [Validation against real vehicles](#real-vehicle-measurements) is in progress. See the [physical assumptions](docs/PROBLEM_STATEMENT.md) and [long-term goals](docs/VISION_AND_MASTER_PLAN.md).
 
 ## Quickstart
 
-From the repository root, validate a sedan with Python 3.10+ and the base package. Use Python 3.12 to follow the simulation examples below. No external data is needed.
+Use Python 3.12 for the full walkthrough, or 3.10+ for validation alone. Run from the repository root. No external data is needed.
 
 ```bash
 python -m venv .venv
@@ -41,62 +41,61 @@ python -m cabinrir validate configs/examples/sedan_envelope.json
 Valid sedan envelope | 1420 Hz | minimum feature size 0.06039 m
 ```
 
-Try doubling `target_transition_hz` in a copy of the [JSON file](configs/examples/sedan_envelope.json). At the same speed of sound the minimum feature size halves. See [input fields and units](docs/specs/parametric_cabin_spec.md).
+Doubling `target_transition_hz` in the [sedan preset](configs/examples/sedan_envelope.json) halves the [minimum feature size](docs/specs/parametric_cabin_spec.md) at fixed sound speed.
 
 ### Simulate the configured array
 
-This [hatchback](configs/vehicles/hatchback.json) has four door speakers, two overhead microphones and a driver. Run from the repository root and choose a new output filename each time.
+Simulate four door speakers and two overhead microphones in an [occupied hatchback](configs/vehicles/hatchback.json). Use a new filename each time. The [verification step](docs/specs/rir_tensor.md#verify-a-saved-early-array) recomputes every sample from the saved inputs.
 
 ```bash
 python -m pip install -e ".[geometry,rendering]"
 python -m cabinrir simulate-early configs/vehicles/hatchback.json \
     --materials configs/materials/illustrative_cabin.json \
     --occupants --seed 19 --output array.h5
+python -m cabinrir verify-early array.h5
 ```
 
 ```text
 Early only | (4, 2, 1280) at 16000 Hz | 400–6000 Hz | filter delay 240 samples
 Direct paths 4/8 | No path 0/8 | array.h5
+Early replay matched | (4, 2, 1280) at 16000 Hz | array.h5
 ```
 
-The [HDF5 tensor](docs/specs/rir_tensor.md) is ordered by source, receiver and sample. Four of eight pairs have a direct path. All eight receive sound with one reflection. These 80 ms responses omit low-frequency modes, diffraction and the diffuse tail.
-
-[Verify the saved array](docs/specs/rir_tensor.md#verify-a-saved-early-array) or [render a four-channel WAV](docs/specs/rendering.md#render-a-microphone-wav). Try `--max-order 0` for direct sound, [`--show-surfaces`](docs/specs/early_reflections.md#which-paths-use-a-material) for reflections or [add phone microphones](docs/specs/rendering.md#add-device-microphones-to-the-installed-array).
-
-### Simulate two microphones on CPU
-
-To isolate the driver's effect, run the [one-source example](docs/specs/cpu_ray_tracing.md#compare-two-hatchback-configurations) with uniform surface properties. The driver blocks the first direct path. For all speakers and a material profile, [trace the configured array](docs/specs/cpu_ray_tracing.md#trace-the-configured-array).
-
-```bash
-python -m pip install -e ".[geometry,solvers-cpu,calibration]"
-python scripts/simulate_hatchback.py --output vacant.h5
-python scripts/simulate_hatchback.py --driver --output driver.h5
-```
+The [HDF5 array](docs/specs/rir_tensor.md) has shape `(speakers, microphones, samples)`. Four pairs have a direct path and all eight receive reflections. These 80 ms responses omit low-frequency modes, diffraction and the diffuse tail.
 
 ### Render microphone signals
 
-Feed one second of synthetic noise to the single source in `driver.h5`. To render existing files in a fresh environment, install `python -m pip install -e ".[rendering]"`.
+Send four pulses a quarter second apart. Each row of `dry` drives one speaker.
 
 ```python
 import numpy as np
 from cabinrir.rendering import render_microphones
 from cabinrir.solvers.rir_tensor import load_hdf5
 
-tensor = load_hdf5("driver.h5")
-dry = np.random.default_rng(37).standard_normal((1, 16000))
+tensor = load_hdf5("array.h5")
+dry = np.zeros((4, 16000))
+for speaker in range(4):
+    dry[speaker, speaker * 4000] = 0.5
+
 mics = render_microphones(tensor, dry, sample_rate_hz=16000)
-print(mics.shape)  # (2, 17919), including the response tail
+print(mics.shape)  # (2, 17279)
 ```
+
+Each microphone gets 16,000 + 1,280 − 1 samples. [Save the result as a WAV](docs/specs/rendering.md#render-a-microphone-wav) or rerun `simulate-early` with `--max-order 0` for direct sound, [`--show-surfaces`](docs/specs/early_reflections.md#which-paths-use-a-material) for reflections or [extra phone microphones](docs/specs/rendering.md#add-device-microphones-to-the-installed-array).
+
+### Simulate two microphones on CPU
+
+For a separate ray experiment, [compare one speaker with and without a driver](docs/specs/cpu_ray_tracing.md#compare-two-hatchback-configurations) or [trace all four speakers](docs/specs/cpu_ray_tracing.md#trace-the-configured-array).
 
 ## Vehicle & Material Coverage
 
-[Six presets](configs/vehicles) cover a sedan, hatchback, SUV, three-row MPV, pickup and coupe. The [seven-zone material example](configs/materials/illustrative_cabin.json) supplies all nine surface tags, including both seat trims. The figure shows illustrative volumes and absorption spectra.
+Choose a [sedan, hatchback, SUV, MPV, pickup or coupe](configs/vehicles). The [seven-zone example](configs/materials/illustrative_cabin.json) covers all nine surface tags, including both seat trims.
 
 ![Six vehicle classes and example boundary absorption spectra](docs/assets/vehicles_and_materials.svg)
 
 ### Build a cabin mesh
 
-With the `geometry` extra installed, compare [air volumes](docs/context/VEHICLE_CHECKS.md#synthetic-air-volumes) before and after adding the interior, seats and occupants. Append `--output sedan.obj` to export a mesh in meters.
+With `geometry` installed, compare [empty and occupied air volumes](docs/context/VEHICLE_CHECKS.md#synthetic-air-volumes). Append `--output sedan.obj` to export a mesh in meters.
 
 ```bash
 python -m cabinrir build-shell configs/vehicles/sedan.json
@@ -112,11 +111,11 @@ python -m pip install -e ".[materials]"
 python -m cabinrir check-materials configs/materials/illustrative_cabin.json --coefficients --frequencies 1000
 ```
 
-Use the [material guide](docs/specs/material_impedance_spec.md#31-reproduce-the-fabric-seat-example) to evaluate a seat layer, [compare measured sweeps](docs/specs/material_impedance_spec.md#compare-sweeps-before-fitting) or [check parameter combinations before sampling](docs/specs/material_impedance_spec.md#check-parameters-from-the-same-specimen).
+Next, [evaluate a seat](docs/specs/material_impedance_spec.md#31-reproduce-the-fabric-seat-example), [compare measured sweeps](docs/specs/material_impedance_spec.md#compare-sweeps-before-fitting) or [check sampling inputs](docs/specs/material_impedance_spec.md#check-parameters-from-the-same-specimen).
 
 ## Real-vehicle measurements
 
-Start with [In-Car McVAMPIRE](docs/context/IN_CAR_MCVAMPIRE.md) to inspect measured paths. Run `python scripts/download_mcvampire.py --dry-run` to see the archive size, license and checksum offline. Keep downloaded data outside Git.
+Check the [In-Car McVAMPIRE](docs/context/IN_CAR_MCVAMPIRE.md) license, size and checksum offline with `python scripts/download_mcvampire.py --dry-run`. Keep downloads outside Git.
 
 | What would you like to check? | Where to start |
 | --- | --- |
@@ -126,11 +125,11 @@ Start with [In-Car McVAMPIRE](docs/context/IN_CAR_MCVAMPIRE.md) to inspect measu
 
 ## Roadmap
 
-The [current milestone](docs/ROADMAP.md#current-milestone) is a traceable material library for installed cabin surfaces. See [open questions](docs/ROADMAP.md#where-to-start), [completed checks](docs/COMPLETED_CHECKS.md) and the [script index](scripts/README.md) for reproducible experiments.
+The [current milestone](docs/ROADMAP.md#current-milestone) is a traceable library of installed materials. Explore [open questions](docs/ROADMAP.md#where-to-start), [completed checks](docs/COMPLETED_CHECKS.md) and [experiment commands](scripts/README.md).
 
 ## Contributing
 
-Start with [one material source or one geometry test](CONTRIBUTING.md#first-contributions). The [contributor guide](CONTRIBUTING.md#local-checks) lists the tests for each optional dependency. See the [architecture](docs/ARCHITECTURE.md) for coordinates, data contracts and the hybrid solver design, and [AGENTS.md](AGENTS.md) for engineering conventions.
+Start with [one material source or geometry test](CONTRIBUTING.md#first-contributions). See [local checks](CONTRIBUTING.md#local-checks) by dependency, the [architecture](docs/ARCHITECTURE.md) and [engineering conventions](AGENTS.md).
 
 ## License
 

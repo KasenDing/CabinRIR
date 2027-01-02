@@ -102,7 +102,15 @@ Compare both methods on withheld directions. On the [BRAS release](https://doi.o
 
 ## Compare two hatchback configurations
 
-Follow the [quickstart](../../README.md#simulate-two-microphones-on-cpu) to run the [two-microphone example](../../scripts/simulate_hatchback.py). A source at (0.785, −0.55, 0.90) m has two different paths. The first microphone lies on the centerline at the same X and Z. The second lies farther back on the same side. The driver blocks only the first direct path. Reflections still reach both microphones.
+Run this [single-source experiment](../../scripts/simulate_hatchback.py) from the repository root with Python 3.12. Use new filenames for the two runs. You can skip the [four-speaker simulation](../../README.md#simulate-the-configured-array).
+
+```bash
+python -m pip install -e ".[geometry,solvers-cpu,calibration]"
+python scripts/simulate_hatchback.py --output vacant.h5
+python scripts/simulate_hatchback.py --driver --output driver.h5
+```
+
+The source is at (0.785, −0.55, 0.90) m. The first microphone lies on the centerline at the same X and Z. The second lies farther back on the same side. The driver blocks only the first direct path. Reflections still reach both microphones.
 
 To simulate a device instead, run `python scripts/simulate_hatchback.py --driver --device-mics --output device.h5`. This uses the first entry in `transducers.arbitrary_devices` with [local offsets](rendering.md#place-microphones-on-a-device) of −0.06 and +0.06 m along its X axis. The preset has zero rotation, so the two receivers lie at (0.46, −0.22, 0.85) and (0.58, −0.22, 0.85) m. This spacing is synthetic. The microphones are omnidirectional.
 
