@@ -34,7 +34,7 @@ Each script name links to its reproduction instructions. Check the guide before 
 | Prediction against recordings | [`compare_low_frequency.py`](../docs/context/IN_CAR_MCVAMPIRE.md#can-low-frequency-wave-responses-predict-an-omitted-site) · [`compare_wave_arrivals.py`](../docs/context/EARLY_WINDOWS.md#compare-the-wave-and-geometric-predictions-on-a-shared-band) · [`fit_headliner.py`](../docs/context/HEADLINER_FIT.md#reproduce-the-fit) |
 | Echo cancellation | [`check_measured_taps.py`](../docs/context/ECHO_REPLAY.md#verify-digital-transfer-gain) · [`compare_echo.py`](../docs/context/ECHO_REPLAY.md#run-the-comparison) · [`compare_beam_echo.py`](../docs/context/ECHO_REPLAY.md#does-cancellation-improve-after-steering) |
 | Beamforming | [`compare_beamforming.py`](../docs/context/BEAMFORMING.md#reproduce-the-comparison) · [`compare_driving_noise.py`](../docs/context/BEAMFORMING.md#driving-noise) · [`compare_wave_steering.py`](../docs/context/BEAMFORMING.md#band-limited-wave-steering) · [`check_steering_surfaces.py`](../docs/context/BEAMFORMING.md#which-first-reflections-affect-steering) |
-| Speech benchmarks | [`benchmark_speech_ml.py`](../docs/context/SPEECH_BENCHMARK.md#run-from-a-checkout) · [`benchmark_digits.py`](../docs/context/SPOKEN_DIGITS.md#run-from-a-checkout) |
+| Speech benchmarks | [`benchmark_speech_ml.py`](../docs/context/SPEECH_BENCHMARK.md#run-from-a-checkout) · [`benchmark_digits.py`](../docs/context/SPOKEN_DIGITS.md#run-from-a-checkout) · [`generate_sim2real_corpus.py`](../docs/context/SPEECH_BENCHMARK.md#multi-vehicle-sim-to-real-harness) · [`run_sim2real_benchmark.py`](../docs/context/SPEECH_BENCHMARK.md#multi-vehicle-sim-to-real-harness) |
 
 ## Reproduce a published experiment
 

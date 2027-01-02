@@ -46,6 +46,22 @@ For nondefault inputs pass the local ZIP as the first argument and use `--librit
 
 Each cell is a median paired ERLE change in dB, indexed by pilot → test. The same paths recur across splits. At nominal height four MPV priors fall back to uniform weights (LS5/M3, LS5/M4, LS6/M1, LS6/M2). They account for **9 of the 15 wins** across six splits. The remaining 24 paths yield 6 wins in 144 comparisons. The shifted MPV has no uniform fallbacks. The last table in each report fixes these groups from simulated MPV weights before replay, including for the Hybrid comparison. An empty group reads `—` and `0/0`. All paths remain in the main table.
 
+## Multi-vehicle sim-to-real harness
+
+To compare matched multi-vehicle synthetic corpora (**Shoebox ISM**, **CPU geometric ray tracing**, and **CabinRIR Hybrid**) with literature-sourced materials (`default_automotive_materials.json` / `automotive_material_bounds()`), loudspeaker nonlinearity, and synchronized driving noise across held-out vehicles:
+
+```bash
+# Generate matched HDF5 RIR tensors strictly outside Git
+python scripts/generate_sim2real_corpus.py --output-dir /path/outside/git/corpus \
+    --generators shoebox_ism cpu_ga --variants-per-vehicle 2
+
+# Run the reproducible AEC (ERLE, PESQ, SDR/SI-SDR) & Beamforming (SIR, SNR, WER) harness
+python scripts/run_sim2real_benchmark.py --manifest /path/outside/git/corpus/manifest.json \
+    --output-md /path/outside/git/report.md --output-json /path/outside/git/report.json
+```
+
+The harness keeps core CabinRIR tests offline and CPU-only (`tests/test_mixtures.py`, `tests/test_speech_ml_metrics.py`, `tests/test_sim2real_pipeline.py`). Optional GPU neural models (`NeuralAECNet`, `NeuralMaskBeamformer`), wideband PESQ, and ASR WER scoring run in an isolated speech-evaluation environment and write all artifacts strictly outside Git.
+
 ## Scope and credits
 
 The data cover a single measured vehicle, transfer-function steering and linear single-talk replay. Test recordings are held out. Speaker independence is unknown. Real microphone and playback synchronization, double talk, live AEC, word error rate and transfer to other vehicles or trained systems still need separate tests.
