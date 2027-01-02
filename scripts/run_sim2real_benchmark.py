@@ -351,11 +351,15 @@ def run_cpu_smoke_benchmark(
     seed: int = 0,
     filter_len: int = 512,
 ) -> tuple[str, dict[str, Any]]:
-    """Run deterministic CPU adaptive-AEC + MVDR evaluation on a saved corpus manifest.
+    """Run deterministic CPU adaptive-AEC + MVDR smoke check on a saved corpus manifest.
 
-    Uses held-out vehicle RIRs from the manifest as the test plant and evaluates
-    priors/steering from each generator's training split to verify transfer across
-    generators without requiring GPU or external audio downloads.
+    Uses held-out vehicle RIRs from the highest-fidelity generator in the manifest as
+    the synthetic test plant. For each generator, the adaptive AEC tap prior is pooled
+    from its training-vehicle split (``split == "train"``) to check cross-vehicle
+    transfer, while MVDR spatial steering uses that generator's simulated RIRs for
+    the held-out cabin's microphone geometry. Note that when ``gen == ref_gen`` in
+    this synthetic smoke check, MVDR steering matches the synthetic reference plant;
+    real-vehicle transfer requires measured recordings or impulse responses.
     """
     from cabinrir.augmentation import (
         sample_nonlinear_playback,
@@ -489,27 +493,37 @@ def run_cpu_smoke_benchmark(
     aec_results: dict[str, list[AECItemMetrics]] = {}
     bf_results: dict[str, tuple[list[BeamformingItemMetrics], float | None]] = {}
     for gen in manifest.generators:
-        gen_echo = [
+        gen_train_echo = [
             e
             for e in manifest.entries
-            if e.split == "held_out" and e.generator == gen and e.task_role == "echo_speaker_to_mic"
+            if e.split == "train" and e.generator == gen and e.task_role == "echo_speaker_to_mic"
         ]
-        gen_talk = [
+        gen_held_talk = [
             e
             for e in manifest.entries
             if e.split == "held_out" and e.generator == gen and e.task_role == "talker_to_mic"
         ]
-        prior_tensor = load_hdf5(root / gen_echo[0].relative_path)
-        taps_eff = max(filter_len, prior_tensor.rirs.shape[-1])
-        mean_rir = prior_tensor.rirs.mean(axis=(0, 1), keepdims=False)[None, :]
-        weights = rir_energy_prior(mean_rir, taps_eff)[0]
+        if not gen_train_echo:
+            raise ValueError(f"manifest missing train echo_speaker_to_mic entries for {gen}")
+        train_rirs = [load_hdf5(root / entry.relative_path).rirs for entry in gen_train_echo]
+        max_len = max(r.shape[-1] for r in train_rirs)
+        taps_eff = max(filter_len, max_len)
+        # Pool mean echo energy across all training vehicles for genuine cross-vehicle transfer.
+        pooled_energy = np.zeros(taps_eff, dtype=np.float64)
+        for rir in train_rirs:
+            flat = rir.reshape(-1, rir.shape[-1]).astype(np.float64)
+            peak = np.max(np.abs(flat), axis=1, keepdims=True)
+            normed = flat / np.where(peak > 0, peak, 1.0)
+            pooled_energy[: rir.shape[-1]] += np.mean(normed**2, axis=0)
+        pooled_profile = np.sqrt(pooled_energy / len(train_rirs))[None, :]
+        weights = rir_energy_prior(pooled_profile, taps_eff)[0]
         aec_model = AdaptiveNLMSAEC(filter_len=taps_eff, tap_prior=weights)
         aec_results[gen] = evaluate_aec_processor(
             aec_cases, lambda mic, far, m=aec_model: m.process(mic, far).estimate
         )
 
-        if bf_cases and gen_talk:
-            steer_tensor = load_hdf5(root / gen_talk[0].relative_path)
+        if bf_cases and gen_held_talk:
+            steer_tensor = load_hdf5(root / gen_held_talk[0].relative_path)
             steer_rirs = steer_tensor.rirs[0]  # [M, L] for target seat 0
             mvdr = FrequencyDomainMVDR(steer_rirs, sample_rate_hz=rate)
             bf_results[gen] = evaluate_linear_beamformer(bf_cases, lambda _c, b=mvdr: b)
@@ -517,9 +531,12 @@ def run_cpu_smoke_benchmark(
     md = format_benchmark_report(
         title="CabinRIR Sim-to-Real Speech ML Benchmark (CPU Baseline Verification)",
         scope_note=(
-            "Synthetic held-out vehicle probe check comparing adaptive NLMS AEC and "
-            "frequency-domain MVDR configured per RIR generator. Real recorded in-car "
-            "speech and neural GPU model evaluations are reported separately."
+            "Synthetic held-out vehicle probe check: adaptive NLMS AEC tap priors are pooled "
+            "from each generator's training-vehicle split (cross-vehicle transfer), while "
+            "frequency-domain MVDR uses each generator's simulated steering vectors for the "
+            "held-out cabin geometry against the chosen synthetic reference plant "
+            f"(`{ref_gen}`). Real recorded in-car speech and neural GPU evaluations are "
+            "reported separately."
         ),
         aec_results=aec_results,
         bf_results=bf_results,

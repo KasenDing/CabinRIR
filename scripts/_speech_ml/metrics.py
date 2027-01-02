@@ -203,9 +203,7 @@ def pesq_wb(reference: ArrayLike, estimate: ArrayLike, *, sample_rate_hz: int = 
     try:
         from pesq import pesq
     except ImportError as exc:
-        raise ImportError(
-            "optional package 'pesq' is required for PESQ scoring (install in eval_venv)"
-        ) from exc
+        raise ImportError("optional package 'pesq' is required for PESQ scoring") from exc
     return float(pesq(sample_rate_hz, ref.astype(np.float32), est.astype(np.float32), "wb"))
 
 
@@ -218,9 +216,7 @@ def stoi_score(reference: ArrayLike, estimate: ArrayLike, *, sample_rate_hz: int
     try:
         from pystoi import stoi
     except ImportError as exc:
-        raise ImportError(
-            "optional package 'pystoi' is required for STOI scoring (install in eval_venv)"
-        ) from exc
+        raise ImportError("optional package 'pystoi' is required for STOI scoring") from exc
     return float(stoi(ref, est, sample_rate_hz, extended=False))
 
 

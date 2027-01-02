@@ -286,7 +286,7 @@ def _require_torch() -> Any:
         import torch
     except ImportError as exc:
         raise ImportError(
-            "PyTorch is required for neural AEC/beamforming models (use /data2/kasen/data/cabinrir/eval_venv on 240)"
+            "PyTorch is required for neural AEC/beamforming models; install torch in a separate evaluation environment"
         ) from exc
     return torch
 
@@ -520,7 +520,7 @@ def transcribe_waveforms(
     model_name: str = "base.en",
     device: str = "cuda",
 ) -> list[str]:
-    """Transcribe 16 kHz mono float waveforms with an open local ASR model (for 240 GPU)."""
+    """Transcribe 16 kHz mono float waveforms with an optional local open ASR backend."""
     if sample_rate_hz != 16000:
         raise ValueError("ASR transcription expects 16000 Hz mono waveforms")
     if backend == "faster-whisper":
