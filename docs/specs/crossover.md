@@ -524,7 +524,41 @@ Using `configs/materials/default_automotive_materials.json` over its common vali
 | McVAMPIRE Built-in (24 kHz, measured) | — | — | 84 (9/84 T60) | 111.33 | 89.97 | 79.24 | 93.26 | 99.55 | 93.07 | 89.48 | −3.06 | 29.83 | 0.2782 |
 | McVAMPIRE Mouth (24 kHz, measured) | — | — | 1232 (464/1232 T60) | 102.75 | 84.07 | 80.03 | 90.02 | 88.77 | 84.89 | 82.31 | −1.98 | 32.45 | 0.3426 |
 
-**Honest limitations and physical discrepancies:**
+**Honest limitations and physical discrepancies (v1.0 uniform Eyring baseline):**
 - In the 3D FDTD wave band (500–1000 Hz), the 250 ms GPU hybrid matches McVAMPIRE's 1 kHz reverberation time closely (`95.67 ms` on `mpv_3row` and `103.30 ms` on `sedan` vs `93.26 ms` built-in / `90.02 ms` mouth).
-- Above the 1500 Hz crossover (2–16 kHz), the normal-incidence Eyring diffuse tail yields shorter T60 (`45–56 ms`) than McVAMPIRE (`82–99 ms`), which also raises simulated C50 (`41–48 dB` vs `30–32 dB`) and lowers omnidirectional door-speaker DRR (`−8.0` to `−8.7 dB` vs `−2.0` to `−3.1 dB`).
-- Neither `sedan.json` nor `mpv_3row.json` is geometrically registered to the measured Mercedes V-Class array, and `default_automotive_materials.json` clamps high-frequency diffuse absorption at declared evidence band edges (2000 Hz for headliner/door trim, 4000 Hz for glass/seats/dashboard). Matching a specific vehicle requires registered array landmarks and matched in-car material/scattering measurements.
+- Above the 1500 Hz crossover (2–16 kHz), the uniform-mixing normal-incidence Eyring diffuse tail yields shorter T60 (`45–56 ms`) than McVAMPIRE (`82–99 ms`), which also raises simulated C50 (`41–48 dB` vs `30–32 dB`) and lowers omnidirectional door-speaker DRR (`−8.0` to `−8.7 dB` vs `−2.0` to `−3.1 dB`).
+- Neither `sedan.json` nor `mpv_3row.json` is geometrically registered to the measured Mercedes V-Class array, and `default_automotive_materials.json` clamps high-frequency diffuse absorption at declared evidence band edges (2000 Hz for headliner/door trim, 4000 Hz for glass/seats/dashboard).
+
+### Directivity-coupled DRR and two-zone high-frequency diffuse decay
+
+Automotive cabins exhibit strongly bimodal surface absorption at 2–8 kHz: smooth upper glazing and hard trim (`glass_windshield`, `glass_side_rear`, `door_panel`, `dashboard_trim`, plus low-scattering `headliner`, mean $\bar{\alpha}_1 \approx 0.09$) surround a highly absorbent porous lower half (`seat_fabric`, `seat_leather`, `carpet`, `occupant`, mean $\bar{\alpha}_2 \approx 0.72\text{–}0.85$). Uniform-mixing Eyring averages these into a single decay rate ($\sim 45\text{ ms}$), whereas the 3D wave equation at 1 kHz already exhibits $\sim 95\text{ ms}$ decay in the same geometry.
+
+`src/cabinrir/solvers/diffuse_tail.py` and `src/cabinrir/rendering/hybrid_tensor.py` provide two backward-compatible, physically passive upgrades (default `diffuse_decay_model="eyring"`, `diffuse_air_absorption=False` preserves v1.0 outputs bit-identically):
+
+1. **Two-zone coupled-cavity decay (`diffuse_decay_model="two_zone"`, CLI `--diffuse-decay-model two_zone`) + ISO 9613-1 air attenuation (`diffuse_air_absorption=True`, CLI `--diffuse-air-absorption`)**:
+   - Partitions exposed cabin surfaces into Zone 1 (upper reflective glazing/trim) and Zone 2 (lower porous seats/carpet/occupants) coupled by a symmetric positive-definite energy-exchange operator $\mathbf{H}(f) = \mathbf{V}^{-1/2}\mathbf{M}(f)\mathbf{V}^{-1/2}$ with smooth diffraction-to-scattering coupling $\kappa(f) = \bar{s}_{\text{eff}} + (1 - \bar{s}_{\text{eff}})/(1 + (f / f_{\text{diff}})^2)$ ($f_{\text{diff}} = c_0 / \ell_{\text{mfp}}$) and optional ISO 9613-1 air attenuation $+c_0 m(f)\mathbf{I}$.
+   - Produces a passive bi-exponential octave envelope integrating exactly to $E_{\text{diff}}(f)$, collapsing identically to single-zone Eyring in the uniform-absorption limit, and preserving bit-exact forward-vs-reciprocal symmetry.
+2. **Directivity-factor $Q(f)$ coupling (`source_directivity_q`, `receiver_directivity_q`)**:
+   - Scales band diffuse energy by $1 / (Q_s(s, f) \, Q_r(r, f))$ (symmetric under source–receiver swap, preserving exact reciprocity).
+   - Analytic & measured helpers in `diffuse_tail.py`: `first_order_directivity_factor(alpha)` ($Q = (\alpha^2 + (1-\alpha)^2/3)^{-1}$), `piston_directivity_factor(frequencies_hz, radius_m, baffled=...)` (exact Morse–Ingard baffled circular piston and diffracted unbaffled mouth piston), `sofa_directivity_factor(pattern, frequencies_hz)`, and `hrir_sofa_directivity_factor(path, frequencies_hz)` via spherical Voronoi solid-angle quadrature. When `source_alpha` or `receiver_alpha` is passed to `hybrid_rir_tensor` without explicit `*_directivity_q`, first-order $Q(\alpha)$ is coupled automatically.
+
+**RTX 4090 high-frequency physical ablation** (`scripts/check_hybrid_crossover.py --hf-ablation --mcvampire-zip "$MCVAMPIRE_ZIP" --sofa-hrir "$KEMAR_SOFA" --skip-base`, `default_automotive_materials.json`, `crossover_hz=1500`, `ppw=10`, `max_branches=11`, `duration_s=0.25`, 48 kHz double precision):
+
+| Cabin / Variant | Wall (s) | T60 @ 1 kHz (ms) | T60 @ 2 kHz (ms) | T60 @ 4 kHz (ms) | T60 @ 8 kHz (ms) | EDT (ms) | DRR (dB) | C50 (dB) | MSC @ 1 kHz |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `mpv_3row` 12ch — Baseline Eyring omni | 135.3 | 95.67 | 55.70 | 45.68 | 45.37 | 69.02 | −8.74 | 41.44 | 0.4277 |
+| `mpv_3row` 12ch — Two-zone + air, omni | 112.2 | 106.41 | 93.44 | 95.09 | 94.71 | 105.60 | −11.27 | 30.45 | 0.4324 |
+| `mpv_3row` 12ch — Two-zone + air, $Q_s=3, Q_r=2$ | 93.4 | 100.56 | 93.24 | 95.09 | 94.71 | 99.70 | −9.37 | 30.51 | 0.4293 |
+| `mpv_3row` 12ch — Two-zone + air, baffled piston speaker ($a=55$ mm, $Q_r=2$) | 135.2 | 100.56 | 92.59 | 94.41 | 94.38 | 73.61 | −8.47 | 31.22 | 0.4203 |
+| `mpv_3row` 12ch — Two-zone + air, mouth piston ($a=25$ mm, $Q_r=2$) | 86.0 | 100.60 | 93.93 | 95.06 | 94.47 | 93.67 | −8.98 | 29.74 | 0.4220 |
+| `mpv_3row` matched 8-mouth × 14-mic (unoccupied) — Eyring omni | 101.9 | 88.79 | 63.17 | 50.07 | 48.70 | 75.81 | −8.70 | 44.13 | 0.3419 |
+| `mpv_3row` matched 8-mouth × 14-mic (unoccupied) — Two-zone + air + mouth piston | 118.5 | 88.87 | 126.60 | 131.86 | 131.02 | 121.98 | −5.37 | 24.00 | 0.3481 |
+| `mpv_3row` matched 8-mouth × 14-mic (unoccupied) — Two-zone + air + full cardioid (`alpha=0.5`, $Q_r=2$) | 174.4 | 95.32 | 127.34 | 131.80 | 131.63 | 134.83 | −8.88 | 23.09 | 0.2769 |
+| McVAMPIRE Built-in (24 kHz, measured, 84 ch) | — | 93.26 | 99.55 | 93.07 | 89.48 | 111.33 | −3.06 | 29.83 | 0.2782 |
+| McVAMPIRE Mouth (24 kHz, measured, 1,232 ch) | — | 90.02 | 88.77 | 84.89 | 82.31 | 102.75 | −1.98 | 32.45 | 0.3426 |
+
+- **Reciprocity & SOFA check**: On the occupied hatchback at 48 kHz with `diffuse_decay_model="two_zone"`, `diffuse_air_absorption=True`, and asymmetric baffled-piston `source_directivity_q` + `receiver_directivity_q=2.0`, RTX 4090 forward-vs-reciprocal error was **`−∞ dB`** (bit-identical, far below the −40 dB gate). Voronoi spherical integration on `mit_kemar_normal_pinna.sofa` (left ear) gave physical pinna-shadowing directivity factors $Q(1, 2, 4, 8\text{ kHz}) = (3.17, 3.16, 5.72, 7.04)$.
+- **Honest interpretation of remaining gaps**:
+  - On occupied `mpv_3row`, the parameter-free two-zone + air model moves 2–8 kHz T60 (`45.4–55.7 ms` → `92.6–95.1 ms`), broadband EDT (`69.0 ms` → `93.7–105.6 ms`), and C50 (`41.4 dB` → `29.7–31.2 dB`) directly into the measured McVAMPIRE range (`82.3–99.6 ms`, `102.8–111.3 ms`, `29.8–32.5 dB`).
+  - On the unoccupied seated 8-mouth × 14-mic layout, MSC @ 1 kHz matches McVAMPIRE mouth closely (`0.3419–0.3481` vs `0.3426`), and mouth-piston directivity raises DRR by **+3.33 dB** (`−8.70` → `−5.37 dB`), while removing clothed occupants lowers mean cabin scattering (`0.194` → `0.145`), lengthening the unoccupied two-zone 2–8 kHz tail (`127–132 ms`).
+  - Broadband DRR on the 12ch door-speaker array (`−8.47` to `−9.37 dB`) and forward-only cardioid mouth (`−8.88 dB`, where rear-row mics sit in the rear lobe of a forward-facing cardioid) still falls below measured McVAMPIRE (`−3.06` / `−1.98 dB`) because low-frequency (< 1.5 kHz) occluded door-speaker energy and real mouth-simulator directional radiation across all 11 yaw angles are not matched by a fixed omnidirectional door array or single-yaw cardioid.

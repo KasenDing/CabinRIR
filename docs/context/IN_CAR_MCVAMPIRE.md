@@ -312,6 +312,51 @@ The [echo cancellation comparison](ECHO_REPLAY.md) replays two speech clips thro
 
 After verification, [read one speed and mix a synchronized segment](../specs/noise.md#replay-a-measured-driving-condition) on the measured array. A separate [array comparison](BEAMFORMING.md#driving-noise) covers all 14 speeds. The original 30-second recordings may contain repeated excerpts. Keep these distinct from independent trials.
 
+## 3D TDOA array registration, M13 phase-delay physics, and bounded SI sensitivity
+
+The deterministic diagnostic module [`src/cabinrir/calibration/registration.py`](../../src/cabinrir/calibration/registration.py) (exercised offline in [`tests/test_array_registration.py`](../../tests/test_array_registration.py) and on the verified local archive via `scripts/check_hybrid_crossover.py --mcvampire-zip "$MCVAMPIRE_ZIP" --mcvampire-diagnostics --skip-base`) adds three reproducible checks without mutating any released WAV data:
+
+### Joint 3D direct-arrival TDOA offset and LOMO cross-validation
+
+Using sub-sample −20 dB direct-arrival onsets across all 88 mouth sweeps and 14 microphones (`estimate_direct_tdoa_offset`), variable projection removes per-source emission clocks analytically and evaluates held-out prediction by leaving each microphone out in turn (LOMO CV):
+
+| Fit mode (88 mouths × 14 mics) | Estimated offset Δ(X, Y, Z) (mm) | Fitted *c*₀ (m/s) | Baseline LOMO med. (ms) | Fitted LOMO med. (ms) |
+| --- | --- | ---: | ---: | ---: |
+| Fixed *c*₀ = 343.2 m/s | (−2.9, +1.9, +52.5) | 343.20 | 0.0435 | 0.0386 |
+| Joint offset + *c*₀ | (−6.1, +1.9, −28.8) | 356.81 | 0.0435 | 0.0291 |
+
+- **Honest geometric identifiability finding**: Horizontal `(X, Y)` relative array offset is tightly constrained within `±3–6 mm`, confirming the relative `geometry.mat` layout. Because all 14 microphones sit in a nearly horizontal roof plane above the mouths, vertical `ΔZ` is strongly collinear with sound speed `c0` and onset-threshold lag. Applying the unconstrained `+52.5 mm` Z offset onto the `Z_M1 = 1.24 m` placement pushes overhead microphones outside the generic `mpv_3row` roof (`min_clearance = −13.89 mm`), whereas the feasible nominal placements `(0.635, −0.420, {1.27, 1.24, 1.21}) m` retain `5.61`, `29.25`, and `52.89 mm` clearance (`110/112`, `104/112`, `90/112` direct paths).
+
+### Cross-frequency M13 polarity and relative group-delay mechanism
+
+`diagnose_channel_polarity` evaluates distance-compensated leave-one-out spectral cosines across 80–8000 Hz together with a joint `(sign ∈ {+1, −1}, delay_s)` coherence fit over 140–2500 Hz across all 88 mouth sweeps:
+
+| Band (Hz) | M13 median cosine | M13 negative sweeps | Other 13 mics median range |
+| --- | ---: | ---: | --- |
+| 80–140 | −0.9017 | 88/88 | +0.8342 to +0.9198 |
+| 140–250 | −0.8850 | 77/88 | +0.6879 to +0.8974 |
+| 250–500 | −0.6975 | 88/88 | +0.6404 to +0.7804 |
+| 500–1000 | −0.5284 | 88/88 | +0.5503 to +0.7095 |
+| 1000–2000 | −0.3205 | 87/88 | +0.4335 to +0.5686 |
+| 2000–4000 | −0.0788 | 54/88 | +0.1519 to +0.4180 |
+| 4000–8000 | +0.0120 | 41/88 | +0.0713 to +0.2643 |
+
+- Across all 14 channels on the 88 mouth sweeps, **M13 is the sole flagged inverted and delayed channel**: `estimated_sign = −1` combined with a **`+92.9 µs` (`+2.23 samples` @ 24 kHz)** relative arrival lag (raising 140–2500 Hz distance-compensated coherence from `−0.6258` to **`+0.9620`**, matching M01–M12; M14 shows `+46.3 µs` with `+1` polarity). On the 6 built-in loudspeakers, M13 is likewise `6/6` negative across 80–500 Hz (`−0.70` to `−0.78`), while broadband 140–2500 Hz coherence is low (`0.36`) due to seat/console occlusion.
+- **Physical resolution of the band-reversal paradox**: A `+92.9 µs` lag adds `360° × f × 92.9 µs` of linear phase — negligible (`< 17°`) below 500 Hz, moderate (`~60°`) near 1.8 kHz, and exceeding `90°` above 2.7 kHz (crossing back toward `0°` near 5.4 kHz). This explains why reversing M13 alone improved 140–160 Hz and 700–1800 Hz comparisons yet worsened 1700–3800 Hz in [EARLY_WINDOWS.md](EARLY_WINDOWS.md#compare-the-seven-zone-example-with-the-measured-array). Keep the released recordings unmodified unless a hardware calibration reference confirms the channel chain.
+
+### Bounded physical-SI parameter sensitivity (`AUTOMOTIVE_SI_LIMITS`)
+
+Evaluating every literature-sourced zone construction in `automotive_material_bounds()` (all verified strictly within `AUTOMOTIVE_SI_LIMITS`, zero unphysical parameters, zero cross-paper mixing):
+
+- **1–8 kHz octave T60 sensitivity on occupied `mpv_3row` vs McVAMPIRE mouth medians (`[90.02, 88.77, 84.89, 82.31] ms`)**:
+  - Uniform Eyring baseline RMSE is `38.90 ms`, and the best-in-bounds combination reaches only `36.24 ms` (confirming uniform-mixing Eyring cannot match high-frequency cabin T60 within physical automotive material limits).
+  - Two-zone + ISO 9613-1 air attenuation drops baseline RMSE to **`11.22 ms`** (`[73.71, 91.29, 94.75, 93.90] ms`) and best-in-bounds RMSE to **`7.38 ms`** (`[84.87, 94.01, 76.97, 72.25] ms`), leaving honest band residuals of `−5.15 / +5.24 / −7.93 / −10.06 ms`.
+  - Per-zone T60 sensitivity spans across `AUTOMOTIVE_SI_LIMITS`: **`headliner`** dominates 2–8 kHz (`23.47 / 30.12 / 29.67 ms` across 4 sourced constructions because it is the sole porous absorber in the upper glazing zone), **`seat_fabric`** dominates 1 kHz (`13.18 ms`), `occupant` (`1.70–5.68 ms`) and `carpet` (`0.18–2.99 ms`) contribute modestly, and glass/door/dashboard trim panels shift T60 by `< 0.1 ms`.
+- **Held-out seat spatial-loss sensitivity (`700–1800 Hz`, train odd seats 1, 3, 5, 7 / test even seats 2, 4, 6, 8 across all 5 sourced `automotive_material_bounds()` profiles at `Z_M1 = 1.24 m`)**:
+  - Released polarities: held-out spatial loss improves modestly from `0.6698` (default) to `0.6540` (`automotive_profile_3`, Δ = `−0.0158`).
+  - Read-only M13 sign diagnostic: held-out spatial loss moves from `0.6289` to `0.5974` (Δ = `−0.0315`).
+  - **Honest remaining residual**: High held-out spatial loss (`~0.60–0.65`) persists across all SI-bounded materials, confirming that unregistered V-Class window/seat geometry and unmodeled mouth radiation — not unphysical material parameters — dominate the remaining early spatial-phase discrepancy.
+
 ## Attribution and reuse
 
 Kaspar Müller and Tobias Wolff (Cerence GmbH), 2024. *In-Car McVAMPIRE – In-Car Multichannel Varying Mouth Position Impulse Response Dataset*, V1.0. Zenodo. [doi:10.5281/zenodo.12806684](https://doi.org/10.5281/zenodo.12806684).

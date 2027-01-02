@@ -29,13 +29,30 @@ def _integrate(values: NDArray[np.float64], dt: float) -> NDArray[np.float64]:
     return lfilter(taps, [1.0, -1.0], values, axis=-1)
 
 
+def _resample_for_pressure(
+    samples: NDArray[np.float64], pressure: WaveBandResponse, sample_rate_hz: int
+) -> NDArray[np.float64]:
+    cutoff = (
+        4000.0
+        if pressure.design_band_hz[1] <= 3500
+        else min(float(pressure.design_band_hz[1]) + 1000.0, 0.45 * sample_rate_hz)
+    )
+    return wave.resample(
+        samples,
+        pressure.native_time_step_s,
+        sample_rate_hz,
+        cutoff_hz=cutoff,
+        duration_s=pressure.duration_s,
+    )
+
+
 def _first_order_samples(
     field: WaveGradientResponse,
     axes: NDArray[np.float64],
     alpha: NDArray[np.float64],
     sample_rate_hz: int,
 ) -> NDArray[np.float64]:
-    """Apply per-device weights on the native clock before the 80 ms cut."""
+    """Apply per-device weights on the native clock before the output cut."""
     pressure = field.pressure
     source = field.endpoint == "source"
     projection = "smct,sc->smt" if source else "smct,mc->smt"
@@ -44,7 +61,7 @@ def _first_order_samples(
     dipole = _integrate(gradient, dt)
     weight = alpha[:, None, None] if source else alpha[None, :, None]
     samples = weight * pressure.native_samples + (1 - weight) * dipole
-    return wave.resample(samples, dt, sample_rate_hz)
+    return _resample_for_pressure(samples, pressure, sample_rate_hz)
 
 
 def _first_order_pair_samples(
@@ -66,7 +83,7 @@ def _first_order_pair_samples(
     first = (1 - a) * b * source + a * (1 - b) * receiver
     second = (1 - a) * (1 - b) * _integrate(mixed, dt)
     samples = a * b * field.pressure.native_samples + _integrate(first + second, dt)
-    return wave.resample(samples, dt, sample_rate_hz)
+    return _resample_for_pressure(samples, field.pressure, sample_rate_hz)
 
 
 def _first_order(

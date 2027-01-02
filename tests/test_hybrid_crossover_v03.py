@@ -329,3 +329,113 @@ def test_cli_simulate_hybrid_forwards_crossover_and_diffuse_flags(
     assert kwargs["diffuse_tail"] is True
     assert kwargs["duration_s"] == 0.2
     assert out_path.exists()
+
+
+def test_hybrid_tensor_two_zone_directivity_q_reciprocity_and_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("cadquery")
+    pytest.importorskip("h5py")
+    from cabinrir.geometry import interior
+    from cabinrir.solvers.rir_tensor import load_hdf5, save_hdf5
+
+    spec = load_cabin_spec(CABIN)
+    devices = resolve_transducers(spec)
+    sources = devices.speaker_layout[:2]
+    receivers = devices.mic_array_layout
+
+    fake_report = SimpleNamespace(
+        volume_m3=5.19,
+        area_by_tag_m2={
+            "carpet": 4.4,
+            "headliner": 3.5,
+            "glass_windshield": 1.4,
+            "glass_side_rear": 4.5,
+            "door_panel": 4.8,
+            "dashboard_trim": 3.0,
+            "seat_fabric": 7.6,
+            "occupant": 3.3,
+        },
+    )
+    monkeypatch.setattr(
+        interior, "build_cabin", lambda *a, **kw: SimpleNamespace(report=fake_report)
+    )
+    (tmp_path / "python").mkdir(exist_ok=True)
+    (tmp_path / "python/engine.py").write_text("# mock pffdtd\n", encoding="utf-8")
+
+    rate = 16000
+    n_samples = round(0.12 * rate)
+    delay_idx = round(0.015 * rate)
+    pressure = np.zeros((2, 2, n_samples), dtype=np.float64)
+    pressure[..., delay_idx + 24] = np.array([[0.12, -0.08], [0.09, 0.11]])
+    counts = np.ones((2, 2, 3), dtype=np.int64)
+
+    def fake_wave(shell: object, **kwargs: Any) -> SimpleNamespace:
+        return SimpleNamespace(
+            direction=kwargs["direction"],
+            latency_s=0.015,
+            design_band_hz=(200, 2000),
+            passband_hz=(400, 1800),
+            native_time_step_s=1.0 / 40000.0,
+            energy_fraction=np.zeros(2),
+            monitor_energy_fraction=None,
+            engine="PFFDTD GPU (double)",
+            boundary_fits={},
+            at_rate=lambda r: pressure,
+        )
+
+    def fake_early(shell: object, **kwargs: Any) -> EarlyBandResponse:
+        reverse = kwargs["sources"] == receivers
+        by_order = np.zeros((2, 2, 3, n_samples), dtype=np.float64)
+        by_order[:, :, 0] = pressure.swapaxes(0, 1) if reverse else pressure
+        return EarlyBandResponse(by_order, counts, rate, kwargs["design_band_hz"])
+
+    monkeypatch.setattr(hybrid, "simulate_wave_band", fake_wave)
+    monkeypatch.setattr(hybrid, "directional_impulses", fake_early)
+
+    fwd = hybrid_rir_tensor(
+        spec,
+        profile=PROFILE,
+        sources=sources,
+        receivers=receivers,
+        sample_rate_hz=rate,
+        seed=23,
+        python_executable="unused",
+        pffdtd_root=tmp_path,
+        direction="forward",
+        diffuse_tail=True,
+        diffuse_decay_model="two_zone",
+        diffuse_air_absorption=True,
+        source_directivity_q=[3.0, 2.5],
+        receiver_directivity_q=[2.0, 1.5],
+        duration_s=0.12,
+    )
+    rec = hybrid_rir_tensor(
+        spec,
+        profile=PROFILE,
+        sources=sources,
+        receivers=receivers,
+        sample_rate_hz=rate,
+        seed=23,
+        python_executable="unused",
+        pffdtd_root=tmp_path,
+        direction="reciprocal",
+        diffuse_tail=True,
+        diffuse_decay_model="two_zone",
+        diffuse_air_absorption=True,
+        source_directivity_q=[3.0, 2.5],
+        receiver_directivity_q=[2.0, 1.5],
+        duration_s=0.12,
+    )
+    np.testing.assert_array_equal(fwd.rirs, rec.rirs)
+    dtail = fwd.metadata["diffuse_tail"]
+    assert dtail["decay_model"] == "two_zone"
+    assert "air_absorption_m_inv" in dtail
+    assert "source_directivity_q" in dtail
+    assert "receiver_directivity_q" in dtail
+
+    out_h5 = tmp_path / "two_zone.h5"
+    save_hdf5(out_h5, fwd)
+    loaded = load_hdf5(out_h5)
+    assert loaded.metadata == fwd.metadata
+    np.testing.assert_array_equal(loaded.rirs, fwd.rirs)
