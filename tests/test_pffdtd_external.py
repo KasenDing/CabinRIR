@@ -146,8 +146,6 @@ def test_wave_band(fcc: bool) -> None:
 
 @pytest.mark.parametrize("fcc", [False, True])
 def test_seven_zone_impulse(fcc: bool) -> None:
-    from scripts.check_material_evidence import corduroy_bounds
-
     examples = ROOT / "configs/examples"
     band = (500, 2000)
     profile = compose_material_profile(
@@ -159,17 +157,16 @@ def test_seven_zone_impulse(fcc: bool) -> None:
             (examples / "camry_glass.json", ["glass"]),
             (examples / "dash_insulator.json", ["dashboard_trim"]),
             (examples / "camry_door_trim.json", ["door_panel"]),
+            (examples / "corduroy_c2.json", ["occupant"]),
         ],
         frequencies_hz=band,
     )
-    # Use the same C-2 tube specimen and 20 mm gap as the early comparison.
-    cloth = corduroy_bounds(profile, gap_m=0.020, frequencies_hz=band).profiles[1]
     spec = load_cabin_spec(ROOT / "configs/vehicles/hatchback.json")
     shell = build_cabin(spec, occupants=True, seed=19, c0=343.2)
     settings = dict(
         SETTINGS,
         spec=spec,
-        profile=cloth,
+        profile=profile,
         design_band_hz=band,
         fcc=fcc,
         source_positions=[[0.81, -0.05, 0.77]],

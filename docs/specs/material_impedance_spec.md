@@ -777,7 +777,7 @@ The seats give a common interval of [500, 4000] Hz. Adding `carpet` fails at 500
 
 ##### Combine several contributions
 
-Keep the seat cutouts from the [trim comparison](#run-the-trim-comparison) and replace the floor and roof together. Both original linings start at 1500 Hz, so either change alone leaves a surface outside the requested band at 500 Hz. Add the [glass](../context/MATERIAL_CHECKS.md#can-the-side-and-rear-windows-share-one-mass) and [dash insulator](../context/MATERIAL_CHECKS.md#dashboard-transmission-and-reflection) in the same command.
+Build a **seven-zone comparison** with the `materials` extra. Keep both [seat cutouts](#run-the-trim-comparison) and replace the floor and roof together because both original linings start at 1500 Hz. Add [glass](../context/MATERIAL_CHECKS.md#can-the-side-and-rear-windows-share-one-mass), [dash insulation](../context/MATERIAL_CHECKS.md#dashboard-transmission-and-reflection), [door trim](../context/MATERIAL_CHECKS.md#how-does-door-trim-spacing-affect-transmission) and a [cloth specimen](../context/MATERIAL_CHECKS.md#can-the-mean-hide-a-misplaced-peak).
 
 ```bash
 out=$(mktemp -d)
@@ -786,13 +786,15 @@ python -m cabinrir compose-materials configs/materials/trim_comparison.json \
     --add-donor configs/examples/layered_headliner.json headliner \
     --add-donor configs/examples/camry_glass.json glass \
     --add-donor configs/examples/dash_insulator.json dashboard_trim \
+    --add-donor configs/examples/camry_door_trim.json door_panel \
+    --add-donor configs/examples/corduroy_c2.json occupant \
     --design-band 500 2000 --output "$out/assembled.json"
 python -m cabinrir check-materials "$out/assembled.json" --coefficients --frequencies 1000
 ```
 
-Repeat `--add-donor FILE ZONE [ZONE ...]` for each additional file. In Python, pass a list of pairs to `compose_material_profile`, for example `additional_donors=[(roof_path, ["headliner"])]`. Source IDs follow input order from `p0.` (base) through `p4.` (dash) here. Each file must supply complete zones with its own sources. Assign each zone once. Only the finished profile must cover the grid.
+Repeat `--add-donor FILE ZONE [ZONE ...]` for each additional file. In Python, pass a list of pairs to `compose_material_profile`, for example `additional_donors=[(roof_path, ["headliner"])]`. Source IDs follow input order from `p0.` (base) through `p6.` (cloth) here. Each file must supply complete zones with its own sources. Assign each zone once. Only the finished profile must cover the grid.
 
-At 1 kHz the [four-layer roof](../context/MATERIAL_CHECKS.md#can-a-different-backing-recover-the-headliner-peak) and [floor foam](#what-the-example-establishes) give normal absorption of 0.40381 and 0.47793. At 2001 Hz the roof source blocks export. The foam has no declared band. The door and occupant remain synthetic and scattering is assumed. Try the [door trim example](../context/MATERIAL_CHECKS.md#how-does-door-trim-spacing-affect-transmission) for a sixth zone with structural or material data. This comparison combines separate studies and cannot establish an installed default.
+At 1 kHz the [roof](../context/MATERIAL_CHECKS.md#can-a-different-backing-recover-the-headliner-peak), [floor foam](#what-the-example-establishes) and cloth predict normal absorption of 0.40381, 0.47793 and 0.88245. Roof and door sources stop at 2000 Hz. The foam has no declared band to check. Scattering is assumed. These studies cover different assemblies and cannot establish an installed default.
 
 #### Run the trim comparison
 

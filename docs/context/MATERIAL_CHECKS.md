@@ -751,7 +751,7 @@ In the original vehicle coordinates, split undeformed shell quads on diagonal 1�
 
 The [offline test](../../tests/test_double_panel.py) scans 125–500 Hz in 1 Hz steps with default air and checks the angular mean against repeated reflections. The shells are inclined and the clear air gap is unknown. The model excludes the outer skin, openings, attachments, frame and damping. The [whole doors below](#assembled-roof-doors-and-dashboard) lost about 0.34 at 1 kHz in a different assembly. These point predictions cannot establish installed absorption or phase.
 
-To replay the first station, add `--add-donor configs/examples/camry_door_trim.json door_panel` before `--design-band` when [combining zones](../specs/material_impedance_spec.md#combine-several-contributions). Install the `geometry` and `rendering` extras and run both rates.
+Run the [seven-zone comparison](../specs/material_impedance_spec.md#combine-several-contributions) first. In the same shell with the `geometry` and `rendering` extras, replay the first station at both rates.
 
 ```bash
 for rate in 16000 48000; do
@@ -762,7 +762,7 @@ for rate in 16000 48000; do
 done
 ```
 
-All eight pairs have door reflections. With extended reaction the default 80 ms record fails the [finite path check](../specs/early_reflections.md#extend-a-filtered-path) at 700 Hz on the first source and microphone. The 200 ms record passes at both rates. Local reaction passes at 80 ms. The passband is 700–1800 Hz.
+All eight pairs have door reflections. Only the second source has occupant reflections, at both microphones. With extended reaction the default 80 ms record fails the [finite path check](../specs/early_reflections.md#extend-a-filtered-path) at 700 Hz on the first source and microphone. The 200 ms record passes at both rates. Local reaction passes at 80 ms. The passband is 700–1800 Hz.
 
 ## Assembled roof, doors and dashboard
 
@@ -1478,6 +1478,8 @@ Run `python scripts/check_material_evidence.py --topic textiles`. Use the [movin
 | C-3 | 0.2856 | 1681 | -0.039 | -0.017 | -0.023 | 999 / 1108 |
 | C-4 | 0.2663 | 625 | -0.091 | +0.026 | -0.008 | 3872 / 2566 |
 | C-5 | 0.2797 | 472 | -0.123 | +0.017 | +0.005 | 4081 / 2626 |
+
+The [seven-zone comparison](../specs/material_impedance_spec.md#combine-several-contributions) uses [C-2 over 20 mm of air](../../configs/examples/corduroy_c2.json) for the occupant. Run `python -m cabinrir check-materials configs/examples/corduroy_c2.json --response occupant --frequencies 1066`. At the tube peak (Table 4), the model predicts 0.863 against 1.000 measured.
 
 The model favors 20 mm for all five fabrics. The measured C-1 mean is highest at 10 mm. [Draw one specimen at a fixed gap](../specs/material_impedance_spec.md#reproduce-a-controlled-draw) for a sensitivity test. Exclude direct contact, where this sheet model has no air space to drive flow. These fixtures give no worn gap distribution, complex reflection data or occupant scattering.
 
