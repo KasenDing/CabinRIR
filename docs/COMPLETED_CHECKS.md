@@ -144,6 +144,7 @@ Find an experiment by topic. Follow the linked specification or study for its in
 - [x] Prototype [one-parameter inverse fitting](context/HEADLINER_FIT.md) on four measured seats and evaluate four held-out seats at three heights ([#105](https://github.com/KasenDing/CabinRIR/issues/105)). All selections hit the upper bound. Direct sound alone gives a lower held-out loss.
 - [x] [Add simulated headliner paths](context/HEADLINER_FIT.md#does-adding-roof-paths-improve-the-array-prediction) with and without other reflections ([#414](https://github.com/KasenDing/CabinRIR/issues/414)). Both comparisons raise mean held-out loss at all three placements.
 - [x] Check [predicted roof delays against measured peaks](context/HEADLINER_FIT.md#check-roof-arrivals-before-fitting) at 11 mouth angles per seat. Mismatched yaw controls gave comparable counts at all three placements ([#116](https://github.com/KasenDing/CabinRIR/issues/116)).
+- [x] Compare [two profiles in the same passband](context/EARLY_WINDOWS.md#compare-the-seven-zone-example-with-the-measured-array) and [omit one material’s reflected paths at a time](context/EARLY_WINDOWS.md#which-reflections-change-the-loss). Keep positions, signs and the direct control fixed ([#607](https://github.com/KasenDing/CabinRIR/issues/607)).
 
 ## Simulation
 

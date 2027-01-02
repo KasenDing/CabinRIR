@@ -1,14 +1,22 @@
 # System Architecture
 
-CabinRIR is structured as a modular, four-stage pipeline separating **parametric geometry & causal material physics**, **hybrid acoustic simulation**, **multi-device rendering**, and **real-vehicle calibration**.
+Start with the [CPU array](../README.md#simulate-the-configured-array). It computes direct sound and early reflections from a cabin and a material profile. The [CPU ray baseline](specs/cpu_ray_tracing.md) and [experimental wave and early hybrid](specs/crossover.md#render-an-experimental-hybrid-array) are separate ways to produce an array. The [roadmap](ROADMAP.md#current-milestone) tracks what still needs validation.
 
 ## 1. End-to-End Pipeline
 
+| Step | Implementation | Contract and example test |
+| --- | --- | --- |
+| Build the air volume | [Geometry](../src/cabinrir/geometry/) | [CabinSpec and tagged surfaces](specs/parametric_cabin_spec.md) · [interior tests](../tests/test_interior.py) |
+| Assign boundaries | [Materials](../src/cabinrir/materials/) | [MaterialProfile](specs/material_impedance_spec.md#36-material-profiles) · [profile tests](../tests/test_material_profile.py) |
+| Predict pressure | [Early paths](../src/cabinrir/rendering/early_band.py), [solvers](../src/cabinrir/solvers/) and [hybrid arrays](../src/cabinrir/rendering/hybrid_tensor.py) | [Early pressure by order](specs/early_reflections.md#render-finite-early-impulses) · [hybrid tests](../tests/test_hybrid_tensor.py) |
+| Store and replay the array | [HDF5 reader and writer](../src/cabinrir/solvers/rir_tensor.py) and [rendering](../src/cabinrir/rendering/) | [RIRTensor v1](specs/rir_tensor.md) · [channel tests](../tests/test_rendering.py) |
+| Add playback effects or noise | [Augmentation](../src/cabinrir/augmentation/) | [Playback](specs/playback.md) and [noise](specs/noise.md) · [playback tests](../tests/test_playback.py) |
+| Compare to recordings | [Calibration](../src/cabinrir/calibration/) | [Metrics](specs/rir_metrics.md) · [metric tests](../tests/test_calibration_metrics.py) |
+
+See [local checks](../CONTRIBUTING.md#local-checks) for dependencies. The figure shows the [target architecture](adr/0001-hybrid-wave-ga-and-parametric-cabin.md). GPU propagation and phase-preserving ray tracing are still planned.
+
 <p align="center">
-  <img src="assets/architecture.svg" alt="CabinRIR hybrid parametric architecture, frequency-domain partition, and cabin absorption budget" width="100%" />
-</p>
-<p align="center">
-  <em><strong>Figure 1.</strong> End-to-end hybrid architecture (<strong>a</strong>), frequency-domain crossover partition between GPU FDTD wave simulation and high-frequency ray tracing (<strong>b</strong>), and interior sound-absorption budget by zone (<strong>c</strong>).</em>
+  <img src="assets/architecture.svg" alt="Target hybrid solver, frequency partition and illustrative absorption by zone" width="100%" />
 </p>
 
 ## 2. Coordinate Frame & Unit Conventions
@@ -27,7 +35,7 @@ All modules strictly enforce **SI units** (`m`, `Hz`, `s`, `Pa·s/m²`, `kg/m³`
 
 The [configuration loader](../src/cabinrir/geometry/spec.py) requires `body_class`, `envelope` and `target_transition_hz`. Optional sections describe interiors, occupants and transducers. JSON and optional YAML share the [same validation rules](specs/parametric_cabin_spec.md). The [empty-shell builder](specs/parametric_cabin_spec.md#empty-cabin-shells) uses only the envelope and transition frequency once the spec has been validated.
 
-For a spec with an interior layout, [`build_cabin`](../src/cabinrir/geometry/interior.py) returns a `CabinShell` with the dashboard and console volumes removed. With `seats=True` it also cuts [individual seats](specs/parametric_cabin_spec.md#individual-seats) from the air volume. With `occupants=True` it includes seats and [seated silhouettes](specs/parametric_cabin_spec.md#seated-occupants) in mask order. Both builders use the same mesh checks and material vocabulary. Pillar geometry remains planned.
+For a spec with an interior layout, [`build_cabin`](../src/cabinrir/geometry/interior.py) returns a `CabinShell` with the dashboard and console volumes removed. With `seats=True` it also cuts [individual seats](specs/parametric_cabin_spec.md#individual-seats) from the air volume. With `occupants=True` it includes seats and [seated silhouettes](specs/parametric_cabin_spec.md#seated-occupants) in mask order. The interior also supports optional [front](specs/parametric_cabin_spec.md#optional-a-pillar-trim), [side](specs/parametric_cabin_spec.md#optional-b-pillar-trim) and [rear](specs/parametric_cabin_spec.md#optional-rear-pillar-trim) pillar trim. Both builders use the same mesh checks and material vocabulary.
 
 The full contract covers the following inputs.
 
@@ -51,7 +59,7 @@ The [seeded sampler](specs/material_impedance_spec.md#4-sampling-material-profil
 
 The [HDF5 v1 format](specs/rir_tensor.md) stores one `float32` array per file at 16 or 48 kHz. Its axes are always physical source, physical receiver and sample time. Metadata records the solver's execution direction, positions in meters, configuration snapshots, seed, solver version, crossover, sound speed and any computed acoustic descriptors.
 
-The [reader and writer](../src/cabinrir/solvers/rir_tensor.py) use the optional `rir` extra. [ADR-0003](adr/0003-rir-tensor-hdf5.md) explains why a reciprocal pass keeps the same channel order as a forward pass. The [CPU forward adapter](specs/cpu_ray_tracing.md) records the mesh and octave energy table. The [hatchback example](../scripts/simulate_hatchback.py) adds configuration, build flags and [metrics](specs/rir_metrics.md). The [experimental hybrid renderer](specs/rir_tensor.md#experimental-hybrid-responses) saves a combined wave and early response with the actual boundary fits. Standalone wave export and SOFA writing remain planned.
+The reader and writer use the optional `rir` extra. [ADR-0003](adr/0003-rir-tensor-hdf5.md) explains why a reciprocal pass keeps the same channel order as a forward pass. The [CPU forward adapter](specs/cpu_ray_tracing.md) records the mesh and octave energy table. The [hatchback example](../scripts/simulate_hatchback.py) adds configuration, build flags and [metrics](specs/rir_metrics.md). The [experimental hybrid renderer](specs/rir_tensor.md#experimental-hybrid-responses) saves a combined wave and early response with the actual boundary fits. Use SOFA for [device directivity](specs/rendering.md#use-sofa-directivity-on-a-visible-path). Standalone wave export and SOFA export of simulated RIRs remain planned.
 
 The [linear renderer](specs/rendering.md) convolves synchronous source tracks with the physical channels stored in the tensor. It preserves the full tail and receiver order for both forward and reciprocal simulations. Nonlinear processing and noise remain separate from the linear response.
 
@@ -61,12 +69,13 @@ The [direct and reflected path reference](specs/early_reflections.md) evaluates 
 
 The [PFFDTD scene exporter](specs/pffdtd_scene.md) writes verified inward meshes and ordered source and receiver positions for the upstream geometry reader. The [CPU reference experiment](specs/pffdtd_scene.md#run-the-cpu-reference) runs the upstream voxelizer and wave engine separately on an occupied hatchback. It checks grid links, source interpolation, energy balance and reciprocal signals using synthetic resistors or [fitted profile boundaries](specs/pffdtd_scene.md#run-with-a-fitted-profile). For each exposed tag it verifies the grid clock and material parameters before packaging and checks every loaded branch against the original assignment. The [CPU point adapter](specs/pffdtd_scene.md#run-omnidirectional-point-batches) reuses those checks on verified shells and can excite the smaller endpoint set. It returns native-clock responses to the specified burst or a [band-limited response](specs/pffdtd_scene.md#run-a-band-limited-impulse) with a known 15 ms latency at 16 and 48 kHz. Full-band output and GPU execution remain planned.
 
-The [low-frequency comparison](context/IN_CAR_MCVAMPIRE.md#can-low-frequency-wave-responses-predict-an-omitted-site) uses a separate point drive and resistive boundaries at 140–160 Hz. It scores held-out microphone sites. The 400–1800 Hz hybrid passband does not cover that interval. Keep the [M13 reversal and exclusion](context/IN_CAR_MCVAMPIRE.md#what-changes-if-one-channel-is-reversed) separate from the released baseline.
+The [low-frequency comparison](context/IN_CAR_MCVAMPIRE.md#can-low-frequency-wave-responses-predict-an-omitted-site) uses a separate point drive and resistive boundaries at 140–160 Hz. It scores held-out microphone sites. That interval falls below the [default wave passband](specs/crossover.md#use-a-limited-material-band) of 400–1800 Hz. Keep the [M13 reversal and exclusion](context/IN_CAR_MCVAMPIRE.md#what-changes-if-one-channel-is-reversed) separate from the released baseline.
 
 ### 4.1 Crossover Frequency Selection
 
-- **Default target crossover**: *f*<sub>c</sub> ∈ [1.5 kHz, 4.0 kHz], comfortably above the 300–600 Hz cabin Schroeder frequency so all modal resonances and major seat/headrest diffraction stay inside the wave solver.
-- The [offline crossover](specs/crossover.md) uses a complementary FIR pair with one estimated timing offset for the whole array. [ADR-0004](adr/0004-coherent-crossover.md) records the reference requirements and latency convention. The [experimental CPU renderer](specs/crossover.md#render-an-experimental-hybrid-array) supplies a known zero offset at 1500 Hz and stores the full result with its shared filter delay. Dispersion, phase and gain still need verification for each physical path.
+The [experimental CPU renderer](specs/crossover.md#render-an-experimental-hybrid-array) uses a 1500 Hz crossover and a known zero timing offset. The [wave and early passbands](specs/crossover.md#use-a-limited-material-band) default to 400–1800 Hz and 400–6000 Hz respectively. Both must cover 1200–1800 Hz. The [release target](VISION_AND_MASTER_PLAN.md) spans crossover frequencies from 1.5 to 4.0 kHz.
+
+The [offline crossover](specs/crossover.md) uses complementary FIR filters and a common timing correction for the whole array. [ADR-0004](adr/0004-coherent-crossover.md) explains how to estimate it from isolated references. The renderer stores the full result with its shared filter delay. Dispersion, phase and gain still need verification for each physical path.
 
 ### 4.2 Reciprocity Batching for Multi-Device Scenarios
 

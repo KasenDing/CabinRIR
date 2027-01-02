@@ -1,29 +1,30 @@
 # CabinRIR Roadmap
 
-Generate reproducible, physically grounded multichannel cabin impulse responses on one workstation and validate them against real vehicles.
+The [CPU walkthrough](../README.md#quickstart) generates and replays an array from synthetic inputs. Use this page for pending work, [completed checks](COMPLETED_CHECKS.md) for evidence and the [release plan](VISION_AND_MASTER_PLAN.md) for longer-term goals.
 
 ## Current milestone
 
-**Build a traceable seven-zone material library** ([#4](https://github.com/KasenDing/CabinRIR/issues/4)). The [example](../configs/materials/illustrative_cabin.json) covers all nine tags. [In-car measurements](context/MATERIAL_CHECKS.md#passenger-car-floor-and-roof-measurements) show discrepancies at the floor and roof.
+**Build a traceable seven-zone material library** ([#4](https://github.com/KasenDing/CabinRIR/issues/4)). The [example](../configs/materials/illustrative_cabin.json) covers all nine tags. At 1 kHz it overestimates carpet absorption and underestimates headliner absorption against [published in-car readings](context/MATERIAL_CHECKS.md#check-the-octave-bands). Keep it illustrative until the installed constructions are verified.
 
-Next, [repeat a complex impedance measurement](specs/material_impedance_spec.md#check-a-second-measurement-before-export) at one marked floor or roof site. Record [layer order](context/MATERIAL_CHECKS.md#which-side-of-the-foam-holds-the-screen), backing, gap, reference plane, air properties and usable band. [Verify both runs](specs/material_impedance_spec.md#match-sweeps-to-acquisition-records) before and after export. [Separate remounts, sites and cars](context/MATERIAL_CHECKS.md#what-varies-between-measurements-in-a-car).
+- **Without a vehicle**, [reproduce the discrepancy](../CONTRIBUTING.md#first-contributions), then trace one layer or scattering input to its source. [Assemble all seven zones](specs/material_impedance_spec.md#combine-several-contributions) to check their common band.
+- **With a vehicle**, take [two independent complex sweeps](specs/material_impedance_spec.md#check-a-second-measurement-before-export) at one marked floor or roof site without remounting. Record [layer order](context/MATERIAL_CHECKS.md#which-side-of-the-foam-holds-the-screen), backing, gap, reference plane, air properties and usable band. [Verify both runs](specs/material_impedance_spec.md#match-sweeps-to-acquisition-records) before and after export. [Separate remounts, sites and cars](context/MATERIAL_CHECKS.md#what-varies-between-measurements-in-a-car).
+
+**Acceptance checks**
 
 - [ ] Verify the remaining trim, seat, clothing and scattering inputs against primary sources. Record which [illustrative layer assumptions](specs/material_impedance_spec.md#what-the-example-establishes) hold for an installed assembly.
 - [ ] Publish the sourced default profile and compare its impedance and absorption to reference data over the common valid bands.
 
 ### Where to start
 
-Try the [CPU quickstart](../README.md#quickstart), [trace one input or test one dimension](../CONTRIBUTING.md#first-contributions), or [find a completed check](COMPLETED_CHECKS.md).
+| Open issue | Reproduce first | What still needs evidence |
+| --- | --- | --- |
+| [#4](https://github.com/KasenDing/CabinRIR/issues/4) Installed layers | [Check one material](specs/material_impedance_spec.md#2-seven-zone-reference-material-table) | Which layer properties and scattering values apply in the vehicle? |
+| [#7](https://github.com/KasenDing/CabinRIR/issues/7) Vehicle variation | [Check each candidate](specs/material_impedance_spec.md#check-each-candidate-against-its-own-measurement) | Which [parameters vary together](specs/material_impedance_spec.md#check-parameters-from-the-same-specimen) across comparable specimens? |
+| [#15](https://github.com/KasenDing/CabinRIR/issues/15) Cabin dimensions | [Check point spans](context/VEHICLE_CHECKS.md#check-point-spans-before-registration) | Where are exposed boundaries and devices in a [common frame](context/VEHICLE_CHECKS.md#register-a-survey-from-paired-landmarks)? |
+| [#12](https://github.com/KasenDing/CabinRIR/issues/12) Acoustic predictions | [Omit one group of reflections](context/EARLY_WINDOWS.md#which-reflections-change-the-loss) | Do surveyed positions explain [early arrivals](context/EARLY_WINDOWS.md#do-cpu-rays-close-the-energy-gap) and [modal patterns](context/IN_CAR_MCVAMPIRE.md#do-the-peaks-share-a-pressure-pattern)? |
+| [#13](https://github.com/KasenDing/CabinRIR/issues/13) Speech tasks | Compare [echo cancellation](context/ECHO_REPLAY.md) and [beamforming](context/BEAMFORMING.md) | Do replay gains transfer to synchronized in-car speech on held-out vehicles? |
 
-| Open issue | What to check |
-| --- | --- |
-| [#4](https://github.com/KasenDing/CabinRIR/issues/4) Installed layers | [Assemble all seven zones](specs/material_impedance_spec.md#combine-several-contributions), then compare with [illustrative absorption](specs/material_impedance_spec.md#2-seven-zone-reference-material-table) or [reflections by material](specs/early_reflections.md#which-paths-use-a-material). |
-| [#7](https://github.com/KasenDing/CabinRIR/issues/7) Vehicle variation | Check [parameter combinations](specs/material_impedance_spec.md#check-parameters-from-the-same-specimen) and [each candidate against its measurement](specs/material_impedance_spec.md#check-each-candidate-against-its-own-measurement). |
-| [#15](https://github.com/KasenDing/CabinRIR/issues/15) Cabin dimensions | Check [synthetic volumes](context/VEHICLE_CHECKS.md#synthetic-air-volumes) or inspect [measured spans](context/VEHICLE_CHECKS.md#check-point-spans-before-registration) before registration. |
-| [#12](https://github.com/KasenDing/CabinRIR/issues/12) Acoustic predictions | Test [mouth turns](context/EARLY_WINDOWS.md#does-turning-a-cardioid-predict-the-measured-level-change), [early energy](context/EARLY_WINDOWS.md#do-cpu-rays-close-the-energy-gap), [rigid MPV modes](specs/wave_grid.md#drive-the-rigid-mpv) or [omitted microphone sites](context/IN_CAR_MCVAMPIRE.md#can-low-frequency-wave-responses-predict-an-omitted-site). |
-| [#13](https://github.com/KasenDing/CabinRIR/issues/13) Speech tasks | [Render the array](../README.md#simulate-the-configured-array) and compare [echo cancellation](context/ECHO_REPLAY.md) and [beamforming](context/BEAMFORMING.md) on measured paths. |
-
-For baselines, see the [CPU array](specs/cpu_ray_tracing.md#trace-the-configured-array), [two-microphone control](specs/cpu_ray_tracing.md#compare-two-hatchback-configurations), [metrics](specs/rir_metrics.md) and [measured paths](context/IN_CAR_MCVAMPIRE.md#measured-results).
+In the [minivan comparison](context/EARLY_WINDOWS.md#which-reflections-change-the-loss), omitting side and rear glass paths helped most. Direct sound alone still had lower mean loss. **Check window positions and array registration before fitting glass losses.** The [GM glass drawing](context/VEHICLE_CHECKS.md#gm-ux-van-glass-projections) can test preset dimensions but cannot identify the recorded vehicle.
 
 ## Phase 0 — Foundation, Context & Governance
 
