@@ -7,7 +7,7 @@ from hashlib import sha256
 from pathlib import Path
 
 import numpy as np
-from _steering.weights import FREQUENCIES, Complex, spectrum
+from _steering.weights import Complex, spectrum_10hz
 from check_measured_peaks import SITES
 from numpy.typing import NDArray
 
@@ -20,9 +20,16 @@ from cabinrir.solvers.early_frequencies import passband_hz
 from .early import CONFIGS, experiment, seated_mpv
 
 DESIGN = (1500, 4000)
-LOW, HIGH = passband_hz(DESIGN)
-BAND = (FREQUENCIES >= LOW) & (FREQUENCIES <= HIGH)
 Run = tuple[float, EarlyBandResponse, EarlyBandResponse]
+
+
+def _bins(design_band_hz: tuple[int, int]) -> NDArray[np.int64]:
+    """Select only 10 Hz bins inside the early passband, including its edges."""
+    low, high = passband_hz(design_band_hz)
+    bins = np.arange((low + 9) // 10, high // 10 + 1, dtype=np.int64)
+    if not bins.size:
+        raise ValueError(f"no 10 Hz bins in the {low}–{high} Hz passband")
+    return bins
 
 
 def _scores(
@@ -93,13 +100,18 @@ def summarize(
     runs: list[Run],
     *,
     labels: tuple[str, str] = ("Illustrative", "Trim"),
+    design_band_hz: tuple[int, int] = DESIGN,
     polarity: bool = False,
 ) -> str:
     """Use the same direct visibility intersection across both profiles and all heights."""
     reference, candidate = labels
+    bins = _bins(design_band_hz)
+    if any(r.design_band_hz != design_band_hz for _, a, b in runs for r in (a, b)):
+        raise ValueError("expected the same design band on both profiles at every placement")
+    span = f"{bins[0] * 10}–{bins[-1] * 10}" if bins.size > 1 else str(bins[0] * 10)
     common = np.logical_and.reduce([a.path_counts[..., 0] > 0 for _, a, _ in runs])
     rows = [
-        f"Mean spatial loss at {LOW}–{HIGH} Hz. Lower is better. "
+        f"Mean spatial loss at {span} Hz. Lower is better. "
         f"Common direct visibility for {common.sum()} of {common.size} pairs.",
         f"Count a seat as improved when {candidate} beats {reference} and as a direct win when "
         f"Direct beats both. Δ is {candidate.lower()} minus {reference.lower()} "
@@ -108,20 +120,22 @@ def summarize(
         f"| Z (m) | Mics | Order | Direct | {reference} | {candidate} | Improved | Min Δ | Max Δ | Direct wins |",
         "| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
+
+    def predicted(response: EarlyBandResponse, order: int) -> Complex:
+        pressure = response.by_order[..., : order + 1, :].sum(axis=2)
+        return spectrum_10hz(pressure, response.sample_rate_hz)[..., bins]
+
     fields = []
     for z, a, b in runs:
         if not np.array_equal(a.path_counts, b.path_counts) or not np.array_equal(
             a.by_order[..., 0, :], b.by_order[..., 0, :]
         ):
             raise ValueError("expected identical path counts and direct sound for both profiles")
-        direct = spectrum(a.by_order[..., 0, :], a.sample_rate_hz)[..., BAND]
+        direct = predicted(a, 0)
         if polarity:
             fields.append((z, "Direct", direct))
         for order in (2, 3):
-            original, trim = (
-                spectrum(r.by_order[..., : order + 1, :].sum(axis=2), r.sample_rate_hz)[..., BAND]
-                for r in (a, b)
-            )
+            original, trim = predicted(a, order), predicted(b, order)
             if polarity:
                 fields.append((z, f"{reference} ≤{order}", original))
                 fields.append((z, f"{candidate} ≤{order}", trim))
@@ -163,8 +177,10 @@ def compare(
     responses: Iterable[MeasuredResponse],
     *,
     paths: tuple[Path, Path] | None = None,
+    design_band_hz: tuple[int, int] = DESIGN,
     polarity: bool = False,
 ) -> str:
+    bins = _bins(design_band_hz)
     labels = ("Reference", "Candidate") if paths else ("Illustrative", "Trim")
     files = paths or (
         CONFIGS / "materials/illustrative_cabin.json",
@@ -188,17 +204,27 @@ def compare(
     for label, profile in zip(labels, profiles, strict=True):
         try:
             scene = replace(mpv, profile=profile)
-            experiments.append(experiment(mouths, mpv=scene, max_order=3, design_band_hz=DESIGN))
+            experiments.append(
+                experiment(mouths, mpv=scene, max_order=3, design_band_hz=design_band_hz)
+            )
         except ValueError as exc:
             raise ValueError(f"{label}: {exc}") from exc
     original, trim = experiments
-    measured = spectrum(original.raw, SAMPLE_RATE_HZ)[..., BAND]
+    measured = spectrum_10hz(original.raw, SAMPLE_RATE_HZ)[..., bins]
     runs = []
     for (shift, _, a), (other, _, b) in zip(original.runs, trim.runs, strict=True):
         if not np.array_equal(shift, other):
             raise ValueError("expected matching MPV placements")
         runs.append((shift[2], a, b))
-    scores = summarize(measured, runs, labels=labels, polarity=polarity)
+    scores = summarize(
+        measured, runs, labels=labels, polarity=polarity, design_band_hz=design_band_hz
+    )
+    if design_band_hz != DESIGN:
+        low, high = design_band_hz
+        unit = "bin" if bins.size == 1 else "bins"
+        scores = (
+            f"Design band {low}–{high} Hz. Scored {bins.size} {unit} at 10 Hz spacing.\n" + scores
+        )
     if paths is None:
         return scores
     return "\n".join(inputs) + "\n\n" + _coverage(*profiles, runs) + "\n\n" + scores

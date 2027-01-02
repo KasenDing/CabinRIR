@@ -108,12 +108,24 @@ def test_third_order_uses_signed_pressure_and_common_pairs(cli: ModuleType) -> N
         cli.early.summarize(measured, times, times, runs)
 
 
-def test_trim_uses_signed_orders_and_omits_whole_sites(cli: ModuleType) -> None:
+@pytest.mark.parametrize(
+    ("design", "first", "last"),
+    [
+        ((1500, 4000), 1700, 3800),
+        ((500, 2000), 700, 1800),
+        ((501, 1999), 710, 1790),
+        ((200, 2700), 400, 2500),  # Same bin count as the default, different phases.
+        ((200, 7000), 400, 6000),
+    ],
+)
+def test_trim_uses_signed_orders_and_omits_whole_sites(
+    cli: ModuleType, design: tuple[int, int], first: int, last: int
+) -> None:
     from _arrivals import trim
 
     # The measurement has the same relative delays on a different common clock.
     mics = np.arange(14)
-    hz = np.arange(1700, 3801, 10)
+    hz = np.arange(first, last + 1, 10)
     measured = np.tile(np.exp(-2j * np.pi * mics[:, None] * hz / 16000), (2, 1, 1))
     measured[1, -2:] *= -1
     weights = np.zeros((2, 14, 4, 1280))
@@ -131,14 +143,15 @@ def test_trim_uses_signed_orders_and_omits_whole_sites(cli: ModuleType) -> None:
             trim[0, m, 1:, 240 + m] = [-1, 1, -2]
         return (
             z,
-            EarlyBandResponse(original, counts.copy(), 16000, (1500, 4000)),
-            EarlyBandResponse(trim, counts.copy(), 16000, (1500, 4000)),
+            EarlyBandResponse(original, counts.copy(), 16000, design),
+            EarlyBandResponse(trim, counts.copy(), 16000, design),
         )
 
     high = pair(1.27)
     weights[1, -2:] = 0
     counts[1, -2:] = 0
-    report = trim.summarize(measured, [high, pair(1.24)])
+    report = trim.summarize(measured, [high, pair(1.24)], design_band_hz=design)
+    assert f"at {first}–{last} Hz" in report
     # Seat 2 loses M13 and M14 in both common sets. In the full array its loss
     # is 1 − (10/14)² at the upper placement and 1 − 12/14 at the lower one.
     assert "| 1.27 | All | 2 | 0.244898 | 0.489796 | 0.244898 | 1 |" in report
@@ -149,7 +162,7 @@ def test_trim_uses_signed_orders_and_omits_whole_sites(cli: ModuleType) -> None:
     third = "| Common | 3 | 0.000000 | 0.000000 | 0.244898 | 0 | +0.000000 | +0.277778 | 0 |"
     assert report.count(second) == report.count(third) == 2
     z, original, _ = high
-    same = trim.summarize(measured, [(z, original, original)])
+    same = trim.summarize(measured, [(z, original, original)], design_band_hz=design)
     assert same.count("| +0.000000 | +0.000000 | 1 |") == 2
 
 
@@ -190,6 +203,9 @@ def test_trim_requires_matching_direct_paths_and_enough_mics(cli: ModuleType) ->
     weights[0, :3, 0, 240] = 1
     counts = np.any(weights, axis=-1).astype(np.int64)
     response = EarlyBandResponse(weights, counts, 16000, (1500, 4000))
+    other = replace(response, design_band_hz=(500, 3000))
+    with pytest.raises(ValueError, match="same design band"):
+        trim.summarize(measured, [(1.27, response, other)])
     with pytest.raises(ValueError, match="removing a site"):
         trim.summarize(measured, [(1.27, response, response)])
     with pytest.raises(ValueError, match="direct sound"):
@@ -274,7 +290,7 @@ def trim_scene(
     calls: list[str] = []
 
     def render(shell: Any, **kwargs: Any) -> EarlyBandResponse:
-        assert kwargs["max_order"] == 3 and kwargs["design_band_hz"] == (1500, 4000)
+        assert kwargs["max_order"] == 3
         assert kwargs["source_positions"].shape == (8, 3)
         calls.append(kwargs["profile"].surfaces["headliner"].model_source)
         taps = np.zeros((8, 14, 4, 1280))
@@ -314,6 +330,33 @@ def test_trim_cli_compares_native_records_on_the_shared_band(
     assert checked.startswith(report)
     assert "Reverse none" in checked
     assert "| 1.27 | All | Trim ≤3 | 0.000000 | 0.265306 | 0.000000 | 0.000000 |" in checked
+
+
+@pytest.mark.parametrize(
+    ("edges", "bins", "span"),
+    [((500, 2000), 111, "700–1800"), ((1501, 1911), 1, "1710")],
+)
+def test_trim_cli_selects_the_same_bins_on_both_clocks(
+    cli: ModuleType,
+    trim_scene: tuple[Path, list[str]],
+    capsys: pytest.CaptureFixture[str],
+    edges: tuple[int, int],
+    bins: int,
+    span: str,
+) -> None:
+    archive, calls = trim_scene
+    if bins == 1:
+        mode = ["--compare-trim"]
+    else:
+        profile = str(cli.early.CONFIGS / "materials/illustrative_cabin.json")
+        mode = ["--compare-profiles", profile, profile]
+    cli.main([str(archive), *mode, "--design-band", *map(str, edges), "--polarity"])
+    report = capsys.readouterr().out
+    assert len(calls) == 6
+    assert f"Design band {edges[0]}–{edges[1]} Hz. Scored {bins} bin" in report
+    assert f"Mean spatial loss at {span} Hz" in report
+    assert report.count("| 0.000000 | 0.000000 | 0.000000 | 0 |") == 12
+    assert "| 1.27 | All | Direct | 0.000000 | 0.265306 | 0.000000 | 0.000000 |" in report
 
 
 def test_trim_cli_counts_pairs_once_per_changed_surface(
@@ -364,6 +407,12 @@ def test_trim_cli_rejects_ambiguous_or_invalid_inputs(
     for args, error in [
         (["--polarity"], "requires --compare-trim"),
         (["--polarity", "--third-order"], "requires --compare-trim"),
+        (["--design-band", "500", "2000"], "requires --compare-trim"),
+        (["--third-order", "--design-band", "500", "2000"], "requires --compare-trim"),
+        (["--compare-trim", "--design-band", "199", "2000"], "200–7000 Hz"),
+        (["--compare-trim", "--design-band", "500", "900"], "no passband"),
+        (["--compare-trim", "--design-band", "501", "909"], "no 10 Hz bins"),
+        (pair + ["--design-band", "500", "2000"] * 2, "only once"),
         (pair, f"Candidate {bad}"),
         (pair * 2, "only once"),
         (pair + ["--compare-trim"], "not allowed"),
