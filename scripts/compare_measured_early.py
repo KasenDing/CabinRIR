@@ -9,6 +9,7 @@ from _arrivals import early
 from download_mcvampire import ARCHIVE, CREDIT, verify_archive
 
 from cabinrir.calibration.mcvampire import iter_responses
+from cabinrir.surfaces import SURFACE_TAGS
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -101,14 +102,27 @@ def main(argv: list[str] | None = None) -> None:
         "(default 1500 4000). Score only 10 Hz bins inside the passband",
     )
     parser.add_argument(
+        "--omit-surface",
+        action="append",
+        choices=sorted(SURFACE_TAGS),
+        default=[],
+        help="also score both profiles without paths that touch this material. "
+        "Repeat to check each tag separately",
+    )
+    parser.add_argument(
         "--polarity",
         action="store_true",
         help="add a held-out microphone sign check to --compare-trim or --compare-profiles",
     )
     args = parser.parse_args(argv)
-    if (args.polarity or args.design_band) and not (args.compare_trim or args.compare_profiles):
-        option = "--design-band" if args.design_band else "--polarity"
-        parser.error(f"{option} requires --compare-trim or --compare-profiles")
+    if not (args.compare_trim or args.compare_profiles):
+        for option, value in (
+            ("--design-band", args.design_band),
+            ("--polarity", args.polarity),
+            ("--omit-surface", args.omit_surface),
+        ):
+            if value:
+                parser.error(f"{option} requires --compare-trim or --compare-profiles")
     if args.ray_turns:
         from _arrivals.rays import compare_turns
 
@@ -130,7 +144,15 @@ def main(argv: list[str] | None = None) -> None:
         if args.design_band and len(args.design_band) != 1:
             parser.error("supply --design-band only once")
         band = tuple(args.design_band[0]) if args.design_band else trim.DESIGN
-        command = partial(trim.compare, paths=paths, polarity=args.polarity, design_band_hz=band)
+        if len(set(args.omit_surface)) != len(args.omit_surface):
+            parser.error("supply each --omit-surface tag only once")
+        command = partial(
+            trim.compare,
+            paths=paths,
+            polarity=args.polarity,
+            design_band_hz=band,
+            omit_surfaces=tuple(args.omit_surface),
+        )
         description = "Fixed fabric MPV. Released microphone signs and native measurement clock."
     elif args.scattering_limit:
         from _arrivals.scattering import compare as command

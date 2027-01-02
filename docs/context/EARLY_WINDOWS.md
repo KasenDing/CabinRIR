@@ -139,6 +139,12 @@ Both `--compare-profiles` and `--compare-trim` default to 1500–4000 Hz. The ex
 
 Add `--polarity` to repeat the [sign check](#can-fixed-microphone-polarities-explain-the-gap) on this band. Training now selects a reversal of M13 alone. For Direct at 1.27 m on Common, this lowers evaluation loss from 0.476435 to 0.381216. The reversal hurt at 1700–3800 Hz. Keep the [released signs](IN_CAR_MCVAMPIRE.md#does-m13-have-the-same-relative-polarity) pending an independent reference. These early reflections cannot establish installed trim or validate the [hybrid array](../specs/crossover.md#use-a-limited-material-band).
 
+#### Which reflections change the loss?
+
+Append `--omit-surface glass_side_rear --omit-surface headliner` to the command above to test the two groups separately. Repeat the flag once per tag of interest. Each row removes the [signed pressure](../specs/early_reflections.md#which-paths-use-a-material) of every path touching that material before scoring with released signs. A negative Δ means lower loss than the full prediction for that profile.
+
+Of the nine tags, **omitting side and rear glass paths lowered mean loss most in all 12 cases for both profiles**. The drop ranged from 0.031601 to 0.100718 for the illustrative profile and 0.035784 to 0.127760 for the seven-zone example. Direct still had lower mean loss in every case, though it beat both reduced models at only four of eight seats on Common at 1.27 m. This test cannot distinguish window placement errors from material errors or isolate reflections in the recordings.
+
 ## Can changing scattering close the energy gap?
 
 **Through two reflections, the answer is no for the median paired difference.** Through three reflections the median test is inconclusive. Some individual channels still fall short at every placement and split. Use the same local archive and environment as [above](#reproduce-the-comparison).

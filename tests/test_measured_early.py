@@ -165,6 +165,18 @@ def test_trim_uses_signed_orders_and_omits_whole_sites(
     same = trim.summarize(measured, [(z, original, original)], design_band_hz=design)
     assert same.count("| +0.000000 | +0.000000 | 1 |") == 2
 
+    def track(response: EarlyBandResponse) -> EarlyBandResponse:
+        roof = response.by_order.copy()
+        roof[..., 0, :] = 0
+        return replace(response, surface_by_order={"headliner": roof})
+
+    reduced = trim.summarize(
+        measured, [(z, track(original), track(high[2]))], design_band_hz=design
+    )
+    # Removing all reflections restores Direct. The loss changes swap between orders.
+    assert "| headliner | 1.27 | Common | 2 | -0.244898 | +0.000000 | 0 |" in reduced
+    assert "| headliner | 1.27 | All | 3 | +0.000000 | -0.244898 | 0 |" in reduced
+
 
 def test_trim_polarity_selection_uses_only_common_odd_seats(cli: ModuleType) -> None:
     from _arrivals import trim
@@ -206,6 +218,9 @@ def test_trim_requires_matching_direct_paths_and_enough_mics(cli: ModuleType) ->
     other = replace(response, design_band_hz=(500, 3000))
     with pytest.raises(ValueError, match="same design band"):
         trim.summarize(measured, [(1.27, response, other)])
+    other = replace(response, surface_by_order={"headliner": np.zeros_like(weights)})
+    with pytest.raises(ValueError, match="matching pressure tags"):
+        trim.summarize(measured, [(1.27, response, response), (1.24, other, other)])
     with pytest.raises(ValueError, match="removing a site"):
         trim.summarize(measured, [(1.27, response, response)])
     with pytest.raises(ValueError, match="direct sound"):
@@ -300,7 +315,12 @@ def trim_scene(
         paths["headliner"][0, 0, 1:] = [1, 3, 1]
         paths["headliner"][0, 1, 3] = 2
         return EarlyBandResponse(
-            taps, counts + paths["headliner"], 16000, kwargs["design_band_hz"], paths
+            taps,
+            counts + paths["headliner"],
+            16000,
+            kwargs["design_band_hz"],
+            paths,
+            surface_by_order={tag: np.zeros_like(taps) for tag in kwargs["surface_pressure_tags"]},
         )
 
     archive = tmp_path / "synthetic.zip"
@@ -324,6 +344,7 @@ def test_trim_cli_compares_native_records_on_the_shared_band(
     assert cli.CREDIT in report and "1700–3800 Hz" in report
     assert "| Direct | Illustrative | Trim |" in report
     assert report.count("| 0.000000 | 0.000000 | 0.000000 | 0 |") == 12
+    assert "Omitted" not in report
     assert "Frozen" not in report
     cli.main([str(archive), "--compare-trim", "--polarity"])
     checked = capsys.readouterr().out
@@ -350,11 +371,15 @@ def test_trim_cli_selects_the_same_bins_on_both_clocks(
     else:
         profile = str(cli.early.CONFIGS / "materials/illustrative_cabin.json")
         mode = ["--compare-profiles", profile, profile]
-    cli.main([str(archive), *mode, "--design-band", *map(str, edges), "--polarity"])
+    omit = ["--omit-surface", "occupant", "--omit-surface", "headliner"]
+    cli.main([str(archive), *mode, "--design-band", *map(str, edges), "--polarity", *omit])
     report = capsys.readouterr().out
     assert len(calls) == 6
     assert f"Design band {edges[0]}–{edges[1]} Hz. Scored {bins} bin" in report
     assert f"Mean spatial loss at {span} Hz" in report
+    for tag in ("headliner", "occupant"):
+        assert report.count(f"| {tag} | 1.") == 12
+        assert f"| {tag} | 1.27 | All | 3 | +0.000000 | +0.000000 | 0 |" in report
     assert report.count("| 0.000000 | 0.000000 | 0.000000 | 0 |") == 12
     assert "| 1.27 | All | Direct | 0.000000 | 0.265306 | 0.000000 | 0.000000 |" in report
 
@@ -405,6 +430,9 @@ def test_trim_cli_rejects_ambiguous_or_invalid_inputs(
         str(bad),
     ]
     for args, error in [
+        (["--omit-surface", "carpet", "--third-order"], "requires --compare-trim"),
+        (["--compare-trim", "--omit-surface", "roof"], "invalid choice"),
+        (pair + ["--omit-surface", "carpet"] * 2, "only once"),
         (["--polarity"], "requires --compare-trim"),
         (["--polarity", "--third-order"], "requires --compare-trim"),
         (["--design-band", "500", "2000"], "requires --compare-trim"),

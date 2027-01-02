@@ -116,6 +116,8 @@ PY
 
 With `--extended-reaction TAG`, the CLI reports the selected surfaces even without `--show-surfaces`. A zero count is a valid result.
 
+For signed pressure, pass `surface_pressure_tags=("headliner",)` to `early_impulses` or `directional_impulses`. Subtract `result.surface_by_order["headliner"]` from `result.by_order` to [omit those paths](../context/EARLY_WINDOWS.md#which-reflections-change-the-loss) while keeping direct sound. Each requested tag costs one extra array of that shape in memory only. HDF5 retains the counts. A path contributes once per distinct material after any patch, with all reflection gains included. Groups overlap, so subtract only one at a time.
+
 ### Treat part of a surface
 
 [Kaplanis et al. (2017), Fig. 1 and Table I](https://users.aalto.fi/~ktlokki/Publs/JASMAN_vol_141_iss_3_1459_1.pdf#page=3) added a 1.0 × 0.6 × 0.05 m glass tile above the front seats of an Audi A8. Which paths would a treatment of that footprint reach in our [synthetic sedan](../../configs/vehicles/sedan.json)?
