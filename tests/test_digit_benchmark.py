@@ -11,10 +11,14 @@ pytest.importorskip("pyroomacoustics", minversion="0.11.1")
 pytest.importorskip("h5py")
 import numpy as np
 
+pytestmark = pytest.mark.solvers_cpu
+
 
 @pytest.fixture
 def cli(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
-    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    scripts = Path(__file__).resolve().parents[1] / "scripts"
+    monkeypatch.syspath_prepend(str(scripts))
+    monkeypatch.syspath_prepend(str(scripts / "archive"))
     import benchmark_digits
 
     return benchmark_digits

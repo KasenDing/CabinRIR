@@ -28,6 +28,8 @@ from cabinrir.solvers.pffdtd_adapter import simulate_burst, simulate_wave_band
 from cabinrir.solvers.rir_tensor import load_hdf5, save_hdf5
 from cabinrir.solvers.wave_gradient import simulate_wave_gradient, simulate_wave_gradient_pair
 
+pytestmark = [pytest.mark.solvers_gpu, pytest.mark.external]
+
 ROOT = Path(__file__).resolve().parents[1]
 GPU_BIN = Path(os.environ["CABINRIR_PFFDTD_GPU_BIN"])
 CUDA_DEVICE = os.environ.get("CABINRIR_CUDA_DEVICE", "0")

@@ -11,6 +11,8 @@ pytest.importorskip("numpy")
 pytest.importorskip("scipy")
 import numpy as np
 
+pytestmark = pytest.mark.solvers_cpu
+
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
 
@@ -104,6 +106,7 @@ def test_invalid_or_undefined_tasks_are_never_dropped(weights: ModuleType) -> No
 @pytest.fixture
 def cli(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     monkeypatch.syspath_prepend(str(SCRIPTS))
+    monkeypatch.syspath_prepend(str(SCRIPTS / "archive"))
     import compare_beamforming
 
     return compare_beamforming

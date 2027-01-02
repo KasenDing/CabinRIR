@@ -8,6 +8,8 @@ import pytest
 pytest.importorskip("numpy")
 import numpy as np
 
+pytestmark = pytest.mark.solvers_cpu
+
 
 @pytest.fixture
 def metrics(monkeypatch: pytest.MonkeyPatch) -> ModuleType:

@@ -15,6 +15,8 @@ import numpy as np
 from cabinrir.calibration.mcvampire import MOUTH_ANGLES_DEG as ANGLES
 from cabinrir.calibration.mcvampire import MeasuredResponse
 
+pytestmark = pytest.mark.solvers_cpu
+
 
 @pytest.fixture
 def yaw(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
@@ -125,7 +127,7 @@ def test_no_overwrite_or_output_for_unverified_archive(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    import compare_wave_steering as cli
+    from archive import compare_wave_steering as cli
 
     monkeypatch.setenv("CABINRIR_PFFDTD_TRIAL", str(tmp_path))
     source = tmp_path / "uncertain.zip"
@@ -186,7 +188,7 @@ def test_invalid_target_positions_or_measurements(yaw: ModuleType) -> None:
 
 
 def test_phase_and_level_controls_preserve_each_microphone(yaw: ModuleType) -> None:
-    from compare_beamforming import free_controls
+    from archive.compare_beamforming import free_controls
 
     # Change only one channel of a two-microphone beam away from forward.
     free = np.ones((2, len(ANGLES), 2, 1), dtype=complex)

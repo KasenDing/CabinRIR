@@ -15,7 +15,9 @@ from cabinrir.calibration.mcvampire import MOUTH_ANGLES_DEG as ANGLES
 
 @pytest.fixture
 def surfaces(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
-    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    scripts = Path(__file__).resolve().parents[1] / "scripts"
+    monkeypatch.syspath_prepend(str(scripts))
+    monkeypatch.syspath_prepend(str(scripts / "archive"))
     import check_steering_surfaces
 
     return check_steering_surfaces

@@ -12,7 +12,9 @@ import numpy as np
 
 @pytest.fixture
 def cli(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
-    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    scripts = Path(__file__).resolve().parents[1] / "scripts"
+    monkeypatch.syspath_prepend(str(scripts))
+    monkeypatch.syspath_prepend(str(scripts / "archive"))
     import compare_beam_echo
 
     return compare_beam_echo

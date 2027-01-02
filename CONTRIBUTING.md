@@ -7,7 +7,7 @@
 
 Check the [current milestone](docs/ROADMAP.md#current-milestone) and [open issues](https://github.com/KasenDing/CabinRIR/issues) for related work. Small PRs are welcome without a prior issue. If an issue asks you to claim it, comment with your scope and verification plan. Maintainers continue work on the milestone.
 
-**Try the installed materials check ([#4](https://github.com/KasenDing/CabinRIR/issues/4)).** From the repository root in an [activated virtual environment](#local-checks), reproduce the first table without CAD, a vehicle or a dataset download.
+**Try the installed materials check (baseline from [#4](https://github.com/KasenDing/CabinRIR/issues/4)).** From the repository root in an [activated virtual environment](#local-checks), reproduce the first table without CAD, a vehicle or a dataset download.
 
 ```bash
 python -m pip install -e ".[dev,materials]"
@@ -21,7 +21,7 @@ You can also start with one of these offline checks.
 
 - **Geometry** (`dev`) — Check [existing tests](tests/test_cabin_spec.py), then use the [minimal sedan](configs/examples/sedan_envelope.json) to test an [envelope dimension](docs/specs/parametric_cabin_spec.md#21-cabin-envelope-9-parameters) at its upper bound and just above it.
 - **Materials** (`dev,materials`) — Trace `seat_leather` in the [example profile](configs/materials/illustrative_cabin.json). The [PVC study](docs/context/MATERIAL_CHECKS.md#automotive-synthetic-leather) supports the facing mass. The cushion and scattering are assumptions. An `unknown` band means the source declares no limits. Run `python scripts/check_material_evidence.py --topic seats --topic textiles` or [contribute one zone](docs/specs/material_impedance_spec.md#replace-selected-zones).
-- **Vehicle evidence** ([#15](https://github.com/KasenDing/CabinRIR/issues/15)) — Check the [Camry headrests](docs/context/VEHICLE_CHECKS.md#front-headrests-in-the-camry) or compare the [footwell and tunnel](docs/context/VEHICLE_CHECKS.md#does-the-front-floor-reach-the-windshield-base) at the same X. Share part IDs and dimensions.
+- **Vehicle evidence** (baseline from [#15](https://github.com/KasenDing/CabinRIR/issues/15)) — Check the [Camry headrests](docs/context/VEHICLE_CHECKS.md#front-headrests-in-the-camry) or compare the [footwell and tunnel](docs/context/VEHICLE_CHECKS.md#does-the-front-floor-reach-the-windshield-base) at the same X. Share part IDs and dimensions.
 
 ### Material measurements
 
@@ -50,7 +50,14 @@ python -m ruff check .
 python -m ruff format --check .
 ```
 
-These checks run on a CPU without CAD software or external datasets. The [CI workflow](.github/workflows/checks.yml) also checks a non-editable installation. To work on validation alone, run `python -m pytest tests/test_cabin_spec.py`.
+These checks run on a CPU without CAD software or external datasets. The [CI workflow](.github/workflows/checks.yml) also checks a non-editable installation and uses registered `pytest` markers (`geometry`, `solvers_cpu`, `solvers_gpu`, `external`) from [`pyproject.toml`](pyproject.toml) so new tests are discovered automatically:
+
+- Core & pure-Python/materials/RIR/calibration checks: `python -m pytest -m "not external"`
+- Pure-CAD geometry checks (`dev,geometry`): `python -m pytest -m "geometry and not solvers_cpu and not external"`
+- Full CPU acoustics & hybrid checks (`dev,geometry,solvers-cpu,calibration`): `python -m pytest -m "(not geometry or solvers_cpu) and not external"`
+- Opt-in CUDA GPU & external PFFDTD checks (`solvers-gpu` + compiled binary env vars): `python -m pytest -m "solvers_gpu"` or `python -m pytest -m "external"`
+
+To work on validation alone, run `python -m pytest tests/test_cabin_spec.py`.
 
 Expand the checks for the part you changed. Each group lists its Python extras.
 
@@ -171,7 +178,7 @@ The [roof fit](docs/context/HEADLINER_FIT.md) includes an offline recovery test 
 python -m pip install -e ".[dev,geometry,calibration,rir]"
 python -m pytest tests/test_pffdtd_adapter.py tests/test_early_response.py tests/test_carpet_mountings.py
 python -m pytest tests/test_early_signal.py tests/test_early_band.py tests/test_hybrid_tensor.py tests/test_crossover_dip.py tests/test_array_cli.py tests/test_early_comparison.py tests/test_measured_early.py tests/test_headliner_fit.py tests/test_*_arrivals.py tests/test_sofa.py
-python scripts/compare_early_paths.py
+python scripts/archive/compare_early_paths.py
 ```
 
 </details>
@@ -198,7 +205,7 @@ The [echo comparison](docs/context/ECHO_REPLAY.md) uses local speech files and m
 1. Read the [engineering conventions](AGENTS.md) and locate the relevant [module and contract](docs/ARCHITECTURE.md#1-end-to-end-pipeline). For major architectural changes, discuss the scope in an issue or draft an [architecture decision](docs/adr/). For changes to the coordinate frame, tags, HDF5 schema or crossover strategy, [record the decision](docs/VISION_AND_MASTER_PLAN.md#maintaining-the-contracts) first.
 2. Fork and branch from `main`. Name branches and modules after capabilities, e.g. `feat/sedan-preset` or `fix/watertight-check`. Keep phase numbers in the roadmap.
 3. Use Python 3.10+, type hints on public functions and the [local checks](#local-checks). Prefer a small offline regression test. Run the relevant tests and Ruff before submitting.
-4. Use [Conventional Commits](https://www.conventionalcommits.org/), e.g. `test(solvers): check acoustic reciprocity`. Complete the [PR template](.github/PULL_REQUEST_TEMPLATE.md). Use `Refs #4` for a partial contribution to issue #4. Reserve `Closes` for an issue whose acceptance checks all pass.
+4. Use [Conventional Commits](https://www.conventionalcommits.org/), e.g. `test(solvers): check acoustic reciprocity`. Complete the [PR template](.github/PULL_REQUEST_TEMPLATE.md). Use `Refs #NNN` for a partial contribution to an open issue. Reserve `Closes #NNN` for an issue whose acceptance checks all pass.
 
 ### Where to record a change
 

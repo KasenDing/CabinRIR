@@ -1,9 +1,14 @@
 """Compare measured mouth sweeps with the MPV or check placement of measured points."""
 
 import argparse
+import sys
 from functools import partial
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
+
+_SCRIPTS = str(Path(__file__).resolve().parents[1])
+if _SCRIPTS not in sys.path:
+    sys.path.insert(0, _SCRIPTS)
 
 from _arrivals import early
 from download_mcvampire import ARCHIVE, CREDIT, verify_archive

@@ -13,10 +13,10 @@ for id in LJ037-0171 LJ025-0076; do
   curl -fSL --max-filesize 1048576 "https://keithito.com/LJ-Speech-Dataset/$id.wav" \
     -o "data/lj-speech/$id.wav"
 done
-python scripts/compare_echo.py
+python scripts/archive/compare_echo.py
 ```
 
-The [comparison](../../scripts/compare_echo.py) runs offline. It accepts a local ZIP as a positional argument and a different directory via `--speech-dir`. It checks the [archive checksum](IN_CAR_MCVAMPIRE.md#download-and-inspect) and these SHA-256 values before processing. The recordings stay outside Git and CI.
+The [comparison](../../scripts/archive/compare_echo.py) runs offline. It accepts a local ZIP as a positional argument and a different directory via `--speech-dir`. It checks the [archive checksum](IN_CAR_MCVAMPIRE.md#download-and-inspect) and these SHA-256 values before processing. The recordings stay outside Git and CI.
 
 | Speech file | SHA-256 |
 | --- | --- |
@@ -39,7 +39,7 @@ All simulations run forward with omnidirectional points at 343 m/s. Pad each 80 
 
 ## Verify digital transfer gain
 
-Run `python scripts/check_measured_taps.py` with the calibration extra and the same verified archive. Supply the ZIP as the optional first argument. The [check](../../scripts/check_measured_taps.py) uses all 28 LS5 and LS6 paths before the band filter.
+Run `python scripts/archive/check_measured_taps.py` with the calibration extra and the same verified archive. Supply the ZIP as the optional first argument. The [check](../../scripts/archive/check_measured_taps.py) uses all 28 LS5 and LS6 paths before the band filter.
 
 A discrete impulse response represents weights in a convolution sum. Its transfer at DC is the **sum** of its samples. An audio resampler keeps a constant waveform at the same level, so its sum changes with the number of samples. Multiply the converted FIR weights by 24,000 divided by the output rate to account for this change in sampling interval. Leave speech and driving noise at their ordinary resampled amplitudes.
 
@@ -93,8 +93,8 @@ After the [speech and archive checks](#run-the-comparison), prepare the [pinned 
 
 ```sh
 export CABINRIR_PFFDTD_TRIAL="$trial"
-python scripts/compare_echo.py --hybrid-ppw 10
-python scripts/compare_echo.py --hybrid-ppw 12
+python scripts/archive/compare_echo.py --hybrid-ppw 10
+python scripts/archive/compare_echo.py --hybrid-ppw 12
 ```
 
 The first four microphone points at the nominal height lie 5.61 mm from the nearest modeled surface. Use the [steering experiment's translation](BEAMFORMING.md#wave-and-early-steering-through-the-crossover) of (0.635, −0.420, 1.210) m for every source and receiver. This puts LS5 at (2.445, −0.700, 0.390) m and LS6 at (2.445, +0.700, 0.390) m. Each is 100 mm from the nearest surface. The minimum microphone clearance is 52.89 mm, enough for the two Cartesian grids. This is a synthetic placement in the seated MPV. No measured delays or levels enter the priors.
@@ -136,13 +136,13 @@ for i in 1 2 3 4 5; do
     -o "data/libritts/$file"
 done
 # Use the nominal placement and early controls without a wave engine.
-python scripts/compare_echo.py --libritts-dir data/libritts
+python scripts/archive/compare_echo.py --libritts-dir data/libritts
 # For the table below, use the shifted placement and the isolated CPU trial.
 export CABINRIR_PFFDTD_TRIAL="$trial"
-python scripts/compare_echo.py --libritts-dir data/libritts --hybrid-ppw 10
+python scripts/archive/compare_echo.py --libritts-dir data/libritts --hybrid-ppw 10
 ```
 
-The [offline script](../../scripts/compare_echo.py) checks SHA-256, rate and PCM format before processing. Resample each complete mono recording from 24 to 16 kHz. For each prior and path, reset to zero before each of pilots 1–3. Use the first 4000 samples of that pilot with no onset adjustment. Freeze the coefficients once. Score tests 4 and 5 (4.31 and 4.80 s) separately from rest with the same coefficients and the full echo tail. Neither test enters adaptation. The split holds out recordings. Speaker independence is unverified.
+The [offline script](../../scripts/archive/compare_echo.py) checks SHA-256, rate and PCM format before processing. Resample each complete mono recording from 24 to 16 kHz. For each prior and path, reset to zero before each of pilots 1–3. Use the first 4000 samples of that pilot with no onset adjustment. Freeze the coefficients once. Score tests 4 and 5 (4.31 and 4.80 s) separately from rest with the same coefficients and the full echo tail. Neither test enters adaptation. The split holds out recordings. Speaker independence is unverified.
 
 The table uses the [10 PPW shifted setup](#compare-hybrid-priors-on-a-shared-clock), with all 28 paths and 1968 taps. The first five scores are median ERLE in dB. The last four columns give paired median changes in dB and strict win counts for Hybrid. The script also reports negative scores and the largest gain and loss on individual paths.
 
@@ -171,7 +171,7 @@ Without `--hybrid-ppw`, the script reports MPV minus Box reversals instead. That
 Keep the [fixed splits](#hold-the-test-utterances-fixed) and the trusted CPU trial. Run from sample zero for the first 16,000 samples of each resampled pilot. The default is 4000 samples (`--pilot-ms 250`). The one-second option requires the five verified LibriTTS examples. Each pilot must cover the entire interval.
 
 ```bash
-CABINRIR_PFFDTD_TRIAL="$trial" python scripts/compare_echo.py \
+CABINRIR_PFFDTD_TRIAL="$trial" python scripts/archive/compare_echo.py \
     --libritts-dir data/libritts --hybrid-ppw 10 --pilot-ms 1000
 ```
 
@@ -201,7 +201,7 @@ Does adding the third-order paths help the canceller on the same microphone? Use
 ```sh
 export CABINRIR_PFFDTD_TRIAL="$trial"
 for ppw in 10 12; do
-    python scripts/compare_echo.py --libritts-dir data/libritts \
+    python scripts/archive/compare_echo.py --libritts-dir data/libritts \
         --hybrid-ppw "$ppw" --compare-orders --pilot-ms 250 --pilot-ms 1000
 done
 ```
@@ -234,10 +234,10 @@ Against Box, the paired median for Hybrid was negative on every split on both gr
 Use the [nominal placement and CPU extras](#run-the-comparison), the verified vehicle archive and the [five original LibriTTS clips](#hold-the-test-utterances-fixed). Skip the LJ Speech download. From the repository root, run
 
 ```sh
-python scripts/compare_beam_echo.py
+python scripts/archive/compare_beam_echo.py
 ```
 
-To use other paths, pass the ZIP first and `--libritts-dir DIR`. The [script](../../scripts/compare_beam_echo.py) verifies the local files before replay. It uses the released microphone signs, M1 at 1.27 m and 343 m/s. It keeps all four [uniform fallbacks](#measured-paths-and-controls).
+To use other paths, pass the ZIP first and `--libritts-dir DIR`. The [script](../../scripts/archive/compare_beam_echo.py) verifies the local files before replay. It uses the released microphone signs, M1 at 1.27 m and 343 m/s. It keeps all four [uniform fallbacks](#measured-paths-and-controls).
 
 **Change one thing at a time.** The tap prior controls how fast each echo filter coefficient adapts. The steering weights combine the 14 microphone outputs for a given seat. For example, the MPV row compares all four tap priors under the same MPV steering weights. Every beam uses the same [eight forward target responses](BEAMFORMING.md#evaluate-all-ordered-seat-pairs) to check target gain independently. With MPV steering, the target gains range from +4.617 to +8.418 dB relative to the average microphone power.
 

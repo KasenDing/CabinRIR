@@ -8,6 +8,7 @@ from unittest.mock import Mock
 
 import pytest
 
+pytest.importorskip("h5py")
 pytest.importorskip("scipy")
 import numpy as np
 
@@ -19,6 +20,8 @@ from cabinrir.solvers.crossover import (
     align_and_combine_bands,
     crossover_continuity,
 )
+
+pytestmark = pytest.mark.solvers_cpu
 
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
 CABIN = CONFIGS / "vehicles/hatchback.json"

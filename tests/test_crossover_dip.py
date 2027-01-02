@@ -14,6 +14,8 @@ import numpy as np
 from cabinrir.rendering import EarlyBandResponse
 from cabinrir.solvers.crossover import crossover_filters
 
+pytestmark = pytest.mark.solvers_cpu
+
 
 @pytest.fixture
 def dip(monkeypatch: pytest.MonkeyPatch) -> ModuleType:

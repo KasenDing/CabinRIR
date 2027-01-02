@@ -18,6 +18,8 @@ from cabinrir.augmentation import (
 )
 from cabinrir.solvers.rir_tensor import RIRTensor
 
+pytestmark = pytest.mark.solvers_cpu
+
 
 def _synthetic_rir(rirs: np.ndarray, rate: int = 16000) -> RIRTensor:
     s, r, _ = rirs.shape

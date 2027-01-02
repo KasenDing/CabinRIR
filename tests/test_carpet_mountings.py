@@ -7,6 +7,8 @@ from unittest.mock import patch
 
 import pytest
 
+pytestmark = pytest.mark.solvers_cpu
+
 ROOT = Path(__file__).resolve().parents[1]
 REPLAY = ROOT / "scripts/archive/compare_carpet_mountings.py"
 

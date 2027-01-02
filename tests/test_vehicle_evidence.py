@@ -9,6 +9,8 @@ import pytest
 
 from cabinrir.geometry import load_cabin_spec
 
+pytestmark = pytest.mark.geometry
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = runpy.run_path(str(ROOT / "scripts/check_vehicle_evidence.py"))
 REPORT = (ROOT / "docs/context/VEHICLE_CHECKS.md").read_text(encoding="utf-8")

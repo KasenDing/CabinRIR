@@ -9,6 +9,8 @@ import pytest
 pytest.importorskip("pyroomacoustics", minversion="0.11.1")
 import numpy as np
 
+pytestmark = pytest.mark.solvers_cpu
+
 SCRIPT = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/_shoebox.py"))
 steering = SCRIPT["steering"]
 impulses = SCRIPT["impulses"]

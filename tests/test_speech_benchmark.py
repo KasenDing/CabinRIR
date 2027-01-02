@@ -13,6 +13,8 @@ pytest.importorskip("pyroomacoustics", minversion="0.11.1")
 pytest.importorskip("h5py")
 import numpy as np
 
+pytestmark = pytest.mark.solvers_cpu
+
 
 @pytest.fixture
 def cli(monkeypatch: pytest.MonkeyPatch) -> ModuleType:

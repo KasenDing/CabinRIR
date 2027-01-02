@@ -42,9 +42,18 @@ Issues = "https://github.com/KasenDing/CabinRIR/issues"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "geometry: tests requiring the geometry extra (cadquery / trimesh)",
+    "solvers_cpu: tests exercising CPU ray tracing, hybrid acoustics, or speech benchmarks",
+    "solvers_gpu: tests exercising CUDA PFFDTD GPU helpers or GPU execution",
+    "external: opt-in tests requiring external PFFDTD checkouts or compiled binaries",
+]
 
 [tool.ruff]
 line-length = 100
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I"]
+
+[tool.ruff.lint.per-file-ignores]
+"scripts/archive/*.py" = ["E402"]

@@ -33,6 +33,8 @@ from cabinrir.solvers.pffdtd_cuda import (
     patch_gpu_engine_for_cuda13,
 )
 
+pytestmark = [pytest.mark.solvers_cpu, pytest.mark.solvers_gpu]
+
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = np.array([[0.65, 0.1, 0.7], [1.1, -0.15, 0.5]])
 RECEIVERS = np.array([[1.75, -0.2, 0.7], [1.8, 0.1, 0.5]])

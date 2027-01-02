@@ -6,11 +6,11 @@ These results use the released microphone signs. See [how reversing M13 changes 
 
 ## Reproduce the comparison
 
-Use the [opt-in download](IN_CAR_MCVAMPIRE.md#download-and-inspect). Then run the [offline comparison](../../scripts/compare_beamforming.py) from the repository root. An optional positional argument selects another local ZIP. The command verifies its checksum before reading any recordings.
+Use the [opt-in download](IN_CAR_MCVAMPIRE.md#download-and-inspect). Then run the [offline comparison](../../scripts/archive/compare_beamforming.py) from the repository root. An optional positional argument selects another local ZIP. The command verifies its checksum before reading any recordings.
 
 ```bash
 python -m pip install -e ".[geometry,solvers-cpu,calibration]"
-python scripts/compare_beamforming.py
+python scripts/archive/compare_beamforming.py
 ```
 
 ## Fixed geometry and steering
@@ -85,7 +85,7 @@ Adding second reflections brought the [early energy ratios](EARLY_WINDOWS.md) cl
 
 The ranking changes with the interfering signal. For example, at 100 km/h free-space steering improves the signal-to-noise ratio (SNR) by a median **5.99 dB** against the mean microphone power. Selecting the nearest microphone gives **5.58 dB**. The order of these two methods reverses for competition between passengers in the previous test.
 
-Use the same environment and verified V1.0 archive. Run `python scripts/compare_driving_noise.py` or pass the local ZIP as its sole argument. The [script](../../scripts/compare_driving_noise.py) uses the **same six steering rules** at the nominal 1.27 m placement. All eight target seats use the same noise recording for a given speed. The filters use no measured noise statistics.
+Use the same environment and verified V1.0 archive. Run `python scripts/archive/compare_driving_noise.py` or pass the local ZIP as its sole argument. The [script](../../scripts/archive/compare_driving_noise.py) uses the **same six steering rules** at the nominal 1.27 m placement. All eight target seats use the same noise recording for a given speed. The filters use no measured noise statistics.
 
 1. Read each speed separately at 24 kHz. The 0 km/h case has the combustion engine running. The authors removed strong transients and sometimes repeated shorter clips with crossfades to reach 30 seconds (Section 1.2). Treat the blocks as parts of one edited recording.
 2. Divide each recording into 300 non-overlapping 100 ms blocks. Apply the same symmetric 2400-sample Hann window to all microphones. Evaluate the same 351 bins from 500 through 4000 Hz. Preserve phase, channel levels and relative block energies.
@@ -119,7 +119,7 @@ The paired MPV difference stays negative at every speed. Each row describes the 
 Run the comparison with the [same dependencies and verified archive](#reproduce-the-comparison).
 
 ```bash
-python scripts/compare_driving_noise.py --polarity
+python scripts/archive/compare_driving_noise.py --polarity
 ```
 
 Keep the nominal 1.27 m placement, the four sets of model weights and all 351 bins at 500–4000 Hz fixed. Multiply WAV channel 13 by −1 in copies of the eight forward mouth spectra and every synchronized noise block. This preserves timing and mean microphone power, the reference for both ratios. Nearest uses only one channel, so even if it selects M13 the sign cancels when computing power. Reversing the same channel in both observations and weights would also leave every beam unchanged. The [offline tests](../../tests/test_driving_noise.py) check both cases.
@@ -144,11 +144,11 @@ For Free, the median ΔSNR falls by 0.18 dB even though the typical paired chang
 
 ## Band-limited wave steering
 
-Use the [pinned CPU environment](../specs/pffdtd_scene.md#run-the-cpu-reference) and the same local ZIP and CabinRIR extras as above. Set `trial` to the directory containing the separate interpreter and the PFFDTD checkout. The [comparison script](../../scripts/compare_wave_steering.py) defaults to 10 points per wavelength (PPW). The following command runs both resolutions, **nine excitations each**. These CPU simulations can take tens of minutes. Put an optional ZIP path before `--ppw`.
+Use the [pinned CPU environment](../specs/pffdtd_scene.md#run-the-cpu-reference) and the same local ZIP and CabinRIR extras as above. Set `trial` to the directory containing the separate interpreter and the PFFDTD checkout. The [comparison script](../../scripts/archive/compare_wave_steering.py) defaults to 10 points per wavelength (PPW). The following command runs both resolutions, **nine excitations each**. These CPU simulations can take tens of minutes. Put an optional ZIP path before `--ppw`.
 
 ```bash
 export CABINRIR_PFFDTD_TRIAL="$trial"
-python scripts/compare_wave_steering.py --ppw 10 12
+python scripts/archive/compare_wave_steering.py --ppw 10 12
 ```
 
 Use the [one placement that cleared both grids](VEHICLE_CHECKS.md#check-all-mouth-positions-against-the-wave-grid). Translate all points together by (0.635, −0.420, 1.210) m. Keep the seats in the MPV and leave out occupants. Set *c*₀ = 343.2 m/s to match PFFDTD at 20 °C. Recompute **every** control at this placement and sound speed. Use only 500–1800 Hz in 10 Hz steps (131 bins) and the same power normalization and tie tolerance as above. The wider results use different conditions.
@@ -203,7 +203,7 @@ Use the [same archive, isolated engine and placement](#band-limited-wave-steerin
 
 ```bash
 export CABINRIR_PFFDTD_TRIAL="$trial"
-python scripts/compare_wave_steering.py --ppw 10 12 --hybrid
+python scripts/archive/compare_wave_steering.py --ppw 10 12 --hybrid
 ```
 
 1. Keep microphone 1 at 1.21 m, *c*₀ = 343.2 m/s, seats installed and occupants absent. Use the same illustrative profile and omnidirectional points throughout. Render the visible direct and first two reflection orders. For the M1 reciprocity check, exchange the geometric endpoints and compute the paths again.
@@ -269,7 +269,7 @@ The hybrid falls behind Box at both resolutions. Its median paired difference ag
 At both grids **Hybrid comes closer than Box at only two seats**. The direct paths alone give a smaller loss at every seat. This comparison needs no interferer. Add `--spatial` to the same run to reuse its forward fields and obtain all eight seat values.
 
 ```bash
-python scripts/compare_wave_steering.py --hybrid --spatial --ppw 10 12
+python scripts/archive/compare_wave_steering.py --hybrid --spatial --ppw 10 12
 ```
 
 For each forward mouth, compare all 14 complex pressures with the measured vector at each of 61 frequencies from 1200 to 1800 Hz inclusive, 10 Hz apart. Use the complete Wave trace before the crossover filters and the combined Hybrid trace after convolution. For predicted vector *a* and measurement *m*, the [spatial loss](../../src/cabinrir/calibration/spatial.py) is the minimum of ‖*m* − *a x*‖² / ‖*m*‖² over one complex scalar *x* per bin. An independent complex least-squares calculation gives the same seat values to six decimals. Average equally over bins, then seats. Lower is better. Count a win for a seat if loss falls by more than 10⁻¹⁰.
@@ -293,7 +293,7 @@ Run the [hybrid command](#wave-and-early-steering-through-the-crossover) with a 
 
 ```bash
 export CABINRIR_PFFDTD_TRIAL="$trial"
-python scripts/compare_wave_steering.py --ppw 10 --hybrid --yaw-csv scores.csv
+python scripts/archive/compare_wave_steering.py --ppw 10 --hybrid --yaw-csv scores.csv
 ```
 
 Keep all six controls and both hybrid output clocks at the same forward steering positions, microphone 1 height 1.21 m and sound speed 343.2 m/s. No beam uses a measured response to choose weights. The 14-channel measurements provide eleven signed mouth angles per seat. Zero faces forward and positive angles turn left in the authors' convention. Pair the angles independently for different seats, including when both angles are equal.
@@ -322,7 +322,7 @@ The 6776 rows reuse **88 sweeps from one vehicle**. Each source was measured sep
 Use the [same verified archive and extras](#reproduce-the-comparison). The optional mode needs no wave installation.
 
 ```bash
-python scripts/compare_beamforming.py --target-position
+python scripts/archive/compare_beamforming.py --target-position
 python -m pytest tests/test_steering_yaw.py
 ```
 
@@ -354,11 +354,11 @@ These tasks reuse the same 88 measured sweeps. Each of the 80 turned target swee
 Use the [known mouth positions](#update-the-target-mouth-position) with the same optional extras and verified archive. Run from the repository root. An optional positional argument selects a local ZIP.
 
 ```bash
-python scripts/check_steering_surfaces.py
+python scripts/archive/check_steering_surfaces.py
 python -m pytest tests/test_steering_surfaces.py
 ```
 
-The [surface check](../../scripts/check_steering_surfaces.py) uses the seated MPV at the same 1.21 m placement. Evaluate the complex point pressures directly at the 351 scoring frequencies. Keep the direct path if visible. Add all first reflections **coherently** by surface tag. For each row remove the named pressure term from the sum, then normalize again at each frequency. The shape, occlusion, losses of all retained paths and measured waveforms stay fixed. The first row keeps only the direct field.
+The [surface check](../../scripts/archive/check_steering_surfaces.py) uses the seated MPV at the same 1.21 m placement. Evaluate the complex point pressures directly at the 351 scoring frequencies. Keep the direct path if visible. Add all first reflections **coherently** by surface tag. For each row remove the named pressure term from the sum, then normalize again at each frequency. The shape, occlusion, losses of all retained paths and measured waveforms stay fixed. The first row keeps only the direct field.
 
 As a cross-check, compare the direct and full first-order arrays with the 16 kHz finite impulses used for the position test. Apply the common 15 ms synthesis delay to the point spectra first. The relative L₂ differences over all 88 positions, microphones and frequencies were 2.93 × 10⁻⁶ and 2.62 × 10⁻⁶ respectively. The largest absolute change in matched-position ΔSIR was below 0.000001 dB.
 

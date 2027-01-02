@@ -1,6 +1,6 @@
 # Scripts
 
-Run from the repository root. Start with a [local check](#local-checks), [find another command](#more-commands-by-topic) or [replay a fixed experiment](#reproduce-a-published-experiment). See the [CPU quickstart](../README.md#quickstart) for `python -m cabinrir`.
+Run from the repository root. Start with a [local check](#local-checks), [find another active command](#more-active-commands-by-topic), or [replay a completed historical experiment](#reproduce-a-published-experiment). See the [CPU quickstart](../README.md#quickstart) for `python -m cabinrir`.
 
 ## Local checks
 
@@ -15,30 +15,26 @@ Follow the task link for setup and expected results. The download preview stays 
 | [Check wave-grid dispersion](../docs/specs/wave_grid.md#run-the-analytical-check) | `python scripts/check_wave_grid.py` |
 | [Simulate two microphones before adding a driver](../docs/specs/cpu_ray_tracing.md#compare-two-hatchback-configurations) | `python scripts/simulate_hatchback.py --output vacant.h5` |
 | [Inspect the measurement download offline](../docs/context/IN_CAR_MCVAMPIRE.md#download-and-inspect) | `python scripts/download_mcvampire.py --dry-run` |
-| [Compare measured early energy](../docs/context/EARLY_WINDOWS.md#reproduce-the-comparison) or [omit reflected paths](../docs/context/EARLY_WINDOWS.md#which-reflections-change-the-loss) | `python scripts/compare_measured_early.py` |
 
-Omit `--topic` for the full [material report](_material_checks/). The [arrival checks](_arrivals/) share the [minivan setup and energy windows](_arrivals/early.py). The [steering checks](_steering/) share [frequency bins and beam weights](_steering/weights.py). Files and directories starting with `_` support the commands above and other scripts. Keep reusable library code in [`src/cabinrir/`](../src/cabinrir/).
+Omit `--topic` for the full [material report](_material_checks/). The [arrival checks](_arrivals/) share the [minivan setup and energy windows](_arrivals/early.py). The [steering checks](_steering/) share [frequency bins and beam weights](_steering/weights.py). Files and directories starting with `_` support the commands above and archived replays. Keep reusable library code in [`src/cabinrir/`](../src/cabinrir/).
 
-## More commands by topic
+<a name="more-commands-by-topic"></a>
 
-Each script name links to its reproduction instructions. Check the guide before running a script with external data, SOFA support or a separate PFFDTD environment.
+## More active commands by topic
+
+Each script name links to its reproduction instructions. Check the guide before running a script with external data, SOFA support, or a separate PFFDTD environment.
 
 | Task | Scripts |
 | --- | --- |
-| Boundary and seat comparisons | [`check_surface_probe.py`](../docs/context/MATERIAL_CHECKS.md#how-do-source-and-probe-heights-affect-reflection) · [`compare_occupancy.py`](../docs/context/MATERIAL_CHECKS.md#repeat-the-seating-comparison) |
-| Patterns and early paths | [`make_example_patterns.py`](../docs/specs/rendering.md#render-an-array-through-directional-hdf5) · [`compare_early_paths.py`](../docs/specs/early_reflections.md#compare-three-monitors-with-both-wave-grids) |
-| Wave engine and gradients | [`check_pffdtd.py`](../docs/specs/pffdtd_scene.md#run-the-cpu-reference) · [`check_pffdtd_gpu.py`](../docs/specs/pffdtd_scene.md#run-on-cuda-gpu-solvers-gpu) · [`check_hybrid_crossover.py`](../docs/specs/crossover.md#full-band-gpu-crossover-1540-khz-and-diffuse-tail) · [`check_grid_updates.py`](../docs/specs/wave_grid.md#verify-the-cpu-updates) · [`check_wave_gradients.py`](../docs/specs/pffdtd_scene.md#record-a-pressure-gradient) |
-| Modes | [`check_room_modes.py`](../docs/specs/wave_grid.md#check-rigid-cavity-modes) · [`check_cabin_modes.py`](../docs/specs/wave_grid.md#check-the-rigid-mpv-spectrum) |
-| Direct sound and reflections | [`check_free_field.py`](../docs/specs/wave_grid.md#check-spherical-spreading) · [`check_rigid_floor.py`](../docs/specs/wave_grid.md#isolate-one-rigid-reflection) · [`check_reflection_links.py`](../docs/specs/wave_grid.md#locate-grid-links-at-two-cabin-reflections) · [`check_plane_returns.py`](../docs/specs/wave_grid.md#isolate-the-two-inclined-rigid-returns) |
-| Recorded channels | [`measure_mcvampire.py`](../docs/context/IN_CAR_MCVAMPIRE.md#evaluate-the-measurements) · [`check_microphone_polarity.py`](../docs/context/IN_CAR_MCVAMPIRE.md#check-the-recordings-without-a-solver) · [`check_measured_peaks.py`](../docs/context/IN_CAR_MCVAMPIRE.md#which-low-frequency-peaks-recur) |
-| Prediction against recordings | [`compare_low_frequency.py`](../docs/context/IN_CAR_MCVAMPIRE.md#can-low-frequency-wave-responses-predict-an-omitted-site) · [`compare_wave_arrivals.py`](../docs/context/EARLY_WINDOWS.md#compare-the-wave-and-geometric-predictions-on-a-shared-band) · [`fit_headliner.py`](../docs/context/HEADLINER_FIT.md#reproduce-the-fit) |
-| Echo cancellation | [`check_measured_taps.py`](../docs/context/ECHO_REPLAY.md#verify-digital-transfer-gain) · [`compare_echo.py`](../docs/context/ECHO_REPLAY.md#run-the-comparison) · [`compare_beam_echo.py`](../docs/context/ECHO_REPLAY.md#does-cancellation-improve-after-steering) |
-| Beamforming | [`compare_beamforming.py`](../docs/context/BEAMFORMING.md#reproduce-the-comparison) · [`compare_driving_noise.py`](../docs/context/BEAMFORMING.md#driving-noise) · [`compare_wave_steering.py`](../docs/context/BEAMFORMING.md#band-limited-wave-steering) · [`check_steering_surfaces.py`](../docs/context/BEAMFORMING.md#which-first-reflections-affect-steering) |
-| Speech benchmarks | [`benchmark_speech_ml.py`](../docs/context/SPEECH_BENCHMARK.md#run-from-a-checkout) · [`benchmark_digits.py`](../docs/context/SPOKEN_DIGITS.md#run-from-a-checkout) · [`generate_sim2real_corpus.py`](../docs/context/SPEECH_BENCHMARK.md#multi-vehicle-sim-to-real-harness) · [`run_sim2real_benchmark.py`](../docs/context/SPEECH_BENCHMARK.md#multi-vehicle-sim-to-real-harness) · [`train_eval_sim2real_gpu.py`](../docs/context/SPEECH_BENCHMARK.md#multi-vehicle-sim-to-real-harness) |
+| Patterns | [`make_example_patterns.py`](../docs/specs/rendering.md#render-an-array-through-directional-hdf5) |
+| Wave engine and hybrid crossover | [`check_pffdtd.py`](../docs/specs/pffdtd_scene.md#run-the-cpu-reference) · [`check_pffdtd_gpu.py`](../docs/specs/pffdtd_scene.md#run-on-cuda-gpu-solvers-gpu) · [`check_hybrid_crossover.py`](../docs/specs/crossover.md#full-band-gpu-crossover-1540-khz-and-diffuse-tail) · [`check_wave_gradients.py`](../docs/specs/pffdtd_scene.md#record-a-pressure-gradient) |
+| Direct sound and floor references | [`check_free_field.py`](../docs/specs/wave_grid.md#check-spherical-spreading) · [`check_rigid_floor.py`](../docs/specs/wave_grid.md#isolate-one-rigid-reflection) |
+| Recorded channels and low-frequency checks | [`measure_mcvampire.py`](../docs/context/IN_CAR_MCVAMPIRE.md#evaluate-the-measurements) · [`check_microphone_polarity.py`](../docs/context/IN_CAR_MCVAMPIRE.md#check-the-recordings-without-a-solver) · [`check_measured_peaks.py`](../docs/context/IN_CAR_MCVAMPIRE.md#which-low-frequency-peaks-recur) · [`compare_low_frequency.py`](../docs/context/IN_CAR_MCVAMPIRE.md#can-low-frequency-wave-responses-predict-an-omitted-site) |
+| Speech benchmarks | [`benchmark_speech_ml.py`](../docs/context/SPEECH_BENCHMARK.md#run-from-a-checkout) · [`generate_sim2real_corpus.py`](../docs/context/SPEECH_BENCHMARK.md#multi-vehicle-sim-to-real-harness) · [`run_sim2real_benchmark.py`](../docs/context/SPEECH_BENCHMARK.md#multi-vehicle-sim-to-real-harness) · [`train_eval_sim2real_gpu.py`](../docs/context/SPEECH_BENCHMARK.md#multi-vehicle-sim-to-real-harness) |
 
 ## Reproduce a published experiment
 
-For older commands below, replace `scripts/` with `scripts/archive/`. Arguments are unchanged. The four dataset replays verify local files against a pinned version. Keep external data outside Git. Of the two synthetic hatchback replays, only the crossover uses the separate PFFDTD environment. Both accept `--help` before installing dependencies.
+Completed single-experiment replays live under `scripts/archive/` (invoke as `python scripts/archive/<script>.py`; arguments are unchanged). Dataset replays verify local files against pinned checksums; keep external data outside Git.
 
 | Experiment and setup | Script |
 | --- | --- |
@@ -48,3 +44,22 @@ For older commands below, replace `scripts/` with `scripts/archive/`. Arguments 
 | [Held-out KEMAR bearings](../docs/specs/rendering.md#hold-out-measured-receiver-bearings) | [`check_receiver_bearings.py`](archive/check_receiver_bearings.py) |
 | [Occupied hatchback crossover](../docs/specs/crossover.md#resolve-the-s4m1-dip-by-reflection-order) | [`check_crossover_dip.py`](archive/check_crossover_dip.py) |
 | [Six carpet mountings](../docs/specs/material_impedance_spec.md#separate-the-backing-from-the-carpet) | [`compare_carpet_mountings.py`](archive/compare_carpet_mountings.py) |
+| [Surface probe height and reflection](../docs/context/MATERIAL_CHECKS.md#how-do-source-and-probe-heights-affect-reflection) | [`check_surface_probe.py`](archive/check_surface_probe.py) |
+| [Passenger seating occupancy comparison](../docs/context/MATERIAL_CHECKS.md#repeat-the-seating-comparison) | [`compare_occupancy.py`](archive/compare_occupancy.py) |
+| [Three-monitor early-path comparison](../docs/specs/early_reflections.md#compare-three-monitors-with-both-wave-grids) | [`compare_early_paths.py`](archive/compare_early_paths.py) |
+| [Measured early energy windows](../docs/context/EARLY_WINDOWS.md#reproduce-the-comparison) | [`compare_measured_early.py`](archive/compare_measured_early.py) |
+| [Wave vs. geometric arrivals on a shared band](../docs/context/EARLY_WINDOWS.md#compare-the-wave-and-geometric-predictions-on-a-shared-band) | [`compare_wave_arrivals.py`](archive/compare_wave_arrivals.py) |
+| [Headliner inverse thickness fit](../docs/context/HEADLINER_FIT.md#reproduce-the-fit) | [`fit_headliner.py`](archive/fit_headliner.py) |
+| [CPU grid update probe](../docs/specs/wave_grid.md#verify-the-cpu-updates) | [`check_grid_updates.py`](archive/check_grid_updates.py) |
+| [Rigid cavity modes](../docs/specs/wave_grid.md#check-rigid-cavity-modes) | [`check_room_modes.py`](archive/check_room_modes.py) |
+| [Rigid MPV spectrum and modal shapes](../docs/specs/wave_grid.md#check-the-rigid-mpv-spectrum) | [`check_cabin_modes.py`](archive/check_cabin_modes.py) |
+| [Grid links at two cabin reflections](../docs/specs/wave_grid.md#locate-grid-links-at-two-cabin-reflections) | [`check_reflection_links.py`](archive/check_reflection_links.py) |
+| [Isolated inclined rigid plane returns](../docs/specs/wave_grid.md#isolate-the-two-inclined-rigid-returns) | [`check_plane_returns.py`](archive/check_plane_returns.py) |
+| [Digital transfer gain of measured taps](../docs/context/ECHO_REPLAY.md#verify-digital-transfer-gain) | [`check_measured_taps.py`](archive/check_measured_taps.py) |
+| [Adaptive single-talk echo replay](../docs/context/ECHO_REPLAY.md#run-the-comparison) | [`compare_echo.py`](archive/compare_echo.py) |
+| [Post-steering echo cancellation](../docs/context/ECHO_REPLAY.md#does-cancellation-improve-after-steering) | [`compare_beam_echo.py`](archive/compare_beam_echo.py) |
+| [Early beamforming across seat pairs](../docs/context/BEAMFORMING.md#reproduce-the-comparison) | [`compare_beamforming.py`](archive/compare_beamforming.py) |
+| [Beamforming under measured driving noise](../docs/context/BEAMFORMING.md#driving-noise) | [`compare_driving_noise.py`](archive/compare_driving_noise.py) |
+| [Band-limited and hybrid wave steering](../docs/context/BEAMFORMING.md#band-limited-wave-steering) | [`compare_wave_steering.py`](archive/compare_wave_steering.py) |
+| [First-reflection surface ablation for steering](../docs/context/BEAMFORMING.md#which-first-reflections-affect-steering) | [`check_steering_surfaces.py`](archive/check_steering_surfaces.py) |
+| [Spoken-digit transfer benchmark](../docs/context/SPOKEN_DIGITS.md#run-from-a-checkout) | [`benchmark_digits.py`](archive/benchmark_digits.py) |

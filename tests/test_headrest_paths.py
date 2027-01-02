@@ -15,6 +15,8 @@ from cabinrir.geometry.interior import build_cabin
 from cabinrir.solvers._specular import trace
 from cabinrir.solvers.visibility import direct_visibility
 
+pytestmark = pytest.mark.geometry
+
 SEDAN = Path(__file__).resolve().parents[1] / "configs/vehicles/sedan.json"
 
 

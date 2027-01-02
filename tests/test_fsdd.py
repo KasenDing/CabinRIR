@@ -12,6 +12,8 @@ import pytest
 pytest.importorskip("numpy")
 import numpy as np
 
+pytestmark = pytest.mark.solvers_cpu
+
 
 @pytest.fixture
 def fsdd(monkeypatch: pytest.MonkeyPatch) -> ModuleType:

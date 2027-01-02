@@ -538,7 +538,7 @@ From the repository root with the `materials` extra, place an ideal point source
 
 ```sh
 for tag in headliner carpet; do
-    python scripts/check_surface_probe.py configs/materials/illustrative_cabin.json "$tag" \
+    python scripts/archive/check_surface_probe.py configs/materials/illustrative_cabin.json "$tag" \
         --heights-m 0.300 0.010 --frequencies 500 1000 2000 4000
 done
 ```
@@ -1546,14 +1546,14 @@ This follows from the range of a sum being at most the sum of the ranges. The ea
 
 ### Repeat the seating comparison
 
-Install `geometry` and `rendering`. Run the [offline comparison](../../scripts/compare_occupancy.py) from the repository root.
+Install `geometry` and `rendering`. Run the [offline comparison](../../scripts/archive/compare_occupancy.py) from the repository root.
 
 ```sh
 for seat in FP BL BR; do
-    python scripts/compare_occupancy.py "$seat"
+    python scripts/archive/compare_occupancy.py "$seat"
 done
-python scripts/compare_occupancy.py BR --order 2
-python scripts/compare_occupancy.py BR --omni
+python scripts/archive/compare_occupancy.py BR --order 2
+python scripts/archive/compare_occupancy.py BR --omni
 ```
 
 Use the [sedan](../../configs/vehicles/sedan.json) with fabric seats, [illustrative profile](../../configs/materials/illustrative_cabin.json), 1.70 m occupants and seed 19. Leave the driver seat empty except for a forward cardioid at (0.73, −0.38, 0.889) m. Keep a faceted torso and head at the listener. Center two omnidirectional probes at (0.78, 0.38), (1.58, −0.44) or (1.58, 0.44) m in XY for FP, BL or BR. Offset the probes by −0.10 and +0.10 m in Y at Z = 0.942 m. Only the source and ear heights come from the experiment. The points are outside the head and omit ear-canal and pinna effects.

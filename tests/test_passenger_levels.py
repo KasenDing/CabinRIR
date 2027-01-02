@@ -11,7 +11,11 @@ pytest.importorskip("scipy")
 pytest.importorskip("h5py")
 import numpy as np
 
-SCRIPT = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/compare_occupancy.py"))
+pytestmark = pytest.mark.solvers_cpu
+
+SCRIPT = runpy.run_path(
+    str(Path(__file__).resolve().parents[1] / "scripts/archive/compare_occupancy.py")
+)
 
 
 @pytest.mark.parametrize(

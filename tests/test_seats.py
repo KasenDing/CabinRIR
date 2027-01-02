@@ -22,6 +22,8 @@ from cabinrir.geometry.verify import verify_shell
 from cabinrir.materials import load_material_profile
 from cabinrir.surfaces import SHELL_TAGS
 
+pytestmark = pytest.mark.geometry
+
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
 PRESETS = ("coupe", "hatchback", "mpv_3row", "pickup", "sedan", "suv")
 

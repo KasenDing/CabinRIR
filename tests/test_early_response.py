@@ -15,6 +15,8 @@ from cabinrir.geometry.shell import build_shell
 from cabinrir.materials import Air, load_material_profile
 from cabinrir.rendering import DirectPath, MaterialPatch, Reflection, early_response
 
+pytestmark = pytest.mark.solvers_cpu
+
 ROOT = Path(__file__).resolve().parents[1]
 PROFILE = load_material_profile(ROOT / "configs/materials/illustrative_cabin.json")
 F = np.array([1500, 600, 1500, 4000])

@@ -34,6 +34,8 @@ from cabinrir.rendering import (
 )
 from cabinrir.solvers.rir_tensor import load_hdf5, save_hdf5
 
+pytestmark = pytest.mark.solvers_cpu
+
 FREQ = np.array([500.0, 1000.0, 2000.0])
 DIRECTIONS = [[90, 0, 1], [0, 0, 1], [180, 0, 1], [270, 30, 1]]
 GAIN = np.array([[0.5j, 0.2, 0.3 - 0.1j], [1, 1, 1], [-0.1j, 0.3j, 0.4], [0, 0.7j, 0.6]])

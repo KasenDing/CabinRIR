@@ -30,6 +30,8 @@ from cabinrir.solvers.crossover import crossover_filters
 from cabinrir.solvers.pffdtd_boundary import BoundaryFit
 from cabinrir.solvers.rir_tensor import load_hdf5, save_hdf5
 
+pytestmark = pytest.mark.solvers_cpu
+
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
 SPEC = load_cabin_spec(CONFIGS / "vehicles/hatchback.json")
 DEVICES = resolve_transducers(SPEC)

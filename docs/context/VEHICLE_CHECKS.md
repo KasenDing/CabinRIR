@@ -737,7 +737,7 @@ Use [the same verified archive](IN_CAR_MCVAMPIRE.md#download-and-inspect) to che
 
 ```bash
 python -m pip install -e ".[geometry,rendering,calibration]"
-python scripts/compare_measured_early.py --speaker-gaps
+python scripts/archive/compare_measured_early.py --speaker-gaps
 ```
 
 Apply the [mouth-based translation](EARLY_WINDOWS.md#placement-assumptions) to the complete layout, then repeat with every point 60 mm lower. Use the seated MPV without occupants at 343.2 m/s. M1 is at X = 0.635 m and Y = −0.420 m for both placements. Each [signed distance](../specs/parametric_cabin_spec.md#inspect-device-positions) is measured to the nearest mesh triangle. Ranges below summarize individual channels, in mm.
@@ -763,10 +763,10 @@ The [early-response comparison](EARLY_WINDOWS.md#placement-assumptions) uses eig
 
 ```bash
 python -m pip install -e ".[geometry,rendering,calibration]"
-python scripts/compare_measured_early.py --clearance
+python scripts/archive/compare_measured_early.py --clearance
 ```
 
-The [command](../../scripts/compare_measured_early.py) also accepts a local ZIP path. It verifies the archive and reads the sweeps in the published seat and microphone order. It uses only the geometry for this report. Check all 11 angles at each of the eight seats, using the actual direction vectors. Apply one translation per trial to the 88 alternative source positions and 14 microphones together. Keep the six built-in speakers out for the span limitation above.
+The [command](../../scripts/archive/compare_measured_early.py) also accepts a local ZIP path. It verifies the archive and reads the sweeps in the published seat and microphone order. It uses only the geometry for this report. Check all 11 angles at each of the eight seats, using the actual direction vectors. Apply one translation per trial to the 88 alternative source positions and 14 microphones together. Keep the six built-in speakers out for the span limitation above.
 
 Build the seated MPV without occupants at the [CPU wave experiment's](../specs/pffdtd_scene.md#check-point-clearance-offline) 343.2 m/s. Verify strict point containment in the nonconvex air volume and compute distances to the nearest mesh triangle. **Mouth** and **Mic** are the minimum gaps in each group. The last three columns list channels that **fail** the wall clearance test at each resolution. M1 denotes microphone 1. A source failure would identify its seat and signed angle, such as `S1@-90°`. A dash means every point passes.
 

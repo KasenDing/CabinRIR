@@ -25,6 +25,8 @@ from cabinrir.rendering import (
 )
 from cabinrir.solvers.rir_tensor import load_hdf5, save_hdf5
 
+pytestmark = pytest.mark.solvers_cpu
+
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
 SPEC = load_cabin_spec(CONFIGS / "vehicles/hatchback.json")
 PROFILE = load_material_profile(CONFIGS / "materials/illustrative_cabin.json")

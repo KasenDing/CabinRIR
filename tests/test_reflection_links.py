@@ -16,7 +16,9 @@ Plane = tuple[SimpleNamespace, SimpleNamespace]
 
 @pytest.fixture
 def links(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
-    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    scripts = Path(__file__).resolve().parents[1] / "scripts"
+    monkeypatch.syspath_prepend(str(scripts))
+    monkeypatch.syspath_prepend(str(scripts / "archive"))
     import check_reflection_links
 
     return check_reflection_links

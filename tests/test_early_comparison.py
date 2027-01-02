@@ -14,7 +14,9 @@ import numpy as np
 from cabinrir.geometry.shell import CabinShell
 from cabinrir.solvers import pffdtd_adapter
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts/compare_early_paths.py"
+pytestmark = pytest.mark.solvers_cpu
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts/archive/compare_early_paths.py"
 
 
 @pytest.mark.parametrize("rate", [16000, 48000])

@@ -15,6 +15,8 @@ from cabinrir.geometry import load_cabin_spec
 from cabinrir.solvers._specular import Reflection
 from cabinrir.solvers.visibility import DirectVisibility
 
+pytestmark = pytest.mark.solvers_cpu
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
