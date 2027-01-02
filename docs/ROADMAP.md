@@ -20,7 +20,7 @@ The [CPU walkthrough](../README.md#quickstart) generates and replays an array fr
 | --- | --- | --- |
 | [#4](https://github.com/KasenDing/CabinRIR/issues/4) Installed layers | [Check one material](specs/material_impedance_spec.md#2-seven-zone-reference-material-table) | Which layer properties and scattering values apply in the vehicle? |
 | [#7](https://github.com/KasenDing/CabinRIR/issues/7) Vehicle variation | [Check each candidate](specs/material_impedance_spec.md#check-each-candidate-against-its-own-measurement) | Which [parameters vary together](specs/material_impedance_spec.md#check-parameters-from-the-same-specimen) across comparable specimens? |
-| [#15](https://github.com/KasenDing/CabinRIR/issues/15) Cabin dimensions | [Check point spans](context/VEHICLE_CHECKS.md#check-point-spans-before-registration) | Where are exposed boundaries and devices in a [common frame](context/VEHICLE_CHECKS.md#register-a-survey-from-paired-landmarks)? |
+| [#15](https://github.com/KasenDing/CabinRIR/issues/15) Cabin dimensions | [Check Camry closures and volumes](context/VEHICLE_CHECKS.md#cabin-facing-surfaces-closures-and-comparable-air-volumes) | Real-vehicle survey landmarks for McVAMPIRE ([#5](https://github.com/KasenDing/CabinRIR/issues/5)) and trimmed headliner/carpet offsets |
 | [#12](https://github.com/KasenDing/CabinRIR/issues/12) Acoustic predictions | [Omit one group of reflections](context/EARLY_WINDOWS.md#which-reflections-change-the-loss) | Do surveyed positions explain [early arrivals](context/EARLY_WINDOWS.md#do-cpu-rays-close-the-energy-gap) and [modal patterns](context/IN_CAR_MCVAMPIRE.md#do-the-peaks-share-a-pressure-pattern)? |
 | [#13](https://github.com/KasenDing/CabinRIR/issues/13) Speech tasks | Compare [echo cancellation](context/ECHO_REPLAY.md) and [beamforming](context/BEAMFORMING.md) | Do replay gains transfer to synchronized in-car speech on held-out vehicles? |
 
@@ -38,7 +38,7 @@ The [project setup](COMPLETED_CHECKS.md#project-setup) includes the [engineering
 
 The [six cabin presets](COMPLETED_CHECKS.md#cabin-geometry) need real-vehicle comparisons after registration ([#15](https://github.com/KasenDing/CabinRIR/issues/15)).
 
-- [ ] Locate the exposed glass and carpet relative to the [Camry structural reference](context/VEHICLE_CHECKS.md#how-far-behind-the-glass-are-the-front-headrests). Document closures at the [footwells](context/VEHICLE_CHECKS.md#does-the-camry-mesh-enclose-passenger-air) and [rear shelf](context/VEHICLE_CHECKS.md#does-the-rear-shelf-separate-the-trunk) and list retained solids before comparing air volumes.
+- [x] Locate the cabin-facing surfaces relative to the [Camry structural reference](context/VEHICLE_CHECKS.md#cabin-facing-surfaces-closures-and-comparable-air-volumes), document explicit closures at the [footwells](context/VEHICLE_CHECKS.md#does-the-camry-mesh-enclose-passenger-air), firewall and [rear shelf](context/VEHICLE_CHECKS.md#does-the-rear-shelf-separate-the-trunk), list retained foam solids (`0.161923 m³` seats, `0.004129 m³` door trims), and compare closed passenger air volumes with discretization and closure uncertainties (explicitly documenting omitted headliner/carpet trim masses and unavailable occupied reference volume).
 
 ## Phase 2 — Causal Acoustic Material Library & Calibration
 

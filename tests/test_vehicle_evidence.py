@@ -179,6 +179,160 @@ def test_row_spacing_rejects_wrong_archive(rows: ModuleType, tmp_path: Path) -> 
         rows.row_spacing_report(archive)
 
 
+def test_cavity_table_reports_differences_uncertainties_and_unavailable_occupants(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    from _camry_cavity import (
+        CamryCavityReport,
+        CavityEstimate,
+        ClosureAudit,
+        SolidPartVolume,
+        SurfaceExtent,
+    )
+
+    report = CamryCavityReport(
+        origin_m=(1.15, 0.0, 0.26),
+        voxel_size_m=0.010,
+        coarse_voxel_size_m=0.015,
+        surfaces=(
+            SurfaceExtent(
+                "Roof outer sheet (2000222)", 1, 25004, (0.81, 2.36), (-0.58, 0.58), (1.07, 1.18)
+            ),
+        ),
+        solids=(
+            SolidPartVolume(2005052, "1130_headrest", "front_seat", 2856, 0.004),
+            SolidPartVolume(2001015, "1195_seatrearfoam", "rear_seat", 13411, 0.041),
+            SolidPartVolume(2000898, "1093_doorfronttrimhipfoam", "door_trim", 8642, 0.001),
+        ),
+        closure=ClosureAudit(
+            floor_patch_voxels=200,
+            shelf_patch_voxels=250,
+            firewall_patch_voxels=100,
+            bulkhead_x_m=2.557,
+            bulkhead_patch_voxels=500,
+            blocked_openings=(("floor_left", True), ("shelf_right", True)),
+            added_mass_kg=(("Roof outer (missing headliner)", 2000222, 15.0),),
+            dummy_mass_kg=(("Driver dummy HIII 50th (lumped mass)", 78.5),),
+        ),
+        estimates=(
+            CavityEstimate(
+                "Empty",
+                "empty",
+                0.010,
+                0.030,
+                3.54,
+                3.60,
+                0.06,
+                True,
+                (0, 3),
+                (-0.7, 0.7),
+                (0, 1.2),
+            ),
+            CavityEstimate(
+                "Fixed",
+                "fixed_trim",
+                0.010,
+                0.030,
+                3.14,
+                3.20,
+                0.06,
+                True,
+                (0, 3),
+                (-0.7, 0.7),
+                (0, 1.2),
+            ),
+            CavityEstimate(
+                "FixedNF",
+                "fixed_trim_no_footwells",
+                0.010,
+                0.030,
+                2.94,
+                3.00,
+                0.06,
+                True,
+                (0, 3),
+                (-0.7, 0.7),
+                (0, 1.2),
+            ),
+            CavityEstimate(
+                "Seats",
+                "seats",
+                0.010,
+                0.030,
+                2.74,
+                2.80,
+                0.06,
+                True,
+                (0, 3),
+                (-0.7, 0.7),
+                (0, 1.2),
+            ),
+            CavityEstimate(
+                "SeatsNF",
+                "seats_no_footwells",
+                0.010,
+                0.030,
+                2.54,
+                2.60,
+                0.06,
+                True,
+                (0, 3),
+                (-0.7, 0.7),
+                (0, 1.2),
+            ),
+        ),
+        coarse_estimates=(
+            CavityEstimate(
+                "Empty",
+                "empty",
+                0.015,
+                0.030,
+                3.49,
+                3.59,
+                0.10,
+                True,
+                (0, 3),
+                (-0.7, 0.7),
+                (0, 1.2),
+            ),
+        ),
+        sensitivity_estimates=(
+            CavityEstimate(
+                "Empty steel",
+                None,
+                0.010,
+                0.030,
+                3.83,
+                3.90,
+                0.07,
+                True,
+                (0, 3),
+                (-0.8, 0.8),
+                (0, 1.2),
+            ),
+        ),
+    )
+    table = SCRIPT["cavity_table"](
+        report, {"empty": 3.5383, "fixed_trim": 2.9782, "seats": 2.7504, "occupants": 2.6645}
+    )
+    assert "| Roof outer sheet (2000222) | 1 | 25,004 |" in table
+    assert "Total seat foams (13 parts): 0.045000 m³" in table
+    assert "floor_left=blocked, shelf_right=blocked" in table
+    assert (
+        "| Empty shell (with door/pillar trims) | 3.5383 | 3.6000 | 0.0600 | +0.0100 | 0.0617 | -1.71% |"
+        in table
+    )
+    assert (
+        "| Fixed trim (open footwells) | 2.9782 | 3.2000 | 0.0600 | — | 0.2218 | -6.93% |" in table
+    )
+    assert (
+        "| With seats (open footwells) | 2.7504 | 2.8000 | 0.0600 | — | 0.0496 | -1.77% |" in table
+    )
+    assert "| With occupants | 2.6645 | unavailable | — | — | — | — |" in table
+    assert "| Empty steel | 3.8300 | 3.9000 | 0.0700 |" in table
+
+
 def test_second_row_headrest_clearance(rows: ModuleType) -> None:
     import numpy as np
 

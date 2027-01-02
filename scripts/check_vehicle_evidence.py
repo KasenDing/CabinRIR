@@ -13,6 +13,7 @@ from cabinrir.geometry.spec import _seat_values
 if TYPE_CHECKING:
     import trimesh
     from _camry import CamryDimensions, FoamVolume, Point, Spans, StructuralSection
+    from _camry_cavity import CamryCavityReport
     from _camry_openings import Passage
 
 VEHICLES = Path(__file__).resolve().parents[1] / "configs/vehicles"
@@ -364,6 +365,127 @@ def opening_table(routes: tuple["Passage", ...]) -> str:
     return "\n".join(rows)
 
 
+def _sedan_volumes() -> dict[str, float]:
+    """Build all four synthetic sedan cavities using the optional geometry extra."""
+    from cabinrir.geometry.interior import build_cabin
+    from cabinrir.geometry.shell import build_shell
+
+    spec = load_cabin_spec(VEHICLES / "sedan.json")
+    return {
+        "empty": build_shell(spec).report.volume_m3,
+        "fixed_trim": build_cabin(spec).report.volume_m3,
+        "seats": build_cabin(spec, seats=True).report.volume_m3,
+        "occupants": build_cabin(spec, occupants=True).report.volume_m3,
+    }
+
+
+def cavity_table(report: "CamryCavityReport", sedan_volumes: dict[str, float]) -> str:
+    """Format Camry cabin-facing surfaces, solid inventory, closures and volume comparison."""
+    rows = [
+        "Camry cabin-facing surface extents in the structural frame (m):",
+        "",
+        "| Surface group | Parts | Elements | X range (m) | Y range (m) | Z range (m) |",
+        "| --- | ---: | ---: | --- | --- | --- |",
+    ]
+    for surface in report.surfaces:
+        rows.append(
+            f"| {surface.label} | {surface.part_count} | {surface.element_count:,} | "
+            f"[{surface.x_bounds_m[0]:.3f}, {surface.x_bounds_m[1]:.3f}] | "
+            f"[{surface.y_bounds_m[0]:.3f}, {surface.y_bounds_m[1]:.3f}] | "
+            f"[{surface.z_bounds_m[0]:.3f}, {surface.z_bounds_m[1]:.3f}] |"
+        )
+
+    front_foam = sum(s.volume_m3 for s in report.solids if s.group == "front_seat")
+    rear_foam = sum(s.volume_m3 for s in report.solids if s.group == "rear_seat")
+    door_foam = sum(s.volume_m3 for s in report.solids if s.group == "door_trim")
+    rows.extend(
+        [
+            "",
+            "Included interior foam solids (exact 2x2x2 Gauss-Legendre hex Jacobian, all positive):",
+            f"- Front seats (6 parts): {front_foam:.6f} m³",
+            f"- Rear seats (7 parts): {rear_foam:.6f} m³",
+            f"- Total seat foams (13 parts): {front_foam + rear_foam:.6f} m³",
+            f"- Interior door trim foams (6 parts): {door_foam:.6f} m³",
+        ]
+    )
+
+    audit = report.closure
+    blocked = ", ".join(
+        f"{name}={'blocked' if ok else 'open'}" for name, ok in audit.blocked_openings
+    )
+    rows.extend(
+        [
+            "",
+            f"Closure audit at h = {report.voxel_size_m * 1000:g} mm:",
+            f"- Explicit 2D hole patches (voxels): floor={audit.floor_patch_voxels}, "
+            f"rear shelf={audit.shelf_patch_voxels}, firewall={audit.firewall_patch_voxels}",
+            f"- Rear trunk bulkhead plane at X = {audit.bulkhead_x_m:.3f} m "
+            f"({audit.bulkhead_patch_voxels} voxels)",
+            f"- Documented --openings routes: {blocked}",
+        ]
+    )
+    if audit.added_mass_kg:
+        masses = ", ".join(f"{lbl} ({pid}): {kg:g} kg" for lbl, pid, kg in audit.added_mass_kg)
+        rows.append(f"- Omitted trim added masses (set-camry): {masses}")
+    if audit.dummy_mass_kg:
+        dummies = ", ".join(f"{lbl}: {kg:g} kg" for lbl, kg in audit.dummy_mass_kg)
+        rows.append(f"- Omitted occupant geometry (lumped masses only): {dummies}")
+
+    coarse_by_step = {est.comparable_step: est for est in report.coarse_estimates}
+    fine_by_step = {est.comparable_step: est for est in report.estimates}
+    rows.extend(
+        [
+            "",
+            "Synthetic sedan vs Camry v5a closed passenger air volumes "
+            "(unlined roof / bare floor structural reference):",
+            "",
+            "| Configuration | Sedan (m³) | Camry v5a (m³) | Half-voxel ± (m³) | "
+            "Grid Δ (m³) | Absolute difference (m³) | Relative difference |",
+            "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+        ]
+    )
+
+    comparisons = (
+        ("Empty shell (with door/pillar trims)", "empty", "empty"),
+        ("Fixed trim (open footwells)", "fixed_trim", "fixed_trim"),
+        ("Fixed trim (no-footwell dash)", "fixed_trim", "fixed_trim_no_footwells"),
+        ("With seats (open footwells)", "seats", "seats"),
+        ("With seats (no-footwell dash)", "seats", "seats_no_footwells"),
+        ("With occupants", "occupants", None),
+    )
+    for label, sedan_key, camry_key in comparisons:
+        model_v = sedan_volumes[sedan_key]
+        if camry_key is None or camry_key not in fine_by_step:
+            rows.append(f"| {label} | {model_v:.4f} | unavailable | — | — | — | — |")
+            continue
+        est = fine_by_step[camry_key]
+        delta = model_v - est.volume_m3
+        coarse = coarse_by_step.get(camry_key)
+        grid_delta = "—" if coarse is None else f"{est.volume_m3 - coarse.volume_m3:+.4f}"
+        rows.append(
+            f"| {label} | {model_v:.4f} | {est.volume_m3:.4f} | "
+            f"{est.half_boundary_m3:.4f} | {grid_delta} | "
+            f"{abs(delta):.4f} | {delta / est.volume_m3:+.2%} |"
+        )
+
+    if report.sensitivity_estimates:
+        rows.extend(
+            [
+                "",
+                "Camry closure and modeling sensitivity (m³):",
+                "",
+                "| Variant | Free voxels (m³) | Midpoint (m³) | Half-voxel ± (m³) |",
+                "| --- | ---: | ---: | ---: |",
+            ]
+        )
+        for est in report.sensitivity_estimates:
+            rows.append(
+                f"| {est.label} | {est.free_volume_m3:.4f} | {est.volume_m3:.4f} | "
+                f"{est.half_boundary_m3:.4f} |"
+            )
+    return "\n".join(rows)
+
+
 def synthetic_volumes() -> str:
     from cabinrir.geometry.interior import build_cabin
     from cabinrir.geometry.shell import build_shell
@@ -405,6 +527,11 @@ if __name__ == "__main__":
         help="with --camry, compare sedan array segments against boxes and foam (geometry extra)",
     )
     parser.add_argument(
+        "--cavity",
+        action="store_true",
+        help="with --camry, locate cabin-facing surfaces and compare closed air volumes (geometry extra)",
+    )
+    parser.add_argument(
         "--glazing", action="store_true", help="check MPV glass projections with the geometry extra"
     )
     parser.add_argument(
@@ -423,6 +550,8 @@ if __name__ == "__main__":
         parser.error("--openings requires --camry ZIP")
     if args.headrest_paths and not args.camry:
         parser.error("--headrest-paths requires --camry ZIP")
+    if args.cavity and not args.camry:
+        parser.error("--cavity requires --camry ZIP")
     if not (args.row_spacing or args.camry) or args.glazing or args.volumes:
         print(published_dimensions())
     try:
@@ -443,6 +572,10 @@ if __name__ == "__main__":
                 print("\n" + opening_table(model.openings))
             if args.headrest_paths:
                 print("\n" + headrest_paths(model.foam_volumes))
+            if args.cavity:
+                from _camry_cavity import camry_cavity
+
+                print("\n" + cavity_table(camry_cavity(args.camry), _sedan_volumes()))
         if args.row_spacing:
             from _row_spacing import row_spacing_report
 

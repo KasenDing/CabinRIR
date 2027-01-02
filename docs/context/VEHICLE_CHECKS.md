@@ -281,6 +281,77 @@ Both descents miss the shelf (2000147). The trunk floor (2000204) below each end
 
 A separate check puts the nine auxiliary solids below Z = 0.886 m and forward of X = 2.462 m, clear of both routes. These checks omit shell thicknesses, beam sections, offsets, seals and missing coverings. They cannot establish leakage in a real car. Before comparing [air volumes](#synthetic-air-volumes), document how the reconstructed boundary blocks all four paths and which solids it retains. Verify closure over the entire surface. The paths add no features to the acoustic mesh.
 
+#### Cabin-facing surfaces, closures and comparable air volumes
+
+With the `geometry` extra and the same local CCSA and FHWA Camry v5a ZIP, locate every cabin-facing surface group in the [structural reference frame](#how-far-behind-the-glass-are-the-front-headrests), audit the explicit closures and included foam solids, and compare closed passenger air volumes against the [synthetic sedan](../../configs/vehicles/sedan.json):
+
+```bash
+python scripts/check_vehicle_evidence.py --camry /path/to/2012-toyota-camry-detailed-v5a.zip --cavity
+```
+
+The [cavity analyzer](../../scripts/_camry_cavity.py) verifies the archive SHA-384, maps all 2,255,339 undeformed nodes to cabin axes relative to the structural origin `(1.153533, 0.000000, 0.263689)` m, and reports axis-aligned bounds for 15 cabin-facing structural, glazing, trim and seat groups.
+
+| Surface group | Parts | Elements | X range (m) | Y range (m) | Z range (m) |
+| --- | ---: | ---: | --- | --- | --- |
+| Windshield (2000290/647/648) | 1 | 12,595 | [-0.000, 0.908] | [-0.741, 0.744] | [0.697, 1.098] |
+| Rear glass (2000291/977/978) | 1 | 10,410 | [2.297, 3.153] | [-0.661, 0.666] | [0.791, 1.113] |
+| Front side glass (2000369, 2000554) | 2 | 7,002 | [0.446, 1.452] | [-0.813, 0.813] | [0.635, 1.092] |
+| Rear side glass (2000365/547/364/546) | 4 | 9,804 | [1.496, 2.505] | [-0.805, 0.805] | [0.686, 1.096] |
+| Roof outer sheet (2000222) | 1 | 25,004 | [0.812, 2.358] | [-0.576, 0.578] | [1.070, 1.181] |
+| Roof headers and bows (8 parts) | 8 | 23,900 | [0.808, 2.358] | [-0.529, 0.532] | [1.066, 1.179] |
+| Front and rear floor pans (2000125/143/134/123) | 4 | 100,348 | [0.267, 2.700] | [-0.714, 0.714] | [-0.102, 0.228] |
+| Firewall and cowl (2000082/173/172) | 3 | 42,079 | [-0.009, 0.394] | [-0.741, 0.741] | [-0.035, 0.727] |
+| Rear parcel shelf (2000147) | 1 | 12,937 | [2.557, 3.175] | [-0.522, 0.521] | [0.584, 0.780] |
+| Interior door trims (front and rear) | 30 | 72,958 | [0.295, 2.480] | [-0.798, 0.800] | [0.076, 0.792] |
+| A/B-pillar interior trims (10 parts) | 10 | 19,403 | [0.169, 1.557] | [-0.752, 0.753] | [0.046, 1.062] |
+| Dashboard and steering assembly | 64 | 75,452 | [0.040, 0.892] | [-0.737, 0.741] | [0.065, 0.839] |
+| Center console assembly | 13 | 19,044 | [0.358, 1.508] | [-0.193, 0.181] | [-0.015, 0.513] |
+| Front seats (solids and frames) | 112 | 137,945 | [0.776, 1.577] | [-0.660, 0.660] | [-0.019, 0.983] |
+| Rear seats (bench, 60/40 back, bolsters) | 41 | 110,460 | [1.688, 2.566] | [-0.743, 0.742] | [0.063, 0.913] |
+
+**Included interior solids.** Integrating all 2×2×2 Gauss–Legendre Jacobian samples across the 19 cabin-interior `*ELEMENT_SOLID` parts yields strictly positive Jacobians everywhere:
+
+- **Front seat foams (6 parts: `2005050`, `2005049`, `2005052`, `2000920`, `2000919`, `2001053`):** `0.078374 m³` (`0.039187 m³` per seat).
+- **Rear seat foams and side airbags (7 parts: `2001015`, `2001024`, `2001025`, `2001026`, `2001031`, `2001044`, `2001045`):** `0.083549 m³`.
+- **Total seat foam solids (13 parts):** `0.161923 m³`. With seat shells and hollow rear bench/backrest enclosures (`1160_benchseatbase`, `1191–1194`), installing all 153 seat parts reduces enclosed cabin air by `0.4883 m³` at 10 mm resolution (versus `0.2278 m³` for the five solid synthetic sedan seats).
+- **Interior door trim foams (6 parts: `2000898`, `2000908`, `2000981`, `2001034`, `2001033`, `2001043`):** `0.004129 m³`.
+
+**Explicit closure assumptions and verification.** At `h = 10 mm` (checked against `h = 15 mm` for grid convergence), the cavity builder closes the open crash model with four explicit structural patches and verifies watertight enclosure over the entire 3D surface (zero contact with the exterior domain border):
+
+1. **Front and rear floor pans (`2000125`, `2000143`, `2000134`, `2000123`, `2000135`, `2000136`, `2000082`):** 2D XY topological hole-filling (`554` voxels at 10 mm) seals both documented footwell passages (`floor_left` and `floor_right` verified blocked).
+2. **Rear parcel shelf (`2000147` and side shelf panels):** 2D XY topological hole-filling (`686` voxels) seals both documented trunk passages through the shelf (`shelf_left` and `shelf_right` verified blocked).
+3. **Firewall and cowl (`2000082`, `2000173`, `2000172` and lower supports):** 2D YZ hole-filling (`330` voxels) closes pedal, HVAC and steering-column pass-through cutouts.
+4. **Rear trunk bulkhead plane (`X = 2.557 m`, forward edge of `171_shelfpanel`, `|Y| ≤ 0.74 m`, `0.05 ≤ Z ≤ 0.78 m`):** separates the passenger space from the trunk behind the folding 60/40 rear seatback (`11,026` voxels) so seat-free and seated cavities share a consistent trunk boundary.
+5. **Perimeter seal radius (`30 mm`) and hollow-shell IP/console solidification:** seals residual unmodeled glass-to-cowl (`~16 mm`) and door weatherstrip gaps before geodesic dilation back to the structural wall (`~occ`), and closes the hollow interiors behind the thin-shell dashboard fascia (`Z ≥ 0.25 m`, preserving open under-dash footwells) and inside the center console (`1171–1185`). A second dashboard variant extends the solid dashboard vertically to the floor to match the synthetic sedan's [no-footwell approximation](../specs/parametric_cabin_spec.md#dashboard-and-center-console).
+
+**Which volumes are comparable, and what remains unavailable.** Comparing against the [synthetic sedan](../../configs/vehicles/sedan.json):
+
+- **Comparable (unlined roof / bare floor structural reference):** `Empty shell` (retaining Camry interior door and A/B-pillar trims, whose inner spacing matches `cabin_width_shoulder = 1.46 m`), `Fixed trim` (adding solidified dashboard, steering and console), and `With seats` (unoccupied, all 153 seat parts retained).
+- **Unavailable (`With occupants`):** `set-camry-detailed-v5a.key` models the HIII 50th driver (`DUM_1 = 78.5 kg`) and HIII 5th passenger (`DUM_2 = 62.2 kg`) solely as ten lumped `*ELEMENT_MASS` point nodes with zero surface or solid geometry. Occupied reference air volume is reported as `unavailable` rather than estimated.
+- **Unmodeled trim bias (headliner and carpet):** `set-camry-detailed-v5a.key` represents omitted interior linings only via `*ELEMENT_MASS_PART` added masses on the roof outer sheet (`2000222`: `15 kg`), front floor (`2000125`: `11 kg`), and rear floor pans (`2000143`: `16 kg`, `2000134`: `16 kg`). Because actual Camry headliner and carpet surfaces are absent, all Camry v5a volumes below represent an unlined-roof, bare-floor upper-bound structural reference cavity.
+
+Each Camry midpoint volume is `V_free + 0.5 × V_boundary`, which cancels first-order `O(h)` zero-thickness shell rasterization bias; `Half-voxel ±` reports `0.5 × V_boundary` at `h = 10 mm`, and `Grid Δ` reports the midpoint shift from `h = 15 mm` to `h = 10 mm` (`≤ 0.015 m³`, `< 0.5%`).
+
+| Configuration | Sedan (m³) | Camry v5a (m³) | Half-voxel ± (m³) | Grid Δ (m³) | Absolute difference (m³) | Relative difference |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Empty shell (with door/pillar trims) | 3.5383 | 3.6445 | 0.0616 | +0.0099 | 0.1062 | -2.91% |
+| Fixed trim (open footwells) | 2.9782 | 3.3079 | 0.0642 | +0.0129 | 0.3298 | -9.97% |
+| Fixed trim (no-footwell dash) | 2.9782 | 3.1153 | 0.0599 | +0.0144 | 0.1371 | -4.40% |
+| With seats (open footwells) | 2.7504 | 2.8196 | 0.0709 | +0.0132 | 0.0693 | -2.46% |
+| With seats (no-footwell dash) | 2.7504 | 2.6270 | 0.0666 | +0.0147 | 0.1234 | +4.70% |
+| With occupants | 2.6645 | unavailable | — | — | — | — |
+
+The sensitivity cases below quantify the impact of excluding interior door trims, shifting the rear trunk bulkhead `+93 mm` rearward (to `X = 2.650 m`), leaving the thin-shell dashboard and console hollow, or increasing the perimeter seal radius from `30 mm` to `35 mm`:
+
+| Variant | Free voxels (m³) | Midpoint (m³) | Half-voxel ± (m³) |
+| --- | ---: | ---: | ---: |
+| Empty structural steel (excluding door trims) | 3.8130 | 3.8831 | 0.0701 |
+| Empty shell (rear bulkhead at X=2.650 m) | 3.6144 | 3.6762 | 0.0618 |
+| With seats (hollow unsealed IP and console shells) | 2.9536 | 3.0304 | 0.0768 |
+| With seats (perimeter seal radius 35 mm) | 2.7666 | 2.8454 | 0.0788 |
+
+Omitting under-dash footwells accounts for `0.1926 m³` in the Camry (`Fixed trim` shifts from `3.3079` to `3.1153 m³`, reducing the synthetic sedan's relative difference from `-9.97%` to `-4.40%`; `With seats` shifts from `-2.46%` to `+4.70%`). These figures are structural FE cavity bounds for one 2012 Camry model and do not validate real headliner/carpet thicknesses, seat compression, or occupied air volume.
+
 ### Rogue geometry candidate
 
 George Mason University's Center for Collision Safety and Analysis (CCSA) lists the [2020 Nissan Rogue FE Model v3](https://www.ccsa.gmu.edu/models/2020-nissan-rogue/) (August 2024). [Pages 2–3 of the presentation](https://www.ccsa.gmu.edu/wp-content/uploads/2024/08/2020-nissan-rogue-documentation-v3.pdf#page=2) identify the S FWD vehicle. The [DataCite record](https://api.datacite.org/dois/10.13021/xb7g-8z06) covers the presentation and lists no license. Terms for using, adapting and redistributing the v3 model remain unverified. No model files were used here.
@@ -729,4 +800,4 @@ Derived from Kaspar Müller and Tobias Wolff (Cerence GmbH), [In-Car McVAMPIRE V
 
 Each column includes the previous column's solids. Fixed trim comprises the dashboard and console. The seat column includes the mounts, cushions, backrests and headrests. Occupied volumes include the configured torsos and heads. The hatchback, MPV and SUV include a coupled cargo bay. See the [mesh specification](../specs/parametric_cabin_spec.md) for closure assumptions.
 
-No equivalent reference air volume or uncertainty is available from the cited descriptions for any column. The [Camry reference mesh](#does-the-camry-mesh-enclose-passenger-air) leaves paths to the exterior. The pickup's 4.3332 m³ empty volume and 3.1834 m³ occupied volume describe different boundaries. The indicative design ranges provide no independent validation.
+For the `sedan` preset, the [closed Camry v5a comparison](#cabin-facing-surfaces-closures-and-comparable-air-volumes) provides reproducible structural reference volumes for the empty shell (`3.6445 ± 0.0616 m³`, sedan `-2.91%`), fixed trim (`3.3079 ± 0.0642 m³` with open footwells or `3.1153 ± 0.0599 m³` without footwells), and unoccupied seated cabin (`2.8196 ± 0.0709 m³` with open footwells, sedan `-2.46%`, or `2.6270 ± 0.0666 m³` without footwells, `+4.70%`), with unmodeled headliner and carpet surfaces documented via added masses. Occupied reference volumes (`With occupants`) remain unavailable in Camry v5a (lumped dummy masses only), and no equivalent closed reference air volumes or uncertainties are available from the cited descriptions for the other five body classes (`coupe`, `hatchback`, `mpv_3row`, `pickup`, `suv`). The pickup's 4.3332 m³ empty volume and 3.1834 m³ occupied volume describe different boundaries. The indicative design ranges provide no independent validation.
