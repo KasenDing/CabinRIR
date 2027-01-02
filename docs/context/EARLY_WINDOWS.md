@@ -120,9 +120,24 @@ python scripts/compare_measured_early.py --compare-profiles \
     "$out/carpets/flush/C4.json" "$out/carpets/gap-30mm/C4.json"
 ```
 
-The same placements, direct control and site omissions apply. Sources for each reflected surface must cover 1500–4000 Hz. The report identifies each loaded profile by SHA-256 over its compact, sorted-key JSON including sources. Only a change to the model or scattering enters the surface table. Each of the 112 pairs counts once per surface if any path through the indicated order hits it. A hit alone says nothing about reflected level. Occupant and leather changes reach zero pairs in this empty fabric MPV.
+Both profiles use the same placements, direct control and site omissions. The report hashes each profile including sources (SHA-256 of compact sorted-key JSON). For each surface whose model or scattering changes, it counts each pair once through the indicated order. A hit alone says nothing about reflected level. Leather and occupant changes reach no paths in this empty fabric MPV.
 
 Carpet reflections reach 72–78 pairs through order two and 101–104 through order three. The gap lowers mean spatial loss in **10 of 12** comparisons. At 1.27 m with all microphones through order three, loss falls from 0.715889 to 0.712963. It rises slightly for Common through order two at 1.24 and 1.21 m. Both increases fall among the five comparisons where omitting one site can reverse the result. Direct sound alone still wins at every seat. These recordings cannot establish the carpet mounting.
+
+### Compare the seven-zone example with the measured array
+
+Reuse `$out` from [assembling seven zones](../specs/material_impedance_spec.md#combine-several-contributions). The roof and doors stop at 2000 Hz. Set one [design interval](../specs/early_reflections.md#choose-a-smaller-design-interval) for both profiles. Every reflected surface must cover it.
+
+```bash
+python scripts/compare_measured_early.py --compare-profiles \
+    configs/materials/illustrative_cabin.json "$out/assembled.json" --design-band 500 2000
+```
+
+Both `--compare-profiles` and `--compare-trim` default to 1500–4000 Hz. The example scores 111 frequencies from 700 to 1800 Hz, keeping only 10 Hz bins inside the passband. Compare losses within the same band.
+
+**With the released signs, the seven-zone profile lowers mean spatial loss in 8 of 12 cases.** At 1.21 m it improves all four, even after omitting any one microphone site. For All through order two, loss falls from 0.707666 to 0.689833. At 1.27 m the same comparison goes from 0.669203 to 0.672544. Omitting one site can reverse the ranking in seven cases. Direct still beats both profiles at every seat.
+
+Add `--polarity` to repeat the [sign check](#can-fixed-microphone-polarities-explain-the-gap) on this band. Training now selects a reversal of M13 alone. For Direct at 1.27 m on Common, this lowers evaluation loss from 0.476435 to 0.381216. The reversal hurt at 1700–3800 Hz. Keep the [released signs](IN_CAR_MCVAMPIRE.md#does-m13-have-the-same-relative-polarity) pending an independent reference. These early reflections cannot establish installed trim or validate the [hybrid array](../specs/crossover.md#use-a-limited-material-band).
 
 ## Can changing scattering close the energy gap?
 

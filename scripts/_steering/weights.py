@@ -15,12 +15,17 @@ Complex = NDArray[np.complex128]
 Real = NDArray[np.float64]
 
 
-def spectrum(samples: Real, rate: int) -> Complex:
+def spectrum_10hz(samples: Real, rate: int) -> Complex:
     """Retain the full record at its native clock, sampled on the same 10 Hz grid."""
     nfft = rate // 10
     if rate not in (16_000, 24_000, 48_000) or not 0 < samples.shape[-1] <= nfft:
         raise ValueError("expected a record up to 100 ms at 16, 24 or 48 kHz")
-    return np.fft.rfft(samples, nfft)[..., FREQUENCIES // 10]
+    return np.fft.rfft(samples, nfft)
+
+
+def spectrum(samples: Real, rate: int) -> Complex:
+    """Select the fixed steering grid from 500 to 4000 Hz."""
+    return spectrum_10hz(samples, rate)[..., FREQUENCIES // 10]
 
 
 def improvements(delta_db: Real) -> int:

@@ -57,8 +57,7 @@ def main(argv: list[str] | None = None) -> None:
         nargs=2,
         action="append",
         metavar=("REFERENCE", "CANDIDATE"),
-        help="compare two saved material JSONs on the same fabric MPV without occupants "
-        "(1500–4000 Hz design band)",
+        help="compare two saved material JSONs on the same fabric MPV without occupants",
     )
     modes.add_argument(
         "--cpu-rays",
@@ -93,13 +92,23 @@ def main(argv: list[str] | None = None) -> None:
         help="add a third reflection and compare window errors and spatial loss",
     )
     parser.add_argument(
+        "--design-band",
+        type=int,
+        nargs=2,
+        action="append",
+        metavar=("LOW", "HIGH"),
+        help="shared early design limits in Hz for --compare-trim or --compare-profiles "
+        "(default 1500 4000). Score only 10 Hz bins inside the passband",
+    )
+    parser.add_argument(
         "--polarity",
         action="store_true",
         help="add a held-out microphone sign check to --compare-trim or --compare-profiles",
     )
     args = parser.parse_args(argv)
-    if args.polarity and not (args.compare_trim or args.compare_profiles):
-        parser.error("--polarity requires --compare-trim or --compare-profiles")
+    if (args.polarity or args.design_band) and not (args.compare_trim or args.compare_profiles):
+        option = "--design-band" if args.design_band else "--polarity"
+        parser.error(f"{option} requires --compare-trim or --compare-profiles")
     if args.ray_turns:
         from _arrivals.rays import compare_turns
 
@@ -113,12 +122,15 @@ def main(argv: list[str] | None = None) -> None:
         )
         description = "Forward mouths. Translated points, resampled and filtered recordings."
     elif args.compare_trim or args.compare_profiles:
-        from _arrivals.trim import compare as compare_profiles
+        from _arrivals import trim
 
         if args.compare_profiles and len(args.compare_profiles) != 1:
             parser.error("supply --compare-profiles only once")
         paths = tuple(args.compare_profiles[0]) if args.compare_profiles else None
-        command = partial(compare_profiles, paths=paths, polarity=args.polarity)
+        if args.design_band and len(args.design_band) != 1:
+            parser.error("supply --design-band only once")
+        band = tuple(args.design_band[0]) if args.design_band else trim.DESIGN
+        command = partial(trim.compare, paths=paths, polarity=args.polarity, design_band_hz=band)
         description = "Fixed fabric MPV. Released microphone signs and native measurement clock."
     elif args.scattering_limit:
         from _arrivals.scattering import compare as command
