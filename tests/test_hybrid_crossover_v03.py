@@ -8,6 +8,7 @@ from unittest.mock import Mock
 
 import pytest
 
+pytest.importorskip("h5py")
 pytest.importorskip("scipy")
 import numpy as np
 
