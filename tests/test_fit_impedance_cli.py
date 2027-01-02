@@ -1,6 +1,7 @@
 """Fit a synthetic complete seat without changing the other profile data."""
 
 import hashlib
+import json
 import re
 import sys
 from dataclasses import replace
@@ -13,7 +14,7 @@ pytest.importorskip("scipy")
 import numpy as np
 
 from cabinrir.__main__ import main
-from cabinrir.materials import PassiveImpedance, load_material_profile
+from cabinrir.materials import PassiveImpedance, compose_material_profile, load_material_profile
 
 BASE = Path(__file__).resolve().parents[1] / "configs/materials/illustrative_cabin.json"
 TAG = "seat_leather"
@@ -26,6 +27,8 @@ def _fit(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     *,
+    base: Path = BASE,
+    verify: Path | None = None,
     tag: str = TAG,
     source: str = "myid",
     reference: str = "Synthetic sweep",
@@ -58,10 +61,14 @@ def _fit(
 
     sweep = tmp_path / "seat.csv"
     write_sweep(sweep, F, primary, "\r\n")
-    command = ["cabinrir", "fit-impedance", str(BASE), tag, str(sweep)]
+    command = ["cabinrir", "fit-impedance", str(base), tag, str(sweep)]
     command += ["--source-id", source, "--kind", "illustrative", "--reference", reference]
     command += ["--conditions", conditions, "--max-branches", "3"]
-    command += ["--max-reflection-error", str(budget), "--output", str(tmp_path / "new.json")]
+    command += ["--max-reflection-error", str(budget)]
+    if verify is None:
+        command += ["--output", str(tmp_path / "new.json")]
+    else:
+        command += ["--verify", str(verify)]
     if explicit_air:
         command += ["--air", "1.17", "346"]
     if normalized:
@@ -113,6 +120,80 @@ def test_fit_complete_seat(
     np.testing.assert_allclose(seat.model.surface_impedance(F), Z, rtol=1e-6)
     with pytest.raises(ValueError):
         seat.model.surface_impedance([2201])
+
+
+@pytest.mark.parametrize("tag, zone", [("headliner", "headliner"), (TAG, "seats")])
+def test_fit_replay_and_compose_one_zone(
+    tag: str,
+    zone: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    base = load_material_profile(BASE)
+    tags = [tag] if zone == "headliner" else ["seat_fabric", TAG]
+    data = base.to_dict()
+    data["surfaces"] = {key: data["surfaces"][key] for key in tags}
+    sources = {key for name in tags for key in base.surfaces[name].source_ids()}
+    data["sources"] = {key: data["sources"][key] for key in sorted(sources)}
+    donor = tmp_path / "zone.json"
+    donor.write_text(json.dumps(data))
+    saved = tmp_path / "new.json"
+    repeat = (F, Z + 0.1j)
+    _fit(monkeypatch, tmp_path, base=donor, tag=tag, repeat=repeat)
+    _fit(monkeypatch, tmp_path, base=donor, tag=tag, repeat=repeat, verify=saved)
+    assert "Fit replay matched" in capsys.readouterr().out
+    with pytest.raises(ValueError, match="missing surface tags"):
+        load_material_profile(saved)
+    assembled = compose_material_profile(base, saved, zones=[zone], frequencies_hz=[500, 1000])
+    assert assembled.surfaces[tag].model_source == "p1.myid"
+    assert assembled.sources["p1.myid"].frequency_range_hz == (200, 2200)
+
+    # Fitting the full cabin and selecting the same zone gives the same records.
+    full = tmp_path / "full"
+    full.mkdir()
+    _fit(monkeypatch, full, tag=tag, repeat=repeat)
+    complete = json.loads((full / "new.json").read_bytes())
+    assert json.loads(saved.read_bytes()) == {
+        "surfaces": {key: complete["surfaces"][key] for key in tags},
+        "sources": {key: complete["sources"][key] for key in sources | {"myid"}},
+    }
+    with pytest.raises(SystemExit, match="2"):
+        _fit(monkeypatch, tmp_path, base=donor, tag=tag, repeat=repeat, verify=full / "new.json")
+    assert "surfaces.carpet" in capsys.readouterr().err
+
+    # The assembly fits equally well if someone edits the retained scattering.
+    changed = json.loads(saved.read_bytes())
+    changed["surfaces"][tags[0]]["scattering"] = 0.5
+    saved.write_text(json.dumps(changed))
+    with pytest.raises(SystemExit, match="2"):
+        _fit(monkeypatch, tmp_path, base=donor, tag=tag, repeat=repeat, verify=saved)
+    assert f"surfaces.{tags[0]}" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "tag, other, error",
+    [
+        (TAG, None, "missing selected surface tags: seat_fabric"),
+        ("glass_windshield", None, "missing selected surface tags: glass_side_rear"),
+        ("headliner", "carpet", "unselected surface tags: carpet"),
+    ],
+)
+def test_fit_requires_exactly_one_complete_zone_or_the_full_profile(
+    tag: str,
+    other: str | None,
+    error: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    data = json.loads(BASE.read_bytes())
+    data["surfaces"] = {key: data["surfaces"][key] for key in (tag, other) if key}
+    donor = tmp_path / "zone.json"
+    donor.write_text(json.dumps(data))
+    with pytest.raises(SystemExit, match="2"):
+        _fit(monkeypatch, tmp_path, base=donor, tag=tag)
+    assert error in capsys.readouterr().err and not (tmp_path / "new.json").exists()
 
 
 @pytest.mark.parametrize("normalized", [False, True])

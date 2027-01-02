@@ -14,6 +14,7 @@ from .surfaces import SURFACE_TAGS
 if TYPE_CHECKING:
     from .materials import Air, MaterialBounds, MaterialProfile
     from .materials._report import SweepReference
+    from .materials.library import _MaterialRecords
     from .rendering import SofaPhaseCenter
     from .rendering.sofa import RingAxis
     from .solvers.rir_tensor import RIRTensor
@@ -673,12 +674,12 @@ def _sweep_reference(args: argparse.Namespace) -> "SweepReference":
     return SweepReference(air, args.sweep_format, args.front_air_m or 0.0)
 
 
-def _verify_fitted_profile(path: Path, fitted: "MaterialProfile") -> None:
+def _verify_fitted_profile(path: Path, fitted: "_MaterialRecords") -> None:
     """Compare validated records, independent of JSON formatting and file locations."""
-    from .materials import load_material_profile
+    from .materials.library import _load_donor
 
     try:
-        saved = load_material_profile(path)
+        saved = _load_donor(path, set(fitted.surfaces))
     except ValueError as exc:
         raise ValueError(f"{path}: invalid saved profile ({exc})") from exc
 
@@ -698,16 +699,17 @@ def _fit_impedance(args: argparse.Namespace) -> None:
     """Replace one whole assembly and leave scattering and other boundaries intact."""
     try:
         from .calibration.impedance import fit_impedance
-        from .materials import MaterialSource, load_material_profile
+        from .materials import MaterialSource
         from .materials._acquisitions import read_log
         from .materials._measurements import read_probe
         from .materials._report import fit_check_report, plane_tolerance
+        from .materials.randomizer import _load_for_surface
     except ImportError as exc:
         raise ValueError(f'{exc}. Install with python -m pip install -e ".[calibration]"') from exc
 
     if args.output is not None and (args.output.exists() or args.output.is_symlink()):
         raise FileExistsError(f"choose a new output file: {args.output}")
-    profile = load_material_profile(args.path)
+    profile = _load_for_surface(args.path, args.tag)
     if args.source_id in profile.sources:
         raise ValueError(f"source ID {args.source_id!r} already exists")
     source = MaterialSource(kind=args.kind, reference=args.reference, conditions=args.conditions)
@@ -1287,7 +1289,9 @@ def main() -> None:
             help="Remove D metres of lossless air between the CSV reference plane and specimen "
             "face for all sweeps. Requires --air. Default is the specimen face.",
         )
-    fit.add_argument("path", type=Path, metavar="PROFILE", help="Base JSON material profile")
+    fit.add_argument(
+        "path", type=Path, metavar="PROFILE", help="Base JSON material profile or one complete zone"
+    )
     fit.add_argument("tag", choices=sorted(SURFACE_TAGS), metavar="TAG", help="Surface to replace")
     fit.add_argument(
         "csv", type=Path, metavar="CSV", help="Headerless Hz, Re Z, Im Z (default Pa·s/m)"
@@ -1330,12 +1334,12 @@ def main() -> None:
     )
     fit.add_argument("--max-branches", type=int, default=8, help="Branch limit, 1–12 (default 8)")
     destination = fit.add_mutually_exclusive_group(required=True)
-    destination.add_argument("--output", type=Path, help="New JSON material profile")
+    destination.add_argument("--output", type=Path, help="New JSON file with the same surfaces")
     destination.add_argument(
         "--verify",
         type=Path,
         metavar="PROFILE",
-        help="Replay the fit and check the complete saved profile without writing a file",
+        help="Replay the fit and check every saved surface and source without writing a file",
     )
     sample.add_argument(
         "--link-zones",

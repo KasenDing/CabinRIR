@@ -627,7 +627,9 @@ At a right angle or a collinear image, a pair supports the disk. Collinear input
 
 #### Save a fitted profile from a CSV
 
-Install the `calibration` extra. Start with a contiguous [impedance sweep](#compare-a-profile-with-a-local-sweep) and a complete base profile. This example uses Pa·s/m. To reproduce the synthetic seat above, save its `f` and `z` arrays before running the two commands.
+Install the `calibration` extra. Supply a contiguous [impedance sweep](#compare-a-profile-with-a-local-sweep) and either a complete profile or [one complete zone](#replace-selected-zones). The output keeps the same surfaces. For a single zone, try the [two-run headliner example](#read-paired-pressure-and-velocity).
+
+For the synthetic seat above, save `f` in Hz and `z` in Pa·s/m.
 
 ```python
 with open("seat.csv", "x", encoding="utf-8") as out:
@@ -652,7 +654,7 @@ The [two-backing experiment](../context/TUBE_IMPEDANCE.md#check-the-backing-with
 
 ##### Replay a fitted profile
 
-Rerun the fit with `--verify fitted.json` in place of `--output fitted.json`. Supply the original **base** profile, CSVs in order, [acquisition log](#match-sweeps-to-acquisition-records) if used, source text and settings. The command repeats the fit and all checks without writing a file. It compares every validated surface and source, including the scattering values and recorded errors. JSON layout and file locations can change. A mismatch names the records on standard error and exits with status 2.
+Rerun the fit with `--verify fitted.json` in place of `--output fitted.json`. Supply the original **base** profile or zone, CSVs in order, [acquisition log](#match-sweeps-to-acquisition-records) if used, source text and settings. The command repeats the fit and all checks without writing a file. It checks every surface and source, including scattering and recorded errors. Verify a zone before composing it into a vehicle. JSON layout and file locations can change. A mismatch names the records on standard error and exits with status 2.
 
 Use the same software and numerical environment for exact replay. Even a small coefficient change can fail. For a new measurement, [compare the saved response](#check-several-files-against-one-profile) with a physical error budget. [Two exports can predict the same reflection](../context/TUBE_IMPEDANCE.md#check-the-export-decision) while recording different repeats.
 
@@ -754,7 +756,7 @@ For a working [CPU array control](cpu_ray_tracing.md#trace-the-configured-array)
 
 #### Replace selected zones
 
-To contribute one [zone](#2-seven-zone-reference-material-table), supply its `surfaces` and their own `sources` for models, backing and scattering. Include both trims for `seats` and both glass tags for `glass`. Check the file directly with `check-materials --response TAG` or [`check-scattering`](#check-a-scattering-fraction-against-paired-losses). Each accepts a complete profile or exactly the requested zone. Try the [four-layer headliner at 800 Hz](../context/MATERIAL_CHECKS.md#can-a-different-backing-recover-the-headliner-peak).
+To contribute one [zone](#2-seven-zone-reference-material-table), supply its `surfaces` and their own `sources` for models, backing and scattering. Include both trims for `seats` and both glass tags for `glass`. Use `check-materials --response TAG`, [`check-scattering`](#check-a-scattering-fraction-against-paired-losses) or [`fit-impedance`](#save-a-fitted-profile-from-a-csv) directly on the zone. Try the [four-layer headliner at 800 Hz](../context/MATERIAL_CHECKS.md#can-a-different-backing-recover-the-headliner-peak).
 
 To use the zone in a cabin, start with a complete base profile. The donor can be a complete profile or exactly the selected zones. With the `materials` extra, try the [dash insulator](../../configs/examples/dash_insulator.json) and [seat cutouts](../context/MATERIAL_CHECKS.md#how-seat-cutouts-change-the-early-response) separately. The dash is a [sensitivity test](../context/MATERIAL_CHECKS.md#dashboard-transmission-and-reflection).
 
@@ -1114,7 +1116,7 @@ Use `--pressure-velocity --air RHO0 C0` for headerless `Hz, Re p, Im p, Re u, Im
 
 The reader also checks for positive active intensity into the material, Re(*p* conj(*u*)) > 0. Division alone can round the real part of a purely reactive impedance above zero. Check channel alignment, probe orientation and signal quality near velocity nodes. In a car, nearby reflections or oblique incidence can change the ratio. Establish that it represents a normal-incidence boundary before fitting. A [reference sample in the footwell](../context/MATERIAL_CHECKS.md#what-varies-between-measurements-in-a-car) can help detect a setup problem.
 
-**Synthetic timing check.** From the repository root in Bash with the `calibration` extra, compare two runs, fit the first with a [free-field reference](#check-a-free-field-reference), [replay the fit](#replay-a-fitted-profile) and check both runs against the saved profile. Only the two material runs go in the [acquisition log](#match-sweeps-to-acquisition-records). The carpet tag is a slot for this control.
+**Synthetic timing check.** In Bash with `calibration` installed, fit the first run with a [free-field reference](#check-a-free-field-reference) and check the second. Log only the two [material runs](#match-sweeps-to-acquisition-records). The [headliner file](../../configs/examples/layered_headliner.json) supplies the tag and assumed scattering. The synthetic load replaces the entire stack.
 
 ```bash
 d=$(mktemp -d)
@@ -1144,18 +1146,18 @@ PY
 pair=(--pressure-velocity --air 1.2 340 --max-reflection-error 0.10)
 python -m cabinrir compare-sweeps "$d/first.csv" "$d/second.csv" \
     "${pair[@]}" --acquisition-log "$d/runs.csv"
-fit=(configs/materials/illustrative_cabin.json carpet "$d/first.csv" --repeat "$d/second.csv"
+fit=(configs/examples/layered_headliner.json headliner "$d/first.csv" --repeat "$d/second.csv"
     "${pair[@]}" --acquisition-log "$d/runs.csv" --probe-reference "$d/free.csv" 0.26 0.10
     --source-id control --kind illustrative --reference "Synthetic paired channels"
     --conditions "Matched load at the face, normal incidence")
 python -m cabinrir fit-impedance "${fit[@]}" --output "$d/control.json"
 python -m cabinrir fit-impedance "${fit[@]}" --verify "$d/control.json"
-python -m cabinrir check-materials "$d/control.json" --response carpet \
+python -m cabinrir check-materials "$d/control.json" --response headliner \
     --compare-impedance "$d/first.csv" --compare-impedance "$d/second.csv" \
     "${pair[@]}" --acquisition-log "$d/runs.csv"
 ```
 
-Look for `Fit replay matched` and both comparisons. The second resistance differs by 2 Pa·s/m, giving a peak reflection error of 2/818 ≈ 0.002445. Two different failures give exit status 2.
+Expect `Fit replay matched` and two comparisons. The JSON contains only the headliner zone. The second resistance differs by 2 Pa·s/m, giving a peak reflection error of 2/818 ≈ 0.002445. Two different failures give exit status 2.
 
 - **File mismatch.** Rerun only `compare-sweeps` with `late.csv` in place of `second.csv`. Expect `does not match acquisition second` before scoring. Keep the log intact.
 - **Timing error.** Compare these synthetic files separately in the same shell. Expect `No common response can meet the limit`.

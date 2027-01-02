@@ -330,7 +330,7 @@ OPENBLAS_NUM_THREADS=1 python scripts/archive/check_tube_repeats.py "$archive"
 
 ### Check the export decision
 
-After verifying the archive above, extract only frequency and the two signed pressure components. The temporary `headliner` slot exercises the CSV interface. Keep this test profile outside vehicle simulations.
+After verifying the archive above, extract only frequency and the two signed pressure components. Use the [headliner zone](../../configs/examples/layered_headliner.json) as a placeholder. The fit replaces its stack and retains its assumed scattering. Keep this tube control outside vehicle simulations.
 
 ```sh
 sample=A1-G
@@ -338,7 +338,7 @@ for run in 1 2 3; do
     unzip -p "$archive" "data/replicates/${sample}_r$run.csv" |
         awk -F, 'NR > 1 && $1 >= 340 {print $1 "," $3 "," $4}' > "$data/$sample-r$run.csv"
 done
-python -m cabinrir fit-impedance configs/materials/illustrative_cabin.json headliner \
+python -m cabinrir fit-impedance configs/examples/layered_headliner.json headliner \
     "$data/$sample-r1.csv" --reflection --air 1.202 343.24 \
     --repeat "$data/$sample-r2.csv" --repeat "$data/$sample-r3.csv" \
     --source-id tube --kind measurement --max-branches 8 --max-reflection-error 0.15 \
@@ -347,7 +347,7 @@ python -m cabinrir fit-impedance configs/materials/illustrative_cabin.json headl
     --output "$data/$sample.json"
 ```
 
-A1-G writes a profile. [Replay the fit](../specs/material_impedance_spec.md#replay-a-fitted-profile) by changing only `--output` to `--verify`. Then omit both `--repeat` options during replay. The coefficients still match, but verification fails at `sources.tube` because the repeat checks are missing. This distinction holds for all 18 assemblies that passed with both repeats.
+A1-G writes just the headliner zone. [Replay the fit](../specs/material_impedance_spec.md#replay-a-fitted-profile) by changing only `--output` to `--verify`. Then omit both `--repeat` options during replay. The coefficients still match, but verification fails at `sources.tube` because the repeat checks are missing. This distinction holds for all 18 assemblies that passed with both repeats.
 
 Repeat the original export with `sample=A8-G`. The command rejects r3 at 832 Hz and writes nothing. The r1 and r3 reflections differ by up to 0.254431 at 824 Hz. Swapping the two repeat arguments preserves the export decision but changes the recorded order.
 
