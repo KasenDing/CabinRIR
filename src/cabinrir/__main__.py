@@ -268,6 +268,10 @@ def _array_responses(
             settings["wave_delay_samples"] = args.wave_delay_samples
         if args.diffuse_tail:
             settings["diffuse_tail"] = True
+        if args.diffuse_decay_model != "eyring":
+            settings["diffuse_decay_model"] = args.diffuse_decay_model
+        if args.diffuse_air_absorption:
+            settings["diffuse_air_absorption"] = True
         if args.duration_s != 0.08:
             settings["duration_s"] = args.duration_s
         if args.other_rate_output is not None:
@@ -1730,6 +1734,17 @@ def main() -> None:
         "--diffuse-tail",
         action="store_true",
         help="Add a deterministic seeded octave-band diffuse tail to the high-frequency branch",
+    )
+    hybrid.add_argument(
+        "--diffuse-decay-model",
+        choices=("eyring", "two_zone"),
+        default="eyring",
+        help="Diffuse decay model: uniform Eyring (default) or coupled two-zone upper/lower cabin",
+    )
+    hybrid.add_argument(
+        "--diffuse-air-absorption",
+        action="store_true",
+        help="Include ISO 9613-1 atmospheric air attenuation in the octave-band diffuse tail",
     )
     hybrid.add_argument(
         "--duration-s",

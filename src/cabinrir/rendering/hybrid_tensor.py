@@ -24,7 +24,11 @@ from ..solvers.crossover import (
     crossover_continuity,
     crossover_filters,
 )
-from ..solvers.diffuse_tail import synthesize_diffuse_tail
+from ..solvers.diffuse_tail import (
+    DecayModel,
+    first_order_directivity_factor,
+    synthesize_diffuse_tail,
+)
 from ..solvers.early_frequencies import DESIGN_BAND_HZ, passband_hz
 from ..solvers.pffdtd_adapter import (
     Precision,
@@ -174,6 +178,10 @@ def hybrid_rir_tensor(
     wave_delay_samples: float = 0.0,
     diffuse_tail: bool = False,
     duration_s: float = WAVE_OUTPUT_S,
+    diffuse_decay_model: DecayModel = "eyring",
+    diffuse_air_absorption: bool = False,
+    source_directivity_q: float | Sequence[float] | NDArray[np.float64] | None = None,
+    receiver_directivity_q: float | Sequence[float] | NDArray[np.float64] | None = None,
 ) -> RIRTensor:
     """Combine a PFFDTD wave solve and phase-preserving high-frequency branch (1.5–4.0 kHz).
 
@@ -213,6 +221,10 @@ def hybrid_rir_tensor(
         wave_delay_samples=wave_delay_samples,
         diffuse_tail=diffuse_tail,
         duration_s=duration_s,
+        diffuse_decay_model=diffuse_decay_model,
+        diffuse_air_absorption=diffuse_air_absorption,
+        source_directivity_q=source_directivity_q,
+        receiver_directivity_q=receiver_directivity_q,
     )[sample_rate_hz]
 
 
@@ -245,6 +257,10 @@ def hybrid_rir_tensors(
     wave_delay_samples: float = 0.0,
     diffuse_tail: bool = False,
     duration_s: float = WAVE_OUTPUT_S,
+    diffuse_decay_model: DecayModel = "eyring",
+    diffuse_air_absorption: bool = False,
+    source_directivity_q: float | Sequence[float] | NDArray[np.float64] | None = None,
+    receiver_directivity_q: float | Sequence[float] | NDArray[np.float64] | None = None,
 ) -> dict[int, RIRTensor]:
     """Render both clocks from one PFFDTD wave batch across 1.5–4.0 kHz crossovers."""
     return hybrid_scattering_sweep(
@@ -275,6 +291,10 @@ def hybrid_rir_tensors(
         wave_delay_samples=wave_delay_samples,
         diffuse_tail=diffuse_tail,
         duration_s=duration_s,
+        diffuse_decay_model=diffuse_decay_model,
+        diffuse_air_absorption=diffuse_air_absorption,
+        source_directivity_q=source_directivity_q,
+        receiver_directivity_q=receiver_directivity_q,
     )[0]
 
 
@@ -329,6 +349,10 @@ def hybrid_scattering_sweep(
     wave_delay_samples: float = 0.0,
     diffuse_tail: bool = False,
     duration_s: float = WAVE_OUTPUT_S,
+    diffuse_decay_model: DecayModel = "eyring",
+    diffuse_air_absorption: bool = False,
+    source_directivity_q: float | Sequence[float] | NDArray[np.float64] | None = None,
+    receiver_directivity_q: float | Sequence[float] | NDArray[np.float64] | None = None,
 ) -> list[dict[int, RIRTensor]]:
     """Compare scattering profiles with one PFFDTD wave batch across 1.5–4.0 kHz crossovers."""
     from ..geometry.interior import build_cabin
@@ -348,6 +372,10 @@ def hybrid_scattering_sweep(
         raise ValueError("all_angles must be a boolean")
     if type(diffuse_tail) is not bool:
         raise ValueError("diffuse_tail must be a boolean")
+    if diffuse_decay_model not in ("eyring", "two_zone"):
+        raise ValueError("diffuse_decay_model must be 'eyring' or 'two_zone'")
+    if type(diffuse_air_absorption) is not bool:
+        raise ValueError("diffuse_air_absorption must be a boolean")
     duration_s = validate_duration_s(duration_s)
     if type(wave_delay_samples) not in (int, float) or not np.isfinite(wave_delay_samples):
         raise ValueError("wave_delay_samples must be a finite number")
@@ -584,6 +612,24 @@ def hybrid_scattering_sweep(
             tail_samples: NDArray[np.float64] | None = None
             tail_meta: dict[str, object] | None = None
             if diffuse_tail:
+                resolved_src_q = (
+                    source_directivity_q
+                    if source_directivity_q is not None
+                    else (
+                        [first_order_directivity_factor(float(a)) for a in src_weights]
+                        if src_weights is not None
+                        else None
+                    )
+                )
+                resolved_rec_q = (
+                    receiver_directivity_q
+                    if receiver_directivity_q is not None
+                    else (
+                        [first_order_directivity_factor(float(a)) for a in mic_weights]
+                        if mic_weights is not None
+                        else None
+                    )
+                )
                 tail_samples, tail_meta = synthesize_diffuse_tail(
                     volume_m3=shell.report.volume_m3,
                     area_by_tag_m2=shell.report.area_by_tag_m2,
@@ -596,6 +642,10 @@ def hybrid_scattering_sweep(
                     air=air,
                     latency_s=early[rate].latency_s,
                     max_specular_order=max_order,
+                    decay_model=diffuse_decay_model,
+                    air_absorption=diffuse_air_absorption,
+                    source_directivity_q=resolved_src_q,
+                    receiver_directivity_q=resolved_rec_q,
                 )
             output[rate] = _combine_at_rate(
                 rate,
