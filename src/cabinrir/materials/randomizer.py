@@ -289,41 +289,64 @@ def _check_profile_grid(profile: MaterialProfile, grid: ArrayLike, air: Air) -> 
             raise ValueError(f"{tag}: {exc}") from exc
 
 
+_Donor = MaterialProfile | str | Path
+
+
 def compose_material_profile(
     base: MaterialProfile,
-    donor: MaterialProfile | str | Path,
+    donor: _Donor,
     *,
     zones: Sequence[str],
     frequencies_hz: ArrayLike,
     air: Air = Air(),
+    additional_donors: Sequence[tuple[_Donor, Sequence[str]]] = (),
 ) -> MaterialProfile:
-    """Take complete zones from donor (p1) and keep the others from base (p0).
+    """Take disjoint zones from donors and keep the others from base (p0).
 
-    A donor file can contain exactly the selected zones or a complete profile.
-    Check every resulting surface on the grid. Unused constructions in either
-    input need not cover the frequencies of this fixed comparison.
+    After donor (p1), supply (donor, zones) pairs in source order (p2, p3, ...).
+    Each file can contain exactly its selected zones or a complete profile.
+    Only the final constructions need to cover the requested grid.
     """
     if not isinstance(base, MaterialProfile):
         raise ValueError("base must be a MaterialProfile")
-    if not isinstance(donor, (MaterialProfile, str, Path)):
-        raise ValueError("donor must be a MaterialProfile or a JSON file path")
     if not isinstance(air, Air):
         raise ValueError("air must be an Air instance")
-    if not isinstance(zones, Sequence) or isinstance(zones, (str, bytes, bytearray)) or not zones:
-        raise ValueError("zones must be a nonempty sequence of zone names")
+    if not isinstance(additional_donors, Sequence) or isinstance(
+        additional_donors, (str, bytes, bytearray)
+    ):
+        raise ValueError("additional_donors must be a sequence of (donor, zones) pairs")
     indices = dict.fromkeys(_ZONES, 0)
-    for zone in zones:
-        if not isinstance(zone, str) or zone not in _ZONES:
-            raise ValueError(f"unknown zone {zone!r}. Choose from {', '.join(_ZONES)}")
-        if indices[zone]:
-            raise ValueError(f"repeated zone {zone!r}")
-        indices[zone] = 1
-    selected = {tag for tag, zone in _ZONE_FOR.items() if indices[zone]}
-    try:
-        records = donor if isinstance(donor, MaterialProfile) else _load_donor(donor, selected)
-    except (ValueError, ArithmeticError) as exc:
-        raise ValueError(f"{donor}: {exc}") from exc
-    result = _assemble_profile((base, records), indices)
+    profiles: list[_MaterialRecords] = [base]
+    for index, pair in enumerate(((donor, zones), *additional_donors), start=1):
+        if not isinstance(pair, (tuple, list)) or len(pair) != 2:
+            raise ValueError(f"p{index} requires a (donor, zones) pair")
+        source, names = pair
+        if not isinstance(source, _Donor):
+            raise ValueError(f"p{index} donor must be a MaterialProfile or a JSON file path")
+        if (
+            not isinstance(names, Sequence)
+            or isinstance(names, (str, bytes, bytearray))
+            or not names
+        ):
+            raise ValueError(f"p{index} zones must be a nonempty sequence of zone names")
+        selected: set[str] = set()
+        for zone in names:
+            if not isinstance(zone, str) or zone not in _ZONES:
+                raise ValueError(f"unknown zone {zone!r}. Choose from {', '.join(_ZONES)}")
+            if indices[zone]:
+                raise ValueError(
+                    f"repeated zone {zone!r} in p{index}, already assigned to p{indices[zone]}"
+                )
+            indices[zone] = index
+            selected.update(_ZONES[zone])
+        try:
+            records = (
+                source if isinstance(source, MaterialProfile) else _load_donor(source, selected)
+            )
+        except (ValueError, ArithmeticError) as exc:
+            raise ValueError(f"{source}: {exc}") from exc
+        profiles.append(records)
+    result = _assemble_profile(profiles, indices)
     _check_profile_grid(result, _frequency_grid(frequencies_hz), air)
     return result
 

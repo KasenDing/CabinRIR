@@ -594,11 +594,22 @@ def _export_materials(args: argparse.Namespace) -> None:
             raise ValueError(f"{path}: {exc}") from exc
 
     if compose:
+        additional = []
+        replaced = list(args.zones)
+        for path, *zones in args.add_donor:
+            if not zones:
+                raise ValueError("--add-donor requires a file and at least one zone")
+            additional.append((Path(path), zones))
+            replaced.extend(zones)
         profile = compose_material_profile(
-            profiles[0], args.donor, zones=args.zones, frequencies_hz=grid
+            profiles[0],
+            args.donor,
+            zones=args.zones,
+            frequencies_hz=grid,
+            additional_donors=additional,
         )
         _write_profile(args.output, profile.to_dict())
-        print(f"Replaced {', '.join(args.zones)} | {len(grid)} frequencies | {args.output}")
+        print(f"Replaced {', '.join(replaced)} | {len(grid)} frequencies | {args.output}")
         return
 
     limits = {}
@@ -1206,7 +1217,7 @@ def main() -> None:
     sample.add_argument("profiles", type=Path, nargs="+", help="Ordered JSON material profiles")
     sample.add_argument("--seed", type=int, required=True, help="Nonnegative sampling seed")
     compose = commands.add_parser(
-        "compose-materials", help="Replace whole zones from a JSON file (materials extra)"
+        "compose-materials", help="Replace whole zones from JSON files (materials extra)"
     )
     compose.add_argument("base", type=Path, help="Base JSON material profile")
     compose.add_argument(
@@ -1221,6 +1232,15 @@ def main() -> None:
         metavar="ZONE",
         help="Take these zones from the donor, including their scattering and sources. "
         "Choose from glass, seats, headliner, carpet, dashboard_trim, door_panel and occupant.",
+    )
+    compose.add_argument(
+        "--add-donor",
+        action="append",
+        default=[],
+        nargs="+",
+        metavar=("FILE ZONE", "ZONE"),
+        help="Take one or more other zones from FILE. Repeat for additional donors. "
+        "Each zone may be assigned only once. The grid applies to the finished profile.",
     )
     for command in (compose, sample):
         command.add_argument("--output", type=Path, required=True, help="New JSON material profile")

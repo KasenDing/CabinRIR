@@ -762,6 +762,25 @@ The command keeps base (`p0.`) and donor (`p1.`) source IDs distinct and checks 
 
 The seats give a common interval of [500, 4000] Hz. Adding `carpet` fails at 500 Hz because the C4 source starts at 1500 Hz. Use the [Python API](../context/MATERIAL_CHECKS.md#can-we-add-the-effects-of-changing-three-surfaces) for other air conditions.
 
+##### Combine several contributions
+
+Keep the seat cutouts from the [trim comparison](#run-the-trim-comparison) and replace the floor and roof together. Both original linings start at 1500 Hz, so either change alone leaves a surface outside the requested band at 500 Hz. Add the [glass](../context/MATERIAL_CHECKS.md#can-the-side-and-rear-windows-share-one-mass) and [dash insulator](../context/MATERIAL_CHECKS.md#dashboard-transmission-and-reflection) in the same command.
+
+```bash
+out=$(mktemp -d)
+python -m cabinrir compose-materials configs/materials/trim_comparison.json \
+    configs/materials/illustrative_cabin.json --zones carpet \
+    --add-donor configs/examples/layered_headliner.json headliner \
+    --add-donor configs/examples/camry_glass.json glass \
+    --add-donor configs/examples/dash_insulator.json dashboard_trim \
+    --design-band 500 2000 --output "$out/assembled.json"
+python -m cabinrir check-materials "$out/assembled.json" --coefficients --frequencies 1000
+```
+
+Repeat `--add-donor FILE ZONE [ZONE ...]` for each additional file. In Python, pass a list of pairs to `compose_material_profile`, for example `additional_donors=[(roof_path, ["headliner"])]`. Source IDs follow input order from `p0.` (base) through `p4.` (dash) here. Each file must supply complete zones with its own sources. Assign each zone once. Only the finished profile must cover the grid.
+
+At 1 kHz the [four-layer roof](../context/MATERIAL_CHECKS.md#can-a-different-backing-recover-the-headliner-peak) and [floor foam](#what-the-example-establishes) give normal absorption of 0.40381 and 0.47793. At 2001 Hz the roof source blocks export. The foam has no declared band. The door and occupant remain synthetic and scattering is assumed. This comparison combines separate studies and cannot establish an installed default.
+
 #### Run the trim comparison
 
 Use [trim_comparison.json](../../configs/materials/trim_comparison.json) to replace both seat options, headliner and carpet with [models from three separate studies](../context/MATERIAL_CHECKS.md#can-we-add-the-effects-of-changing-three-surfaces). The other five boundaries and all scattering values retain their illustrative assumptions. This profile is for a controlled comparison. The installed assemblies still need verification.
