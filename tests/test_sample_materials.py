@@ -55,14 +55,14 @@ def test_compose_seats_across_the_cutout_band(
     assert exc.value.code == 2 and out.read_bytes() == before
 
 
-def test_replace_floor_and_roof_on_one_grid(
+def test_compose_seven_zones_on_one_grid(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     configs = Path(__file__).resolve().parents[1] / "configs"
     base = configs / "materials/trim_comparison.json"
-    roof = configs / "examples/layered_headliner.json"
+    examples = configs / "examples"
+    roof = examples / "layered_headliner.json"
     floor = configs / "materials/illustrative_cabin.json"
-    glass = configs / "examples/camry_glass.json"
     out = tmp_path / "assembled.json"
     grid = ["--design-band", "500", "2000"]
     # Both original zones start at 1500 Hz. Neither intermediate cabin covers the grid.
@@ -71,27 +71,36 @@ def test_replace_floor_and_roof_on_one_grid(
             _compose(monkeypatch, base, path, out, "--zones", zone, *grid)
         assert f"{other} source" in capsys.readouterr().err and not out.exists()
 
-    options = [
-        "--zones",
-        "carpet",
-        "--add-donor",
-        str(roof),
-        "headliner",
-        "--add-donor",
-        str(glass),
-        "glass",
-    ]
+    options = ["--zones", "carpet"]
+    for name, zone in [
+        ("layered_headliner", "headliner"),
+        ("camry_glass", "glass"),
+        ("dash_insulator", "dashboard_trim"),
+        ("camry_door_trim", "door_panel"),
+        ("corduroy_c2", "occupant"),
+    ]:
+        options.extend(["--add-donor", str(examples / f"{name}.json"), zone])
     with pytest.raises(SystemExit, match="2"):
         _compose(monkeypatch, base, floor, out, *options, "--frequencies", "2001")
     assert "p2.headliner" in capsys.readouterr().err and not out.exists()
     _compose(monkeypatch, base, floor, out, *options, *grid)
-    assert "Replaced carpet, headliner, glass | 1501 frequencies" in capsys.readouterr().out
+    assert "door_panel, occupant | 1501 frequencies" in capsys.readouterr().out
     profile = load_material_profile(out)
     assert profile.surfaces["seat_fabric"].model_source == "p0.cutouts"
+    assert profile.surfaces["seat_leather"].model_source == "p0.cutouts"
     assert profile.surfaces["carpet"].model_source == "p1.floor_foam"
+    assert profile.sources["p1.floor_foam"].frequency_range_hz is None
     assert profile.surfaces["headliner"].model_source == "p2.headliner"
     for tag in ("glass_windshield", "glass_side_rear"):
         assert profile.surfaces[tag].source_ids() == ("p3.camry", "p3.car_simulation")
+    assert profile.surfaces["dashboard_trim"].model_source == "p4.liner"
+    assert profile.surfaces["door_panel"].model_source == "p5.camry"
+    cloth = profile.surfaces["occupant"]
+    assert cloth.source_ids() == ("p6.corduroy", "p6.scattering")
+    assert cloth.scattering == 0.75 and profile.sources["p6.scattering"].kind == "illustrative"
+    assert all(
+        profile.sources[s.model_source].kind == "literature" for s in profile.surfaces.values()
+    )
     assert "p0.pet" not in profile.sources and "p0.lupescu" not in profile.sources
 
 

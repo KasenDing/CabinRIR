@@ -284,7 +284,7 @@ Pass `design_band_hz=(500, 2000)` to `simulate_wave_band` above when the exposed
 
 Use a pair of integer frequencies within 200–2000 Hz, more than 400 Hz apart. Each transition uses 200 Hz, with the cutoff halfway through it. Narrowed bands use Kaiser β = 9.4. The grid still resolves 2 kHz and the delay stays at 15 ms. Use one interval for both directions and every condition being compared. See [ADR-0043](../adr/0043-wave-drive-band.md) for the scope.
 
-To repeat the [seven-zone comparison](https://github.com/KasenDing/CabinRIR/issues/4#issuecomment-8295036448), use the CPU trial above with the `dev` extra. The [test](../../tests/test_pffdtd_external.py) composes the profile locally with cloth C-2 over 20 mm of air. It checks the first point pair from the example on the occupied hatchback (seed 19), both directions, 8 PPW Cartesian and FCC.
+To repeat the [seven-zone comparison](material_impedance_spec.md#combine-several-contributions), use the CPU trial above with the `dev` extra. The [test](../../tests/test_pffdtd_external.py) uses the same seven files, including cloth C-2 over 20 mm of air. It checks the first point pair from the example on the occupied hatchback (seed 19), both directions, 8 PPW Cartesian and FCC.
 
 ```bash
 CABINRIR_PFFDTD_TRIAL="$trial" python -m pytest -qs tests/test_pffdtd_external.py -k seven_zone_impulse

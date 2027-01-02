@@ -20,6 +20,7 @@ from cabinrir.materials import (
     MikiModel,
     PermeableFacing,
     PorousStack,
+    compose_material_profile,
     load_material_profile,
     sample_material_profile,
 )
@@ -259,6 +260,31 @@ def test_corduroy_mean_and_peak_use_different_checks() -> None:
         if gap == 0.020:
             assert abs(hz[alpha.argmax()] - 4081) < 0.5
             assert row[-1] == "4081 / 2626"
+
+
+def test_corduroy_zone_matches_the_c2_tube_comparison() -> None:
+    base = load_material_profile(ROOT / "configs/materials/trim_comparison.json")
+    example = compose_material_profile(
+        base,
+        ROOT / "configs/examples/corduroy_c2.json",
+        zones=["occupant"],
+        frequencies_hz=[1500, 2000],
+    )
+    # Select by specimen, independently of the order used for random draws.
+    (control,) = (
+        profile
+        for profile in report.corduroy_bounds(base, 0.020, frequencies_hz=[1500, 2000]).profiles
+        if "C-2" in profile.sources["corduroy"].reference
+    )
+    cloth = example.surfaces["occupant"]
+    assert cloth.model == control.surfaces["occupant"].model
+    assert example.sources[cloth.model_source] == control.sources["corduroy"]
+    assert cloth.scattering == control.surfaces["occupant"].scattering
+    # Tang et al., Table 4 reports a maximum of 1.000 at 1066 Hz for this gap.
+    hz = np.arange(100, 6301)
+    alpha = cloth.model.absorption(hz)
+    assert hz[alpha.argmax()] == 937
+    assert alpha[hz == 1066].item() == pytest.approx(0.863, abs=0.0005)
 
 
 @pytest.mark.parametrize("gap_m", [0.010, 0.020, 0.030])

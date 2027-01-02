@@ -1,0 +1,28 @@
+{
+  "sources": {
+    "corduroy": {
+      "kind": "literature",
+      "reference": "X. Tang et al. (2018). Acoustical analysis of corduroy fabric for sound absorption: Experiments and simulations. Tables 1–2, specimen C-2. https://doi.org/10.1177/1528083717725912",
+      "conditions": "Cotton corduroy over a 0.020 m rigid-backed air gap. Measured mass and indirectly estimated airflow resistance. Moving sheet model for a normal-incidence tube comparison. No worn clothing or phase validation.",
+      "frequency_range_hz": [100, 6300]
+    },
+    "scattering": {
+      "kind": "illustrative",
+      "reference": "CabinRIR trim_comparison.json, occupant",
+      "conditions": "Keep the assumed scattering fraction fixed when changing the occupant layer. No scattering measurement for this specimen."
+    }
+  },
+  "surfaces": {
+    "occupant": {
+      "model": {
+        "type": "permeable_facing",
+        "surface_mass": 0.2703,
+        "specific_resistance": 2038,
+        "backing": {"type": "rigid_air_gap", "depth": 0.020}
+      },
+      "model_source": "corduroy",
+      "scattering": 0.75,
+      "scattering_source": "scattering"
+    }
+  }
+}
