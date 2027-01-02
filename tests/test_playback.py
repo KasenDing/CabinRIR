@@ -7,7 +7,7 @@ import pytest
 pytest.importorskip("numpy")
 import numpy as np
 
-from cabinrir.augmentation import clip_playback, memory_polynomial
+from cabinrir.augmentation import clip_playback, dc_block_playback, memory_polynomial
 
 
 def test_identity_and_per_source_memory() -> None:
@@ -94,3 +94,19 @@ def test_invalid_levels_and_overflow() -> None:
         clip_playback([[1]], mode="compress", threshold=1)
     with pytest.raises(ValueError, match="nonfinite"):
         memory_polynomial([[1e200]], coefficients=[[[1], [1]]])
+
+
+def test_asymmetric_clipping_and_dc_block() -> None:
+    x = np.array([[2.0, -2.0, 0.2, -0.2]], dtype=np.float64)
+    y_hard = clip_playback(x, mode="hard", threshold=0.8, neg_threshold=0.5)
+    np.testing.assert_allclose(y_hard, [[0.8, -0.5, 0.2, -0.2]])
+    y_soft = clip_playback(x, mode="soft", threshold=0.8, neg_threshold=0.5)
+    assert y_soft[0, 0] > 0.0 and y_soft[0, 0] < 0.8
+    assert y_soft[0, 1] < 0.0 and y_soft[0, 1] > -0.5
+
+    pytest.importorskip("scipy")
+    dc_sig = np.full((1, 4000), 0.5, dtype=np.float64)
+    blocked = dc_block_playback(dc_sig, pole=0.99)
+    assert abs(float(blocked[0, -1])) < 1e-6
+    with pytest.raises(ValueError, match="pole"):
+        dc_block_playback(dc_sig, pole=1.0)

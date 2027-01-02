@@ -13,8 +13,9 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from ..solvers._arrays import finite_numbers
+from .echo_path import EchoPathPerturbationConfig, apply_echo_path_perturbation
 from .noise import _rms_db, mix_noise
-from .playback import clip_playback, memory_polynomial
+from .playback import clip_playback, dc_block_playback, memory_polynomial
 
 if TYPE_CHECKING:
     from ..solvers.rir_tensor import RIRTensor
@@ -60,10 +61,16 @@ class NonlinearPlaybackConfig:
     clip_mode: Literal["hard", "soft"] | None = None
     clip_threshold: float | None = None
     polynomial_coefficients: NDArray[np.float64] | None = None
+    neg_clip_threshold: float | None = None
+    dc_block: bool = False
 
     def __post_init__(self) -> None:
         if (self.clip_mode is None) != (self.clip_threshold is None):
             raise ValueError("clip_mode and clip_threshold must both be set or both omitted")
+        if self.clip_mode is None and self.neg_clip_threshold is not None:
+            raise ValueError("neg_clip_threshold requires clip_mode and clip_threshold")
+        if type(self.dc_block) is not bool:
+            raise ValueError("dc_block must be a boolean")
         if self.clip_mode is not None:
             if not isinstance(self.clip_mode, str) or self.clip_mode not in ("hard", "soft"):
                 raise ValueError("clip_mode must be 'hard' or 'soft'")
@@ -71,6 +78,11 @@ class NonlinearPlaybackConfig:
             if limit.ndim or not np.isfinite(limit) or limit <= 0:
                 raise ValueError("clip_threshold must be a positive scalar")
             object.__setattr__(self, "clip_threshold", float(limit))
+            if self.neg_clip_threshold is not None:
+                neg_lim = finite_numbers(self.neg_clip_threshold, "neg_clip_threshold")
+                if neg_lim.ndim or not np.isfinite(neg_lim) or neg_lim <= 0:
+                    raise ValueError("neg_clip_threshold must be a positive scalar")
+                object.__setattr__(self, "neg_clip_threshold", float(neg_lim))
         if self.polynomial_coefficients is not None:
             bank = finite_numbers(self.polynomial_coefficients, "polynomial_coefficients").copy()
             if bank.ndim != 3 or not bank.size:
@@ -83,9 +95,16 @@ class NonlinearPlaybackConfig:
         drive = farend_dry
         if self.clip_mode is not None:
             assert self.clip_threshold is not None
-            drive = clip_playback(drive, mode=self.clip_mode, threshold=self.clip_threshold)
+            drive = clip_playback(
+                drive,
+                mode=self.clip_mode,
+                threshold=self.clip_threshold,
+                neg_threshold=self.neg_clip_threshold,
+            )
         if self.polynomial_coefficients is not None:
             drive = memory_polynomial(drive, coefficients=self.polynomial_coefficients)
+        if self.dc_block:
+            drive = dc_block_playback(drive)
         return drive
 
 
@@ -95,11 +114,14 @@ def sample_nonlinear_playback(
     seed: int,
     memory_taps: int = 3,
     clip_threshold_range: tuple[float, float] = (0.65, 0.95),
+    profile: Literal["default", "automotive_rich"] = "default",
 ) -> NonlinearPlaybackConfig:
     """Deterministically sample mild-to-moderate automotive loudspeaker nonlinearity.
 
     Linear tap 0 is fixed at 1.0 for every source; delayed linear taps and
     2nd/3rd-order memory polynomial terms decay exponentially with delay.
+    With ``profile="automotive_rich"``, adds asymmetric suspension clipping,
+    stronger 2nd/3rd-order excursion harmonics, and AC-coupled DC blocking.
     """
     if type(n_sources) is not int or n_sources <= 0:
         raise ValueError("n_sources must be a positive integer")
@@ -107,6 +129,8 @@ def sample_nonlinear_playback(
         raise ValueError("seed must be a nonnegative integer")
     if type(memory_taps) is not int or memory_taps <= 0:
         raise ValueError("memory_taps must be a positive integer")
+    if profile not in ("default", "automotive_rich"):
+        raise ValueError("profile must be 'default' or 'automotive_rich'")
     if (
         not isinstance(clip_threshold_range, tuple)
         or len(clip_threshold_range) != 2
@@ -128,16 +152,34 @@ def sample_nonlinear_playback(
     linear_decay = np.exp(-0.7 * delays)
     nonlinear_decay = np.exp(-0.8 * delays)
     coeffs[:, 0, 0] = 1.0
+    if profile == "default":
+        if memory_taps > 1:
+            coeffs[:, 0, 1:] = (
+                rng.uniform(-0.08, 0.08, size=(n_sources, memory_taps - 1)) * (linear_decay[1:])
+            )
+        coeffs[:, 1, :] = rng.uniform(-0.06, 0.06, size=(n_sources, memory_taps)) * nonlinear_decay
+        coeffs[:, 2, :] = rng.uniform(-0.12, 0.12, size=(n_sources, memory_taps)) * nonlinear_decay
+        return NonlinearPlaybackConfig(
+            clip_mode=clip_mode,
+            clip_threshold=threshold,
+            polynomial_coefficients=coeffs,
+        )
+
+    # Richer automotive door-woofer profile: asymmetric saturation + stronger memory distortion.
+    asym_ratio = float(rng.uniform(0.75, 1.25))
+    neg_threshold = float(np.clip(threshold * asym_ratio, 0.35, 1.25))
     if memory_taps > 1:
         coeffs[:, 0, 1:] = (
-            rng.uniform(-0.08, 0.08, size=(n_sources, memory_taps - 1)) * (linear_decay[1:])
+            rng.uniform(-0.12, 0.12, size=(n_sources, memory_taps - 1)) * linear_decay[1:]
         )
-    coeffs[:, 1, :] = rng.uniform(-0.06, 0.06, size=(n_sources, memory_taps)) * nonlinear_decay
-    coeffs[:, 2, :] = rng.uniform(-0.12, 0.12, size=(n_sources, memory_taps)) * nonlinear_decay
+    coeffs[:, 1, :] = rng.uniform(-0.14, 0.14, size=(n_sources, memory_taps)) * nonlinear_decay
+    coeffs[:, 2, :] = rng.uniform(-0.22, 0.22, size=(n_sources, memory_taps)) * nonlinear_decay
     return NonlinearPlaybackConfig(
         clip_mode=clip_mode,
         clip_threshold=threshold,
+        neg_clip_threshold=neg_threshold,
         polynomial_coefficients=coeffs,
+        dc_block=True,
     )
 
 
@@ -176,6 +218,7 @@ def synthesize_aec_mixture(
     nearend_dry: ArrayLike | None = None,
     ser_db: float | None = None,
     playback: NonlinearPlaybackConfig | None = None,
+    echo_perturbation: EchoPathPerturbationConfig | None = None,
     noise: ArrayLike | None = None,
     noise_sample_rate_hz: int | None = None,
     snr_db: float | None = None,
@@ -183,8 +226,10 @@ def synthesize_aec_mixture(
 ) -> AECMixture:
     """Render a deterministic AEC mixture while preserving the clean far-end reference.
 
-    Nonlinear playback distortion is applied strictly before linear RIR convolution
-    and never alters ``farend_ref`` or the linear ``RIRTensor`` instances.
+    Nonlinear playback distortion is applied strictly before linear RIR convolution,
+    optional causal micro time-varying echo-path perturbation is applied strictly
+    after linear convolution, and neither alters ``farend_ref`` or the linear
+    ``RIRTensor`` instances.
     In double-talk, ``ser_db`` calibrates near-end-to-echo array RMS ratio and
     ``snr_db`` calibrates near-end-to-noise array RMS ratio. In single-talk
     (``nearend_dry=None``), ``snr_db`` calibrates echo-to-noise array RMS ratio.
@@ -207,6 +252,10 @@ def synthesize_aec_mixture(
         raise ValueError("noise_sample_rate_hz requires noise")
     if playback is not None and not isinstance(playback, NonlinearPlaybackConfig):
         raise ValueError("playback must be a NonlinearPlaybackConfig or None")
+    if echo_perturbation is not None and not isinstance(
+        echo_perturbation, EchoPathPerturbationConfig
+    ):
+        raise ValueError("echo_perturbation must be an EchoPathPerturbationConfig or None")
 
     farend = finite_numbers(farend_dry, "farend_dry").copy()
     if farend.ndim != 2 or not farend.size:
@@ -215,6 +264,10 @@ def synthesize_aec_mixture(
 
     drive = playback.apply(farend) if playback is not None else farend
     echo_full = render_microphones(echo_rir, drive, sample_rate_hz=sample_rate_hz)
+    if echo_perturbation is not None:
+        echo_full = apply_echo_path_perturbation(
+            echo_full, sample_rate_hz=sample_rate_hz, config=echo_perturbation
+        )
     receivers = echo_full.shape[0]
 
     if nearend_rir is not None and nearend_dry is not None:

@@ -11,7 +11,10 @@ import numpy as np
 from cabinrir.augmentation import (
     AECMixture,
     BeamformingMixture,
+    EchoPathPerturbationConfig,
     NonlinearPlaybackConfig,
+    apply_echo_path_perturbation,
+    sample_echo_path_perturbation,
     sample_nonlinear_playback,
     synthesize_aec_mixture,
     synthesize_beamforming_mixture,
@@ -226,3 +229,97 @@ def test_mixture_validation_rejects_mismatched_inputs() -> None:
         synthesize_beamforming_mixture(
             h, dry, sample_rate_hz=16000, seed=0, noise=np.ones((2, 64)), snr_db=5.0
         )
+
+
+def test_echo_path_perturbation_strictly_causal_and_deterministic() -> None:
+    rate = 16000
+    n = 1600
+    n0 = 250
+    imp = np.zeros((2, n), dtype=np.float64)
+    imp[:, n0] = 1.0
+    before = imp.copy()
+
+    cfg = sample_echo_path_perturbation(
+        seed=19,
+        base_delay_ms_range=(0.25, 0.5),
+        max_delay_jitter_ms_range=(0.3, 0.6),
+        gain_mod_depth_range=(0.05, 0.1),
+    )
+    y_a = apply_echo_path_perturbation(imp, sample_rate_hz=rate, config=cfg)
+    y_b = apply_echo_path_perturbation(imp, sample_rate_hz=rate, config=cfg)
+    np.testing.assert_array_equal(imp, before)
+    np.testing.assert_array_equal(y_a, y_b)
+    assert y_a.shape == imp.shape
+    # Strict causality: zero response strictly before impulse onset n0.
+    assert np.all(y_a[:, :n0] == 0.0)
+    assert np.sum(y_a[:, n0:] ** 2) > 0.5
+
+    # Exact integer base delay without jitter or gain modulation shifts sample-exactly.
+    exact_cfg = EchoPathPerturbationConfig(
+        base_delay_ms=1.0, max_delay_jitter_ms=0.0, gain_mod_depth=0.0, seed=0
+    )
+    y_shift = apply_echo_path_perturbation(imp, sample_rate_hz=rate, config=exact_cfg)
+    assert np.all(y_shift[:, : n0 + 16] == 0.0)
+    np.testing.assert_allclose(y_shift[:, n0 + 16], [1.0, 1.0], atol=1e-12)
+
+    with pytest.raises(ValueError, match="gain_mod_depth"):
+        EchoPathPerturbationConfig(gain_mod_depth=0.6)
+    with pytest.raises(ValueError, match="base_delay_ms"):
+        EchoPathPerturbationConfig(base_delay_ms=-0.1)
+
+
+def test_aec_mixture_with_rich_nonlinearity_and_echo_perturbation_guardrail5() -> None:
+    rate = 16000
+    rng = np.random.default_rng(31)
+    h_echo = np.zeros((1, 2, 64), dtype=np.float32)
+    h_echo[0, :, 5] = [0.7, 0.5]
+    h_near = np.zeros((1, 2, 64), dtype=np.float32)
+    h_near[0, :, 3] = [0.8, 0.6]
+    echo_t = _synthetic_rir(h_echo, rate)
+    near_t = _synthetic_rir(h_near, rate)
+    echo_before = echo_t.rirs.copy()
+
+    n = 2000
+    far = rng.standard_normal((1, n)) * 0.6
+    near = rng.standard_normal((1, n)) * 0.3
+    noise = rng.standard_normal((2, n + 400)) * 0.1
+    pb = sample_nonlinear_playback(1, seed=77, profile="automotive_rich")
+    assert pb.neg_clip_threshold is not None and pb.dc_block is True
+    pert = sample_echo_path_perturbation(seed=88, base_delay_ms_range=(0.5, 1.5))
+
+    mix = synthesize_aec_mixture(
+        echo_t,
+        far,
+        sample_rate_hz=rate,
+        seed=12,
+        nearend_rir=near_t,
+        nearend_dry=near,
+        ser_db=0.0,
+        playback=pb,
+        echo_perturbation=pert,
+        noise=noise,
+        noise_sample_rate_hz=rate,
+        snr_db=10.0,
+    )
+    np.testing.assert_array_equal(echo_t.rirs, echo_before)
+    np.testing.assert_array_equal(mix.farend_ref, far)
+    np.testing.assert_allclose(
+        mix.mic_mix, mix.nearend_mic + mix.echo_mic + mix.noise_mic, atol=1e-14
+    )
+    ser = 10.0 * np.log10(np.sum(mix.nearend_mic**2) / np.sum(mix.echo_mic**2))
+    assert ser == pytest.approx(0.0, abs=1e-11)
+    # Perturbation must genuinely differ from unperturbed echo.
+    unpert = synthesize_aec_mixture(
+        echo_t,
+        far,
+        sample_rate_hz=rate,
+        seed=12,
+        nearend_rir=near_t,
+        nearend_dry=near,
+        ser_db=0.0,
+        playback=pb,
+        noise=noise,
+        noise_sample_rate_hz=rate,
+        snr_db=10.0,
+    )
+    assert not np.allclose(mix.echo_mic, unpert.echo_mic)

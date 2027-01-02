@@ -230,3 +230,45 @@ def test_end_to_end_shoebox_vs_cpu_ga_on_occupied_cabins(
     assert "shoebox_ism" in md and "cpu_ga" in md
     assert set(payload["aec"]) == {"shoebox_ism", "cpu_ga"}
     assert set(payload["beamforming"]) == {"shoebox_ism", "cpu_ga"}
+
+
+def test_geometric_tdoa_gcc_phat_and_steered_mvdr_baselines(
+    speech_ml: tuple[ModuleType, ModuleType, ModuleType],
+) -> None:
+    _, models, _ = speech_ml
+    rate = 16000
+    mics = np.array([[0.0, 0.0, 0.0], [0.0, 0.04, 0.0], [0.0, 0.80, 0.0], [0.0, 0.84, 0.0]])
+    src = np.array([0.22, 0.02, -0.30])
+    tdoa = models.geometric_tdoa_seconds(src, mics, ref_mic=0, c0=343.0)
+    assert tdoa.shape == (4,) and tdoa[0] == 0.0
+    assert tdoa[2] > 0.001 and tdoa[3] > tdoa[2]
+
+    # Verify GCC-PHAT sign & accuracy on known integer-sample delays.
+    rng = np.random.default_rng(17)
+    n = 8000
+    base_sig = rng.standard_normal(n)
+    true_lags = [0, 2, -5, 7]
+    delayed = np.stack([np.roll(base_sig, lag) for lag in true_lags], axis=0)
+    est_tdoa = models.estimate_gcc_phat_tdoa(delayed, sample_rate_hz=rate, ref_mic=0)
+    np.testing.assert_allclose(est_tdoa, np.array(true_lags) / rate, atol=0.3 / rate)
+
+    # Verify steered delay-and-sum & geometric MVDR improve SIR on 0 dB spatially separated sources.
+    s_tgt = rng.standard_normal(n)
+    s_itf = rng.standard_normal(n)
+    tgt_lags = [0, 0, 12, 13]
+    itf_lags = [0, -1, -14, -14]
+    tgt_mc = np.stack([np.roll(s_tgt, lag) for lag in tgt_lags], axis=0)
+    itf_mc = np.stack([np.roll(s_itf, lag) for lag in itf_lags], axis=0)
+    mix_mc = tgt_mc + itf_mc
+    tgt_tdoa = np.array(tgt_lags, dtype=np.float64) / rate
+
+    out_ds = models.steered_delay_and_sum(mix_mc, tgt_tdoa, sample_rate_hz=rate)
+    out_mvdr = models.geometric_mvdr_beamform(mix_mc, tgt_tdoa, sample_rate_hz=rate, ref_mic=0)
+    assert out_ds.shape == (n,) and out_mvdr.shape == (n,)
+    from _speech_ml.metrics import bss_sir_sdr
+
+    in_sir = bss_sir_sdr(tgt_mc[0], itf_mc[0], mix_mc[0]).sir_db
+    ds_sir = bss_sir_sdr(tgt_mc[0], itf_mc[0], out_ds).sir_db
+    mvdr_sir = bss_sir_sdr(tgt_mc[0], itf_mc[0], out_mvdr).sir_db
+    assert ds_sir > in_sir + 3.0
+    assert mvdr_sir > in_sir + 6.0

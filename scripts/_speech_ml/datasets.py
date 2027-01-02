@@ -26,6 +26,7 @@ from cabinrir.calibration.mcvampire import (
 Real = NDArray[np.float64]
 
 PUBLIC_NOISE_PREFIXES: tuple[str, ...] = ("dns1_", "musan_", "noisex92_")
+PUBLIC_SPEECH_PREFIXES: tuple[str, ...] = ("aishell3_", "dns1_", "librispeech_")
 
 
 @dataclass(frozen=True)
@@ -52,31 +53,47 @@ class RealAECPair:
 
 @dataclass(frozen=True)
 class McVampireEvalAssets:
-    """Resampled 16 kHz In-Car McVAMPIRE measured RIRs and real driving noise."""
+    """Resampled 16 kHz In-Car McVAMPIRE measured RIRs, 3D geometry, and driving noise."""
 
     sample_rate_hz: int
     speaker_rirs: dict[str, Real]  # e.g. "LS5": [14, L]
     mouth_rirs: dict[int, Real]  # seat 1..8 forward 0 deg: [14, L]
     driving_noise: dict[int, Real]  # speed_kph -> [14, N]
+    microphones_m: Real | None = None  # [14, 3] relative to M1
+    mouth_positions_m: dict[int, Real] | None = None  # seat 1..8 -> [3]
 
 
-def read_audio_mono_16k(
-    path: Path, *, target_rate: int = 16000, max_seconds: float | None = None
+def read_audio_segment_16k(
+    path: Path,
+    *,
+    start_seconds: float = 0.0,
+    duration_seconds: float | None = None,
+    target_rate: int = 16000,
 ) -> Real:
-    """Read a WAV or FLAC file as float64 mono at ``target_rate`` Hz."""
+    """Read a time slice of a WAV or FLAC file via ``seek()`` without loading full files."""
+    if start_seconds < 0.0:
+        raise ValueError("start_seconds must be nonnegative")
+    if duration_seconds is not None and duration_seconds <= 0.0:
+        raise ValueError("duration_seconds must be positive when provided")
     try:
         import soundfile as sf
 
         with sf.SoundFile(str(path)) as handle:
             rate = int(handle.samplerate)
-            frames = int(max_seconds * rate) if max_seconds is not None else -1
+            start_frame = min(int(round(start_seconds * rate)), len(handle))
+            handle.seek(start_frame)
+            frames = int(round(duration_seconds * rate)) if duration_seconds is not None else -1
             data = handle.read(frames=frames, dtype="float64", always_2d=True)
     except ImportError:
         from scipy.io import wavfile
 
         rate, raw = wavfile.read(str(path))
-        if max_seconds is not None:
-            raw = raw[: int(max_seconds * rate)]
+        start_frame = int(round(start_seconds * rate))
+        if duration_seconds is not None:
+            end_frame = start_frame + int(round(duration_seconds * rate))
+            raw = raw[start_frame:end_frame]
+        else:
+            raw = raw[start_frame:]
         if raw.dtype.kind in "iu":
             scale = float(np.iinfo(raw.dtype).max + 1)
             data = raw.astype(np.float64) / scale
@@ -84,10 +101,21 @@ def read_audio_mono_16k(
             data = raw.astype(np.float64)
         if data.ndim == 1:
             data = data[:, None]
+    if data.size == 0:
+        return np.zeros(0, dtype=np.float64)
     mono = data.mean(axis=1)
     if rate != target_rate:
         mono = resample_poly(mono, target_rate, rate)
     return np.ascontiguousarray(mono, dtype=np.float64)
+
+
+def read_audio_mono_16k(
+    path: Path, *, target_rate: int = 16000, max_seconds: float | None = None
+) -> Real:
+    """Read a WAV or FLAC file as float64 mono at ``target_rate`` Hz."""
+    return read_audio_segment_16k(
+        path, start_seconds=0.0, duration_seconds=max_seconds, target_rate=target_rate
+    )
 
 
 def read_audio_multich_16k(path: Path, *, target_rate: int = 16000) -> Real:
@@ -258,6 +286,78 @@ def load_public_noise_paths(
     return [noise_dir / name for name in names[:max_files]]
 
 
+def load_aishell1_splits(
+    root: Path,
+    *,
+    train_speakers: int = 60,
+    val_speakers: int = 15,
+    max_utts_per_speaker: int = 8,
+) -> dict[str, list[Path]]:
+    """Load public AISHELL-1 Mandarin audio paths with strictly disjoint train/val speakers."""
+    root = Path(root)
+    candidate = root / "data_aishell" / "wav" / "train"
+    wav_root = candidate if candidate.is_dir() else root
+    if not wav_root.is_dir():
+        raise FileNotFoundError(f"AISHELL-1 directory not found: {root}")
+
+    speaker_dirs = sorted(p for p in wav_root.iterdir() if p.is_dir())
+    needed = train_speakers + val_speakers
+    if len(speaker_dirs) < needed:
+        raise ValueError(
+            f"expected at least {needed} speaker directories in {wav_root}, found {len(speaker_dirs)}"
+        )
+
+    def _collect(dirs: Sequence[Path]) -> list[Path]:
+        paths: list[Path] = []
+        for spk_dir in dirs:
+            wavs = sorted(
+                p
+                for p in spk_dir.iterdir()
+                if p.is_file() and p.suffix.lower() in (".wav", ".flac")
+            )
+            paths.extend(wavs[:max_utts_per_speaker])
+        return paths
+
+    return {
+        "train": _collect(speaker_dirs[:train_speakers]),
+        "val": _collect(speaker_dirs[train_speakers:needed]),
+    }
+
+
+def load_public_prefixed_audio_paths(
+    audio_dir: Path,
+    *,
+    allowed_prefixes: Sequence[str] = PUBLIC_SPEECH_PREFIXES,
+    max_files: int = 500,
+) -> list[Path]:
+    """Collect public WAV/FLAC paths strictly matching ``allowed_prefixes``."""
+    return load_public_noise_paths(
+        audio_dir, allowed_prefixes=allowed_prefixes, max_files=max_files
+    )
+
+
+def load_mcvampire_driving_noise(
+    archive_path: Path,
+    *,
+    speeds_kph: Sequence[int] = (30, 40, 60, 70, 80, 90, 110, 120, 140, 150),
+    target_rate: int = 16000,
+) -> dict[int, Real]:
+    """Load selected synchronized 14-mic In-Car McVAMPIRE driving noise tracks at 16 kHz."""
+    from download_mcvampire import verify_archive
+
+    archive_path = Path(archive_path)
+    verify_archive(archive_path)
+    driving_noise: dict[int, Real] = {}
+    with ZipFile(archive_path) as zf:
+        for speed in speeds_kph:
+            raw_noise = read_driving_noise(zf, speed_kph=int(speed))
+            driving_noise[int(speed)] = np.ascontiguousarray(
+                resample_poly(raw_noise, target_rate, MCVAMPIRE_RATE_HZ, axis=-1),
+                dtype=np.float64,
+            )
+    return driving_noise
+
+
 def _resample_fir_taps(rirs: Real, src_rate: int, dst_rate: int) -> Real:
     """Convert discrete FIR impulse weights preserving DC digital transfer gain."""
     converted = resample_poly(rirs, dst_rate, src_rate, axis=-1)
@@ -278,10 +378,14 @@ def load_mcvampire_eval_assets(
 
     speaker_rirs: dict[str, Real] = {}
     mouth_rirs: dict[int, Real] = {}
+    mouth_positions_m: dict[int, Real] = {}
+    microphones_m: Real | None = None
     driving_noise: dict[int, Real] = {}
 
     with ZipFile(archive_path) as zf:
         responses: list[MeasuredResponse] = list(iter_responses(zf))
+        if responses:
+            microphones_m = np.ascontiguousarray(responses[0].microphones_m, dtype=np.float64)
         for resp in responses:
             if resp.mouth_angle_deg is None:
                 # Built-in loudspeakers: ir/ir_ls1.wav .. ir/ir_ls6.wav
@@ -294,6 +398,7 @@ def load_mcvampire_eval_assets(
                 stem = Path(resp.member).stem  # ir_mouth_pos1_0
                 seat_idx = int(stem.removeprefix("ir_mouth_pos").split("_")[0])
                 mouth_rirs[seat_idx] = _resample_fir_taps(resp.rirs, MCVAMPIRE_RATE_HZ, target_rate)
+                mouth_positions_m[seat_idx] = np.ascontiguousarray(resp.source_m, dtype=np.float64)
         for speed in speeds_kph:
             raw_noise = read_driving_noise(zf, speed_kph=int(speed))
             driving_noise[int(speed)] = np.ascontiguousarray(
@@ -306,4 +411,6 @@ def load_mcvampire_eval_assets(
         speaker_rirs=speaker_rirs,
         mouth_rirs=mouth_rirs,
         driving_noise=driving_noise,
+        microphones_m=microphones_m,
+        mouth_positions_m=mouth_positions_m,
     )
