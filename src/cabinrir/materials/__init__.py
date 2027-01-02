@@ -1,5 +1,12 @@
 """Normal-incidence boundaries and profiles. Requires the optional materials extra."""
 
+from .candidates import (
+    AUTOMOTIVE_ALLOWED_COMBINATIONS,
+    AUTOMOTIVE_COMMON_BAND_HZ,
+    AUTOMOTIVE_SI_LIMITS,
+    automotive_material_bounds,
+    default_automotive_profile,
+)
 from .library import (
     MaterialProfile,
     MaterialSource,
@@ -30,6 +37,9 @@ from .models import (
 from .randomizer import MaterialBounds, compose_material_profile, sample_material_profile
 
 __all__ = [
+    "AUTOMOTIVE_ALLOWED_COMBINATIONS",
+    "AUTOMOTIVE_COMMON_BAND_HZ",
+    "AUTOMOTIVE_SI_LIMITS",
     "Air",
     "AirLayer",
     "DoublePanel",
@@ -52,7 +62,9 @@ __all__ = [
     "ResistiveSheet",
     "RigidAirGap",
     "ThinPlate",
+    "automotive_material_bounds",
     "compose_material_profile",
+    "default_automotive_profile",
     "load_material_profile",
     "partitioned_absorption_area",
     "sample_material_profile",

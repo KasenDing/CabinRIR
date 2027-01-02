@@ -1,0 +1,211 @@
+{
+  "sources": {
+    "camry_glass": {
+      "kind": "literature",
+      "reference": "CCSA at George Mason University and FHWA (2016). 2012 Toyota Camry Detailed Finite Element Model v5a. camry-detailed-v5a.key, shell thicknesses and material densities for windshield parts 2000290, 2000647, 2000648, rear window 2000291, 2000977, 2000978 and door glass 2000364, 2000365, 2000369, 2000546, 2000547, 2000554. https://www.ccsa.gmu.edu/models/2012-toyota-camry/",
+      "conditions": "Structural mass-law pane control over 500–4000 Hz. Sum plies for each laminate (windshield 12.8075 kg/m²); weight the six side panes and rear window by undeformed shell area without clipping to openings (9.049228 kg/m²). Infinite limp panels with identical air on both sides. Omits bending stiffness, coincidence, seals and installed reflection phase.",
+      "frequency_range_hz": [500, 4000]
+    },
+    "jain_seat_cutouts": {
+      "kind": "literature",
+      "reference": "S. K. Jain et al. (2013). Evaluation of Acoustic Performance of Automotive Seats by Experimental and Simulation Techniques. SAE 2013-26-0105, Fig. 7 and Tables 2–3. https://doi.org/10.4271/2013-26-0105",
+      "conditions": "Automotive seat cutouts in cabin-to-wall order on a rigid backing (ASTM E1050 comparison, Figs. 8–9). Fabric uses a moving permeable scrim (0.006 kg/m², 30 Pa·s/m) over 6 mm PU foam and 40 mm cushion JCA layers; leather uses an assumed sealed limp sheet (0.075 kg/m²) directly over the 40 mm cushion. Assumes connected cushion porosity. No installed-seat, perforation or reflection-phase validation.",
+      "frequency_range_hz": [500, 4000]
+    },
+    "andra_headliner": {
+      "kind": "literature",
+      "reference": "H. Andrä, M. Kabel, M. Spies and H. Rieder (2009). Optimization of multilayered porous acoustic absorbers. NAG/DAGA 2009, pp. 1681–1682, Table 2 and Fig. 6. https://pub.dega-akustik.de/NAG_DAGA_2009/data/articles/000089.pdf#page=3",
+      "conditions": "Audi A6 four-layer headliner in cabin-to-wall order (4 mm blanket, 0.8 mm screen, 5 mm polyurethane foam, 16 mm polycarbodiimide foam) on a rigid wall per Fraunhofer ITWM, Jahresbericht 2008, p. 29 (https://publica-rest.fraunhofer.de/server/api/core/bitstreams/d993d2a5-1f3c-42e8-b365-28830ae73613/content#page=29). Rigid-frame JCA stack over the plotted 500–2000 Hz interval; omits elastic frame motion near 800 Hz, roof cavity and installed reflection phase.",
+      "frequency_range_hz": [500, 2000]
+    },
+    "liu_polyfelt_a1": {
+      "kind": "literature",
+      "reference": "Zhengqing Liu (2018). Acoustical prediction of the effect of porous materials on the noise level inside a coupled structural and acoustic system. RMIT University PhD thesis, Sections 3.2–3.3, 6.2.2 and Table 6.1, specimen A1. https://doi.org/10.25439/rmt.27599475",
+      "conditions": "Commercial automotive recycled polyfelt (11.50 mm) modeled as a rigid-backed JCA layer from two impedance tubes (50–1600 and 500–6400 Hz) with separate Alpha Cabin random-incidence check (Fig. 3.8a). Omits removable floor mats, non-uniform floor cavities, backing barriers and installed reflection phase.",
+      "frequency_range_hz": [50, 6400]
+    },
+    "camry_dashboard": {
+      "kind": "literature",
+      "reference": "CCSA at George Mason University and FHWA (2016). 2012 Toyota Camry Detailed Finite Element Model v5a. camry-detailed-v5a.key, main dashboard shell part 2000685 (937_dashmain, 3.000 mm uniform thickness, 915 kg/m³). https://www.ccsa.gmu.edu/models/2012-toyota-camry/",
+      "conditions": "Structural mass-law shell control (2.745 kg/m²) over 500–4000 Hz assuming an infinite limp polymer panel with identical air on both sides. Omits bending stiffness, soft-touch foam skin, under-dash cavity, HVAC openings and installed cabin-side reflection phase.",
+      "frequency_range_hz": [500, 4000]
+    },
+    "camry_door_trim": {
+      "kind": "literature",
+      "reference": "CCSA at George Mason University and FHWA (2016). 2012 Toyota Camry Detailed Finite Element Model v5a. camry-detailed-v5a.key, lower trim 2000902 (2.70 mm, 1050 kg/m³) and front door inner sheet 2000359 (0.70 mm, 7890 kg/m³). https://www.ccsa.gmu.edu/models/2012-toyota-camry/",
+      "conditions": "Structural double-panel control using undeformed shell separation along +Y (0.0135 m) at native (X, Z) = (-1.85, 0.55) m for parallel limp sheets (2.835 and 5.523 kg/m²) with identical air on both sides over 125–2000 Hz. Excludes outer skin, hardware, openings, bending, damping and installed reflection phase.",
+      "frequency_range_hz": [125, 2000]
+    },
+    "tang_corduroy_c2": {
+      "kind": "literature",
+      "reference": "X. Tang et al. (2018). Acoustical analysis of corduroy fabric for sound absorption: Experiments and simulations. Tables 1–2, specimen C-2. https://doi.org/10.1177/1528083717725912",
+      "conditions": "Cotton corduroy C-2 (0.2703 kg/m², indirectly estimated specific airflow resistance 2038 Pa·s/m) over a 0.020 m rigid-backed air gap (ASTM E1050 tube range 100–6300 Hz). Moving permeable sheet model for normal-incidence comparison; omits worn posture-dependent gap variation, body tissue impedance and installed reflection phase.",
+      "frequency_range_hz": [100, 6300]
+    },
+    "car_simulation": {
+      "kind": "literature",
+      "reference": "Daniel Pinardi, Kseniia Riabova, Marco Binelli, Angelo Farina and Jong-Suh Park (2021). Geometrical Acoustics Simulations for Ambisonics Auralization of a Car Sound System at High Frequency. Section VI.A. https://doi.org/10.1109/I3DA48870.2021.9610977",
+      "conditions": "Uniform scattering of 0.10 assumed in a geometrical simulation, including seats, windows, roof, dashboard and doors. No measured or trim-specific scattering data."
+    },
+    "scattering_assumed": {
+      "kind": "illustrative",
+      "reference": "CabinRIR material specification, Section 2 design ranges",
+      "conditions": "Assumed high-frequency scattering fractions for textured floor carpet (0.30) and clothed occupants (0.75). No measured in-car scattering data were used."
+    }
+  },
+  "surfaces": {
+    "glass_windshield": {
+      "model": {"type": "mass_law_panel", "surface_mass": 12.8075},
+      "scattering": 0.1,
+      "model_source": "camry_glass",
+      "scattering_source": "car_simulation"
+    },
+    "glass_side_rear": {
+      "model": {"type": "mass_law_panel", "surface_mass": 9.049228},
+      "scattering": 0.1,
+      "model_source": "camry_glass",
+      "scattering_source": "car_simulation"
+    },
+    "seat_fabric": {
+      "model": {
+        "type": "permeable_facing",
+        "surface_mass": 0.006,
+        "specific_resistance": 30,
+        "backing": {
+          "type": "porous_stack",
+          "layers": [
+            {
+              "type": "jca",
+              "porosity": 0.99,
+              "flow_resistivity": 17280,
+              "tortuosity": 2.79,
+              "viscous_length": 0.000186,
+              "thermal_length": 0.000187,
+              "thickness": 0.006
+            },
+            {
+              "type": "jca",
+              "porosity": 0.95,
+              "flow_resistivity": 8510,
+              "tortuosity": 1.54,
+              "viscous_length": 0.000105,
+              "thermal_length": 0.000105,
+              "thickness": 0.04
+            }
+          ],
+          "air_gap": 0
+        }
+      },
+      "scattering": 0.1,
+      "model_source": "jain_seat_cutouts",
+      "scattering_source": "car_simulation"
+    },
+    "seat_leather": {
+      "model": {
+        "type": "limp_membrane",
+        "surface_mass": 0.075,
+        "backing": {
+          "type": "jca",
+          "porosity": 0.95,
+          "flow_resistivity": 8510,
+          "tortuosity": 1.54,
+          "viscous_length": 0.000105,
+          "thermal_length": 0.000105,
+          "thickness": 0.04
+        }
+      },
+      "scattering": 0.1,
+      "model_source": "jain_seat_cutouts",
+      "scattering_source": "car_simulation"
+    },
+    "headliner": {
+      "model": {
+        "type": "porous_stack",
+        "layers": [
+          {
+            "type": "jca",
+            "porosity": 0.98,
+            "flow_resistivity": 34000,
+            "tortuosity": 1.18,
+            "viscous_length": 0.00006,
+            "thermal_length": 0.000087,
+            "thickness": 0.004
+          },
+          {
+            "type": "jca",
+            "porosity": 0.8,
+            "flow_resistivity": 3200000,
+            "tortuosity": 2.56,
+            "viscous_length": 0.000006,
+            "thermal_length": 0.000024,
+            "thickness": 0.0008
+          },
+          {
+            "type": "jca",
+            "porosity": 0.97,
+            "flow_resistivity": 87000,
+            "tortuosity": 2.52,
+            "viscous_length": 0.000037,
+            "thermal_length": 0.000119,
+            "thickness": 0.005
+          },
+          {
+            "type": "jca",
+            "porosity": 0.99,
+            "flow_resistivity": 65000,
+            "tortuosity": 1.98,
+            "viscous_length": 0.000037,
+            "thermal_length": 0.000121,
+            "thickness": 0.016
+          }
+        ],
+        "air_gap": 0
+      },
+      "scattering": 0.1,
+      "model_source": "andra_headliner",
+      "scattering_source": "car_simulation"
+    },
+    "carpet": {
+      "model": {
+        "type": "jca",
+        "porosity": 0.97,
+        "flow_resistivity": 120207,
+        "tortuosity": 2.54,
+        "viscous_length": 0.0001475,
+        "thermal_length": 0.0001475,
+        "thickness": 0.0115
+      },
+      "scattering": 0.3,
+      "model_source": "liu_polyfelt_a1",
+      "scattering_source": "scattering_assumed"
+    },
+    "dashboard_trim": {
+      "model": {"type": "mass_law_panel", "surface_mass": 2.745},
+      "scattering": 0.1,
+      "model_source": "camry_dashboard",
+      "scattering_source": "car_simulation"
+    },
+    "door_panel": {
+      "model": {
+        "type": "double_panel",
+        "front_surface_mass": 2.835,
+        "rear_surface_mass": 5.523,
+        "air_gap": 0.0135
+      },
+      "scattering": 0.1,
+      "model_source": "camry_door_trim",
+      "scattering_source": "car_simulation"
+    },
+    "occupant": {
+      "model": {
+        "type": "permeable_facing",
+        "surface_mass": 0.2703,
+        "specific_resistance": 2038,
+        "backing": {"type": "rigid_air_gap", "depth": 0.02}
+      },
+      "scattering": 0.75,
+      "model_source": "tang_corduroy_c2",
+      "scattering_source": "scattering_assumed"
+    }
+  }
+}

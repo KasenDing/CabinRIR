@@ -441,6 +441,21 @@ python -m cabinrir check-materials configs/materials/illustrative_cabin.json \
 
 At 2 kHz the rigid example exceeds the two intervals by 0.217 and 0.447. With a passive backing the sampled minimum drops to 0.366. The range now includes the carpet interval but still misses the under-seat interval by 0.146. At 4 kHz even the passive minimum (0.685) exceeds both intervals. These sites may have different constructions. Keep them separate when checking repeatability.
 
+### Sourced default profile versus in-car readings
+
+[configs/materials/default_automotive_materials.json](../../configs/materials/default_automotive_materials.json) replaces the synthetic and single-panel illustrative defaults across all nine surface tags with literature-sourced constructions over a shared **500–2000 Hz** band ([material specification](../specs/material_impedance_spec.md#sourced-default-automotive-profile)). Run `python scripts/check_material_evidence.py --topic installed` with the `materials` extra to compare `carpet` ([Liu 2018 A1](#two-commercial-automotive-trims), 11.50 mm recycled polyfelt JCA) and `headliner` ([Andrä et al. 2009](#can-a-different-backing-recover-the-headliner-peak), four-layer Audi A6 JCA stack) against `illustrative_cabin.json`, [Pyzik's normal-incidence octave readings](#check-the-octave-bands) and [Aretz's 1 kHz in-car normalized impedances](#check-the-mounting-before-transferring-impedance) in default air.
+
+| Surface | Profile | 500 Hz α | 1 kHz α | 2 kHz α | 1 kHz Z/Z₀ | 1 kHz |ΔR| vs car |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| carpet | Illustrative | 0.236 | 0.478 | 0.858 | 0.53-1.44j | 0.4915 |
+| carpet | Default | 0.121 | 0.310 | 0.613 | 1.63-3.75j | 0.0468 |
+| carpet | Pyzik / Aretz ref | 0.17 | 0.27 | 0.44 | 1.7-3.3j | — |
+| headliner | Illustrative | 0.069 | 0.165 | 0.383 | 0.47-3.05j | 0.3054 |
+| headliner | Default | 0.349 | 0.404 | 0.444 | 4.11-3.82j | 0.0462 |
+| headliner | Pyzik / Aretz ref | 0.28 | 0.38 | 0.58 | 3.4-4.4j | — |
+
+At 1 kHz the sourced default eliminates the illustrative carpet overestimation (0.310 vs 0.478 against Pyzik's 0.27) and headliner underestimation (0.404 vs 0.165 against Pyzik's 0.38), while reducing the 1 kHz complex pressure reflection error `|ΔR|` against Aretz's in-car readings from 0.4915 to 0.0468 (carpet) and from 0.3054 to 0.0462 (headliner). These constructions come from separate studies and different vehicles; they do not substitute for matched same-car complex sweeps, installed cavities, elastic frame motion near 800 Hz or measured scattering.
+
 ### Check the mounting before transferring impedance
 
 Marc Aretz (2012), [*Combined Wave And Ray Based Room Acoustic Simulations Of Small Rooms*](https://d-nb.info/1029471134/34#page=151), Ch. 9, pp. 138, 141–142 and 147–151. This independent study covered two car models but measured the materials in only one. Keep these assemblies separate from Pyzik's.
