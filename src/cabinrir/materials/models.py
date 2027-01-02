@@ -693,6 +693,68 @@ class MassLawPanel(_Boundary):
 
 
 @dataclass(frozen=True)
+class DoublePanel(_Boundary):
+    """Two infinite limp sheets separated by air, radiating into the same air."""
+
+    front_surface_mass: float  # kg/m², cabin side
+    rear_surface_mass: float  # kg/m²
+    air_gap: float  # m
+
+    def _front_state(
+        self, f: NDArray[np.float64], cosine: float, air: Air
+    ) -> tuple[NDArray[np.complex128], NDArray[np.complex128]]:
+        if not isinstance(air, Air):
+            raise ValueError("air must be an Air instance")
+        # Start with unit outgoing pressure and velocity scaled by Z0 / cos(theta).
+        # Propagate through the rear sheet and gap, then add the front pressure jump.
+        omega_n = 2 * np.pi * f * cosine
+        scale = omega_n / _positive("air.z0", air.z0)
+        rear = 1 + 1j * scale * self.rear_surface_mass
+        phase = omega_n * self.air_gap / air.c0
+        c, js = np.cos(phase), 1j * np.sin(phase)
+        velocity = js * rear + c
+        pressure = c * rear + js + 1j * scale * self.front_surface_mass * velocity
+        if not np.all(np.isfinite(pressure + velocity)):
+            raise ValueError("double panel requires a finite pressure and velocity")
+        return pressure, velocity
+
+    def _impedance(self, f: NDArray[np.float64], air: Air) -> NDArray[np.complex128]:
+        p, u = self._front_state(f, 1.0, air)
+        # Unit transmitted flux gives Re(p * conj(u)) = 1. Avoid losing the
+        # small radiation resistance to cancellation in Re(p/u).
+        return air.z0 * (1 / np.abs(u) ** 2 + 1j * (p / u).imag)
+
+    def plane_wave_reflection(
+        self, f_hz: ArrayLike, *, incidence_cosine: float, air: Air = Air()
+    ) -> NDArray[np.complex128]:
+        """Pressure reflection at the cabin-side sheet."""
+        p, u = self._front_state(_frequencies(f_hz), _incidence_cosine(incidence_cosine), air)
+        return (p - u) / (p + u)
+
+    def plane_wave_transmission(
+        self, f_hz: ArrayLike, *, incidence_cosine: float, air: Air = Air()
+    ) -> NDArray[np.complex128]:
+        """Outgoing pressure behind the rear sheet per incident front pressure."""
+        p, u = self._front_state(_frequencies(f_hz), _incidence_cosine(incidence_cosine), air)
+        return 2 / (p + u)
+
+    def diffuse_transmission(self, f_hz: ArrayLike, *, air: Air = Air()) -> NDArray[np.float64]:
+        """Transmitted power fraction for isotropic incident intensity."""
+
+        def power(grid: NDArray[np.float64], cosine: float) -> NDArray[np.float64]:
+            p, u = self._front_state(grid, cosine, air)
+            return (np.abs(2 / (p + u)) ** 2)[:, None]
+
+        return _integrate_diffuse(
+            _frequencies(f_hz), power, columns=1, max_panels=256, transmission=True
+        )[:, 0]
+
+    def _extended_diffuse(self, f_hz: ArrayLike, air: Air) -> NDArray[np.float64]:
+        # Neither sheet nor the gap dissipates energy.
+        return self.diffuse_transmission(f_hz, air=air)
+
+
+@dataclass(frozen=True)
 class ThinPlate(MassLawPanel):
     """Infinite lossless plate. At normal incidence the mass law is unchanged."""
 

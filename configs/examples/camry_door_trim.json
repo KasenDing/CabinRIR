@@ -1,0 +1,28 @@
+{
+  "sources": {
+    "camry": {
+      "kind": "literature",
+      "reference": "CCSA at George Mason University and FHWA (2016). 2012 Toyota Camry Detailed Finite Element Model v5a. camry-detailed-v5a.key, lower trim 2000902 and front door inner sheet 2000359. https://www.ccsa.gmu.edu/models/2012-toyota-camry/",
+      "conditions": "Structural comparison only. Use the undeformed shell separation along +Y at native (X, Z) = (-1.85, 0.55) m as the spacing of parallel limp sheets with identical air on both sides. Chosen frequency band. Excludes outer skin, hardware, openings and bending. No measured air gap or installed response.",
+      "frequency_range_hz": [125, 2000]
+    },
+    "car_simulation": {
+      "kind": "literature",
+      "reference": "D. Pinardi et al. (2021). Geometrical Acoustics Simulations for Ambisonics Auralization of a Car Sound System at High Frequency. Section VI.A. https://doi.org/10.1109/I3DA48870.2021.9610977",
+      "conditions": "Uniform scattering of 0.10 assumed in a simulation. No scattering measurement for this door."
+    }
+  },
+  "surfaces": {
+    "door_panel": {
+      "model": {
+        "type": "double_panel",
+        "front_surface_mass": 2.835,
+        "rear_surface_mass": 5.523,
+        "air_gap": 0.0135
+      },
+      "model_source": "camry",
+      "scattering": 0.1,
+      "scattering_source": "car_simulation"
+    }
+  }
+}
