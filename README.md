@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2563EB.svg?style=flat-square" alt="License: MIT" /></a>
-  <a href="docs/ROADMAP.md"><img src="https://img.shields.io/badge/Stage-CPU%20baseline-D97706.svg?style=flat-square" alt="Stage: CPU baseline" /></a>
+  <a href="docs/ROADMAP.md"><img src="https://img.shields.io/badge/Stage-v1.0%20GPU%20hybrid-059669.svg?style=flat-square" alt="Stage: v1.0 GPU hybrid" /></a>
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB.svg?style=flat-square" alt="Python 3.10+" />
   <img src="https://img.shields.io/badge/Focus-Cabin%20Acoustics-162D4C.svg?style=flat-square" alt="Focus: Cabin Acoustics" />
 </p>
@@ -22,9 +22,10 @@
   <a href="#contributing">Contributing</a>
 </p>
 
-CabinRIR builds a closed cabin from a JSON preset. Use it to study how a driver blocks a speaker, how trim changes a reflection or where to place a phone array.
+CabinRIR builds a closed automotive cabin from a JSON preset and renders calibrated multichannel room impulse responses (`v0.1`–`v1.0` shipped). Use it to study how a driver blocks a speaker, how trim changes a reflection, where to place a phone array, or to synthesize multi-vehicle training corpora for speech ML.
 
-The **CPU examples** reproduce early reflections and microphone signals using synthetic cabins and illustrative materials. See the [physical assumptions](docs/PROBLEM_STATEMENT.md) and [ongoing real-vehicle validation](#real-vehicle-measurements). The [full-band GPU solver](docs/VISION_AND_MASTER_PLAN.md) is a release goal.
+- **Shipped `v1.0` capabilities**: literature-sourced 7-zone [`default_automotive_materials.json`](configs/materials/default_automotive_materials.json) and SI-bounded `automotive_material_bounds()` sampler, CCSA Camry structural [cavity volume & closure checks](docs/context/VEHICLE_CHECKS.md#cabin-facing-surfaces-closures-and-comparable-air-volumes), compiled [PFFDTD CUDA GPU solver (`solvers-gpu`)](docs/specs/pffdtd_scene.md#run-on-cuda-gpu-solvers-gpu) with [1.5–4.0 kHz full-band hybrid crossover and deterministic diffuse tail](docs/specs/crossover.md#full-band-gpu-crossover-1540-khz-and-diffuse-tail), and [multi-vehicle GPU sim-to-real AEC & 4-mic beamforming benchmarks](docs/context/SPEECH_BENCHMARK.md#multi-vehicle-gpu-sim-to-real-benchmarks-v04--v10) evaluated on In-Car McVAMPIRE, Microsoft AEC-Challenge, and AISHELL-5.
+- **Zero-external-data CPU Quickstart below**: reproduces early reflections and microphone signals offline using synthetic cabins and the wide-band illustrative control profile. See the [physical assumptions](docs/PROBLEM_STATEMENT.md) and [real-vehicle validation](#real-vehicle-measurements).
 
 ## Quickstart
 
@@ -89,7 +90,7 @@ For a separate ray experiment, [compare one speaker with and without a driver](d
 
 ## Vehicle & Material Coverage
 
-Choose a [sedan, hatchback, SUV, MPV, pickup or coupe](configs/vehicles). The [seven-zone example](configs/materials/illustrative_cabin.json) covers all nine surface tags, including both seat trims.
+Choose a [sedan, hatchback, SUV, MPV, pickup or coupe](configs/vehicles). The literature-sourced [default automotive profile](configs/materials/default_automotive_materials.json) covers all nine surface tags over a shared 500–2000 Hz band, alongside the wide-band [illustrative control](configs/materials/illustrative_cabin.json).
 
 ![Six vehicle classes and example boundary absorption spectra](docs/assets/vehicles_and_materials.svg)
 
@@ -120,12 +121,12 @@ Check the [In-Car McVAMPIRE](docs/context/IN_CAR_MCVAMPIRE.md) license, size and
 | What would you like to check? | Where to start |
 | --- | --- |
 | How closely does the geometry match a real car? | [Vehicle checks](docs/context/VEHICLE_CHECKS.md) and [seat, roof and floor measurements](docs/context/MATERIAL_CHECKS.md) |
-| Which arrivals and modes can the solvers reproduce? | [Early paths](docs/context/EARLY_WINDOWS.md), [wave grids](docs/specs/wave_grid.md) and the [experimental hybrid array](docs/specs/crossover.md#render-an-experimental-hybrid-array) |
+| Which arrivals and modes can the solvers reproduce? | [Early paths](docs/context/EARLY_WINDOWS.md), [wave grids](docs/specs/wave_grid.md) and the [full-band GPU hybrid crossover](docs/specs/crossover.md#full-band-gpu-crossover-1540-khz-and-diffuse-tail) |
 | How do simulated paths transfer to speech tasks? | [Echo cancellation](docs/context/ECHO_REPLAY.md), [beamforming](docs/context/BEAMFORMING.md) and [speech benchmarks](docs/context/SPEECH_BENCHMARK.md) |
 
 ## Roadmap
 
-The [current milestone](docs/ROADMAP.md#current-milestone) is a traceable library of installed materials. See [what each open issue needs](docs/ROADMAP.md#where-to-start) or [find a completed check](docs/COMPLETED_CHECKS.md).
+**CabinRIR v1.0 is shipped** (core milestones `v0.1`–`v1.0` complete). See the [v1.0 status and post-v1.0 follow-up research](docs/ROADMAP.md#current-milestone) or [find a completed check](docs/COMPLETED_CHECKS.md).
 
 ## Contributing
 
