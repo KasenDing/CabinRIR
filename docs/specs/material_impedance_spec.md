@@ -124,7 +124,7 @@ Select [extended reaction](early_reflections.md#compare-local-and-extended-react
 
 For incidence cosine μ, scale normal velocity as *u* = *Z*₀*v*/μ. Start behind the rear sheet with (*p*, *u*) = (1, 1). Add *jωm′μu* / *Z*₀ to *p* at each sheet, rear first. Between them propagate (*p*, *u*) to (*cp* + *jsu*, *jsp* + *cu*), where *c* and *s* are the cosine and sine of *ωμd* / *c*₀ for spacing *d*.
 
-At the front, `plane_wave_reflection` gives (*p* − *u*) / (*p* + *u*) and `plane_wave_transmission` gives 2 / (*p* + *u*). Both take `(f_hz, incidence_cosine=μ)`. The default local load uses *Z*₀*p* / *u* at μ = 1. With [extended reaction](early_reflections.md#compare-local-and-extended-reaction), diffuse loss equals `diffuse_transmission(f_hz)`, the power mean with weight 2μ dμ. Unresolved angular resonances raise a convergence error. See [ADR-0042](../adr/0042-double-panel.md).
+At the front, `plane_wave_reflection` gives (*p* − *u*) / (*p* + *u*) and `plane_wave_transmission` gives 2 / (*p* + *u*). Both take `(f_hz, incidence_cosine=μ)`. The default local load uses *Z*₀*p* / *u* at μ = 1. With [extended reaction](early_reflections.md#compare-local-and-extended-reaction), diffuse loss equals `diffuse_transmission(f_hz)`, the power mean with weight 2μ dμ. Unresolved angular resonances raise a convergence error. Check the [local wave fit](pffdtd_boundary.md#check-a-double-panel) separately. See [ADR-0042](../adr/0042-double-panel.md).
 
 #### Thin plate
 

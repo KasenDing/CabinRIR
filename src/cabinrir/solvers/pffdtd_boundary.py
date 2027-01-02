@@ -5,15 +5,17 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
-from math import isfinite
+from math import atan2, ceil, floor, isfinite, pi
 from numbers import Real
 from pathlib import Path
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
+from scipy.optimize import brentq
 
 from ..materials import (
     Air,
+    DoublePanel,
     MassLawPanel,
     MaterialProfile,
     PassiveImpedance,
@@ -29,6 +31,7 @@ from ._arrays import finite_numbers
 
 RealArray = NDArray[np.float64]
 ComplexArray = NDArray[np.complex128]
+_FIT_INTERVALS = 120
 
 
 def _check_inputs(
@@ -66,6 +69,42 @@ def _centers(model: PassiveImpedance) -> RealArray:
     mass, _, stiffness = np.asarray(model.branches).T
     ratio = np.divide(stiffness, mass, out=np.zeros_like(mass), where=mass > 0)
     return np.sqrt(ratio) / (2 * np.pi)
+
+
+def _panel_centers(panel: DoublePanel, air: Air, low: float, high: float) -> RealArray:
+    """Find round-trip phase crossings in the physical band, before clock warping."""
+
+    def turns(f: float) -> float:
+        # A sheet reflects with phase atan(Z0 / (pi f m)). Subtract both
+        # phases from the round-trip travel phase. The result increases with f.
+        front = atan2(air.z0, pi * f * panel.front_surface_mass)
+        rear = atan2(air.z0, pi * f * panel.rear_surface_mass)
+        return 2 * panel.air_gap * f / air.c0 - (front + rear) / (2 * pi)
+
+    start, stop = turns(low), turns(high)
+    # Bound the extra candidate matrix for an arbitrarily large input gap.
+    if not isfinite(stop) or floor(stop) - ceil(start) + 1 > _FIT_INTERVALS:
+        raise ValueError("too many double-panel resonances for the wave fit grid")
+    return np.array(
+        [
+            brentq(lambda f: turns(f) - order, low, high)
+            for order in range(ceil(start), floor(stop) + 1)
+        ]
+    )
+
+
+def _panel_checks(panel: DoublePanel, air: Air, low: float, high: float) -> RealArray:
+    """Probe the shoulders even if a fitted branch matches the center exactly."""
+    f = _panel_centers(panel, air, low, high)
+    a = np.arctan2(air.z0, np.pi * f * panel.front_surface_mass)
+    b = np.arctan2(air.z0, np.pi * f * panel.rear_surface_mass)
+    # The loop magnitude is cos(a) cos(b). Compute its deficit without
+    # subtracting nearly equal numbers, then linearize the round-trip phase.
+    deficit = np.sin((a + b) / 2) ** 2 + np.sin((a - b) / 2) ** 2
+    slope = 4 * np.pi * panel.air_gap / air.c0 + (np.sin(2 * a) + np.sin(2 * b)) / (2 * f)
+    width = deficit / slope
+    offsets = np.array([-4, -1, -0.25, 0, 0.25, 1, 4])
+    return (f[:, None] + width[:, None] * offsets).ravel()
 
 
 def _direct_rows(
@@ -129,8 +168,11 @@ class BoundaryFit:
             # Only the DEF recurrence warps frequency. The target can have
             # narrow physical resonances absent from every fitted branch.
             resonances = np.r_[resonances, _centers(load)]
+        elif isinstance(load, DoublePanel):
+            resonances = np.r_[resonances, _panel_checks(load, self.air, low, high)]
         f = np.r_[
-            np.geomspace(low, high, 1921), resonances[(resonances > low) & (resonances < high)]
+            np.geomspace(low, high, 16 * _FIT_INTERVALS + 1),
+            resonances[(resonances > low) & (resonances < high)],
         ]
         f = np.unique(f)
         errors = self._errors(f)
@@ -235,10 +277,14 @@ def fit_boundary(
         except _BudgetExceeded:
             pass
 
-    f = np.geomspace(low, high, 121)
+    f = np.geomspace(low, high, _FIT_INTERVALS + 1)
+    centers = np.geomspace(low / 4, max(high, min(3 * high, 0.45 / time_step_s)), 40)
+    if isinstance(model, DoublePanel):
+        physical = _panel_centers(model, air, low, high)
+        f = np.union1d(f, physical)
+        centers = np.union1d(centers, physical)
     y = air.z0 / model.surface_impedance(f, air=air)
     s = _frequency(f, time_step_s)
-    centers = np.geomspace(low / 4, max(high, min(3 * high, 0.45 / time_step_s)), 40)
     omega = _frequency(centers, time_step_s).imag
     objectives = (False, True) if all_angles else (False,)
     for angular in objectives:
