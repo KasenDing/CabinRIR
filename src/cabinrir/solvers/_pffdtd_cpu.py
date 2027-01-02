@@ -21,9 +21,9 @@ else:
     import _wave_signal as wave
 
 C0 = 343.2  # m/s, the one reference experiment at 20 °C
-FMAX = 2000
+BAND = wave.DESIGN_BAND_HZ
+FMAX = BAND[1]
 PPW_VALUES = (8, 10, 12)
-BAND = (200, FMAX)
 ERROR_LIMIT = 0.02
 DRIVE = 0.006
 DURATION = 0.026
@@ -33,7 +33,9 @@ def grid_folder(root: Path, ppw: int, fcc: bool) -> Path:
     return root / f"{ppw}-{'fcc' if fcc else 'cartesian'}"
 
 
-def read_materials(root: Path, ppw: int, sim: Any, tags: list[str]) -> dict[str, np.ndarray]:
+def read_materials(
+    root: Path, ppw: int, sim: Any, tags: list[str], *, design_band_hz: tuple[int, int] = BAND
+) -> dict[str, np.ndarray]:
     """Check the exposed set, physical models and clock before SimMats drops metadata."""
     import h5py
 
@@ -58,7 +60,7 @@ def read_materials(root: Path, ppw: int, sim: Any, tags: list[str]) -> dict[str,
                 or air["c0"] != sim.c
                 or air["rho0"] != 1.204
                 or not np.isclose(info["time_step_s"], sim.Ts, rtol=1e-12, atol=0)
-                or not np.array_equal(info["frequency_range_hz"], BAND)
+                or not np.array_equal(info["frequency_range_hz"], design_band_hz)
                 or not 0 <= info["max_error"] <= info["max_reflection_error"] <= ERROR_LIMIT
                 or json.loads(info["model_json"]) != surfaces[tag]["model"]
                 or rows.dtype != np.float64
@@ -244,7 +246,7 @@ def simulate(
     materials: dict[str, np.ndarray],
     *,
     reciprocal: bool,
-    wave_band: bool = False,
+    wave_band: tuple[int, int] | None = None,
     check_excitation: Callable[[Any], None] | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Run one excitation per row and retain the raw monitor order."""
@@ -253,10 +255,10 @@ def simulate(
     signals = []
     for source in sources:
         com = prepare_points(grid, scene, source, receivers, fcc=fcc)
-        duration = wave.OUTPUT_S + wave.LOOKAHEAD_S if wave_band else DURATION
+        duration = wave.OUTPUT_S + wave.LOOKAHEAD_S if wave_band is not None else DURATION
         com.prepare_source_signals(duration, sig_type="impulse")
-        if wave_band:
-            pulse = wave.drive(com.Ts)
+        if wave_band is not None:
+            pulse = wave.drive(com.Ts, design_band_hz=wave_band)
         else:
             t = com.Ts * np.arange(com.in_sigs.shape[1])
             t = t[t < DRIVE]
@@ -279,6 +281,8 @@ def voxelize(
     ppw: int,
     fcc: bool,
     materials: Path | None,
+    *,
+    design_band_hz: tuple[int, int] = BAND,
 ) -> tuple[Any, Any, dict[str, np.ndarray], float]:
     """Prepare a single grid in a fresh working directory for one or both directions."""
     import h5py
@@ -306,7 +310,7 @@ def voxelize(
                 out["DEF"] = rows
         folder = root
     else:
-        matrices = read_materials(materials, ppw, sim, room.mat_str)
+        matrices = read_materials(materials, ppw, sim, room.mat_str, design_band_hz=design_band_hz)
         files = {tag: f"{tag}.h5" for tag in matrices}
         folder = grid_folder(materials, ppw, fcc)
     SimMats(root).package(files, room.mat_str, folder)
@@ -358,14 +362,20 @@ def main() -> None:
     parser.add_argument("--ppw", type=int, required=True, choices=PPW_VALUES)
     parser.add_argument("--fcc", action="store_true")
     parser.add_argument("--reciprocal", action="store_true")
-    parser.add_argument("--wave-band", action="store_true")
+    parser.add_argument("--wave-band", nargs="*", type=int, metavar="HZ")
     args = parser.parse_args()
     if not __debug__:
         parser.error("PFFDTD requires Python assertions")
+    band = None
+    if args.wave_band is not None:
+        band = tuple(args.wave_band) if args.wave_band else BAND
+        wave.passband_hz(band)
     path, fits = Path("scene.json").resolve(strict=True), Path("fits").resolve(strict=True)
     with scratch_directory():
         room = read_scene(path)
-        grid, scene, matrices, dt = voxelize(room, args.ppw, args.fcc, fits)
+        grid, scene, matrices, dt = voxelize(
+            room, args.ppw, args.fcc, fits, design_band_hz=band or BAND
+        )
         samples, fractions = simulate(
             room,
             grid,
@@ -374,12 +384,13 @@ def main() -> None:
             args.fcc,
             matrices,
             reciprocal=args.reciprocal,
-            wave_band=args.wave_band,
+            wave_band=band,
         )
     with Path("response.npz").open("xb") as stream:
         np.savez(
             stream,
             samples=samples,
+            design_band_hz=band or BAND,
             energy_fraction=fractions,
             time_step_s=dt,
             sources=room.Sxyz,

@@ -120,8 +120,16 @@ class WaveBandResponse:
     direction: Literal["forward", "reciprocal"]
     energy_fraction: NDArray[np.float64]
     boundary_fits: dict[str, BoundaryFit] = field(default_factory=dict, repr=False)
+    design_band_hz: tuple[int, int] = BAND
     latency_s: ClassVar[float] = wave.LATENCY_S
-    passband_hz: ClassVar[tuple[int, int]] = wave.PASSBAND_HZ
+    passband_hz: tuple[int, int] = field(init=False, default=wave.PASSBAND_HZ)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "passband_hz", wave.passband_hz(self.design_band_hz))
+        if any(
+            fit.frequency_range_hz != self.design_band_hz for fit in self.boundary_fits.values()
+        ):
+            raise ValueError("boundary fit does not match design_band_hz")
 
     def at_rate(self, sample_rate_hz: int) -> NDArray[np.float64]:
         """Return 80 ms of impulse weights at 16 or 48 kHz, including 15 ms latency."""
@@ -135,6 +143,7 @@ def _write_materials(
     clocks: list[tuple[int, bool]],
     *,
     all_angles: bool = False,
+    design_band_hz: tuple[int, int] = BAND,
 ) -> dict[Path, dict[str, BoundaryFit]]:
     """Fit the exposed surfaces on each requested clock before writing any files."""
     tags = tuple(tags)
@@ -147,7 +156,7 @@ def _write_materials(
             tags,
             air=air,
             time_step_s=courant / (FMAX * ppw),
-            frequency_range_hz=BAND,
+            frequency_range_hz=design_band_hz,
             max_reflection_error=ERROR_LIMIT,
             all_angles=all_angles,
         )
@@ -175,9 +184,15 @@ def _read_response(
     ppw: int,
     fcc: bool,
     reciprocal: bool,
-    duration_s: float = DURATION,
+    *,
+    wave_band: tuple[int, int] | None = None,
 ) -> BurstResponse:
+    duration_s = wave.OUTPUT_S + wave.LOOKAHEAD_S if wave_band is not None else DURATION
     with np.load(path, allow_pickle=False) as data:
+        if wave_band is not None and (
+            "design_band_hz" not in data or not np.array_equal(data["design_band_hz"], wave_band)
+        ):
+            raise ValueError("worker response does not match design_band_hz")
         if (
             not np.array_equal(data["sources"], sources)
             or not np.array_equal(data["receivers"], receivers)
@@ -244,7 +259,7 @@ def simulate_burst(
         ppw=ppw,
         fcc=fcc,
         all_angles=all_angles,
-        wave_band=False,
+        wave_band=None,
     )
     return response
 
@@ -262,14 +277,18 @@ def simulate_wave_band(
     ppw: int = 8,
     fcc: bool = False,
     all_angles: bool = False,
+    design_band_hz: tuple[int, int] = BAND,
 ) -> WaveBandResponse:
-    """Run the isolated CPU solver with a 400–1800 Hz passband at 343.2 m/s.
+    """Run the isolated CPU solver at 343.2 m/s, default passband 400–1800 Hz.
 
+    Fit the exposed surfaces over design_band_hz inside 200–2000 Hz.
+    Reserve 200 Hz at each end for the drive transitions. The grid stays fixed.
     The drive has unit digital gain in the passband and 15 ms latency.
     This is a finite scalar response, without absolute pressure calibration.
     Points, execution direction and the optional all_angles boundary check
     follow simulate_burst. The returned fits retain the selected check.
     """
+    wave.passband_hz(design_band_hz)
     native, fits = _simulate(
         shell,
         spec=spec,
@@ -282,10 +301,15 @@ def simulate_wave_band(
         ppw=ppw,
         fcc=fcc,
         all_angles=all_angles,
-        wave_band=True,
+        wave_band=design_band_hz,
     )
     return WaveBandResponse(
-        native.samples, native.time_step_s, native.direction, native.energy_fraction, fits
+        native.samples,
+        native.time_step_s,
+        native.direction,
+        native.energy_fraction,
+        fits,
+        design_band_hz=design_band_hz,
     )
 
 
@@ -302,7 +326,7 @@ def _simulate(
     ppw: int,
     fcc: bool,
     all_angles: bool,
-    wave_band: bool,
+    wave_band: tuple[int, int] | None,
 ) -> tuple[BurstResponse, dict[str, BoundaryFit]]:
     from .pffdtd_scene import export_scene
 
@@ -315,10 +339,8 @@ def _simulate(
         raise ValueError("pffdtd_root must point to the upstream checkout")
     # Preserve the venv interpreter symlink. Resolving it selects the system Python.
     command = [str(Path(python_executable).absolute()), "-B", cpu.__file__, "--ppw", str(ppw)]
-    duration = DURATION
-    if wave_band:
-        command.append("--wave-band")
-        duration = wave.OUTPUT_S + wave.LOOKAHEAD_S
+    if wave_band is not None:
+        command.extend(["--wave-band", *map(str, wave_band)])
     if fcc:
         command.append("--fcc")
     if reciprocal:
@@ -347,7 +369,12 @@ def _simulate(
                 f"each gap must exceed {required} m\n" + "\n".join(failures)
             )
         grids = _write_materials(
-            root / "fits", profile, shell.tags, [(ppw, fcc)], all_angles=all_angles
+            root / "fits",
+            profile,
+            shell.tags,
+            [(ppw, fcc)],
+            all_angles=all_angles,
+            design_band_hz=wave_band or BAND,
         )
         # Keep upstream progress output out of the caller's terminal, retaining failures.
         with (root / "engine.log").open("w+b") as log:
@@ -367,6 +394,6 @@ def _simulate(
                     f"PFFDTD worker failed (exit {exc.returncode})\n{detail}"
                 ) from exc
         response = _read_response(
-            root / "response.npz", sources, receivers, ppw, fcc, reciprocal, duration
+            root / "response.npz", sources, receivers, ppw, fcc, reciprocal, wave_band=wave_band
         )
         return response, grids[grid_folder(root / "fits", ppw, fcc)]
