@@ -25,12 +25,19 @@ from cabinrir.solvers.pffdtd_adapter import (
     simulate_wave_band,
 )
 from cabinrir.solvers.pffdtd_cuda import (
+    CudaDeviceInfo,
     binary_name,
     build_pffdtd_binary,
     cuda_device_spec,
     detect_engine_label,
     find_pffdtd_binary,
+    parse_cuda_devices,
+    parse_nvidia_smi_csv,
     patch_gpu_engine_for_cuda13,
+    query_cuda_devices,
+    resolve_pffdtd_binary,
+    select_idle_cuda_devices,
+    target_for_precision,
 )
 
 pytestmark = [pytest.mark.solvers_cpu, pytest.mark.solvers_gpu]
@@ -54,6 +61,70 @@ def test_cuda_device_spec_validation() -> None:
     for bad in (-1, True, False, "", " ", "2, ", "gpu0", "2,-1", "2;rm"):
         with pytest.raises(ValueError):
             cuda_device_spec(bad)  # type: ignore[arg-type]
+
+
+def test_multi_gpu_device_and_precision_helpers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert parse_cuda_devices(2) == ("2",)
+    assert parse_cuda_devices("0,2,3") == ("0", "2", "3")
+    assert parse_cuda_devices([0, "02", 5]) == ("0", "2", "5")
+    for bad in ([], True, "2,2", [1, "1"], "bad"):
+        with pytest.raises(ValueError):
+            parse_cuda_devices(bad)  # type: ignore[arg-type]
+
+    assert target_for_precision("double", gpu=True) == "gpu_double"
+    assert target_for_precision("single", gpu=True) == "gpu_single"
+    assert target_for_precision("double", gpu=False) == "cpu_double"
+    assert target_for_precision("single", gpu=False) == "cpu_single"
+    with pytest.raises(ValueError, match="precision"):
+        target_for_precision("half")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="gpu"):
+        target_for_precision("double", gpu=1)  # type: ignore[arg-type]
+
+    (tmp_path / "c_cuda").mkdir(parents=True, exist_ok=True)
+    dbl = _make_executable(tmp_path / "c_cuda/fdtd_main_gpu_double.x")
+    sgl = _make_executable(tmp_path / "c_cuda/fdtd_main_gpu_single.x")
+    assert resolve_pffdtd_binary(tmp_path, precision="double") == dbl.resolve()
+    assert resolve_pffdtd_binary(tmp_path, precision="single") == sgl.resolve()
+    assert resolve_pffdtd_binary(tmp_path, precision="single", explicit_path=sgl) == sgl.resolve()
+    with pytest.raises(FileNotFoundError):
+        resolve_pffdtd_binary(tmp_path, explicit_path=tmp_path / "missing.x")
+
+    csv_text = (
+        "0, NVIDIA GeForce RTX 4090, 0, 1, 49140\n"
+        "1, NVIDIA GeForce RTX 4090, 85, 22000, 49140\n"
+        "2, NVIDIA GeForce RTX 4090, 0, 12000, 49140\n"
+        "3, NVIDIA GeForce RTX 4090, 5, 45000, 49140\n"
+    )
+    parsed = parse_nvidia_smi_csv(csv_text)
+    assert len(parsed) == 4
+    assert parsed[0] == CudaDeviceInfo(
+        index=0,
+        name="NVIDIA GeForce RTX 4090",
+        utilization_pct=0,
+        memory_used_mib=1,
+        memory_total_mib=49140,
+    )
+    assert parsed[0].memory_free_mib == 49139
+
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda *a, **kw: SimpleNamespace(returncode=0, stdout=csv_text, stderr=""),
+    )
+    idle = query_cuda_devices(max_util_pct=10, min_free_mib=10000)
+    assert [d.index for d in idle] == [0, 2]
+    assert select_idle_cuda_devices(candidates=("0", "1", "2", "3"), limit=2) == ("0", "2")
+    assert select_idle_cuda_devices(candidates=("2", "3"), min_free_mib=10000) == ("2",)
+
+    # Missing nvidia-smi degrades gracefully to empty tuple (CPU-only CI hosts).
+    def missing_smi(*args: object, **kwargs: object) -> object:
+        raise FileNotFoundError("nvidia-smi")
+
+    monkeypatch.setattr(subprocess, "run", missing_smi)
+    assert query_cuda_devices() == ()
+    assert select_idle_cuda_devices() == ()
 
 
 def test_patch_gpu_engine_for_cuda13_is_idempotent() -> None:

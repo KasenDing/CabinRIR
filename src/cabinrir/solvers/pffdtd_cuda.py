@@ -5,12 +5,16 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Literal
 
 PFFDTDTarget = Literal["gpu_double", "gpu_single", "cpu_double", "cpu_single"]
+PFFDTDPrecision = Literal["double", "single"]
 PFFDTD_TARGETS: tuple[PFFDTDTarget, ...] = ("gpu_double", "gpu_single", "cpu_double", "cpu_single")
+PFFDTD_PRECISIONS: tuple[PFFDTDPrecision, ...] = ("double", "single")
 
 _OLD_MEM_BW_LINE = (
     '   printf("  Peak Memory Bandwidth: %.3f GB/s\\n", '
@@ -41,6 +45,152 @@ def cuda_device_spec(device: int | str) -> str:
             raise ValueError(f"invalid cuda_device token {token!r}; expected nonnegative integers")
         cleaned.append(str(int(token)))
     return ",".join(cleaned)
+
+
+def parse_cuda_devices(devices: int | str | Sequence[int | str]) -> tuple[str, ...]:
+    """Parse and validate distinct CUDA device IDs for multi-GPU worker scheduling."""
+    if isinstance(devices, bool):
+        raise ValueError("cuda_devices must be nonnegative integers or comma-separated device IDs")
+    raw_items: list[str] = []
+    if isinstance(devices, (int, str)):
+        raw_items.extend(cuda_device_spec(devices).split(","))
+    elif isinstance(devices, Sequence):
+        if not devices:
+            raise ValueError("cuda_devices must be nonempty")
+        for item in devices:
+            raw_items.extend(cuda_device_spec(item).split(","))
+    else:
+        raise ValueError("cuda_devices must be an int, comma-separated str, or sequence of IDs")
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for dev in raw_items:
+        if dev in seen:
+            raise ValueError(f"duplicate CUDA device ID {dev!r} in cuda_devices")
+        seen.add(dev)
+        ordered.append(dev)
+    return tuple(ordered)
+
+
+def target_for_precision(precision: PFFDTDPrecision, *, gpu: bool = True) -> PFFDTDTarget:
+    """Map solver precision ('double' or 'single') and accelerator flag to a PFFDTDTarget."""
+    if not isinstance(precision, str) or precision not in PFFDTD_PRECISIONS:
+        raise ValueError(f"precision must be one of {PFFDTD_PRECISIONS}, got {precision!r}")
+    if type(gpu) is not bool:
+        raise ValueError("gpu must be a boolean")
+    if gpu:
+        return "gpu_double" if precision == "double" else "gpu_single"
+    return "cpu_double" if precision == "double" else "cpu_single"
+
+
+def resolve_pffdtd_binary(
+    pffdtd_root: str | Path,
+    *,
+    precision: PFFDTDPrecision = "double",
+    gpu: bool = True,
+    explicit_path: str | Path | None = None,
+) -> Path:
+    """Resolve and verify an executable PFFDTD binary for the requested precision."""
+    if explicit_path is not None:
+        path = Path(explicit_path).resolve()
+        if not path.is_file() or not os.access(path, os.X_OK):
+            raise FileNotFoundError(f"executable PFFDTD binary not found at {path}")
+        return path
+    target = target_for_precision(precision, gpu=gpu)
+    return find_pffdtd_binary(pffdtd_root, target=target)
+
+
+@dataclass(frozen=True, kw_only=True)
+class CudaDeviceInfo:
+    """Snapshot of one CUDA GPU's utilization and memory state from nvidia-smi."""
+
+    index: int
+    name: str
+    utilization_pct: int
+    memory_used_mib: int
+    memory_total_mib: int
+
+    @property
+    def memory_free_mib(self) -> int:
+        return max(0, self.memory_total_mib - self.memory_used_mib)
+
+
+def parse_nvidia_smi_csv(stdout: str) -> tuple[CudaDeviceInfo, ...]:
+    """Parse `nvidia-smi --query-gpu=index,name,utilization.gpu,memory.used,memory.total` CSV."""
+    devices: list[CudaDeviceInfo] = []
+    for raw_line in stdout.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) != 5:
+            raise ValueError(f"unexpected nvidia-smi CSV row: {raw_line!r}")
+        idx = int(parts[0])
+        name = parts[1]
+        util = int(float(parts[2].rstrip(" %")))
+        used = int(float(parts[3].removesuffix("MiB").strip()))
+        total = int(float(parts[4].removesuffix("MiB").strip()))
+        devices.append(
+            CudaDeviceInfo(
+                index=idx,
+                name=name,
+                utilization_pct=util,
+                memory_used_mib=used,
+                memory_total_mib=total,
+            )
+        )
+    return tuple(devices)
+
+
+def query_cuda_devices(
+    *,
+    nvidia_smi: str = "nvidia-smi",
+    max_util_pct: int | None = None,
+    min_free_mib: int | None = None,
+) -> tuple[CudaDeviceInfo, ...]:
+    """Query local CUDA GPUs via nvidia-smi, returning an empty tuple if unavailable."""
+    cmd = [
+        nvidia_smi,
+        "--query-gpu=index,name,utilization.gpu,memory.used,memory.total",
+        "--format=csv,noheader,nounits",
+    ]
+    try:
+        proc = subprocess.run(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False
+        )
+    except OSError:
+        return ()
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return ()
+    devices = parse_nvidia_smi_csv(proc.stdout)
+    filtered = []
+    for dev in devices:
+        if max_util_pct is not None and dev.utilization_pct > max_util_pct:
+            continue
+        if min_free_mib is not None and dev.memory_free_mib < min_free_mib:
+            continue
+        filtered.append(dev)
+    return tuple(filtered)
+
+
+def select_idle_cuda_devices(
+    candidates: Sequence[int | str] | None = None,
+    *,
+    max_util_pct: int = 10,
+    min_free_mib: int = 8192,
+    limit: int | None = None,
+    nvidia_smi: str = "nvidia-smi",
+) -> tuple[str, ...]:
+    """Select idle CUDA device IDs meeting utilization and free-VRAM thresholds."""
+    allowed = set(parse_cuda_devices(candidates)) if candidates is not None else None
+    if limit is not None and (type(limit) is not int or limit < 1):
+        raise ValueError("limit must be a positive integer or None")
+    infos = query_cuda_devices(
+        nvidia_smi=nvidia_smi, max_util_pct=max_util_pct, min_free_mib=min_free_mib
+    )
+    selected = [str(info.index) for info in infos if allowed is None or str(info.index) in allowed]
+    if limit is not None:
+        selected = selected[:limit]
+    return tuple(selected)
 
 
 def patch_gpu_engine_for_cuda13(source: str) -> str:
