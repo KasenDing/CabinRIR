@@ -1,6 +1,6 @@
 # Linear microphone rendering
 
-Use [`render_microphones`](../../src/cabinrir/rendering/linear.py) to generate one signal per receiver from synchronized source tracks and a [stored impulse response](rir_tensor.md). Install `python -m pip install -e ".[rendering]"` for NumPy, SciPy and h5py. The [quickstart](../../README.md#render-microphone-signals) uses the two-microphone hatchback.
+Use [`render_microphones`](../../src/cabinrir/rendering/linear.py) to generate one signal per receiver from synchronized source tracks and a [stored impulse response](rir_tensor.md). Install `python -m pip install -e ".[rendering]"` for NumPy, SciPy and h5py. The [Python quickstart](../../README.md#render-microphone-signals) uses the same four pulses as the WAV example below. Python arrays put channels first and WAV files put frames first.
 
 ## Render a microphone WAV
 

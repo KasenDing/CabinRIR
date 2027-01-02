@@ -8,7 +8,7 @@ Run commands from the repository root. Each guide lists the required Python extr
 | [Check floor and roof measurements or choose another topic](../docs/context/MATERIAL_CHECKS.md) | `python scripts/check_material_evidence.py --topic installed` |
 | [Export carpet profiles](../docs/specs/material_impedance_spec.md#save-a-draw-for-an-array) | `python scripts/check_material_evidence.py --export-carpets DIR` |
 | [Check wave-grid dispersion](../docs/specs/wave_grid.md#run-the-analytical-check) | `python scripts/check_wave_grid.py` |
-| [Simulate two microphones](../README.md#simulate-two-microphones-on-cpu) | `python scripts/simulate_hatchback.py --output vacant.h5` |
+| [Compare two microphones with and without a driver](../docs/specs/cpu_ray_tracing.md#compare-two-hatchback-configurations) | `python scripts/simulate_hatchback.py --output vacant.h5` |
 | [Inspect the measurement download offline](../docs/context/IN_CAR_MCVAMPIRE.md#download-and-inspect) | `python scripts/download_mcvampire.py --dry-run` |
 | [Compare measured early energy](../docs/context/EARLY_WINDOWS.md#reproduce-the-comparison) with the local ZIP | `python scripts/compare_measured_early.py` |
 
