@@ -12,6 +12,8 @@ pytest.importorskip("h5py")
 pytest.importorskip("scipy")
 import numpy as np
 
+pytestmark = pytest.mark.solvers_cpu
+
 
 @pytest.fixture
 def limit(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
@@ -92,7 +94,7 @@ def test_common_pairs_include_inconclusive_limits(
     from types import SimpleNamespace
     from zipfile import ZipFile
 
-    import compare_measured_early as cli
+    from archive import compare_measured_early as cli
 
     archive = tmp_path / "invented.zip"
     with ZipFile(archive, "w"):

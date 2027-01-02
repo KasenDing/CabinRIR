@@ -95,7 +95,7 @@ def test_spectrum_uses_the_drive_clock_and_checks_late_pressure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.syspath_prepend(str(SCRIPT.parent))
-    from check_plane_returns import C0, DIP, OVERLAP_HZ, pulse, spectrum_ratio
+    from archive.check_plane_returns import C0, DIP, OVERLAP_HZ, pulse, spectrum_ratio
 
     rate = 40000
     t = np.arange(720) / rate
@@ -138,7 +138,7 @@ def test_free_leg_can_use_any_invariant_axis() -> None:
 
 def test_ray_velocity_and_phase(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.syspath_prepend(str(SCRIPT.parent))
-    from check_plane_returns import C0, COURANT, OVERLAP_HZ, propagation_phase, ray_step
+    from archive.check_plane_returns import C0, COURANT, OVERLAP_HZ, propagation_phase, ray_step
     from check_wave_grid import FREQUENCIES_HZ, wave_vectors
 
     for ppw in (10, 12):
@@ -169,7 +169,7 @@ def test_ray_velocity_and_phase(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_signed_phase_report_checks_the_entire_band(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.syspath_prepend(str(SCRIPT.parent))
-    from check_plane_returns import DIP, OVERLAP_HZ, phase_row
+    from archive.check_plane_returns import DIP, OVERLAP_HZ, phase_row
 
     prediction = np.full_like(OVERLAP_HZ, -0.25, dtype=float)
     ratio = np.exp(1j * (prediction + 0.02))

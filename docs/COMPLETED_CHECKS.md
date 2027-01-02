@@ -12,14 +12,22 @@ Find an experiment by topic. Follow the linked specification or study for its in
 
 ## Project setup
 
+<details>
+<summary>v0.1 — Foundation & governance (4 checks)</summary>
+
 - [x] Repository setup, MIT license, `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, GitHub issue/PR templates
 - [x] `AGENTS.md` engineering manual, coordinate conventions, and license hygiene policy
 - [x] `docs/PROBLEM_STATEMENT.md`, `docs/ARCHITECTURE.md`, `docs/context/ECOSYSTEM_SURVEY.md`, and `ADR-0001`
 - [x] Initial specifications: `docs/specs/parametric_cabin_spec.md` and `docs/specs/material_impedance_spec.md`
 
+</details>
+
 ## Cabin geometry
 
 ### Cabin generation and seeded variations
+
+<details>
+<summary>v0.1 — Parametric shells, interiors, seats & occupants (14 checks)</summary>
 
 - [x] Validate the JSON envelope subset of `CabinSpec` with units, cargo consistency and a configurable sound speed for the feature floor
 - [x] Configure a CPU-only [check workflow](../.github/workflows/checks.yml) for the synthetic sedan example, pytest and Ruff
@@ -36,7 +44,12 @@ Find an experiment by topic. Follow the linked specification or study for its in
 - [x] Verify empty shells across [100 seeded variations](../tests/test_shell.py) near the six presets. The sweep varies length, height, both glass angles and coupled cargo depth.
 - [x] Check [100 occupied configurations](../tests/test_occupants.py) across six layouts, including masks spanning three rows, head rotation, exposed tags and mesh quality.
 
+</details>
+
 ### Vehicle dimensions, registration and device clearance
+
+<details>
+<summary>v0.1 — CCSA Camry, GM references & McVAMPIRE clearance (18 checks)</summary>
 
 - [x] Check [Camry v5a usage notes, axes, scale and front headrest spans](context/VEHICLE_CHECKS.md#front-headrests-in-the-camry). The synthetic sedan leaves a 33 mm wider projected gap ([#356](https://github.com/KasenDing/CabinRIR/issues/356)).
 - [x] Compare [net foam volume and box displacement](context/VEHICLE_CHECKS.md#does-matching-width-also-match-volume). Matching the Camry widths increases the sedan's excess volume per headrest from 6.94% to about 50% ([#396](https://github.com/KasenDing/CabinRIR/issues/396)).
@@ -57,9 +70,14 @@ Find an experiment by topic. Follow the linked specification or study for its in
 - [x] Report [signed distances and nearest tags](specs/parametric_cabin_spec.md#inspect-device-positions) for all [six measured speakers and 14 microphones](context/VEHICLE_CHECKS.md#locate-the-built-in-speakers-and-microphones) under two common translations ([#177](https://github.com/KasenDing/CabinRIR/issues/177)).
 - [x] Check all [88 measured mouth positions and 14 microphones](context/VEHICLE_CHECKS.md#check-all-mouth-positions-against-the-wave-grid) in the seated MPV. Report the channels failing wave clearance at three heights and six grids ([#97](https://github.com/KasenDing/CabinRIR/issues/97)).
 
+</details>
+
 ## Materials and calibration
 
 ### Surface models and sampling
+
+<details>
+<summary>v0.1 — Causal impedance models, defaults & SI-bounded sampling (9 checks)</summary>
 
 - [x] Implement rigid-backed Miki and JCA layers and constant resistive boundaries. [Tests](../tests/test_materials.py) cover complex reference values, the open Miki interval (0.01 < *f* / σ < 1.00) and passivity.
 - [x] Test [frozen single-layer fits](context/TUBE_IMPEDANCE.md#can-the-fitted-layers-predict-a-stack) against a stacked tube sweep and a [double-thickness automotive trim](context/MATERIAL_CHECKS.md#two-commercial-automotive-trims). Separate the layer-order and discrete boundary errors ([#276](https://github.com/KasenDing/CabinRIR/issues/276)).
@@ -71,7 +89,12 @@ Find an experiment by topic. Follow the linked specification or study for its in
 - [x] Publish the literature-sourced seven-zone default profile ([`default_automotive_materials.json`](../configs/materials/default_automotive_materials.json), 500–2000 Hz common band) and [compare carpet and headliner predictions against Pyzik (2016) and Aretz (2012)](context/MATERIAL_CHECKS.md#sourced-default-profile-versus-in-car-readings). [Tests](../tests/test_default_automotive_materials.py) verify schema, primary-source provenance, absorption trends, CLI validation and PFFDTD passive boundary fitting at normal and oblique incidence ([#4](https://github.com/KasenDing/CabinRIR/issues/4)).
 - [x] Publish the [literature-sourced seven-zone candidate population](specs/material_impedance_spec.md#4-sampling-material-profiles) (`automotive_material_bounds`, 3,240 combinations over 500–2000 Hz) and verify across 200 seeds that all sampled SI parameters stay within `AUTOMOTIVE_SI_LIMITS`, preserve `AUTOMOTIVE_ALLOWED_COMBINATIONS`, maintain passivity and reject out-of-bounds or cross-specimen inputs ([#7](https://github.com/KasenDing/CabinRIR/issues/7)).
 
+</details>
+
 ### Linings, rear loads and carpet mountings
+
+<details>
+<summary>v0.1 — Layered porous stacks, cavities & incidence checks (26 checks)</summary>
 
 - [x] [Compare seat, roof and floor models together](context/MATERIAL_CHECKS.md#can-we-add-the-effects-of-changing-three-surfaces) across reflection orders ([#372](https://github.com/KasenDing/CabinRIR/issues/372)). Test [fixed trim](context/EARLY_WINDOWS.md#do-the-three-trim-changes-improve-the-microphone-response) ([#376](https://github.com/KasenDing/CabinRIR/issues/376)) or [two saved profiles](context/EARLY_WINDOWS.md#compare-two-saved-material-profiles) ([#490](https://github.com/KasenDing/CabinRIR/issues/490)) against direct sound on the measured minivan array.
 - [x] Compare [two JCAL fits for the same panel, headliner and floor constructions and a measured jute felt spectrum](context/MATERIAL_CHECKS.md) with the illustrative assumptions.
@@ -100,7 +123,12 @@ Find an experiment by topic. Follow the linked specification or study for its in
 - [x] Check [four carpet installation pairs](context/MATERIAL_CHECKS.md#how-much-does-installing-carpet-change-the-level) on one vehicle body. Separate the effects of other trim, level rounding and mechanical excitation ([#281](https://github.com/KasenDing/CabinRIR/issues/281)).
 - [x] Compare [paired changes in tube absorption](context/MATERIAL_CHECKS.md#how-much-does-a-rear-cavity-change-absorption) with the model. Separate the effects of [rear cavity and carpet choice](specs/material_impedance_spec.md#separate-the-backing-from-the-carpet) on the occupied array ([#144](https://github.com/KasenDing/CabinRIR/issues/144)).
 
+</details>
+
 ### Seats, coverings and clothing
+
+<details>
+<summary>v0.1 — Membranes, woven facings & occupant layers (12 checks)</summary>
 
 - [x] Compare [fabric and leather in two measured sedans](context/MATERIAL_CHECKS.md#can-seat-area-explain-the-sedan-trim-difference) with both seat models on the same synthetic geometry. Check whether changing the exposed area alone explains the difference ([#436](https://github.com/KasenDing/CabinRIR/issues/436)).
 - [x] Test passivity and absorption with the [limp membrane model](specs/material_impedance_spec.md#35-impervious-limp-membrane-over-a-porous-layer) over Miki and JCA backings.
@@ -115,7 +143,12 @@ Find an experiment by topic. Follow the linked specification or study for its in
 - [x] Check [two automotive seat cutouts](context/MATERIAL_CHECKS.md#automotive-seat-cutouts) against tube data and [compare installed seat regions](context/MATERIAL_CHECKS.md#can-one-boundary-describe-an-installed-leather-seat). Support [sealed and permeable moving covers](specs/material_impedance_spec.md#fit-a-complete-leather-seat) without assigning one to every leather seat ([#307](https://github.com/KasenDing/CabinRIR/issues/307)).
 - [x] Allow propagation along a porous backing under a thin cover. [Check both seat cutouts](context/MATERIAL_CHECKS.md#does-propagation-inside-the-seat-change-the-array) at two sample rates with the same paths and swapped endpoints ([#309](https://github.com/KasenDing/CabinRIR/issues/309)).
 
+</details>
+
 ### Material profiles, measurement and fitting
+
+<details>
+<summary>v0.1 — Tube impedance sweeps, repeats & passive fitting (21 checks)</summary>
 
 - [x] [Check a carpet against normal absorption intervals](specs/material_impedance_spec.md#check-normal-absorption-intervals). Compare the lower bound with [42 complex repeat sweeps](context/TUBE_IMPEDANCE.md#what-can-absorption-alone-rule-out) and identify a failure missed without phase ([#386](https://github.com/KasenDing/CabinRIR/issues/386)).
 - [x] [Compare absorption intervals before fitting](specs/material_impedance_spec.md#compare-absorption-intervals-before-fitting). Check [three headliner laminates](context/MATERIAL_CHECKS.md#can-three-laminates-share-one-response) and identify [a repeat conflict hidden by phase loss](context/TUBE_IMPEDANCE.md#which-repeat-conflict-needs-phase) across 21 tube assemblies ([#434](https://github.com/KasenDing/CabinRIR/issues/434)).
@@ -139,7 +172,12 @@ Find an experiment by topic. Follow the linked specification or study for its in
 - [x] [Predict the other backing](context/TUBE_IMPEDANCE.md#predict-a-second-mounting-with-the-same-layer) from each tube specimen. Check for a search limit before treating a fitted layer as a physical bound ([#204](https://github.com/KasenDing/CabinRIR/issues/204)).
 - [x] Compare [six public tube sweeps](context/TUBE_IMPEDANCE.md) with passive fits. Check for algebraic dependence and test both layer orders, air gaps and scattering matrix passivity ([#125](https://github.com/KasenDing/CabinRIR/issues/125)).
 
+</details>
+
 ### Measured responses, arrival times and calibration
+
+<details>
+<summary>v0.2 — McVAMPIRE download, metrics & inverse checks (7 checks)</summary>
 
 - [x] Provide an [opt-in In-Car McVAMPIRE downloader](context/IN_CAR_MCVAMPIRE.md) with resume, checksum verification and [offline tests](../tests/test_download_mcvampire.py) ([#5](https://github.com/KasenDing/CabinRIR/issues/5)).
 - [x] Evaluate [multi-channel RIR metrics](specs/rir_metrics.md) on [synthetic fixtures](../tests/test_calibration_metrics.py) at 16, 24 and 48 kHz ([#5](https://github.com/KasenDing/CabinRIR/issues/5)).
@@ -149,9 +187,14 @@ Find an experiment by topic. Follow the linked specification or study for its in
 - [x] Check [predicted roof delays against measured peaks](context/HEADLINER_FIT.md#check-roof-arrivals-before-fitting) at 11 mouth angles per seat. Mismatched yaw controls gave comparable counts at all three placements ([#116](https://github.com/KasenDing/CabinRIR/issues/116)).
 - [x] Compare [two profiles in the same passband](context/EARLY_WINDOWS.md#compare-the-seven-zone-example-with-the-measured-array) and [omit one material’s reflected paths at a time](context/EARLY_WINDOWS.md#which-reflections-change-the-loss). Keep positions, signs and the direct control fixed ([#607](https://github.com/KasenDing/CabinRIR/issues/607)).
 
+</details>
+
 ## Simulation
 
 ### Storage, boundary fitting and wave simulation
+
+<details>
+<summary>v0.2–v0.3 — RIRTensor HDF5, PFFDTD export & CPU wave engine (12 checks)</summary>
 
 - [x] Define the [RIRTensor HDF5 format](specs/rir_tensor.md) and verify [lossless storage](../tests/test_rir_tensor.py) at 16 and 48 kHz ([#6](https://github.com/KasenDing/CabinRIR/issues/6)).
 - [x] Export [PFFDTD scenes](specs/pffdtd_scene.md) with per-material triangles and ordered point locations. Check the upstream reader at all four build steps for every preset ([#12](https://github.com/KasenDing/CabinRIR/issues/12)).
@@ -166,7 +209,12 @@ Find an experiment by topic. Follow the linked specification or study for its in
 - [x] Run [omnidirectional point batches](specs/pffdtd_scene.md#run-omnidirectional-point-batches) on verified shells in the isolated CPU engine. Check energy and all six reciprocal paths on an occupied hatchback and compare the direct burst with free-field propagation in an empty sedan ([#12](https://github.com/KasenDing/CabinRIR/issues/12)).
 - [x] Generate [400–1800 Hz wave responses](specs/pffdtd_scene.md#run-a-band-limited-impulse) with explicit latency. Verify impulse scaling and timing at 16 and 48 kHz, post-drive energy and reciprocal paths ([#12](https://github.com/KasenDing/CabinRIR/issues/12)).
 
+</details>
+
 ### Wave grids, modes and microphone predictions
+
+<details>
+<summary>v0.3 — Dispersion, rigid modes & low-frequency field prediction (19 checks)</summary>
 
 - [x] Separate [plane-wave dispersion and point interpolation](specs/wave_grid.md) for three directions and 49 overlap frequencies on both grids at 8, 10 and 12 PPW. Verify the [first two CPU updates and microphone readout](specs/wave_grid.md#verify-the-cpu-updates) at fixed sedan points ([#65](https://github.com/KasenDing/CabinRIR/issues/65)).
 - [x] Inspect [wave-grid clearance](specs/pffdtd_scene.md#check-point-clearance-offline) offline and identify offending physical channels before launching the CPU solver ([#76](https://github.com/KasenDing/CabinRIR/issues/76)).
@@ -188,7 +236,12 @@ Find an experiment by topic. Follow the linked specification or study for its in
 - [x] Isolate [one rigid floor reflection](specs/wave_grid.md#isolate-one-rigid-reflection) from the direct wave and check both grids against discrete solutions and a continuous pressure image ([#89](https://github.com/KasenDing/CabinRIR/issues/89)).
 - [x] Check a [resistive floor](specs/wave_grid.md#check-a-resistive-floor) with both discrete stencils and a finite-distance monopole solution. Measure the error of the plane-wave approximation on the same records ([#110](https://github.com/KasenDing/CabinRIR/issues/110)).
 
+</details>
+
 ### Ray tracing, directivity and early paths
+
+<details>
+<summary>v0.2–v0.3 — CPU rays, gradients & specular early orders (17 checks)</summary>
 
 - [x] Run a [forward CPU ray-tracing baseline](specs/cpu_ray_tracing.md) using pyroomacoustics 0.11.1 ([#6](https://github.com/KasenDing/CabinRIR/issues/6)). [Integration tests](../tests/test_cpu_cabin.py) check driver occlusion, two-channel simulation and HDF5 output. Pin the [fractional-delay settings](specs/cpu_ray_tracing.md#timing-and-reproducibility) and reject unregistered boundary types before serialization ([#126](https://github.com/KasenDing/CabinRIR/issues/126)). [Compare direct gains](specs/cpu_ray_tracing.md#compare-direct-gains-across-solvers) at both sample rates and record the chosen reference in HDF5 ([#245](https://github.com/KasenDing/CabinRIR/issues/245)).
 - [x] [Group CPU rays by octave scattering](specs/cpu_ray_tracing.md#octave-dependent-scattering) so a fully absorbed band cannot redirect the surviving reflection. Compare each band with its own reference trace ([#267](https://github.com/KasenDing/CabinRIR/issues/267)).
@@ -208,7 +261,12 @@ Find an experiment by topic. Follow the linked specification or study for its in
 - [x] Hold out [the 22 paths blocked by the seat-only MPV](context/EARLY_WINDOWS.md#when-the-model-blocks-direct-sound) from sweep timing estimates. Compare released and band-filtered arrivals with straight flight, specular paths and two wave grids ([#271](https://github.com/KasenDing/CabinRIR/issues/271)).
 - [x] [Pair adjacent mouth angles on the same microphone](context/EARLY_WINDOWS.md#does-turning-the-source-delay-a-blocked-arrival) when modeled visibility changes. Compare onset changes with the specular delay at three heights and check sensitivity to endpoint displacement ([#406](https://github.com/KasenDing/CabinRIR/issues/406)).
 
+</details>
+
 ### Crossover and hybrid arrays
+
+<details>
+<summary>v0.3 — 1.5–4.0 kHz GPU hybrid crossover & diffuse tail (14 checks)</summary>
 
 - [x] Verify [complementary FIR filters and fractional alignment](specs/crossover.md) on coherent CPU signals. [Tests](../tests/test_crossover.py) cover known signed delays, flat reconstruction, inter-microphone timing and physical order at 16 and 48 kHz ([#12](https://github.com/KasenDing/CabinRIR/issues/12)).
 - [x] Check a [1500 Hz direct-path crossover](specs/crossover.md#cross-an-isolated-direct-path) at 16 and 48 kHz using isolated wave captures and geometric pressure, with known latency, reciprocal checks and no per-channel fit ([#83](https://github.com/KasenDing/CabinRIR/issues/83)).
@@ -225,9 +283,14 @@ Find an experiment by topic. Follow the linked specification or study for its in
 - [x] Integrate and verify [compiled PFFDTD CUDA GPU execution (`solvers-gpu`)](specs/pffdtd_scene.md#run-on-cuda-gpu-solvers-gpu) on RTX 4090 (CUDA 13.0, 11-branch passive fits, double & single precision, 3.43×–6.71× speedup vs CPU, GPU-vs-CPU ≤ 7.89 × 10⁻¹⁴, reciprocity −273 to −299 dB on double and −76 to −88 dB on single, including pressure gradients and mixed-gradient directivity) ([#12](https://github.com/KasenDing/CabinRIR/issues/12)).
 - [x] Audit [AcoustiX (`7c0ec9a`)](context/ECOSYSTEM_SURVEY.md#1-open-source-acoustic-solvers) and implement [1.5–4.0 kHz full-band GPU hybrid crossover, sub-sample group-delay alignment, continuity diagnostics, deterministic Green-normalized octave-band diffuse tail, and configurable full-decay duration](specs/crossover.md#full-band-gpu-crossover-1540-khz-and-diffuse-tail). Verified on RTX 4090 across 1.5, 2.5, and 4.0 kHz at 16 and 48 kHz (reciprocity ≤ −228 dB / −∞ dB, bit-identical HDF5 roundtrip) and compared 250 ms full-decay `sedan` and `mpv_3row` GPU anchors against measured In-Car McVAMPIRE V1.0 medians ([#12](https://github.com/KasenDing/CabinRIR/issues/12)).
 
+</details>
+
 ## Rendering and speech
 
 ### Channel layouts, device placement and playback
+
+<details>
+<summary>v0.4 — Installed/phone arrays & linear rendering (9 checks)</summary>
 
 - [x] Render [linear microphone mixtures](specs/rendering.md) from HDF5 responses and synchronized source tracks. Check direct convolution, gain, delay and physical channel order at 16 and 48 kHz ([#13](https://github.com/KasenDing/CabinRIR/issues/13)).
 - [x] Resolve [device-local microphone and loudspeaker positions](specs/rendering.md#place-microphones-on-a-device) from explicit poses. Simulate the configured two-microphone device, preserve channel order in HDF5 and reject placement inside a driver ([#13](https://github.com/KasenDing/CabinRIR/issues/13)).
@@ -239,7 +302,12 @@ Find an experiment by topic. Follow the linked specification or study for its in
 - [x] [Record installed and device microphones together](specs/rendering.md#add-device-microphones-to-the-installed-array) from either simulation command. Preserve physical channel order through reciprocal execution and WAV replay ([#194](https://github.com/KasenDing/CabinRIR/issues/194)).
 - [x] Define [dashboard, handheld and lap phone poses](specs/parametric_cabin_spec.md#front-seat-phone-poses). Check both microphones in all six cabins and [compare three pickup responses](specs/rendering.md#compare-three-front-seat-phone-positions) in HDF5 ([#150](https://github.com/KasenDing/CabinRIR/issues/150)).
 
+</details>
+
 ### Directional rendering and reflection orders
+
+<details>
+<summary>v0.4 — SOFA directivity, phase centers & reflection orders (13 checks)</summary>
 
 - [x] Verify [local departure and arrival bearings](specs/rendering.md#check-a-direct-path) and complex pressure gains for an unobstructed pair. Test opposite microphone orientations, phase and distance scaling ([#13](https://github.com/KasenDing/CabinRIR/issues/13)).
 - [x] Read [single-radius SOFA transfer functions](specs/rendering.md#use-sofa-directivity-on-a-visible-path) for a source and microphone. Check complex ratios at measured bearings on a direct path ([#13](https://github.com/KasenDing/CabinRIR/issues/13)).
@@ -255,7 +323,12 @@ Find an experiment by topic. Follow the linked specification or study for its in
 - [x] Offer [bounded SOFA interpolation](specs/rendering.md#interpolate-between-measured-bearings) on early paths ([#418](https://github.com/KasenDing/CabinRIR/issues/418)). On [six withheld elevation rings](specs/rendering.md#hold-out-entire-elevation-rings), median complex error fell and 95th percentile level error rose relative to nearest lookup.
 - [x] [Align SOFA interpolation to a known phase center](specs/rendering.md#align-a-known-phase-center) per channel ([#460](https://github.com/KasenDing/CabinRIR/issues/460)). Check the sign against both measured ears and keep the elevation results separate.
 
+</details>
+
 ### Noise, nonlinear playback and adaptive echo cancellation
+
+<details>
+<summary>v0.4 — Driving noise, playback nonlinearity & AEC replay (10 checks)</summary>
 
 - [x] Mix [synchronized microphone noise](specs/noise.md) at a target array SNR with one seeded offset and shared gain. Check replay, channel balance, silence and duration ([#13](https://github.com/KasenDing/CabinRIR/issues/13)).
 - [x] Read [synchronized McVAMPIRE driving noise](specs/noise.md#replay-a-measured-driving-condition) and check [SNR improvement at all 14 speeds](context/BEAMFORMING.md#driving-noise) with the same simulated steering weights and eight measured mouth positions ([#93](https://github.com/KasenDing/CabinRIR/issues/93)). [Check M13 sensitivity](context/BEAMFORMING.md#how-sensitive-is-steering-to-m13-polarity) with the same sign applied to speech paths and noise ([#288](https://github.com/KasenDing/CabinRIR/issues/288)).
@@ -268,7 +341,12 @@ Find an experiment by topic. Follow the linked specification or study for its in
 - [x] [Compare two and three reflections](context/ECHO_REPLAY.md#compare-hybrid-reflection-orders) on the same wave field. Check the four paths identified at 10 PPW again at 12 PPW with both pilot durations and all 28 paths retained ([#348](https://github.com/KasenDing/CabinRIR/issues/348)).
 - [x] [Score cancellation after steering](context/ECHO_REPLAY.md#does-cancellation-improve-after-steering) toward eight passenger seats. Compare echo priors on the same beams, speakers and six speech splits ([#426](https://github.com/KasenDing/CabinRIR/issues/426)).
 
+</details>
+
 ### Beamforming, speech benchmarks and spoken digits
+
+<details>
+<summary>v0.4–v1.0 — Beamforming & multi-vehicle GPU sim-to-real benchmarks (11 checks)</summary>
 
 - [x] Evaluate [simulated steering on measured responses](context/BEAMFORMING.md) for all 56 ordered seat pairs. Compare the nearest microphone, free space, shoebox images and MPV paths through second order at three heights ([#90](https://github.com/KasenDing/CabinRIR/issues/90)).
 - [x] Compare [wave steering on two grids](context/BEAMFORMING.md#band-limited-wave-steering) with matched controls across all 56 seat pairs at 500–1800 Hz. Check energy, M1 reciprocity and both output clocks ([#99](https://github.com/KasenDing/CabinRIR/issues/99)).
@@ -281,3 +359,5 @@ Find an experiment by topic. Follow the linked specification or study for its in
 - [x] Train a [spoken-digit classifier](context/SPOKEN_DIGITS.md) on dry speech or simulated paths and test on eight measured seat responses with one speaker held out per fold. MPV 3 gained 121 and lost 117 decisions against Box across 300 clips at eight seats ([#255](https://github.com/KasenDing/CabinRIR/issues/255)).
 - [x] Build the [multi-vehicle sim-to-real speech harness](context/SPEECH_BENCHMARK.md#multi-vehicle-sim-to-real-harness) (`cabinrir.augmentation.mixtures`, `generate_sim2real_corpus.py`, `run_sim2real_benchmark.py`, `train_eval_sim2real_gpu.py`) with strict Guardrail #5 linearity isolation and offline CPU unit tests covering nonlinear playback, AEC/BF mixtures, metrics, dataset hygiene, and deterministic training builders ([#13](https://github.com/KasenDing/CabinRIR/issues/13)).
 - [x] Run the [v0.4 → v1.0 multi-vehicle GPU sim-to-real AEC and 4-mic beamforming evaluation](context/SPEECH_BENCHMARK.md#multi-vehicle-gpu-sim-to-real-benchmarks-v04--v10) comparing 60 matched HDF5 tensors (`shoebox_ism`, `cpu_ga`, `cabinrir_hybrid` v0.3) across held-out speakers and real vehicles (In-Car McVAMPIRE, Microsoft AEC-Challenge, and AISHELL-5 Dev with verified `DX05`/`DX06` → `DX01` `+7.2–9.4 ms` synchronization audit). `neural:cabinrir_hybrid` beat Shoebox in real single-talk ERLE across all three benchmarks (`+27.99 dB` `32/32`, `+14.07 dB` `36/40`, `+9.69 dB` `19/19`) and achieved the lowest neural CER (`68.65%`) on live AISHELL-5, while honestly documenting double-talk SDR trade-offs vs. `cpu_ga` and blind unconditioned beamformer permutation limits vs. `delay_sum_naive` ([#13](https://github.com/KasenDing/CabinRIR/issues/13)).
+
+</details>

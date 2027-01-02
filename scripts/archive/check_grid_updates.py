@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 from typing import Any
+
+_SCRIPTS = str(Path(__file__).resolve().parents[1])
+if _SCRIPTS not in sys.path:
+    sys.path.insert(0, _SCRIPTS)
 
 import numpy as np
 from check_wave_grid import DIRECTIONS, FREQUENCIES_HZ, RESOLUTIONS, coupling, wave_vectors

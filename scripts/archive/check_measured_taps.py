@@ -1,8 +1,13 @@
 """Check LS5 and LS6 transfer functions after converting McVAMPIRE impulse weights."""
 
 import argparse
+import sys
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
+
+_SCRIPTS = str(Path(__file__).resolve().parents[1])
+if _SCRIPTS not in sys.path:
+    sys.path.insert(0, _SCRIPTS)
 
 import numpy as np
 from download_mcvampire import ARCHIVE, CREDIT, verify_archive

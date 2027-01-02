@@ -12,6 +12,8 @@ import trimesh
 
 from cabinrir.calibration.mcvampire import MOUTH_ANGLES_DEG, MeasuredResponse
 
+pytestmark = pytest.mark.solvers_cpu
+
 
 @pytest.fixture
 def cli(monkeypatch: pytest.MonkeyPatch) -> ModuleType:

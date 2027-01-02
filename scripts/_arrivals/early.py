@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-from check_measured_taps import resample_taps
+from archive.check_measured_taps import resample_taps
 from numpy.typing import NDArray
 from scipy.signal import fftconvolve
 from trimesh.proximity import closest_point_naive

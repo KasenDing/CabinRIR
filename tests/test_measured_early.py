@@ -22,10 +22,14 @@ from cabinrir.geometry.clearance import OverheadGap, PointGap
 from cabinrir.rendering import EarlyBandResponse
 from cabinrir.solvers.pffdtd_adapter import PointClearance, required_clearance_m
 
+pytestmark = pytest.mark.solvers_cpu
+
 
 @pytest.fixture
 def cli(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
-    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    scripts = Path(__file__).resolve().parents[1] / "scripts"
+    monkeypatch.syspath_prepend(str(scripts))
+    monkeypatch.syspath_prepend(str(scripts / "archive"))
     import compare_measured_early
 
     return compare_measured_early

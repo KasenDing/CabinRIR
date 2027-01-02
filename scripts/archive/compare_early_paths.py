@@ -13,7 +13,7 @@ from cabinrir.materials import Air, load_material_profile
 from cabinrir.rendering import early_impulses
 from cabinrir.solvers.pffdtd_adapter import simulate_wave_band
 
-CONFIGS = Path(__file__).resolve().parents[1] / "configs"
+CONFIGS = Path(__file__).resolve().parents[2] / "configs"
 SOURCE = (0.785, -0.55, 0.90)
 MONITORS = {
     "center": (0.785, 0, 0.90),

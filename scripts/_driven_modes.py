@@ -7,14 +7,14 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 from _box_response import relative_error
+from archive.check_room_modes import check_lossless, measure
 from check_pffdtd import reciprocity_db
-from check_room_modes import check_lossless, measure
 from scipy.signal import find_peaks
 
 from cabinrir.solvers import _pffdtd_cpu as cpu
 
 if TYPE_CHECKING:
-    from check_cabin_modes import Cavity
+    from archive.check_cabin_modes import Cavity
 
 
 def check_projection(

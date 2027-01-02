@@ -18,7 +18,9 @@ DT = 0.999 / (4000 * np.sqrt(3))
 
 @pytest.fixture
 def modes(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
-    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    scripts = Path(__file__).resolve().parents[1] / "scripts"
+    monkeypatch.syspath_prepend(str(scripts))
+    monkeypatch.syspath_prepend(str(scripts / "archive"))
     import check_cabin_modes
 
     return check_cabin_modes

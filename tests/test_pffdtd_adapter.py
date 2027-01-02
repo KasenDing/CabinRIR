@@ -34,6 +34,8 @@ from cabinrir.solvers.wave_gradient import (
     simulate_wave_gradient_pair,
 )
 
+pytestmark = pytest.mark.solvers_cpu
+
 if TYPE_CHECKING:
     from cabinrir.geometry.shell import CabinShell
 

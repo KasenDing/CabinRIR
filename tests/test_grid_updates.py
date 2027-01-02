@@ -13,7 +13,9 @@ IDS = np.array([[19, 5, 11, 2, 13, 23, 7, 3], [8, 17, 6, 18, 4, 16, 12, 9]])
 
 @pytest.fixture
 def updates(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
-    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    scripts = Path(__file__).resolve().parents[1] / "scripts"
+    monkeypatch.syspath_prepend(str(scripts))
+    monkeypatch.syspath_prepend(str(scripts / "archive"))
     import check_grid_updates
 
     return check_grid_updates

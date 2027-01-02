@@ -2,9 +2,14 @@
 
 import argparse
 import os
+import sys
 from dataclasses import replace
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
+
+_SCRIPTS = str(Path(__file__).resolve().parents[1])
+if _SCRIPTS not in sys.path:
+    sys.path.insert(0, _SCRIPTS)
 
 import numpy as np
 from _arrivals.blocked import excess_samples

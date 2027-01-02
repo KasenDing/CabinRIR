@@ -1225,7 +1225,7 @@ To see why the two limits differ, halve *u* in both the free-field and material 
 
 ##### Check a nearby source before fitting
 
-A point source on the surface normal still illuminates the plane at many angles. [Try two probe heights on the same material](../context/MATERIAL_CHECKS.md#how-do-source-and-probe-heights-affect-reflection) before treating a change in *p/u* as a change in the trim. The [offline script](../../scripts/check_surface_probe.py) predicts both channels from a known profile. It leaves the CSV reader and fits unchanged.
+A point source on the surface normal still illuminates the plane at many angles. [Try two probe heights on the same material](../context/MATERIAL_CHECKS.md#how-do-source-and-probe-heights-affect-reflection) before treating a change in *p/u* as a change in the trim. The [offline script](../../scripts/archive/check_surface_probe.py) predicts both channels from a known profile. It leaves the CSV reader and fits unchanged.
 
 <details>
 <summary>How the forward calculation and the two reflection estimates differ</summary>

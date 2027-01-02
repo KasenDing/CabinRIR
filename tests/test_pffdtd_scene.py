@@ -17,6 +17,8 @@ from cabinrir.geometry.interior import build_cabin
 from cabinrir.geometry.shell import CabinShell, build_shell
 from cabinrir.solvers.pffdtd_scene import export_scene
 
+pytestmark = pytest.mark.geometry
+
 VEHICLES = Path(__file__).resolve().parents[1] / "configs/vehicles"
 SOURCES = [[1.32, -0.55, 0.90], [0.785, -0.55, 0.90]]
 RECEIVERS = [[1.32, 0.55, 0.90], [0.785, 0.0, 0.90]]

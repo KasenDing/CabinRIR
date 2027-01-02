@@ -52,11 +52,11 @@ Multiply the three axis factors for a source. Use the complex conjugate at a rec
 
 ## Check rigid cavity modes
 
-A common error in the wall position can shift every resonance while preserving reciprocity. The [cavity check](../../scripts/check_room_modes.py) measures the frequencies of three axial and three tangential modes in a rectangular box. Set up the [pinned CPU environment](pffdtd_scene.md#run-the-cpu-reference) and run from the repository root.
+A common error in the wall position can shift every resonance while preserving reciprocity. The [cavity check](../../scripts/archive/check_room_modes.py) measures the frequencies of three axial and three tangential modes in a rectangular box. Set up the [pinned CPU environment](pffdtd_scene.md#run-the-cpu-reference) and run from the repository root.
 
 ```sh
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 NUMBA_NUM_THREADS=1 PYTHONPATH="$trial/pffdtd/python:$PWD/src" \
-    "$trial/env/bin/python" -B scripts/check_room_modes.py
+    "$trial/env/bin/python" -B scripts/archive/check_room_modes.py
 ```
 
 Use lengths *L* = (2.145, 1.4586, 1.1154) m and *c*₀ = 343.2 m/s. For 8 and 16 PPW at **500 Hz**, the respective cell counts *N* are (25, 17, 13) and (50, 34, 26). Place all six faces halfway between Cartesian nodes. Require exactly the directed links crossing those faces to be blocked, including both directions. On FCC, half-cell reflection changes lattice parity and removing diagonal neighbors changes tangential coupling. The [rigid floor analysis](#two-discrete-references) explains why this Cartesian reference would not transfer directly.
@@ -97,14 +97,14 @@ The last two columns compare the truncated and complete **predictions**. Transfo
 
 ## Check the rigid MPV spectrum
 
-The [MPV experiment](../../scripts/check_cabin_modes.py) asks how close adjacent modes can be on a generated cabin mesh. Compare the [eight-seat preset](../../configs/vehicles/mpv_3row.json) with its five configured occupants absent and present. Treat **every surface as rigid**, including the seats, occupants and glass. This isolates the shape of the air region. It provides no damping or microphone levels.
+The [MPV experiment](../../scripts/archive/check_cabin_modes.py) asks how close adjacent modes can be on a generated cabin mesh. Compare the [eight-seat preset](../../configs/vehicles/mpv_3row.json) with its five configured occupants absent and present. Treat **every surface as rigid**, including the seats, occupants and glass. This isolates the shape of the air region. It provides no damping or microphone levels.
 
 From the repository root, create the scenes in the [geometry environment](pffdtd_scene.md#write-a-scene). Run the second command in the [pinned CPU environment](pffdtd_scene.md#run-the-cpu-reference) using its `trial` path.
 
 ```sh
-python scripts/check_cabin_modes.py --export "$trial/mpv-scenes"
+python scripts/archive/check_cabin_modes.py --export "$trial/mpv-scenes"
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 NUMBA_NUM_THREADS=1 PYTHONPATH="$trial/pffdtd/python:$PWD/src" \
-    "$trial/env/bin/python" -B scripts/check_cabin_modes.py "$trial/mpv-scenes"
+    "$trial/env/bin/python" -B scripts/archive/check_cabin_modes.py "$trial/mpv-scenes"
 ```
 
 The export creates a new folder with three scenes. The default comparison uses `seats.json` and `occupied.json`. The [seat removal check](#does-installing-seats-lower-the-longitudinal-frequencies) also uses `fixed_trim.json`. Use seed 19 and *c*₀ = 343.2 m/s. The spectrum depends only on the voxel links and clock. The [coupling check](#do-the-two-close-modes-keep-their-shapes) uses the exported point pair. The default calculation stops before time stepping. Use [the drive check](#drive-the-rigid-mpv) for a time-domain comparison.
@@ -137,7 +137,7 @@ Use a fresh [MPV export](#check-the-rigid-mpv-spectrum). It includes `fixed_trim
 
 ```sh
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 NUMBA_NUM_THREADS=1 PYTHONPATH="$trial/pffdtd/python:$PWD/src" \
-    "$trial/env/bin/python" -B scripts/check_cabin_modes.py "$trial/mpv-scenes" --seat-removal
+    "$trial/env/bin/python" -B scripts/archive/check_cabin_modes.py "$trial/mpv-scenes" --seat-removal
 ```
 
 Compare the first four nonconstant pressure fields with the two longitudinal box shapes cos(π*x*/*L*) and cos(2π*x*/*L*) using the preset length *L* = 3.32 m. Apply the [modal assurance criterion (MAC)](#do-the-two-close-modes-keep-their-shapes) at the same 15,849 regular air points across all six grids. Pick the highest MAC for each shape and retain the other scores to check for ambiguity. The table reports each frequency in Hz and its MAC in parentheses. Changes are relative to the same grid without seats.
@@ -195,7 +195,7 @@ The independent graph calculation predicts the frequency and signed pressure con
 
 ```sh
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 NUMBA_NUM_THREADS=1 PYTHONPATH="$trial/pffdtd/python:$PWD/src" \
-    "$trial/env/bin/python" -B scripts/check_cabin_modes.py "$trial/mpv-scenes" --drive
+    "$trial/env/bin/python" -B scripts/archive/check_cabin_modes.py "$trial/mpv-scenes" --drive
 ```
 
 The [drive check](../../scripts/_driven_modes.py) marks every wall node rigid on the same voxel links. Use the two [coupling points](#do-the-two-close-modes-keep-their-shapes) in both directions. Add the interpolated source with weights λ² / *h* on update zero and subtract it on update one. Capture 85 ms from time zero including the initial zero field.
@@ -229,7 +229,7 @@ Use the [verified McVAMPIRE archive](../context/IN_CAR_MCVAMPIRE.md#download-and
 
 ```sh
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 NUMBA_NUM_THREADS=1 PYTHONPATH="$trial/pffdtd/python:$PWD/src" \
-    "$trial/env/bin/python" -B scripts/check_cabin_modes.py "$trial/mpv-scenes" \
+    "$trial/env/bin/python" -B scripts/archive/check_cabin_modes.py "$trial/mpv-scenes" \
     --array data/mcvampire/In-Car_McVAMPIRE_V1.0.zip
 ```
 
@@ -259,7 +259,7 @@ Use the [same seated scene and verified archive](#can-the-microphone-layout-dist
 
 ```sh
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 NUMBA_NUM_THREADS=1 PYTHONPATH="$trial/pffdtd/python:$PWD/src" \
-    "$trial/env/bin/python" -B scripts/check_cabin_modes.py "$trial/mpv-scenes" \
+    "$trial/env/bin/python" -B scripts/archive/check_cabin_modes.py "$trial/mpv-scenes" \
     --predict data/mcvampire/In-Car_McVAMPIRE_V1.0.zip
 ```
 
@@ -307,11 +307,11 @@ export_scene(
 )
 ```
 
-Follow the [isolated CPU setup](pffdtd_scene.md#run-the-cpu-reference) through the dependency install. From the same shell with `trial` set, run the [optional diagnostic](../../scripts/check_grid_updates.py). Omit `--ppw` to check just 8 PPW.
+Follow the [isolated CPU setup](pffdtd_scene.md#run-the-cpu-reference) through the dependency install. From the same shell with `trial` set, run the [optional diagnostic](../../scripts/archive/check_grid_updates.py). Omit `--ppw` to check just 8 PPW.
 
 ```bash
 OPENBLAS_NUM_THREADS=1 NUMBA_NUM_THREADS=1 PYTHONPATH="$trial/pffdtd/python:$PWD/src" \
-    "$trial/env/bin/python" -B scripts/check_grid_updates.py outputs/sedan-grid.json --ppw 8 10 12
+    "$trial/env/bin/python" -B scripts/archive/check_grid_updates.py outputs/sedan-grid.json --ppw 8 10 12
 ```
 
 1. Inject a unit impulse. Before it reaches a boundary, project the first two updated pressure fields onto exp(+j **k**·(**x** − **s**)), where **s** is the source. The first projection divided by the cell scaling must match the complex source gain above. The scaling is (*c*₀ Δ*t*)² / *h*³ on Cartesian and half that on FCC.
@@ -502,12 +502,12 @@ Run `python -m pytest tests/test_reflection_links.py` with the dev and materials
 ```sh
 base=$(mktemp -d)
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 NUMBA_NUM_THREADS=1
-python scripts/check_reflection_links.py --export "$base/scene"
+python scripts/archive/check_reflection_links.py --export "$base/scene"
 PYTHONPATH="$trial/pffdtd/python:$PWD/src" "$trial/env/bin/python" -B \
-    scripts/check_reflection_links.py "$base/scene"
+    scripts/archive/check_reflection_links.py "$base/scene"
 ```
 
-The [check](../../scripts/check_reflection_links.py) uses seed 19 and 343.2 m/s. Trace M1 to S4 and center a 40 mm radius disk on each specular hit. The glass hit is at (1.0173, −0.6342, 1.0412) m and the seat hit at (1.6911, 0.5390, 0.3475) m. Treat coplanar triangles with matching inward normals and tags as one patch. The nearest other triangle is 173.5 mm away at the glass and 81.0 mm away at the seat. Both exceed the radius plus two grid steps, even at 10 PPW.
+The [check](../../scripts/archive/check_reflection_links.py) uses seed 19 and 343.2 m/s. Trace M1 to S4 and center a 40 mm radius disk on each specular hit. The glass hit is at (1.0173, −0.6342, 1.0412) m and the seat hit at (1.6911, 0.5390, 0.3475) m. Treat coplanar triangles with matching inward normals and tags as one patch. The nearest other triangle is 173.5 mm away at the glass and 81.0 mm away at the seat. Both exceed the radius plus two grid steps, even at 10 PPW.
 
 For every node within 40 mm plus one grid step of the hit, compare the six outgoing link states with independent plane crossings. Check the air-side material, reverse side and projected area factors. Count a crossing once from the air side if its **intersection** lies inside the disk. Measure the signed distance of the **midpoint** to the CAD plane, positive toward the air. Weight each link by *h*² |**n** · **e**| for step *h*, inward unit normal **n** and link direction **e**. Their sum approximates the disk area (5026.5 mm²). The mean and RMS use these weights. The extrema include every counted link.
 
@@ -526,7 +526,7 @@ Increasing resolution reduced glass RMS offset but increased its absolute mean. 
 
 ```sh
 PYTHONPATH="$trial/pffdtd/python:$PWD/src" "$trial/env/bin/python" -B \
-    scripts/check_reflection_links.py "$base/scene" --coupling
+    scripts/archive/check_reflection_links.py "$base/scene" --coupling
 ```
 
 For M1 at (0.84, −0.05, 1.085) m and S4 at (1.46, 0.66, 0.36) m, obtain the actual eight injection and eight readout corners from the engine. Rebuild the stencils in reverse and require the complex ratios to agree within 10⁻¹². Keep the positions, planes and speed of sound fixed.
@@ -556,13 +556,13 @@ Refining the grid reduces the peak complex error on the direct and seat paths bu
 
 **At 1524 Hz, going from 10 to 12 PPW reduces the glass return's phase lag and increases the seat return's lag.** The result holds for every sample cut between 14 and 18 ms. It does not establish which reflection lags more at 12 PPW.
 
-Use the same geometry checkout and exported scene as in the [link check](#locate-grid-links-at-two-cabin-reflections). This [calculation](../../scripts/check_plane_returns.py) runs locally with NumPy once the CAD export is complete. It needs no external solver.
+Use the same geometry checkout and exported scene as in the [link check](#locate-grid-links-at-two-cabin-reflections). This [calculation](../../scripts/archive/check_plane_returns.py) runs locally with NumPy once the CAD export is complete. It needs no external solver.
 
 ```sh
 base=$(mktemp -d)
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
-python scripts/check_reflection_links.py --export "$base/scene"
-python scripts/check_plane_returns.py "$base/scene"
+python scripts/archive/check_reflection_links.py --export "$base/scene"
+python scripts/archive/check_plane_returns.py "$base/scene"
 python -m pytest tests/test_rigid_plane.py
 ```
 
@@ -603,7 +603,7 @@ Average the axial cosine terms with the original corner weights. If *D* is the l
 **The grid delays waves differently along the glass and seat paths.** Test that effect in unbounded air before attributing a return's phase to the wall. Reuse the [export above](#isolate-the-two-inclined-rigid-returns).
 
 ```sh
-python scripts/check_plane_returns.py "$base/scene" --legs
+python scripts/archive/check_plane_returns.py "$base/scene" --legs
 ```
 
 For each leg with displacement **d**, let *k* = 2π*f* / *c*₀. A Cartesian plane wave has phase steps **q** in radians per cell. The group velocity points along sin **q** (componentwise), which generally differs in direction from **q**. On the low branch, solve for the positive scale *a* by bisection.

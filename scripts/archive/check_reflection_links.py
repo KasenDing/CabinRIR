@@ -5,9 +5,14 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+_SCRIPTS = str(Path(__file__).resolve().parents[1])
+if _SCRIPTS not in sys.path:
+    sys.path.insert(0, _SCRIPTS)
 
 import numpy as np
 from check_grid_updates import coordinates
@@ -29,7 +34,7 @@ def export(folder: Path) -> None:
     from cabinrir.solvers._specular import trace
     from cabinrir.solvers.pffdtd_scene import export_scene
 
-    spec = load_cabin_spec(Path(__file__).resolve().parents[1] / "configs/vehicles/hatchback.json")
+    spec = load_cabin_spec(Path(__file__).resolve().parents[2] / "configs/vehicles/hatchback.json")
     shell = build_cabin(spec, occupants=True, seed=19, c0=cpu.C0)
     devices = resolve_transducers(spec)
     assert isinstance(devices.speaker_layout, tuple)

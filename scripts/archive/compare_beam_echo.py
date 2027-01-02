@@ -1,8 +1,13 @@
 """Score measured loudspeaker echo after cancellation and fixed passenger steering."""
 
 import argparse
+import sys
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
+
+_SCRIPTS = str(Path(__file__).resolve().parents[1])
+if _SCRIPTS not in sys.path:
+    sys.path.insert(0, _SCRIPTS)
 
 import numpy as np
 from _steering.weights import (

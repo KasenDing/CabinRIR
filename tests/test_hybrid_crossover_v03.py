@@ -20,6 +20,8 @@ from cabinrir.solvers.crossover import (
     crossover_continuity,
 )
 
+pytestmark = pytest.mark.solvers_cpu
+
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
 CABIN = CONFIGS / "vehicles/hatchback.json"
 PROFILE = load_material_profile(CONFIGS / "materials/default_automotive_materials.json")

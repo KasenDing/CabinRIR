@@ -14,6 +14,8 @@ from scipy.io import wavfile
 
 from cabinrir.solvers.rir_tensor import RIRTensor
 
+pytestmark = pytest.mark.solvers_cpu
+
 
 @pytest.fixture
 def pr2_mods(monkeypatch: pytest.MonkeyPatch) -> tuple[ModuleType, ModuleType, ModuleType]:

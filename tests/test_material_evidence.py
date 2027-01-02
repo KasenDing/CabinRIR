@@ -25,6 +25,8 @@ from cabinrir.materials import (
     sample_material_profile,
 )
 
+pytestmark = pytest.mark.geometry
+
 ROOT = Path(__file__).resolve().parents[1]
 with pytest.MonkeyPatch.context() as paths:
     paths.syspath_prepend(str(ROOT / "scripts"))

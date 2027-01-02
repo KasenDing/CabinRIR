@@ -8,10 +8,10 @@ Follow the [download instructions](IN_CAR_MCVAMPIRE.md#download-and-inspect) to 
 
 ```bash
 python -m pip install -e ".[geometry,rendering,calibration]"
-python scripts/compare_measured_early.py
+python scripts/archive/compare_measured_early.py
 ```
 
-The [script](../../scripts/compare_measured_early.py) accepts an optional local ZIP path, defaulting to `data/mcvampire/In-Car_McVAMPIRE_V1.0.zip`. It checks the archive size and checksum, reads the geometry and impulse responses in memory and prints both tables. The [shared setup](../../scripts/_arrivals/early.py) defines the placements and energy windows. The [offline tests](../../tests/test_measured_early.py) use invented positions and impulses.
+The [script](../../scripts/archive/compare_measured_early.py) accepts an optional local ZIP path, defaulting to `data/mcvampire/In-Car_McVAMPIRE_V1.0.zip`. It checks the archive size and checksum, reads the geometry and impulse responses in memory and prints both tables. The [shared setup](../../scripts/_arrivals/early.py) defines the placements and energy windows. The [offline tests](../../tests/test_measured_early.py) use invented positions and impulses.
 
 ## Placement assumptions
 
@@ -50,7 +50,7 @@ The synthetic cabin has seats and no occupants. We use omnidirectional points, 3
 
 ## Does a third reflection help?
 
-**The later window gains energy, but the relative microphone responses move farther from the measurements.** Keep the same archive and three assumed placements. Run `python scripts/compare_measured_early.py --third-order` with the [early array setup](../../README.md#simulate-the-configured-array). The command repeats the order-one and order-two comparison above, then [adds the third-order paths](../specs/early_reflections.md#include-third-order-reflections) before computing the window energies. It changes no material, source gain or arrival time.
+**The later window gains energy, but the relative microphone responses move farther from the measurements.** Keep the same archive and three assumed placements. Run `python scripts/archive/compare_measured_early.py --third-order` with the [early array setup](../../README.md#simulate-the-configured-array). The command repeats the order-one and order-two comparison above, then [adds the third-order paths](../specs/early_reflections.md#include-third-order-reflections) before computing the window energies. It changes no material, source gain or arrival time.
 
 For each of the 90 common pairs, subtract the absolute error through order three from the absolute error through order two. Positive values indicate improvement. Report the **median of those paired changes** alongside the two signed median errors. For a control, subtract the third-order pressure instead of adding it. This sign flip preserves the third order's energy in isolation and changes its interference with the earlier paths.
 
@@ -81,7 +81,7 @@ The common sets contain 9, 9, 10, 14, 10, 12, 14 and 12 microphones in seat orde
 With the [same archive and installation](#reproduce-the-comparison), run
 
 ```bash
-python scripts/compare_measured_early.py --compare-trim
+python scripts/archive/compare_measured_early.py --compare-trim
 ```
 
 The [comparison](../../scripts/_arrivals/trim.py) keeps the fabric MPV, three placements, eight forward mouths, scattering and [released channel polarities](IN_CAR_MCVAMPIRE.md#does-m13-have-the-same-relative-polarity). Change the fabric seat, headliner and carpet together without fitting. Both renders use a 1500–4000 Hz design interval. Sum pressure through the indicated order before scoring. Direct uses only the visible paths of order zero, with zeros at blocked microphones.
@@ -103,7 +103,7 @@ These comparisons reuse the same recording set. A small change in the average ca
 
 ### Can fixed microphone polarities explain the gap?
 
-**No fixed sign choice closes the gap to Direct in this comparison.** Run `python scripts/compare_measured_early.py --compare-trim --polarity` or add `--polarity` to the saved-profile command below. The extra table compares **Released**, reversing [M13](IN_CAR_MCVAMPIRE.md#does-m13-have-the-same-relative-polarity) alone and a **Frozen** choice on seats 2, 4, 6 and 8.
+**No fixed sign choice closes the gap to Direct in this comparison.** Run `python scripts/archive/compare_measured_early.py --compare-trim --polarity` or add `--polarity` to the saved-profile command below. The extra table compares **Released**, reversing [M13](IN_CAR_MCVAMPIRE.md#does-m13-have-the-same-relative-polarity) alone and a **Frozen** choice on seats 2, 4, 6 and 8.
 
 Choose signs once using only Direct at 1.27 m on Common for [seats 1, 3, 5 and 7](HEADLINER_FIT.md#fixed-experiment). A global reversal cancels in the [loss](../specs/material_impedance_spec.md#5-in-situ-calibration). Fix M1 positive and enumerate 8,192 assignments, with reversal bits from M2 (lowest) to M14 (highest). Keep the smallest index within 10⁻¹² of the best mean. The released signs win uniquely at 0.535321. At 1.27 m on Common, Direct scores 0.471859 on the four evaluation seats. Reversing M13 raises it to 0.481485.
 
@@ -116,7 +116,7 @@ Pass a reference and a candidate in that order. For example, keep the [C4 carpet
 ```bash
 out=$(mktemp -d)
 python scripts/check_material_evidence.py --export-carpets "$out/carpets"
-python scripts/compare_measured_early.py --compare-profiles \
+python scripts/archive/compare_measured_early.py --compare-profiles \
     "$out/carpets/flush/C4.json" "$out/carpets/gap-30mm/C4.json"
 ```
 
@@ -129,7 +129,7 @@ Carpet reflections reach 72–78 pairs through order two and 101–104 through o
 Reuse `$out` from [assembling seven zones](../specs/material_impedance_spec.md#combine-several-contributions). The roof and doors stop at 2000 Hz. Set one [design interval](../specs/early_reflections.md#choose-a-smaller-design-interval) for both profiles. Every reflected surface must cover it.
 
 ```bash
-python scripts/compare_measured_early.py --compare-profiles \
+python scripts/archive/compare_measured_early.py --compare-profiles \
     configs/materials/illustrative_cabin.json "$out/assembled.json" --design-band 500 2000
 ```
 
@@ -150,7 +150,7 @@ Of the nine tags, **omitting side and rear glass paths lowered mean loss most in
 **Through two reflections, the answer is no for the median paired difference.** Through three reflections the median test is inconclusive. Some individual channels still fall short at every placement and split. Use the same local archive and environment as [above](#reproduce-the-comparison).
 
 ```bash
-python scripts/compare_measured_early.py --scattering-limit
+python scripts/archive/compare_measured_early.py --scattering-limit
 ```
 
 This [check](../../scripts/_arrivals/scattering.py) holds geometry, impedance, the direct path and the measurement clock fixed. It asks how much later energy can reach the microphone **relative to initial energy**. Setting all scattering fractions to their minimum need not maximize the ratio. A stronger reflection can cancel another path or add energy before the split.
@@ -176,7 +176,7 @@ All limits are finite here. An upper limit above a measurement does not establis
 
 ```bash
 python -m pip install -e ".[geometry,rendering,calibration,solvers-cpu]"
-python scripts/compare_measured_early.py --cpu-rays 19 20 21 22
+python scripts/archive/compare_measured_early.py --cpu-rays 19 20 21 22
 ```
 
 Put an optional ZIP path before `--cpu-rays`. For a shorter run, give one seed. Each seed traces 8192 rays per mouth at each of the three placements. The 5 mm receiver radius fits the 5.61 mm minimum gap.
@@ -205,7 +205,7 @@ The ray model changes several things at once. It collects higher orders and scat
 Use the [same archive and dependencies](#do-cpu-rays-close-the-energy-gap). The optional ZIP path comes before the flag.
 
 ```bash
-python scripts/compare_measured_early.py --pool-rays 19 20 21 22
+python scripts/archive/compare_measured_early.py --pool-rays 19 20 21 22
 ```
 
 For each of the same 90 pairs, filter each run separately. Divide the sum of the later energies by the sum of the initial energies, then take 10 log₁₀ of the ratio. This weights each linear ratio by its initial energy. Averaging dB values loses that weighting. Adding pressures introduces cross terms.
@@ -229,7 +229,7 @@ Single runs have lower median absolute error in 20 of 36 comparisons. Only one p
 With the [CPU ray setup](#do-cpu-rays-close-the-energy-gap), run
 
 ```bash
-python scripts/compare_measured_early.py --ray-turns 19 20 21 22
+python scripts/archive/compare_measured_early.py --ray-turns 19 20 21 22
 ```
 
 Compare the two extreme mouth sweeps in each seat. The +90° sweep points left (−Y, cabin yaw −90°) and the −90° sweep points right. Each acoustic point lies about 70 mm from the simulator center. Keep the **80 of 112 pairs** with modeled direct sound at both points and all three placements. In seat order this leaves 6, 6, 10, 14, 10, 12, 10 and 12 microphones.
@@ -256,10 +256,10 @@ With the [isolated CPU trial and archive](BEAMFORMING.md#band-limited-wave-steer
 
 ```bash
 export CABINRIR_PFFDTD_TRIAL="$trial"
-python scripts/compare_wave_arrivals.py --ppw 10 12
+python scripts/archive/compare_wave_arrivals.py --ppw 10 12
 ```
 
-The [comparison](../../scripts/compare_wave_arrivals.py) runs nine excitations per grid. Keep the same eight forward mouths and 14 microphones. Use 343.2 m/s for flight times and both solvers. Only microphone 1 at 1.21 m gives the required wave clearance. Check M1 reciprocity at the native wave clock and at 16 kHz (largest relative error 3.43 × 10⁻¹⁴). Keep the intersection of directly visible channels at all three heights, giving 9, 9, 10, 14, 10, 12, 14 and 12 per seat. **Direct** keeps only the direct path. **MPV** sums pressure through order two.
+The [comparison](../../scripts/archive/compare_wave_arrivals.py) runs nine excitations per grid. Keep the same eight forward mouths and 14 microphones. Use 343.2 m/s for flight times and both solvers. Only microphone 1 at 1.21 m gives the required wave clearance. Check M1 reciprocity at the native wave clock and at 16 kHz (largest relative error 3.43 × 10⁻¹⁴). Keep the intersection of directly visible channels at all three heights, giving 9, 9, 10, 14, 10, 12, 14 and 12 per seat. **Direct** keeps only the direct path. **MPV** sums pressure through order two.
 
 - Leave measurements at 24 kHz. Convert simulated 16 kHz impulse weights with `resample_poly` (up 3, down 2) and multiply by 2/3 to preserve digital gain.
 - Convolve every trace with the same 721-tap linear-phase FIR at 24 kHz, Kaiser β = 8.6, half-amplitude cutoffs 600 and 1600 Hz. This leaves transition margins inside the wave band. Keep the 15 ms analysis delay in addition to the 15 ms model latency.
@@ -303,7 +303,7 @@ At the lowest placement, 22 paths lost direct visibility in the seat-only MPV. D
 Run the geometry check without the wave solver after [preparing the archive](#reproduce-the-comparison).
 
 ```bash
-python scripts/compare_measured_early.py --blocked-arrivals
+python scripts/archive/compare_measured_early.py --blocked-arrivals
 ```
 
 1. Use the eight 0° sweeps as released at 24 kHz without additional filtering. The [dataset authors](IN_CAR_MCVAMPIRE.md) already limited the bandwidth and resampled from 48 kHz. In each channel find the first absolute sample reaching a fixed fraction of its own absolute peak. Subtract straight flight in fractional samples.
@@ -325,7 +325,7 @@ At 1.21 m the specular route improved none of the 22 paths at 5%, 10% or 20%. At
 **At 10% of peak, a specular detour improves none of the onset changes.** This comparison uses the same microphone and seat at two neighboring mouth angles. A fixed additive delay on that channel cancels. Run the [archive comparison](#reproduce-the-comparison) with
 
 ```bash
-python scripts/compare_measured_early.py --yaw-occlusion
+python scripts/archive/compare_measured_early.py --yaw-occlusion
 ```
 
 1. Keep all 88 native 24 kHz mouth sweeps and all 14 microphones. Use the [same three translations](#placement-assumptions) at 343.2 m/s. Check adjacent signed angles within each seat. The two outer steps span 30° and the other eight span 15°. Keep a pair only if the MPV predicts a clear direct path at one angle and a blocked path at the other.
@@ -363,7 +363,7 @@ Entries are median absolute errors in samples with wins over straight flight in 
 Use the archive and installation [above](#reproduce-the-comparison). Run the [timing check](../../scripts/_arrivals/side.py) separately.
 
 ```sh
-python scripts/compare_measured_early.py --side-arrivals
+python scripts/archive/compare_measured_early.py --side-arrivals
 python -m pytest tests/test_side_arrivals.py
 ```
 

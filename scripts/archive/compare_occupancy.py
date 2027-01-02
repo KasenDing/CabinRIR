@@ -14,7 +14,7 @@ from cabinrir.geometry import DeviceSpec, load_cabin_spec
 from cabinrir.materials import load_material_profile
 from cabinrir.rendering import EarlyResponse, FirstOrderDirectivity, early_response
 
-CONFIGS = Path(__file__).resolve().parents[1] / "configs"
+CONFIGS = Path(__file__).resolve().parents[2] / "configs"
 SEATS = ("D", "FP", "BL", "BM", "BR")
 LISTENERS = {"FP": (0.78, 0.38), "BL": (1.58, -0.44), "BR": (1.58, 0.44)}
 CENTERS_HZ = (2000, 4000, 8000)

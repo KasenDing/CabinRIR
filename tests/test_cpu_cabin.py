@@ -20,6 +20,8 @@ from cabinrir.rendering import device_positions, early_impulses, render_micropho
 from cabinrir.solvers.pra_adapter import simulate_rir
 from cabinrir.solvers.rir_tensor import load_hdf5
 
+pytestmark = pytest.mark.solvers_cpu
+
 ROOT = Path(__file__).resolve().parents[1]
 CONTROL = ROOT / "configs/materials/synthetic_jca.json"
 

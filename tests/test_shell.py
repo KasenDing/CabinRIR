@@ -20,6 +20,8 @@ from cabinrir.geometry.shell import CabinShell, build_shell
 from cabinrir.geometry.verify import SHELL_TAGS, verify_shell
 from cabinrir.materials import load_material_profile
 
+pytestmark = pytest.mark.geometry
+
 VEHICLES = Path(__file__).resolve().parents[1] / "configs/vehicles"
 SEDAN = VEHICLES / "sedan.json"
 PRESETS = ("coupe", "hatchback", "mpv_3row", "pickup", "sedan", "suv")

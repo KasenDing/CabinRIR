@@ -9,6 +9,8 @@ pytest.importorskip("scipy")
 import numpy as np
 from scipy.signal import resample_poly
 
+pytestmark = pytest.mark.solvers_cpu
+
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/_digit_features.py"
 features = runpy.run_path(str(SCRIPT))["features"]
 

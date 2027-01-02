@@ -16,12 +16,15 @@ from cabinrir.geometry import DeviceSpec, load_cabin_spec
 from cabinrir.materials import MaterialSource, MikiModel
 from cabinrir.rendering import early_response
 
+pytestmark = pytest.mark.solvers_cpu
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture
 def cli(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    monkeypatch.syspath_prepend(str(ROOT / "scripts/archive"))
     import fit_headliner
 
     return fit_headliner

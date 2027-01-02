@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from dataclasses import dataclass
 from itertools import combinations
 from pathlib import Path
 from typing import Any
+
+_SCRIPTS = str(Path(__file__).resolve().parents[1])
+if _SCRIPTS not in sys.path:
+    sys.path.insert(0, _SCRIPTS)
 
 import numpy as np
 from _mode_shapes import ModeFields, common_samples, modal_assurance, overlap, participation
@@ -16,7 +21,7 @@ from scipy.sparse.linalg import eigsh
 from cabinrir.geometry import load_cabin_spec
 from cabinrir.solvers import _pffdtd_cpu as cpu
 
-MPV = Path(__file__).resolve().parents[1] / "configs/vehicles/mpv_3row.json"
+MPV = Path(__file__).resolve().parents[2] / "configs/vehicles/mpv_3row.json"
 STATES = ("seats", "occupied")
 PPWS = (12, 16, 20)
 POINTS_M = np.array([[1.38, 0, 0.84], [2.3, 0, 0.9]])

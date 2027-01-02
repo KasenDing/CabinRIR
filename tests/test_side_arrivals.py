@@ -14,6 +14,8 @@ import trimesh
 from cabinrir.calibration.mcvampire import MOUTH_ANGLES_DEG, MeasuredResponse
 from cabinrir.geometry import load_cabin_spec
 
+pytestmark = pytest.mark.solvers_cpu
+
 ROOT = Path(__file__).resolve().parents[1]
 
 

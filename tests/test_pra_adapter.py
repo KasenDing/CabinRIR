@@ -19,6 +19,8 @@ from cabinrir.materials import Air, load_material_profile
 from cabinrir.solvers.pra_adapter import simulate_rir
 from cabinrir.solvers.rir_tensor import load_hdf5, save_hdf5
 
+pytestmark = pytest.mark.solvers_cpu
+
 
 def _box(rate: int = 16000, absorption: float = 0.3) -> dict[str, Any]:
     # Split each inward-facing rectangle into two coplanar triangles.

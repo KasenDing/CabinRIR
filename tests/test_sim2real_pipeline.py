@@ -13,6 +13,8 @@ import numpy as np
 from cabinrir.geometry import load_cabin_spec
 from cabinrir.materials import default_automotive_profile
 
+pytestmark = pytest.mark.solvers_cpu
+
 
 @pytest.fixture
 def speech_ml(monkeypatch: pytest.MonkeyPatch) -> tuple[ModuleType, ModuleType, ModuleType]:

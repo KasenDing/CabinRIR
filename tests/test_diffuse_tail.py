@@ -10,6 +10,8 @@ import numpy as np
 from cabinrir.materials import Air, load_material_profile
 from cabinrir.solvers.diffuse_tail import octave_diffuse_parameters, synthesize_diffuse_tail
 
+pytestmark = pytest.mark.solvers_cpu
+
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
 ILLUSTRATIVE = load_material_profile(CONFIGS / "materials/illustrative_cabin.json")
 AUTOMOTIVE = load_material_profile(CONFIGS / "materials/default_automotive_materials.json")

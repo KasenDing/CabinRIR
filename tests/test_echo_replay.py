@@ -21,10 +21,14 @@ from cabinrir.materials import Air
 from cabinrir.rendering import EarlyBandResponse
 from cabinrir.solvers.crossover import crossover_filters
 
+pytestmark = pytest.mark.solvers_cpu
+
 
 @pytest.fixture
 def cli(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
-    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    scripts = Path(__file__).resolve().parents[1] / "scripts"
+    monkeypatch.syspath_prepend(str(scripts))
+    monkeypatch.syspath_prepend(str(scripts / "archive"))
     import compare_echo
 
     return compare_echo

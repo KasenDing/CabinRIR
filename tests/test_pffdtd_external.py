@@ -26,6 +26,8 @@ from cabinrir.solvers.wave_gradient import (
     simulate_wave_gradient_pair,
 )
 
+pytestmark = pytest.mark.external
+
 ROOT = Path(__file__).resolve().parents[1]
 TRIAL = Path(os.environ["CABINRIR_PFFDTD_TRIAL"])
 SETTINGS = {

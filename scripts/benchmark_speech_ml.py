@@ -13,10 +13,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import BadZipFile, ZipFile
 
-import compare_beamforming
-import compare_echo
-import compare_wave_steering
 from _arrivals.early import AIR, CONFIGS, experiment
+from archive import compare_beamforming, compare_echo, compare_wave_steering
 from download_mcvampire import ARCHIVE, CREDIT, MD5, verify_archive
 
 import cabinrir

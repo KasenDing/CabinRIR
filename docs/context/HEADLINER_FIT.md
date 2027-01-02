@@ -6,11 +6,11 @@ This fit uses the released microphone signs. Check [M13 relative polarity](IN_CA
 
 ## Reproduce the fit
 
-Follow the [opt-in download](IN_CAR_MCVAMPIRE.md#download-and-inspect), then run these commands from the repository root. An optional positional argument selects another local ZIP. The [script](../../scripts/fit_headliner.py) verifies the archive before reading it. No fitted profile is written.
+Follow the [opt-in download](IN_CAR_MCVAMPIRE.md#download-and-inspect), then run these commands from the repository root. An optional positional argument selects another local ZIP. The [script](../../scripts/archive/fit_headliner.py) verifies the archive before reading it. No fitted profile is written.
 
 ```bash
 python -m pip install -e ".[geometry,rendering,calibration]"
-python scripts/fit_headliner.py
+python scripts/archive/fit_headliner.py
 ```
 
 ## Fixed experiment
@@ -76,7 +76,7 @@ Even without H, the other reflections raise mean loss by 0.13 to 0.18 relative t
 
 Can an early peak in the measured response establish which of the three placements to use? In this test, **matching the correct mouth angle never gives more hits than the best mismatched angle shift**. Keep all three placements as sensitivity cases. The data do not identify the installed roof clearance.
 
-With the same local ZIP, run `python scripts/fit_headliner.py --arrivals`. The [timing check](../../scripts/_arrivals/roof.py) uses all eight seats, including the four held out of the thickness fit. It does not select a placement, change the fit or use a material model.
+With the same local ZIP, run `python scripts/archive/fit_headliner.py --arrivals`. The [timing check](../../scripts/_arrivals/roof.py) uses all eight seats, including the four held out of the thickness fit. It does not select a placement, change the fit or use a material model.
 
 ### Geometry
 

@@ -10,6 +10,8 @@ import trimesh
 from cabinrir.solvers._specular import _clear, _planes, trace, trace_pairs, trace_triples
 from cabinrir.solvers.visibility import _stable
 
+pytestmark = pytest.mark.geometry
+
 
 def _cube() -> trimesh.Trimesh:
     mesh = trimesh.creation.box(extents=[2, 2, 2])

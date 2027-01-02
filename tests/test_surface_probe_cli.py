@@ -119,7 +119,7 @@ def test_free_field_rejects_bad_inputs_without_partial_report(
 
 
 def _run(monkeypatch: pytest.MonkeyPatch, args: str, profile: Path = CABIN) -> None:
-    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    monkeypatch.syspath_prepend(str(ROOT / "scripts/archive"))
     import check_surface_probe
 
     monkeypatch.setattr(sys, "argv", ["check_surface_probe.py", str(profile), *args.split()])

@@ -4,7 +4,7 @@ Can a simulated cabin help a recognizer handle a new speaker over a measured veh
 
 ## Run from a checkout
 
-Use Python 3.12 from the repository root. Download the [vehicle archive](IN_CAR_MCVAMPIRE.md#download-and-inspect) once and keep both ZIPs under the ignored `data/` directory. The [benchmark](../../scripts/benchmark_digits.py) runs offline. It checks both archives before rendering and prints Markdown. Use `--vehicle PATH` to select a different local copy of the same vehicle archive.
+Use Python 3.12 from the repository root. Download the [vehicle archive](IN_CAR_MCVAMPIRE.md#download-and-inspect) once and keep both ZIPs under the ignored `data/` directory. The [benchmark](../../scripts/archive/benchmark_digits.py) runs offline. It checks both archives before rendering and prints Markdown. Use `--vehicle PATH` to select a different local copy of the same vehicle archive.
 
 ```bash
 python -m pip install ".[geometry,solvers-cpu,calibration]"
@@ -13,7 +13,7 @@ revision=d6938f9bf1545aa66d8489fc9f1385a7abd64282
 mkdir -p data/fsdd
 curl --fail --location "https://codeload.github.com/Jakobovski/free-spoken-digit-dataset/zip/$revision" \
   --output "data/fsdd/$revision.zip"
-python scripts/benchmark_digits.py "data/fsdd/$revision.zip"
+python scripts/archive/benchmark_digits.py "data/fsdd/$revision.zip"
 ```
 
 The Free Spoken Digit Dataset (FSDD) ZIP used here has 16,624,960 bytes and SHA-256 `0d768862a67744adaa5aa2dc5ca04520dde6e64d6f124eccec882ad739ae655f`. GitHub can repack generated archives. Report any mismatch with the revision, size and observed digest. Run the synthetic tests without either archive by installing the `dev` extra as well and running `python -m pytest tests/test_fsdd.py tests/test_digit_features.py tests/test_digit_benchmark.py`.

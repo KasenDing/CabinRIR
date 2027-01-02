@@ -8,6 +8,8 @@ import pytest
 pytest.importorskip("scipy")
 import numpy as np
 
+pytestmark = pytest.mark.solvers_cpu
+
 SCRIPT = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/_echo_filter.py"))
 tap_weights = SCRIPT["tap_weights"]
 adapt = SCRIPT["adapt"]

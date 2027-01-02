@@ -8,7 +8,7 @@ from typing import Any
 
 import numpy as np
 from _modal_array import load_layout
-from check_cabin_modes import BAND_EDGE_HZ, interior_operator
+from archive.check_cabin_modes import BAND_EDGE_HZ, interior_operator
 from check_pffdtd import reciprocity_db
 
 from cabinrir.solvers import _pffdtd_cpu as cpu

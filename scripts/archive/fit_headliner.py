@@ -1,10 +1,15 @@
 """Fit one effective Miki layer on odd MPV seats and evaluate the even seats."""
 
 import argparse
+import sys
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
+
+_SCRIPTS = str(Path(__file__).resolve().parents[1])
+if _SCRIPTS not in sys.path:
+    sys.path.insert(0, _SCRIPTS)
 
 import numpy as np
 from _arrivals.early import DROPS_M, SeatedMPV, _translation, seated_mpv
