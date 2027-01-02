@@ -11,7 +11,7 @@ import numpy as np
 
 def test_signed_near_field_gradient(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
-    from check_wave_gradients import compare
+    from archive.check_wave_gradients import compare
 
     # 20² + 99² = 101² makes every propagation delay an integer sample.
     # The receiver is on negative Y, so +Y is the nearer probe.

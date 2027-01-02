@@ -13,9 +13,9 @@ if _SCRIPTS not in sys.path:
 
 import numpy as np
 from _rigid_plane import COURANT, free_record, records
-from check_free_field import pulse
-from check_reflection_links import OVERLAP_HZ, endpoint_ratio, hit_radius, read_export
 
+from archive.check_free_field import pulse
+from archive.check_reflection_links import OVERLAP_HZ, endpoint_ratio, hit_radius, read_export
 from cabinrir.solvers._pffdtd_cpu import C0, FMAX
 
 DIP = np.flatnonzero(OVERLAP_HZ == 1524).item()

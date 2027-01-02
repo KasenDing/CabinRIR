@@ -14,8 +14,9 @@ PULSE = np.r_[1.0, np.zeros(2039)]
 
 @pytest.fixture
 def cli(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
-    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
-    import check_measured_peaks
+    scripts = Path(__file__).resolve().parents[1] / "scripts"
+    monkeypatch.syspath_prepend(str(scripts))
+    from archive import check_measured_peaks
 
     return check_measured_peaks
 

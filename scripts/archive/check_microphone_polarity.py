@@ -1,10 +1,15 @@
 """Compare signed microphone responses without a propagation model or timing correction."""
 
 import argparse
+import sys
 from hashlib import md5
 from io import BytesIO
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
+
+_SCRIPTS = str(Path(__file__).resolve().parents[1])
+if _SCRIPTS not in sys.path:
+    sys.path.insert(0, _SCRIPTS)
 
 import numpy as np
 from download_mcvampire import ARCHIVE, CREDIT, verify_archive

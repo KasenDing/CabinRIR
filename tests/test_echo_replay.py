@@ -28,8 +28,7 @@ pytestmark = pytest.mark.solvers_cpu
 def cli(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     scripts = Path(__file__).resolve().parents[1] / "scripts"
     monkeypatch.syspath_prepend(str(scripts))
-    monkeypatch.syspath_prepend(str(scripts / "archive"))
-    import compare_echo
+    from archive import compare_echo
 
     return compare_echo
 
@@ -538,7 +537,7 @@ def test_cli_reuses_priors_for_both_pilots(
 
 
 def test_beam_replay_pairs_before_pooling(cli: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
-    import compare_beam_echo as beam
+    from archive import compare_beam_echo as beam
 
     # Eight selected microphones per speaker. MPV has the higher median,
     # though five of the eight matched changes are losses.

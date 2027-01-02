@@ -15,8 +15,8 @@ if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
 import numpy as np
-from check_grid_updates import coordinates
 
+from archive.check_grid_updates import coordinates
 from cabinrir.solvers import _pffdtd_cpu as cpu
 
 OVERLAP_HZ = np.arange(1200, 1801)

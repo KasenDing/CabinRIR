@@ -6,7 +6,7 @@ from zipfile import ZipFile
 
 import numpy as np
 from _mode_shapes import ModeFields
-from check_measured_peaks import SITES
+from archive.check_measured_peaks import SITES
 from download_mcvampire import CREDIT, verify_archive
 
 from cabinrir.calibration.mcvampire import SAMPLE_RATE_HZ, iter_responses

@@ -75,7 +75,7 @@ def scores(speech: Real, plant: Real, taps: Real, weights: Complex) -> tuple[Rea
 
 
 def _row(split: str, label: str, results: dict[str, Real]) -> str:
-    from compare_echo import TIE_DB
+    from archive.compare_echo import TIE_DB
 
     medians = " | ".join(f"{np.median(results[p]):.3f}" for p in ("Uniform", "Free", "Box", "MPV"))
     delta = results["MPV"] - results["Box"]
@@ -89,7 +89,8 @@ def _row(split: str, label: str, results: dict[str, Real]) -> str:
 
 def benchmark(archive: Path, clips: Path) -> str:
     from _arrivals.early import experiment
-    from compare_echo import LIBRITTS, prepare, read_speech
+
+    from archive.compare_echo import LIBRITTS, prepare, read_speech
 
     speech = {key: read_speech(clips, key) for key in LIBRITTS}
     verify_archive(archive)
@@ -123,7 +124,7 @@ def replay_table(
     plant: Real, priors: dict[str, Real], speech: dict[str, Real], weights: Complex
 ) -> str:
     """Use the same frozen coefficients for both tests and every output beam."""
-    from compare_echo import LIBRITTS_PILOTS, LIBRITTS_TESTS, freeze
+    from archive.compare_echo import LIBRITTS_PILOTS, LIBRITTS_TESTS, freeze
 
     rows = [
         "Single-talk replay at 16 kHz. Adapt for 1 s, freeze, then test from rest.",

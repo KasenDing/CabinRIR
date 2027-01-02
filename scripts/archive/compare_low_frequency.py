@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 from typing import Any
 
+_SCRIPTS = str(Path(__file__).resolve().parents[1])
+if _SCRIPTS not in sys.path:
+    sys.path.insert(0, _SCRIPTS)
+
 import numpy as np
 from _modal_array import load_layout
-from archive.check_cabin_modes import BAND_EDGE_HZ, interior_operator
 from check_pffdtd import reciprocity_db
 
+from archive.check_cabin_modes import BAND_EDGE_HZ, interior_operator
 from cabinrir.solvers import _pffdtd_cpu as cpu
 
 
@@ -119,7 +124,7 @@ def main() -> None:
         from cabinrir.geometry import load_cabin_spec
 
         spec = load_cabin_spec(
-            Path(__file__).resolve().parents[1] / "configs/vehicles/mpv_3row.json"
+            Path(__file__).resolve().parents[2] / "configs/vehicles/mpv_3row.json"
         )
         env = spec.envelope
         lengths = np.array([env.cabin_length, env.cabin_width_shoulder, env.cabin_height])

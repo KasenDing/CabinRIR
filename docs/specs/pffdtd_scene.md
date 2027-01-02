@@ -446,7 +446,7 @@ print(field.pressure.direction, field.step_m)  # forward 0.02145
 Run two independent checks with the [pinned trial](#run-the-cpu-reference).
 
 ```bash
-PYTHONPATH="$PWD/src:$trial/pffdtd/python" "$trial/env/bin/python" -B scripts/check_wave_gradients.py
+PYTHONPATH="$PWD/src:$trial/pffdtd/python" "$trial/env/bin/python" -B scripts/archive/check_wave_gradients.py
 CABINRIR_PFFDTD_TRIAL="$trial" python -m pytest -qs tests/test_pffdtd_external.py -k wave_gradient
 ```
 

@@ -17,11 +17,11 @@ import numpy as np
 from _arrivals.early import SeatedMPV, _translation, seated_mpv
 from _echo_filter import Real, adapt, erle_db, tap_weights
 from _shoebox import impulses
-from check_measured_taps import resample_taps
 from download_mcvampire import ARCHIVE, CREDIT, verify_archive
 from scipy.io import wavfile
 from scipy.signal import fftconvolve, resample_poly
 
+from archive.check_measured_taps import resample_taps
 from cabinrir.calibration.mcvampire import MeasuredResponse, iter_responses
 from cabinrir.geometry import DeviceSpec
 from cabinrir.materials import Air
