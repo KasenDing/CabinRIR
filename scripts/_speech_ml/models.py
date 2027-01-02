@@ -338,15 +338,20 @@ def build_neural_aec_net(
 
         def forward(self, mic_wave: Any, farend_wave: Any) -> Any:
             length = mic_wave.shape[-1]
+            # Per-clip RMS normalization ensures gain invariance across RIR conventions & hardware.
+            mic_rms = mic_wave.pow(2).mean(dim=-1, keepdim=True).sqrt().clamp(min=1e-5)
+            far_rms = farend_wave.pow(2).mean(dim=-1, keepdim=True).sqrt().clamp(min=1e-5)
+            mic_norm = mic_wave / mic_rms
+            far_norm = farend_wave / far_rms
             mic_spec = torch.stft(
-                mic_wave,
+                mic_norm,
                 n_fft=self.n_fft,
                 hop_length=self.hop,
                 window=self.window,
                 return_complex=True,
             )
             far_spec = torch.stft(
-                farend_wave,
+                far_norm,
                 n_fft=self.n_fft,
                 hop_length=self.hop,
                 window=self.window,
@@ -377,13 +382,14 @@ def build_neural_aec_net(
             mask = mask.reshape(b, t, n_bins, 2).permute(0, 2, 1, 3)
             crm = torch.complex(mask[..., 0], mask[..., 1])
             est_spec = mic_spec * crm
-            return torch.istft(
+            est_norm = torch.istft(
                 est_spec,
                 n_fft=self.n_fft,
                 hop_length=self.hop,
                 window=self.window,
                 length=length,
             )
+            return est_norm * mic_rms
 
     return NeuralAECNet()
 
@@ -449,7 +455,10 @@ def build_neural_mask_beamformer(
             b, m, length = mic_waves.shape
             if m != self.n_mics:
                 raise ValueError(f"expected {self.n_mics} microphones, got {m}")
-            flat = mic_waves.reshape(b * m, length)
+            # Array-wide RMS normalization preserves inter-mic amplitude & phase ratios.
+            arr_rms = mic_waves.pow(2).mean(dim=(1, 2), keepdim=True).sqrt().clamp(min=1e-5)
+            norm_waves = mic_waves / arr_rms
+            flat = norm_waves.reshape(b * m, length)
             spec = torch.stft(
                 flat,
                 n_fft=self.n_fft,
@@ -501,13 +510,14 @@ def build_neural_mask_beamformer(
 
             mvdr_spec = torch.einsum("bfm,bfmt->bft", w.conj(), x)
             out_spec = mvdr_spec * (0.25 + 0.75 * m_post)
-            return torch.istft(
+            est_norm = torch.istft(
                 out_spec,
                 n_fft=self.n_fft,
                 hop_length=self.hop,
                 window=self.window,
                 length=length,
             )
+            return est_norm * arr_rms.squeeze(1)
 
     return NeuralMaskBeamformer()
 

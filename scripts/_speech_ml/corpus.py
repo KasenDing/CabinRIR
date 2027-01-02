@@ -362,6 +362,87 @@ def cpu_ga_rir_tensor(
     return RIRTensor(tensor.rirs, tensor.sample_rate_hz, meta)
 
 
+def complementary_bandpass_filters(
+    *,
+    sample_rate_hz: int,
+    low_hz: float,
+    high_hz: float,
+    half_width: int = 128,
+    beta: float = 8.6,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return ``(band_fir, complement_fir)`` summing identically to a centered impulse.
+
+    ``band_fir`` passes ``[low_hz, high_hz]``; ``complement_fir = delta - band_fir``
+    passes ``[0, low_hz) U (high_hz, Nyquist]`` so full-band speech bandwidth is
+    preserved without spectral holes.
+    """
+    if type(sample_rate_hz) is not int or sample_rate_hz not in (16000, 48000):
+        raise ValueError("sample_rate_hz must be 16000 or 48000")
+    if not 0.0 < low_hz < high_hz < sample_rate_hz / 2.0:
+        raise ValueError("expected 0 < low_hz < high_hz < sample_rate_hz / 2")
+    if type(half_width) is not int or half_width < 16:
+        raise ValueError("half_width must be an integer >= 16")
+
+    t = np.arange(-half_width, half_width + 1, dtype=np.float64)
+    win = np.kaiser(t.size, beta)
+
+    def _lp(fc: float) -> np.ndarray:
+        c = fc / sample_rate_hz
+        h = 2.0 * c * np.sinc(2.0 * c * t) * win
+        return h / h.sum()
+
+    band = _lp(high_hz) - _lp(low_hz)
+    comp = -band
+    comp[half_width] += 1.0
+    return band, comp
+
+
+def combine_fullband_wave_and_ga(
+    wave_rirs: np.ndarray,
+    ga_rirs: np.ndarray,
+    *,
+    sample_rate_hz: int,
+    wave_latency_samples: int,
+    band_low_hz: float,
+    band_high_hz: float,
+    half_width: int = 128,
+) -> np.ndarray:
+    """Stitch band-limited wave RIRs into full-band GA RIRs with zero net latency.
+
+    Both inputs must share physical ``[source, receiver, sample]`` order and
+    ``1 / (4 pi r)`` Green normalization. Removes ``wave_latency_samples`` from
+    the wave branch and aligns both branches before complementary filtering.
+    """
+    w = np.asarray(wave_rirs, dtype=np.float64)
+    g = np.asarray(ga_rirs, dtype=np.float64)
+    if w.ndim != 3 or g.ndim != 3 or w.shape[:2] != g.shape[:2]:
+        raise ValueError("wave_rirs and ga_rirs must match on [source, receiver]")
+    if type(wave_latency_samples) is not int or wave_latency_samples < 0:
+        raise ValueError("wave_latency_samples must be a nonnegative integer")
+
+    out_len = g.shape[-1]
+    # Remove known digital drive emission delay from wave response so t=0 matches GA.
+    w_aligned = np.zeros_like(g)
+    w_causal = w[..., wave_latency_samples:]
+    take = min(out_len, w_causal.shape[-1])
+    w_aligned[..., :take] = w_causal[..., :take]
+
+    band_fir, comp_fir = complementary_bandpass_filters(
+        sample_rate_hz=sample_rate_hz,
+        low_hz=band_low_hz,
+        high_hz=band_high_hz,
+        half_width=half_width,
+    )
+    out = np.zeros_like(g)
+    for i, j in np.ndindex(g.shape[:2]):
+        low_mid = np.convolve(w_aligned[i, j], band_fir, mode="same")
+        rest = np.convolve(g[i, j], comp_fir, mode="same")
+        out[i, j] = low_mid + rest
+    if not np.isfinite(out).all():
+        raise ValueError("nonfinite samples in full-band hybrid response")
+    return out
+
+
 def cabinrir_hybrid_rir_tensor(
     spec: CabinSpec,
     *,
@@ -374,21 +455,28 @@ def cabinrir_hybrid_rir_tensor(
     occupants: bool = True,
     ppw: int = 10,
     max_order: int = 2,
+    n_rays: int = 4096,
+    duration_s: float = 0.12,
+    crossover_hz: int | float = 1500,
+    diffuse_tail: bool = True,
     python_executable: str | Path | None = None,
     pffdtd_root: str | Path | None = None,
     compiled_executable: str | Path | None = None,
     precision: Literal["double", "single"] = "double",
     cuda_device: int | None = None,
-    max_branches: int | None = None,
+    max_branches: int | None = 11,
     fmax_hz: int | None = None,
     wave_design_band_hz: tuple[int, int] = (500, 2000),
     design_band_hz: tuple[int, int] = (500, 2000),
+    strip_latency: bool = True,
 ) -> RIRTensor:
-    """Generate a CabinRIR hybrid wave + geometric RIRTensor.
+    """Generate a CabinRIR v0.3 full-band GPU hybrid RIRTensor (wave + early + diffuse tail).
 
-    Automatically forwards compiled/GPU solver parameters (``compiled_executable``,
-    ``precision``, ``cuda_device``, ``max_branches``, ``fmax_hz``) when supported
-    by ``cabinrir.rendering.hybrid_rir_tensor``.
+    Invokes ``cabinrir.rendering.hybrid_tensor.hybrid_rir_tensor`` directly with
+    ``diffuse_tail=True`` and ``duration_s`` so the response covers full speech
+    bandwidth with coherent 3D wave acoustics below ``crossover_hz`` and
+    phase-preserving early reflections plus deterministic reciprocal Eyring
+    diffuse reverberation above ``crossover_hz``.
     """
     from cabinrir.rendering.hybrid_tensor import hybrid_rir_tensor
 
@@ -396,6 +484,7 @@ def cabinrir_hybrid_rir_tensor(
         raise ValueError(
             "cabinrir_hybrid requires python_executable and pffdtd_root pointing to PFFDTD"
         )
+    del n_rays  # Retained in signature for compatibility with build_vehicle_corpus.
     sig = inspect.signature(hybrid_rir_tensor)
     kwargs: dict[str, Any] = {
         "profile": profile,
@@ -407,27 +496,39 @@ def cabinrir_hybrid_rir_tensor(
         "pffdtd_root": pffdtd_root,
         "seats": seats,
         "occupants": occupants,
+        "direction": "auto",
         "ppw": ppw,
         "max_order": max_order,
         "wave_design_band_hz": wave_design_band_hz,
         "design_band_hz": design_band_hz,
     }
-    optional_gpu: dict[str, Any] = {
+    optional_v03: dict[str, Any] = {
         "compiled_executable": compiled_executable,
         "precision": precision,
         "cuda_device": cuda_device,
         "max_branches": max_branches,
+        "crossover_hz": crossover_hz,
+        "diffuse_tail": diffuse_tail,
+        "duration_s": duration_s,
         "fmax_hz": fmax_hz,
     }
-    for key, val in optional_gpu.items():
+    for key, val in optional_v03.items():
         if key in sig.parameters and val is not None:
             kwargs[key] = val
 
     tensor = hybrid_rir_tensor(spec, **kwargs)
+    rirs = tensor.rirs
     meta = dict(tensor.metadata)
+    if strip_latency:
+        latency = int(meta.get("latency_samples", 0))
+        if 0 < latency < rirs.shape[-1]:
+            rirs = np.ascontiguousarray(rirs[..., latency:], dtype=np.float32)
+            meta["removed_latency_samples"] = latency
+            meta["latency_samples"] = 0
+            meta["time_origin"] = "causal_emission_aligned"
     meta["generator"] = "cabinrir_hybrid"
     meta["cabin_body_class"] = spec.body_class
-    return RIRTensor(tensor.rirs, tensor.sample_rate_hz, meta)
+    return RIRTensor(rirs, tensor.sample_rate_hz, meta)
 
 
 @dataclass(frozen=True)
@@ -612,6 +713,7 @@ def build_vehicle_corpus(
                             sample_rate_hz=sample_rate_hz,
                             seed=seed,
                             ppw=ppw,
+                            n_rays=n_rays,
                             python_executable=python_executable,
                             pffdtd_root=pffdtd_root,
                             compiled_executable=compiled_executable,
