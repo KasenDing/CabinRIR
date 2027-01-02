@@ -284,7 +284,7 @@ python -m pytest -qs 'tests/test_pffdtd_external.py::test_hybrid_cardioid_recipr
 
 ### Check wave boundaries at oblique incidence
 
-Add `--all-angles` to the hybrid command above with a new output path, or pass `all_angles=True` to [the Python renderer](#use-the-python-renderer). By default the wave fit checks normal incidence. The option checks the **same 0.02 reflection error limit** over all positive incidence cosines at each sampled frequency from 200 to 2000 Hz. It assumes local reaction. The [fitter](pffdtd_boundary.md#check-oblique-incidence) retains passing coefficients and retries failing surfaces. If an exposed surface still exceeds the limit, the command names it and stops before starting PFFDTD or writing the output.
+Add `--all-angles` to the hybrid command above with a new output path, or pass `all_angles=True` to [the Python renderer](#use-the-python-renderer). By default the wave fit checks normal incidence. The option checks the **same 0.02 reflection error limit** over all positive incidence cosines at each sampled frequency in the [selected wave interval](#use-a-limited-material-band) (default 200–2000 Hz). It assumes local reaction. The [fitter](pffdtd_boundary.md#check-oblique-incidence) retains passing coefficients and retries failing surfaces. If an exposed surface still exceeds the limit, the command names it and stops before starting PFFDTD or writing the output.
 
 The comparison is between the **continuous material model and its discrete wave boundary**. A [measurement fit](material_impedance_spec.md#check-a-fit-at-oblique-incidence) has a separate error budget. Enable each check where needed. Neither check supplies measured oblique data. The hybrid option leaves the specular branch and crossover unchanged.
 
@@ -310,17 +310,27 @@ For a path blocked through order two, use `configs/vehicles/mpv_3row.json` with 
 
 ### Use a limited material band
 
-If a [fitted profile](material_impedance_spec.md#save-a-fitted-profile-from-a-csv) covers 200–4000 Hz, add `--design-band 200 4000` to the command above or pass `design_band_hz=(200, 4000)` to `hybrid_rir_tensor`. The CLI reports both passbands when you supply the option.
+Choose the two design intervals independently. The [early paths](early_reflections.md#choose-a-smaller-design-interval) need impedance and scattering for each reflection. The [wave drive](pffdtd_scene.md#choose-a-shared-material-band) and all exposed boundary fits share one interval, including directional probes.
 
-| Branch | Required design interval | Usable passband |
-| --- | --- | --- |
-| Wave, always | 200–2000 Hz | 400–1800 Hz |
-| Early, default | 200–7000 Hz | 400–6000 Hz |
-| Early, this example | 200–4000 Hz | 400–3800 Hz |
+| CLI option | Python keyword | Default design band | Default passband |
+| --- | --- | --- | --- |
+| `--design-band` | `design_band_hz` | 200–7000 Hz | 400–6000 Hz |
+| `--wave-band` | `wave_design_band_hz` | 200–2000 Hz | 400–1800 Hz |
 
-Choose one [early interval](early_reflections.md#choose-a-smaller-design-interval) for the entire array. After reserving the filter transitions, the passband must include **all of 1200–1800 Hz**. A lower design limit above 1000 Hz or an upper limit below 2000 Hz fails before cabin construction. Keep the interval fixed when comparing materials.
+For a [200–4000 Hz fit](material_impedance_spec.md#save-a-fitted-profile-from-a-csv), only add `--design-band 200 4000`. For the [seven-zone example](material_impedance_spec.md#combine-several-contributions), reuse its `$out` and the [trusted CPU trial](#run-from-the-command-line). Set **both** intervals to 500–2000 Hz.
 
-Each reflection must have impedance and scattering data over the selected early interval. Every exposed wave boundary must independently support its fixed impedance interval. For example, a fit starting at 500 Hz can work for early sound alone and still fail the wave check at 200 Hz. Neither branch extrapolates a fit. To replay a [saved run](rir_tensor.md#experimental-hybrid-responses), use `tuple(loaded.metadata["early"]["design_band_hz"])` for the early interval.
+```sh
+python -m cabinrir simulate-hybrid configs/vehicles/hatchback.json \
+    --trial "$trial" --materials "$out/assembled.json" --occupants --seed 19 \
+    --design-band 500 2000 --wave-band 500 2000 \
+    --output "$out/hybrid16.h5" --other-rate-output "$out/hybrid48.h5"
+```
+
+Both branches pass **700–1800 Hz** after transitions. At both rates, expect four direct paths out of eight and the [minimum overlap ratio](#inspect-cancellation-before-replay) near 0.410 at 1418 Hz on S3/M2.
+
+Each passband must include **all of 1200–1800 Hz**. The 2 kHz wave grid therefore allows a lower design edge from 200 to 1000 Hz and requires an upper edge of 2000 Hz. Invalid intervals fail before cabin construction. Neither branch extrapolates a fit.
+
+Keep both settings fixed across comparisons. For [replay](rir_tensor.md#experimental-hybrid-responses), take each pair as a tuple from `loaded.metadata["early"]["design_band_hz"]` and `loaded.metadata["wave"]["design_band_hz"]`.
 
 If a path fails the [finite response check](early_reflections.md#locate-a-failed-finite-path), inspect the reported peaks before adjusting the interval. Even in a reciprocal solve the error lists the physical source, microphone and reflecting surfaces in source-to-microphone order. The first path checked can differ between directions.
 
@@ -402,7 +412,7 @@ For each pair, evaluate the two filtered pressures *A* and *B* at 1 Hz intervals
 
 In the occupied hatchback run above, the two microphones excited the reciprocal solve. The file held 4 × 2 × 4608 samples with 1104 samples of latency. Four pairs had direct sound and all eight had a specular contribution. The minimum ratio was 0.05488 (−25.21 dB) on speaker 4 to microphone 1 at 1524 Hz, a path with one direct, two first-order and seven second-order contributions. Each final wave energy fraction was below 0.00011. Sending one impulse through the reloaded file reproduced the two stored channels of speaker 1.
 
-The renderer evaluates the specular paths first so missing material coverage over the selected early interval can fail before launching PFFDTD. The wave boundary is locally reacting. Specular reflection removes the scattered share without adding a diffuse tail. The low cabin modes below 400 Hz, late decay and real transducer responses remain unresolved. The shared clock preserves dispersion and phase differences between the branches. No channel has a fitted gain or delay.
+The renderer evaluates the specular paths first so missing material coverage over the selected early interval can fail before launching PFFDTD. The wave boundary is locally reacting. Specular reflection removes the scattered share without adding a diffuse tail. Cabin modes below the wave passband, late decay and real transducer responses remain unresolved. The shared clock preserves dispersion and phase differences between the branches. No channel has a fitted gain or delay.
 
 Run `python -m pytest tests/test_hybrid_tensor.py` with the dev, geometry and rendering extras for the offline checks. With the external environment variable above, run `python -m pytest tests/test_pffdtd_external.py::test_hybrid_rir_tensor` to compare both directions on two interior sources and one microphone at 16 kHz and 8 PPW. The relative ℓ₂ error on each full channel must stay below 1%.
 

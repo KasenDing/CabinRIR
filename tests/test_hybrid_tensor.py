@@ -106,14 +106,22 @@ def test_invalid_patterns_before_build(
     build.assert_not_called()
 
 
-@pytest.mark.parametrize("band", [(1001, 4000), (200, 1999)])
-def test_invalid_early_interval_before_build(
-    settings: dict[str, Any], monkeypatch: pytest.MonkeyPatch, band: tuple[int, int]
+@pytest.mark.parametrize(
+    ("name", "band"),
+    [
+        ("design_band_hz", (1001, 4000)),
+        ("design_band_hz", (200, 1999)),
+        ("wave_design_band_hz", (1001, 2000)),
+        ("wave_design_band_hz", (200, 1999)),
+    ],
+)
+def test_invalid_overlap_before_build(
+    settings: dict[str, Any], monkeypatch: pytest.MonkeyPatch, name: str, band: tuple[int, int]
 ) -> None:
     build = Mock()
     monkeypatch.setattr("cabinrir.geometry.interior.build_cabin", build)
-    with pytest.raises(ValueError, match="design_band_hz.*1200–1800 Hz"):
-        hybrid_rir_tensor(**settings, design_band_hz=band)
+    with pytest.raises(ValueError, match=f"{name}.*1200–1800 Hz"):
+        hybrid_rir_tensor(**settings, **{name: band})
     build.assert_not_called()
 
 
@@ -195,7 +203,7 @@ def test_clock_order_and_replay(
 
     def wave(shell: object, **kwargs: Any) -> SimpleNamespace:
         assert builds == [shell]
-        assert "design_band_hz" not in kwargs and kwargs["all_angles"] is reverse
+        assert kwargs["design_band_hz"] == (200, 2000) and kwargs["all_angles"] is reverse
         assert kwargs["spec"] is SPEC and kwargs["profile"] is PROFILE
         assert kwargs["direction"] == settings["direction"]
         assert kwargs["ppw"] == 10 and kwargs["fcc"] is False
@@ -204,6 +212,7 @@ def test_clock_order_and_replay(
         return SimpleNamespace(
             direction="reciprocal" if reverse else "forward",
             latency_s=0.015,
+            design_band_hz=(200, 2000),
             passband_hz=(400, 1800),
             native_time_step_s=2.88e-5,
             energy_fraction=np.zeros(2 if reverse else 3),
@@ -449,6 +458,7 @@ def test_third_order_opens_an_occluded_channel(
     wave = SimpleNamespace(
         direction="reciprocal",
         latency_s=0.015,
+        design_band_hz=(200, 2000),
         passband_hz=(400, 1800),
         native_time_step_s=2.88e-5,
         energy_fraction=np.zeros(2),
@@ -488,16 +498,16 @@ def test_third_order_opens_an_occluded_channel(
         np.testing.assert_allclose(saved.rirs[0], expected, rtol=1e-7, atol=1e-14)
 
 
-@pytest.mark.parametrize("all_angles", [False, True])
+@pytest.mark.parametrize(("all_angles", "low"), [(False, 200), (True, 200), (True, 500)])
 def test_saved_boundaries_match_worker_files(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, all_angles: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, all_angles: bool, low: int
 ) -> None:
     pytest.importorskip("cadquery")
     upstream = tmp_path / "python/fdtd"
     upstream.mkdir(parents=True)
     (upstream / "sim_fdtd.py").touch()
     source, receiver = DEVICES.speaker_layout[1], DEVICES.mic_array_layout[0]
-    band = (200, 4000)
+    band = (low, 4000)
     lining = replace(
         PROFILE.surfaces["headliner"],
         model=PassiveImpedance(branches=((0.0, 500.0, 0.0),), frequency_range_hz=band),
@@ -519,11 +529,12 @@ def test_saved_boundaries_match_worker_files(
     def worker(cmd: list[str], *, cwd: Path, **kwargs: object) -> None:
         index = cmd.index("--wave-band") + 1
         wave_band = tuple(map(int, cmd[index : index + 2]))
-        assert wave_band == (200, 2000)
+        assert wave_band == (low, 2000)
         scene = json.loads((cwd / "scene.json").read_text(encoding="utf-8"))
         dt = 0.999 / (20000 * np.sqrt(3))
         for tag in scene["mats_hash"]:
             with h5py.File(cwd / "fits/10-cartesian" / f"{tag}.h5") as file:
+                np.testing.assert_array_equal(file.attrs["frequency_range_hz"], wave_band)
                 sent[tag] = {
                     "coefficients": file["DEF"][()].tolist(),
                     "max_error": file.attrs["max_error"],
@@ -561,6 +572,8 @@ def test_saved_boundaries_match_worker_files(
         with pytest.raises(ValueError, match="headliner.*4001 Hz outside"):
             hybrid_rir_tensor(SPEC, **options)
         solve.assert_not_called()
+    if low > 200:
+        options["wave_design_band_hz"] = (low, 2000)
     tensor = hybrid_rir_tensor(SPEC, **options, design_band_hz=band)
     solve.assert_called_once()
     path = tmp_path / "hybrid.h5"
@@ -568,12 +581,13 @@ def test_saved_boundaries_match_worker_files(
     meta = load_hdf5(path).metadata
     wave = meta["wave"]
     assert meta["material_spec"] == profile.to_dict()
-    assert meta["early"]["passband_hz"] == [400, 3800]
-    assert wave["design_band_hz"] == [200, 2000]
+    assert meta["early"]["passband_hz"] == [low + 200, 3800]
+    assert wave["design_band_hz"] == [low, 2000]
+    assert wave["passband_hz"] == [low + 200, 1800]
     assert wave["boundary_fits"] == sent
     assert "seat_fabric" in sent and "seat_leather" not in sent and "occupant" not in sent
     air = Air(**meta["air"])
-    f = np.array([200, 675, 1100, 2000])
+    f = np.array([low, 675, 1100, 2000])
     for tag, record in wave["boundary_fits"].items():
         assert ("all_angles" in record) is all_angles
         model = profile.surfaces[tag].model
@@ -597,7 +611,9 @@ def test_saved_boundaries_match_worker_files(
 
 @pytest.mark.parametrize(
     ("key", "value"),
-    [("max_order", x) for x in (True, 1.0, -1, 4)] + [("all_angles", 1), ("all_angles", None)],
+    [("max_order", x) for x in (True, 1.0, -1, 4)]
+    + [("all_angles", 1), ("all_angles", None)]
+    + [("wave_design_band_hz", band) for band in ((199, 2000), (200, 2001), (200.0, 2000))],
 )
 def test_invalid_option_before_build(
     settings: dict[str, Any], monkeypatch: pytest.MonkeyPatch, key: str, value: object
@@ -611,8 +627,13 @@ def test_invalid_option_before_build(
 
 @pytest.mark.parametrize("role", ["omni", "source", "receiver", "both"])
 @pytest.mark.parametrize("compare_scattering", [False, True])
+@pytest.mark.parametrize("band", [(200, 2000), (1000, 2000)])
 def test_two_clocks_share_one_wave_batch(
-    settings: dict[str, Any], monkeypatch: pytest.MonkeyPatch, role: str, compare_scattering: bool
+    settings: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    role: str,
+    compare_scattering: bool,
+    band: tuple[int, int],
 ) -> None:
     from cabinrir.solvers._wave_signal import drive
     from cabinrir.solvers.wave_gradient import WaveGradientPair, WaveGradientResponse
@@ -625,11 +646,13 @@ def test_two_clocks_share_one_wave_batch(
     reverse = role != "receiver"
     dt = 0.999 / (20000 * np.sqrt(3))
     native = np.zeros((3, 2, int(np.ceil(0.0815 / dt))))
-    pulse = drive(dt)
+    if band != (200, 2000):
+        settings["wave_design_band_hz"] = band
+    pulse = drive(dt, design_band_hz=band)
     native[..., : len(pulse)] = pulse * np.arange(1, 7).reshape(3, 2, 1)
     drives = 14 if role == "both" else (2 if reverse else 3)
     wave = pffdtd_adapter.WaveBandResponse(
-        native, dt, "reciprocal" if reverse else "forward", np.zeros(drives)
+        native, dt, "reciprocal" if reverse else "forward", np.zeros(drives), design_band_hz=band
     )
     gradient = np.repeat(native[:, :, None, :], 3, axis=2)
     if role == "omni":
@@ -662,12 +685,15 @@ def test_two_clocks_share_one_wave_batch(
     else:
         sweep = [hybrid.hybrid_rir_tensors(**settings, profile=PROFILE, sample_rates_hz=rates)]
     batch.assert_called_once()
+    assert batch.call_args.kwargs["design_band_hz"] == band
     for profile, outputs in zip(profiles, sweep, strict=True):
         assert tuple(outputs) == rates
         for rate, output in outputs.items():
             single = hybrid_rir_tensor(**settings, profile=profile, sample_rate_hz=rate)
             np.testing.assert_array_equal(output.rirs, single.rirs)
             assert output.metadata == single.metadata
+            assert output.metadata["wave"]["passband_hz"] == [band[0] + 200, 1800]
+            assert output.metadata["early"]["passband_hz"] == [400, 6000]
             assert output.metadata["latency_samples"] == round(0.023 * rate)
     sweep[0][16000].metadata["wave"]["energy_fraction"][0] = 1
     assert sweep[0][48000].metadata["wave"]["energy_fraction"][0] == 0
@@ -738,6 +764,7 @@ def test_scattering_sweep_checks_each_profile_and_saves_its_own_response(
     wave = SimpleNamespace(
         direction="reciprocal",
         latency_s=0.015,
+        design_band_hz=(200, 2000),
         passband_hz=(400, 1800),
         native_time_step_s=2.88e-5,
         energy_fraction=np.zeros(2),
@@ -811,6 +838,7 @@ def test_absent_high_branch_and_rejected_clocks(
     wave = SimpleNamespace(
         direction="forward",
         latency_s=0.015,
+        design_band_hz=(200, 2000),
         passband_hz=(400, 1800),
         native_time_step_s=2.88e-5,
         energy_fraction=np.zeros(3),
@@ -835,6 +863,8 @@ def test_absent_high_branch_and_rejected_clocks(
         ("direction", "reciprocal", "directions"),
         ("latency_s", 0.014, "latency"),
         ("passband_hz", (400, 1700), "cover"),
+        ("passband_hz", (700, 1800), "wave_design_band_hz"),
+        ("design_band_hz", (500, 2000), "wave_design_band_hz"),
         ("at_rate", lambda rate: low.swapaxes(0, 1), "physical channels"),
         ("at_rate", lambda rate: low[..., :-1], "80 ms"),
         ("at_rate", lambda rate: low * np.nan, "finite"),

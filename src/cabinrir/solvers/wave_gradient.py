@@ -100,13 +100,14 @@ def simulate_wave_gradient(
     direction: Literal["auto", "forward", "reciprocal"] = "auto",
     ppw: int = 8,
     all_angles: bool = False,
+    design_band_hz: tuple[int, int] = wave.DESIGN_BAND_HZ,
 ) -> WaveGradientResponse:
     """Run one Cartesian wave-band batch with a one-cell centered difference.
 
     The differentiated endpoint expands to seven points before auto chooses
     the smaller excitation set. Every offset must pass the usual point checks.
     Reversing excitation preserves the physical endpoint and derivative sign.
-    The optional all_angles boundary check follows simulate_wave_band.
+    All probes use the same design_band_hz and all_angles check as simulate_wave_band.
     """
     if not isinstance(endpoint, str) or endpoint not in ("source", "receiver"):
         raise ValueError("endpoint must be source or receiver")
@@ -131,6 +132,7 @@ def simulate_wave_gradient(
         ppw=ppw,
         fcc=False,
         all_angles=all_angles,
+        design_band_hz=design_band_hz,
     )
     # The adapter has already restored physical channel order for either direction.
     if endpoint == "source":
@@ -153,12 +155,13 @@ def simulate_wave_gradient_pair(
     direction: Literal["auto", "forward", "reciprocal"] = "auto",
     ppw: int = 8,
     all_angles: bool = False,
+    design_band_hz: tuple[int, int] = wave.DESIGN_BAND_HZ,
 ) -> WaveGradientPair:
     """Capture both first derivatives and their mixed terms in one Cartesian batch.
 
     Each physical pair needs 49 scalar traces. Auto excites seven points per
     device on the smaller side, sources on ties. Use simulate_wave_gradient
-    when only one side is directional.
+    when only one side is directional. All probes share design_band_hz.
     """
     step_m = _step_m(ppw)
     sources = xyz_rows(source_positions, "source_positions")
@@ -175,6 +178,7 @@ def simulate_wave_gradient_pair(
         ppw=ppw,
         fcc=False,
         all_angles=all_angles,
+        design_band_hz=design_band_hz,
     )
     values = batch.native_samples.reshape(len(sources), 7, len(receivers), 7, -1).swapaxes(1, 2)
     center = replace(batch, native_samples=values[:, :, 0, 0].copy())

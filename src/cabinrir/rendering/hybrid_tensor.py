@@ -15,6 +15,7 @@ from ..geometry import CabinSpec, DeviceSpec
 from ..materials import Air, MaterialProfile
 from ..solvers import _pffdtd_cpu as cpu
 from ..solvers._directivity import first_order_patterns, pattern_weights
+from ..solvers._wave_signal import passband_hz as wave_passband_hz
 from ..solvers.crossover import combine_bands, crossover_filters
 from ..solvers.early_frequencies import DESIGN_BAND_HZ, passband_hz
 from ..solvers.pffdtd_adapter import _use_reciprocity, required_clearance_m, simulate_wave_band
@@ -115,6 +116,7 @@ def hybrid_rir_tensor(
     all_angles: bool = False,
     max_order: int = 2,
     design_band_hz: tuple[int, int] = DESIGN_BAND_HZ,
+    wave_design_band_hz: tuple[int, int] = cpu.BAND,
 ) -> RIRTensor:
     """Combine a CPU wave solve and specular sound at 1500 Hz.
 
@@ -125,8 +127,8 @@ def hybrid_rir_tensor(
     seven probes per device (sources on ties). Both directions return physical
     [source, receiver, sample] order. The 96 ms record includes 23 ms latency.
     max_order (0 for direct only through 3) and design_band_hz apply only
-    to early sound. Its passband must cover 1200–1800 Hz. Wave boundaries
-    still require 200–2000 Hz. Set all_angles to check the discrete wave
+    to early sound. wave_design_band_hz sets the wave drive and fit interval.
+    Both passbands must cover 1200–1800 Hz. Set all_angles to check the wave
     fits over incidence angle under local reaction at each sampled frequency.
     Inspect path_counts and overlap before using a channel for rendering.
     surface_path_counts describes only the early paths, even for tags also
@@ -153,6 +155,7 @@ def hybrid_rir_tensor(
         all_angles=all_angles,
         max_order=max_order,
         design_band_hz=design_band_hz,
+        wave_design_band_hz=wave_design_band_hz,
     )[sample_rate_hz]
 
 
@@ -176,6 +179,7 @@ def hybrid_rir_tensors(
     all_angles: bool = False,
     max_order: int = 2,
     design_band_hz: tuple[int, int] = DESIGN_BAND_HZ,
+    wave_design_band_hz: tuple[int, int] = cpu.BAND,
 ) -> dict[int, RIRTensor]:
     """Render both clocks from one experimental CPU wave batch.
 
@@ -203,6 +207,7 @@ def hybrid_rir_tensors(
         all_angles=all_angles,
         max_order=max_order,
         design_band_hz=design_band_hz,
+        wave_design_band_hz=wave_design_band_hz,
     )[0]
 
 
@@ -248,6 +253,7 @@ def hybrid_scattering_sweep(
     all_angles: bool = False,
     max_order: int = 2,
     design_band_hz: tuple[int, int] = DESIGN_BAND_HZ,
+    wave_design_band_hz: tuple[int, int] = cpu.BAND,
 ) -> list[dict[int, RIRTensor]]:
     """Compare scattering profiles with one experimental CPU wave batch.
 
@@ -297,6 +303,8 @@ def hybrid_scattering_sweep(
         len(mic) * (7 if mic_weights is not None else 1),
     )
     _require_overlap(passband_hz(design_band_hz), "design_band_hz")
+    expected_wave_passband = wave_passband_hz(wave_design_band_hz, name="wave_design_band_hz")
+    _require_overlap(expected_wave_passband, "wave_design_band_hz")
     shell = build_cabin(spec, seed=seed, c0=air.c0, seats=seats, occupants=occupants)
     # Reject uncovered specular material frequencies before the external solve.
     channels = (len(mic), len(src)) if reciprocal else (len(src), len(mic))
@@ -355,6 +363,7 @@ def hybrid_scattering_sweep(
         direction=direction,
         ppw=ppw,
         all_angles=all_angles,
+        design_band_hz=wave_design_band_hz,
     )
     at_rate: Callable[[int], NDArray[np.float64]]
     if src_weights is not None and mic_weights is not None:
@@ -387,6 +396,8 @@ def hybrid_scattering_sweep(
     if wave.direction != ("reciprocal" if reciprocal else "forward"):
         raise ValueError("wave and early excitation directions disagree")
     _require_overlap(wave.passband_hz, "wave response")
+    if wave.design_band_hz != wave_design_band_hz or wave.passband_hz != expected_wave_passband:
+        raise ValueError("wave response does not match wave_design_band_hz")
     metadata = {
         "source_normalization": "green",
         "solver_version": "cabinrir.hybrid.experimental.v1",
@@ -421,7 +432,7 @@ def hybrid_scattering_sweep(
                 }
                 for tag, fit in wave.boundary_fits.items()
             },
-            "design_band_hz": list(cpu.BAND),
+            "design_band_hz": list(wave.design_band_hz),
             "passband_hz": list(wave.passband_hz),
         },
         "overlap_hz": list(_OVERLAP_HZ),

@@ -15,19 +15,21 @@ LOOKAHEAD_S = 0.0015
 Samples = NDArray[np.float64]
 
 
-def passband_hz(design_band_hz: tuple[int, int]) -> tuple[int, int]:
+def passband_hz(
+    design_band_hz: tuple[int, int], *, name: str = "design_band_hz"
+) -> tuple[int, int]:
     """Reserve the two transitions inside the fitted interval on the fixed grid."""
     if (
         not isinstance(design_band_hz, tuple)
         or len(design_band_hz) != 2
         or not all(type(hz) is int for hz in design_band_hz)
     ):
-        raise ValueError("design_band_hz must be a pair of integer frequencies in Hz")
+        raise ValueError(f"{name} must be a pair of integer frequencies in Hz")
     low, high = design_band_hz
     if not DESIGN_BAND_HZ[0] <= low < high <= DESIGN_BAND_HZ[1]:
-        raise ValueError("design_band_hz must increase within 200–2000 Hz")
+        raise ValueError(f"{name} must increase within 200–2000 Hz")
     if high - low <= 2 * _TRANSITION_HZ:
-        raise ValueError("design_band_hz leaves no passband after two 200 Hz transitions")
+        raise ValueError(f"{name} leaves no passband after two 200 Hz transitions")
     return low + _TRANSITION_HZ, high - _TRANSITION_HZ
 
 

@@ -549,16 +549,18 @@ def test_gradient_batch(
     import h5py
 
     shell, settings = sedan
+    band = (500, 2000) if direction == "forward" else cpu.BAND
     sent = {}
     dt = 0.999 / (20000 * np.sqrt(3))
     weights = np.array([2.0, 5.0, 7.0])
     fractions = np.arange(1, count + 1) / 30
     pulse = np.zeros(int(np.ceil(0.0815 / dt)))
-    taps = drive(dt)
+    taps = drive(dt, design_band_hz=band)
     pulse[: taps.size] = taps
 
     def worker(cmd: list[str], *, cwd: Path, **kwargs: object) -> None:
-        assert "--wave-band" in cmd and "--fcc" not in cmd
+        index = cmd.index("--wave-band") + 1
+        assert cmd[index : index + 2] == list(map(str, band)) and "--fcc" not in cmd
         for path in (cwd / "fits/10-cartesian").glob("*.h5"):
             with h5py.File(path, "r") as data:
                 assert data.attrs["all_angles"]
@@ -577,7 +579,7 @@ def test_gradient_batch(
         np.savez(
             cwd / "response.npz",
             samples=(gain.T if reverse else gain)[..., None] * pulse,
-            design_band_hz=cpu.BAND,
+            design_band_hz=band,
             time_step_s=dt,
             sources=s,
             receivers=r,
@@ -595,7 +597,9 @@ def test_gradient_batch(
         direction=direction,
         ppw=10,
         all_angles=True,
+        design_band_hz=band,
     )
+    assert result.pressure.design_band_hz == band
     assert result.endpoint == endpoint and result.step_m == pytest.approx(0.01716)
     assert result.pressure.direction == ("reciprocal" if reverse else "forward")
     assert sent.keys() == result.pressure.boundary_fits.keys() == set(shell.tags)
@@ -627,6 +631,7 @@ def test_gradient_pair_batch(
     direction: str,
 ) -> None:
     shell, settings = sedan
+    band = (500, 2000) if direction == "forward" else cpu.BAND
     reverse = direction == "auto"  # Three sources and two receivers.
     dt = 0.999 / (16000 * np.sqrt(3))
     pulse = np.zeros(int(np.ceil(0.0815 / dt)))
@@ -636,7 +641,8 @@ def test_gradient_pair_batch(
     fractions = np.arange(1, (14 if reverse else 21) + 1) / 30
 
     def worker(cmd: list[str], *, cwd: Path, **kwargs: object) -> None:
-        assert "--wave-band" in cmd and "--fcc" not in cmd
+        index = cmd.index("--wave-band") + 1
+        assert cmd[index : index + 2] == list(map(str, band)) and "--fcc" not in cmd
         assert ("--reciprocal" in cmd) == reverse
         scene = json.loads((cwd / "scene.json").read_text(encoding="utf-8"))
         s = np.array([p["xyz"] for p in scene["sources"]])
@@ -647,7 +653,7 @@ def test_gradient_pair_batch(
         np.savez(
             cwd / "response.npz",
             samples=(gain.T if reverse else gain)[..., None] * pulse,
-            design_band_hz=cpu.BAND,
+            design_band_hz=band,
             time_step_s=dt,
             sources=s,
             receivers=r,
@@ -663,7 +669,9 @@ def test_gradient_pair_batch(
         receiver_positions=RECEIVERS,
         direction=direction,
         all_angles=True,
+        design_band_hz=band,
     )
+    assert result.pressure.design_band_hz == band
     assert result.step_m == pytest.approx(0.02145)
     assert result.pressure.direction == ("reciprocal" if reverse else "forward")
     np.testing.assert_array_equal(result.pressure.energy_fraction, fractions)

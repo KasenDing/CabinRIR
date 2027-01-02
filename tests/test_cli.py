@@ -185,6 +185,7 @@ def test_simulate_without_extras(
         ("sample-materials", "--design-band"),
         ("simulate-early", "--design-band"),
         ("simulate-hybrid", "--design-band"),
+        ("simulate-hybrid", "--wave-band"),
     ],
 )
 @pytest.mark.parametrize("first, second", [(0, 1), (1, 0), (0, 0)])
@@ -201,9 +202,11 @@ def test_repeated_grid_rejected_before_loading_extras(
         args.extend(["--seed", "7", "--output", str(output)])
     if command == "simulate-hybrid":
         args.extend(["--trial", str(tmp_path)])
-    values = (
-        [("48000",), ("16000",)] if option == "--ray-rate" else [("200", "7000"), ("500", "4000")]
-    )
+    values = {
+        "--ray-rate": [("48000",), ("16000",)],
+        "--design-band": [("200", "7000"), ("500", "4000")],
+        "--wave-band": [("200", "2000"), ("500", "2000")],
+    }[option]
     result = subprocess.run(
         [*args, option, *values[first], option, *values[second]],
         cwd=SEDAN.parents[2] / "src",
