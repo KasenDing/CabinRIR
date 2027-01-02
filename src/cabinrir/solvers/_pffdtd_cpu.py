@@ -337,6 +337,7 @@ def simulate(
     precision: str = "double",
     cuda_device: str | None = None,
     fmax_hz: int = FMAX,
+    duration_s: float | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Run one excitation per row and retain the raw monitor order."""
     sources, receivers = (room.Rxyz, room.Sxyz) if reciprocal else (room.Sxyz, room.Rxyz)
@@ -344,7 +345,11 @@ def simulate(
     signals = []
     for source in sources:
         com = prepare_points(grid, scene, source, receivers, fcc=fcc)
-        duration = wave.OUTPUT_S + wave.LOOKAHEAD_S if wave_band is not None else DURATION
+        if wave_band is not None:
+            out_s = wave.OUTPUT_S if duration_s is None else wave.validate_duration_s(duration_s)
+            duration = out_s + wave.LOOKAHEAD_S
+        else:
+            duration = DURATION
         com.prepare_source_signals(duration, sig_type="impulse")
         if wave_band is not None:
             pulse = wave.drive(com.Ts, design_band_hz=wave_band, fmax_hz=fmax_hz)
@@ -471,6 +476,7 @@ def main() -> None:
     parser.add_argument("--reciprocal", action="store_true")
     parser.add_argument("--wave-band", nargs="*", type=int, metavar="HZ")
     parser.add_argument("--fmax", type=int, default=FMAX)
+    parser.add_argument("--duration-s", type=float, default=None)
     parser.add_argument("--compiled", type=Path, default=None)
     parser.add_argument("--precision", choices=("double", "single"), default="double")
     parser.add_argument("--cuda-device", type=str, default=None)
@@ -508,6 +514,7 @@ def main() -> None:
             precision=args.precision,
             cuda_device=args.cuda_device,
             fmax_hz=fmax_hz,
+            duration_s=args.duration_s,
         )
     payload: dict[str, Any] = {
         "samples": samples,

@@ -262,6 +262,14 @@ def _array_responses(
             settings["cuda_device"] = args.cuda_device
         if args.max_branches != 8:
             settings["max_branches"] = args.max_branches
+        if args.crossover_hz != 1500:
+            settings["crossover_hz"] = args.crossover_hz
+        if args.wave_delay_samples != 0.0:
+            settings["wave_delay_samples"] = args.wave_delay_samples
+        if args.diffuse_tail:
+            settings["diffuse_tail"] = True
+        if args.duration_s != 0.08:
+            settings["duration_s"] = args.duration_s
         if args.other_rate_output is not None:
             return hybrid_rir_tensors(spec, **settings)
         return {
@@ -1705,6 +1713,29 @@ def main() -> None:
         type=int,
         default=8,
         help="Maximum passive DEF branches per surface, 1–12 (default 8; use 11 for 11-band fits)",
+    )
+    hybrid.add_argument(
+        "--crossover-hz",
+        type=float,
+        default=1500,
+        help="Hybrid crossover frequency in Hz within 1500–4000 (default 1500)",
+    )
+    hybrid.add_argument(
+        "--wave-delay-samples",
+        type=float,
+        default=0.0,
+        help="Optional common sub-sample wave delay correction in samples (default 0)",
+    )
+    hybrid.add_argument(
+        "--diffuse-tail",
+        action="store_true",
+        help="Add a deterministic seeded octave-band diffuse tail to the high-frequency branch",
+    )
+    hybrid.add_argument(
+        "--duration-s",
+        type=float,
+        default=0.08,
+        help="Hybrid pressure record duration in seconds from drive start (0.08 to <0.5, default 0.08)",
     )
     early.add_argument(
         "--material-patch",

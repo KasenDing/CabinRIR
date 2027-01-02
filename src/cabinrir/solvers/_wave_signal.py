@@ -25,6 +25,17 @@ def validate_fmax_hz(fmax_hz: int) -> int:
     return fmax_hz
 
 
+def validate_duration_s(duration_s: float) -> float:
+    """Validate the output wave duration in seconds (0.08 <= duration_s < 0.5)."""
+    if (
+        type(duration_s) not in (int, float)
+        or not np.isfinite(duration_s)
+        or not OUTPUT_S <= float(duration_s) < 0.5
+    ):
+        raise ValueError("duration_s must be at least 0.08 and below 0.5 seconds")
+    return float(duration_s)
+
+
 def passband_hz(
     design_band_hz: tuple[int, int],
     *,
@@ -84,17 +95,19 @@ def resample(
     sample_rate_hz: int,
     *,
     cutoff_hz: float = 4000.0,
+    duration_s: float = OUTPUT_S,
 ) -> Samples:
     """Convert impulse weights on the last axis to the output clock."""
     if type(sample_rate_hz) is not int or sample_rate_hz not in (16000, 48000):
         raise ValueError("sample_rate_hz must be 16000 or 48000")
+    duration_s = validate_duration_s(duration_s)
     if not np.isfinite(cutoff_hz) or not 0 < cutoff_hz < 0.5 * sample_rate_hz:
         raise ValueError("cutoff_hz must be positive and below output Nyquist")
     if not np.isfinite(samples).all():
         raise ValueError("native wave samples must be finite")
-    if samples.shape[-1] < ceil((OUTPUT_S + LOOKAHEAD_S) / time_step_s):
+    if samples.shape[-1] < ceil((duration_s + LOOKAHEAD_S) / time_step_s):
         raise ValueError("native wave response needs the full interpolation lookahead")
-    times = np.arange(round(OUTPUT_S * sample_rate_hz)) / sample_rate_hz
+    times = np.arange(round(duration_s * sample_rate_hz)) / sample_rate_hz
     half = ceil(LOOKAHEAD_S / time_step_s)
     centers = np.floor(times / time_step_s).astype(np.intp)
     indices = centers[:, None] + np.arange(-half, half + 1)

@@ -49,6 +49,7 @@ class WaveGradientResponse:
             self.pressure.native_time_step_s,
             sample_rate_hz,
             cutoff_hz=cutoff,
+            duration_s=self.pressure.duration_s,
         )
 
 
@@ -117,6 +118,7 @@ def simulate_wave_gradient(
     cuda_device: int | str | None = None,
     max_branches: int = 8,
     fmax_hz: int = FMAX,
+    duration_s: float = wave.OUTPUT_S,
 ) -> WaveGradientResponse:
     """Run one Cartesian wave-band batch with a one-cell centered difference.
 
@@ -149,6 +151,8 @@ def simulate_wave_gradient(
         extra["max_branches"] = max_branches
     if fmax_hz != FMAX:
         extra["fmax_hz"] = fmax_hz
+    if duration_s != wave.OUTPUT_S:
+        extra["duration_s"] = duration_s
 
     batch = simulate_wave_band(
         shell,
@@ -192,6 +196,7 @@ def simulate_wave_gradient_pair(
     cuda_device: int | str | None = None,
     max_branches: int = 8,
     fmax_hz: int = FMAX,
+    duration_s: float = wave.OUTPUT_S,
 ) -> WaveGradientPair:
     """Capture both first derivatives and their mixed terms in one Cartesian batch.
 
@@ -215,6 +220,8 @@ def simulate_wave_gradient_pair(
         extra["max_branches"] = max_branches
     if fmax_hz != FMAX:
         extra["fmax_hz"] = fmax_hz
+    if duration_s != wave.OUTPUT_S:
+        extra["duration_s"] = duration_s
 
     batch = simulate_wave_band(
         shell,

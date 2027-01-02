@@ -15,8 +15,16 @@ from ..geometry import CabinSpec, DeviceSpec
 from ..materials import Air, MaterialProfile
 from ..solvers import _pffdtd_cpu as cpu
 from ..solvers._directivity import first_order_patterns, pattern_weights
+from ..solvers._wave_signal import OUTPUT_S as WAVE_OUTPUT_S
 from ..solvers._wave_signal import passband_hz as wave_passband_hz
-from ..solvers.crossover import combine_bands, crossover_filters
+from ..solvers._wave_signal import validate_duration_s
+from ..solvers.crossover import (
+    _aligned_filters,
+    combine_bands,
+    crossover_continuity,
+    crossover_filters,
+)
+from ..solvers.diffuse_tail import synthesize_diffuse_tail
 from ..solvers.early_frequencies import DESIGN_BAND_HZ, passband_hz
 from ..solvers.pffdtd_adapter import (
     Precision,
@@ -36,6 +44,21 @@ _CROSSOVER_HZ = 1500
 _OVERLAP_HZ = (1200, 1800)
 
 
+def _crossover_bounds(crossover_hz: int | float) -> tuple[int, int]:
+    if type(crossover_hz) not in (int, float) or not 1500 <= crossover_hz <= 4000:
+        raise ValueError("crossover_hz must be between 1500 and 4000 Hz")
+    return round(0.8 * crossover_hz), round(1.2 * crossover_hz)
+
+
+def _default_wave_design_band(crossover_hz: int | float) -> tuple[int, int]:
+    if crossover_hz == _CROSSOVER_HZ:
+        return cpu.BAND
+    _, high_ov = _crossover_bounds(crossover_hz)
+    # Reserve 200 Hz upper transition above 1.2 * crossover_hz, rounded up to 100 Hz.
+    upper = min(6000, int(np.ceil((high_ov + 200) / 100.0)) * 100)
+    return (cpu.BAND[0], upper)
+
+
 def _axes(devices: Sequence[DeviceSpec]) -> NDArray[np.float64]:
     return np.stack([device_axis(device) for device in devices])
 
@@ -50,9 +73,11 @@ def _gradient_metadata(
     }
 
 
-def _require_overlap(band: tuple[int, int], name: str) -> None:
+def _require_overlap(
+    band: tuple[int, int], name: str, overlap_hz: tuple[int, int] = _OVERLAP_HZ
+) -> None:
     start, stop = band
-    first, last = _OVERLAP_HZ
+    first, last = overlap_hz
     if not start <= first < last <= stop:
         raise ValueError(
             f"{name} gives a {start}–{stop} Hz passband after transitions, "
@@ -70,16 +95,34 @@ def _source_digest(root: Path) -> str:
 
 
 def _overlap(
-    wave: NDArray[np.float64], early: NDArray[np.float64], rate: int
+    wave: NDArray[np.float64],
+    early: NDArray[np.float64],
+    rate: int,
+    *,
+    crossover_hz: int | float = _CROSSOVER_HZ,
+    wave_delay_samples: float = 0.0,
 ) -> list[list[dict[str, float] | None]]:
     """Minimum coherent fraction per pair, with one pair of spectra in memory."""
-    first, last = _OVERLAP_HZ
-    low, high = crossover_filters(sample_rate_hz=rate, crossover_hz=_CROSSOVER_HZ)
+    first, last = _crossover_bounds(crossover_hz)
+    if wave_delay_samples == 0.0:
+        low, high = crossover_filters(sample_rate_hz=rate, crossover_hz=crossover_hz)
+        integer = 0
+    else:
+        low, high, integer = _aligned_filters(
+            sample_rate_hz=rate,
+            crossover_hz=crossover_hz,
+            wave_delay_samples=wave_delay_samples,
+        )
 
     def band(x: NDArray[np.float64]) -> NDArray[np.complex128]:
         return np.fft.rfft(x, n=rate)[first : last + 1]
 
     lo, hi = band(low), band(high)
+    if integer != 0:
+        freqs = np.arange(first, last + 1, dtype=np.float64)
+        # Match start_low = max(-integer, 0), start_high = max(integer, 0) in combine_bands.
+        lo = lo * np.exp(-2j * np.pi * freqs * max(-integer, 0) / rate)
+        hi = hi * np.exp(-2j * np.pi * freqs * max(integer, 0) / rate)
     results = []
     for source in range(wave.shape[0]):
         row: list[dict[str, float] | None] = []
@@ -122,27 +165,23 @@ def hybrid_rir_tensor(
     all_angles: bool = False,
     max_order: int = 2,
     design_band_hz: tuple[int, int] = DESIGN_BAND_HZ,
-    wave_design_band_hz: tuple[int, int] = cpu.BAND,
+    wave_design_band_hz: tuple[int, int] | None = None,
     compiled_executable: str | Path | None = None,
     precision: Precision = "double",
     cuda_device: int | str | None = None,
     max_branches: int = 8,
+    crossover_hz: int | float = _CROSSOVER_HZ,
+    wave_delay_samples: float = 0.0,
+    diffuse_tail: bool = False,
+    duration_s: float = WAVE_OUTPUT_S,
 ) -> RIRTensor:
-    """Combine a CPU wave solve and specular sound at 1500 Hz.
+    """Combine a PFFDTD wave solve and phase-preserving high-frequency branch (1.5–4.0 kHz).
 
-    Experimental and uncalibrated. By default all points are omnidirectional.
-    On a Cartesian grid supply first-order alphas for sources, receivers or both
-    (0 dipole, 0.5 cardioid, 1 or None omni). Each device faces local +X.
-    Auto excites the smaller group after expanding each directional side to
-    seven probes per device (sources on ties). Both directions return physical
-    [source, receiver, sample] order. The 96 ms record includes 23 ms latency.
-    max_order (0 for direct only through 3) and design_band_hz apply only
-    to early sound. wave_design_band_hz sets the wave drive and fit interval.
-    Both passbands must cover 1200–1800 Hz. Set all_angles to check the wave
-    fits over incidence angle under local reaction at each sampled frequency.
-    Inspect path_counts and overlap before using a channel for rendering.
-    surface_path_counts describes only the early paths, even for tags also
-    present in the wave boundary fits.
+    By default crossover_hz=1500, diffuse_tail=False, and wave_delay_samples=0.0.
+    For higher crossovers (1500–4000 Hz) the wave grid ceiling fmax_hz scales with
+    wave_design_band_hz so both passbands cover [0.8*fc, 1.2*fc]. Enable diffuse_tail
+    to add a deterministic seeded octave-band diffuse tail to the high branch while
+    preserving coherent early phase and forward/reciprocal invariance.
     """
     if type(sample_rate_hz) is not int or sample_rate_hz not in (16000, 48000):
         raise ValueError("sample_rate_hz must be 16000 or 48000")
@@ -170,6 +209,10 @@ def hybrid_rir_tensor(
         precision=precision,
         cuda_device=cuda_device,
         max_branches=max_branches,
+        crossover_hz=crossover_hz,
+        wave_delay_samples=wave_delay_samples,
+        diffuse_tail=diffuse_tail,
+        duration_s=duration_s,
     )[sample_rate_hz]
 
 
@@ -193,19 +236,17 @@ def hybrid_rir_tensors(
     all_angles: bool = False,
     max_order: int = 2,
     design_band_hz: tuple[int, int] = DESIGN_BAND_HZ,
-    wave_design_band_hz: tuple[int, int] = cpu.BAND,
+    wave_design_band_hz: tuple[int, int] | None = None,
     compiled_executable: str | Path | None = None,
     precision: Precision = "double",
     cuda_device: int | str | None = None,
     max_branches: int = 8,
+    crossover_hz: int | float = _CROSSOVER_HZ,
+    wave_delay_samples: float = 0.0,
+    diffuse_tail: bool = False,
+    duration_s: float = WAVE_OUTPUT_S,
 ) -> dict[int, RIRTensor]:
-    """Render both clocks from one experimental CPU wave batch.
-
-    Return independent tensors keyed by output rate in the requested order.
-    Use the same physical settings as hybrid_rir_tensor. Both early responses
-    are checked before the external solve. Each output starts from the native
-    wave traces and uses its own early filters and crossover.
-    """
+    """Render both clocks from one PFFDTD wave batch across 1.5–4.0 kHz crossovers."""
     return hybrid_scattering_sweep(
         spec,
         profiles=(profile,),
@@ -230,6 +271,10 @@ def hybrid_rir_tensors(
         precision=precision,
         cuda_device=cuda_device,
         max_branches=max_branches,
+        crossover_hz=crossover_hz,
+        wave_delay_samples=wave_delay_samples,
+        diffuse_tail=diffuse_tail,
+        duration_s=duration_s,
     )[0]
 
 
@@ -275,20 +320,17 @@ def hybrid_scattering_sweep(
     all_angles: bool = False,
     max_order: int = 2,
     design_band_hz: tuple[int, int] = DESIGN_BAND_HZ,
-    wave_design_band_hz: tuple[int, int] = cpu.BAND,
+    wave_design_band_hz: tuple[int, int] | None = None,
     compiled_executable: str | Path | None = None,
     precision: Precision = "double",
     cuda_device: int | str | None = None,
     max_branches: int = 8,
+    crossover_hz: int | float = _CROSSOVER_HZ,
+    wave_delay_samples: float = 0.0,
+    diffuse_tail: bool = False,
+    duration_s: float = WAVE_OUTPUT_S,
 ) -> list[dict[int, RIRTensor]]:
-    """Compare scattering profiles with one experimental CPU wave batch.
-
-    Return one rate dictionary per input profile, in input order. All tags
-    must retain their impedance models and the sources for each model and backing.
-    Scattering fractions and their sources may differ. Each profile must
-    cover its visible early paths before the wave solver runs. Other settings
-    match hybrid_rir_tensors. Reuse is confined to this call.
-    """
+    """Compare scattering profiles with one PFFDTD wave batch across 1.5–4.0 kHz crossovers."""
     from ..geometry.interior import build_cabin
     from ..solvers._cavity import OutsideAirError
 
@@ -304,6 +346,27 @@ def hybrid_scattering_sweep(
         raise ValueError("sample_rates_hz must contain distinct rates")
     if type(all_angles) is not bool:
         raise ValueError("all_angles must be a boolean")
+    if type(diffuse_tail) is not bool:
+        raise ValueError("diffuse_tail must be a boolean")
+    duration_s = validate_duration_s(duration_s)
+    if type(wave_delay_samples) not in (int, float) or not np.isfinite(wave_delay_samples):
+        raise ValueError("wave_delay_samples must be a finite number")
+    overlap_hz = _crossover_bounds(crossover_hz)
+    resolved_wave_band = (
+        _default_wave_design_band(crossover_hz)
+        if wave_design_band_hz is None
+        else wave_design_band_hz
+    )
+    if (
+        isinstance(resolved_wave_band, tuple)
+        and len(resolved_wave_band) == 2
+        and type(resolved_wave_band[1]) is int
+        and resolved_wave_band[1] > cpu.FMAX
+        and crossover_hz != _CROSSOVER_HZ
+    ):
+        fmax_hz = resolved_wave_band[1]
+    else:
+        fmax_hz = cpu.FMAX
     for devices in (sources, receivers):
         if (
             not isinstance(devices, Sequence)
@@ -317,7 +380,7 @@ def hybrid_scattering_sweep(
     sources, receivers = tuple(sources), tuple(receivers)
     src = [list(s.position_m) for s in sources]
     mic = [list(r.position_m) for r in receivers]
-    required_clearance_m(ppw, fcc=fcc)  # Validate grid settings before building the cabin.
+    required_clearance_m(ppw, fcc=fcc, fmax_hz=fmax_hz)
     exe, device, _ = _validate_compiled_options(
         compiled_executable, precision, cuda_device, max_branches
     )
@@ -331,16 +394,17 @@ def hybrid_scattering_sweep(
         len(src) * (7 if src_weights is not None else 1),
         len(mic) * (7 if mic_weights is not None else 1),
     )
-    _require_overlap(passband_hz(design_band_hz), "design_band_hz")
-    expected_wave_passband = wave_passband_hz(wave_design_band_hz, name="wave_design_band_hz")
-    _require_overlap(expected_wave_passband, "wave_design_band_hz")
+    _require_overlap(passband_hz(design_band_hz), "design_band_hz", overlap_hz)
+    expected_wave_passband = wave_passband_hz(
+        resolved_wave_band, name="wave_design_band_hz", fmax_hz=fmax_hz
+    )
+    _require_overlap(expected_wave_passband, "wave_design_band_hz", overlap_hz)
     shell = build_cabin(spec, seed=seed, c0=air.c0, seats=seats, occupants=occupants)
     # Reject uncovered specular material frequencies before the external solve.
     channels = (len(mic), len(src)) if reciprocal else (len(src), len(mic))
 
     def early_at(profile: MaterialProfile, rate: int) -> EarlyBandResponse:
-        early = directional_impulses(
-            shell,
+        early_kwargs: dict[str, Any] = dict(
             spec=spec,
             profile=profile,
             sample_rate_hz=rate,
@@ -352,15 +416,18 @@ def hybrid_scattering_sweep(
             max_order=max_order,
             design_band_hz=design_band_hz,
         )
-        _require_overlap(early.passband_hz, "early response")
+        if duration_s != WAVE_OUTPUT_S:
+            early_kwargs["path_duration_s"] = duration_s
+        early = directional_impulses(shell, **early_kwargs)
+        _require_overlap(early.passband_hz, "early response", overlap_hz)
         if (
             early.sample_rate_hz != rate
             or early.latency_s != 0.015
             or early.path_counts.shape != (*channels, max_order + 1)
-            or early.by_order.shape != (*channels, max_order + 1, round(0.080 * rate))
+            or early.by_order.shape != (*channels, max_order + 1, round(duration_s * rate))
         ):
             raise ValueError(
-                "expected matching early channels and 80 ms records with 15 ms latency"
+                f"expected matching early channels and {1000 * duration_s:g} ms records with 15 ms latency"
             )
         return early
 
@@ -392,7 +459,7 @@ def hybrid_scattering_sweep(
         direction=direction,
         ppw=ppw,
         all_angles=all_angles,
-        design_band_hz=wave_design_band_hz,
+        design_band_hz=resolved_wave_band,
     )
     if exe is not None:
         settings["compiled_executable"] = exe
@@ -401,6 +468,11 @@ def hybrid_scattering_sweep(
             settings["cuda_device"] = device
     if max_branches != 8:
         settings["max_branches"] = max_branches
+    if fmax_hz != cpu.FMAX:
+        settings["fmax_hz"] = fmax_hz
+    if duration_s != WAVE_OUTPUT_S:
+        settings["duration_s"] = duration_s
+
     at_rate: Callable[[int], NDArray[np.float64]]
     if src_weights is not None and mic_weights is not None:
         pair = simulate_wave_gradient_pair(shell, **settings)
@@ -431,9 +503,16 @@ def hybrid_scattering_sweep(
         directivity = _gradient_metadata(endpoint, field.step_m)
     if wave.direction != ("reciprocal" if reciprocal else "forward"):
         raise ValueError("wave and early excitation directions disagree")
-    _require_overlap(wave.passband_hz, "wave response")
-    if wave.design_band_hz != wave_design_band_hz or wave.passband_hz != expected_wave_passband:
+    _require_overlap(wave.passband_hz, "wave response", overlap_hz)
+    if wave.design_band_hz != resolved_wave_band or wave.passband_hz != expected_wave_passband:
         raise ValueError("wave response does not match wave_design_band_hz")
+
+    extended = (
+        crossover_hz != _CROSSOVER_HZ
+        or diffuse_tail
+        or wave_delay_samples != 0.0
+        or duration_s != WAVE_OUTPUT_S
+    )
     metadata = {
         "source_normalization": "green",
         "solver_version": "cabinrir.hybrid.experimental.v1",
@@ -450,7 +529,8 @@ def hybrid_scattering_sweep(
         "directivity": "first_order_local_+X" if directivity else "omnidirectional",
         "max_order": max_order,
         "time_origin": "digital_drive_start",
-        "crossover_hz": _CROSSOVER_HZ,
+        "crossover_hz": crossover_hz,
+        **({"duration_s": duration_s} if duration_s != WAVE_OUTPUT_S else {}),
         "wave": {
             "engine": getattr(wave, "engine", "PFFDTD CPU"),
             **directivity,
@@ -465,6 +545,7 @@ def hybrid_scattering_sweep(
             ),
             "ppw": ppw,
             "fcc": fcc,
+            **({"fmax_hz": fmax_hz} if fmax_hz != cpu.FMAX else {}),
             "native_time_step_s": wave.native_time_step_s,
             **(
                 {"energy_fraction": wave.energy_fraction.tolist()}
@@ -488,7 +569,7 @@ def hybrid_scattering_sweep(
             "design_band_hz": list(wave.design_band_hz),
             "passband_hz": list(wave.passband_hz),
         },
-        "overlap_hz": list(_OVERLAP_HZ),
+        "overlap_hz": list(overlap_hz),
     }
     if src_weights is not None:
         metadata["source_alpha"] = src_weights.tolist()
@@ -500,7 +581,34 @@ def hybrid_scattering_sweep(
         for profile, early, output in zip(profiles, responses, results, strict=True):
             meta = deepcopy(metadata)
             meta["material_spec"] = profile.to_dict()
-            output[rate] = _combine_at_rate(rate, low, wave.latency_s, early[rate], meta)
+            tail_samples: NDArray[np.float64] | None = None
+            tail_meta: dict[str, object] | None = None
+            if diffuse_tail:
+                tail_samples, tail_meta = synthesize_diffuse_tail(
+                    volume_m3=shell.report.volume_m3,
+                    area_by_tag_m2=shell.report.area_by_tag_m2,
+                    profile=profile,
+                    source_positions=src,
+                    receiver_positions=mic,
+                    sample_rate_hz=rate,
+                    duration_s=early[rate].samples.shape[-1] / rate,
+                    seed=seed,
+                    air=air,
+                    latency_s=early[rate].latency_s,
+                    max_specular_order=max_order,
+                )
+            output[rate] = _combine_at_rate(
+                rate,
+                low,
+                wave.latency_s,
+                early[rate],
+                meta,
+                crossover_hz=crossover_hz,
+                wave_delay_samples=wave_delay_samples,
+                diffuse_samples=tail_samples,
+                diffuse_metadata=tail_meta,
+                include_continuity=extended,
+            )
     return results
 
 
@@ -510,6 +618,12 @@ def _combine_at_rate(
     wave_latency_s: float,
     early: EarlyBandResponse,
     metadata: dict[str, Any],
+    *,
+    crossover_hz: int | float = _CROSSOVER_HZ,
+    wave_delay_samples: float = 0.0,
+    diffuse_samples: NDArray[np.float64] | None = None,
+    diffuse_metadata: dict[str, object] | None = None,
+    include_continuity: bool = False,
 ) -> RIRTensor:
     """Finish one physical array on its output clock, retaining the full latency."""
     # The wave adapter has already put its receivers back in physical order.
@@ -519,13 +633,17 @@ def _combine_at_rate(
         high, counts = high.swapaxes(0, 1), counts.swapaxes(0, 1)
     if wave_latency_s != early.latency_s or low.shape != high.shape:
         raise ValueError("expected matching physical channels and 80 ms records with 15 ms latency")
+    if diffuse_samples is not None:
+        if diffuse_samples.shape != high.shape:
+            raise ValueError("diffuse tail shape must match early response shape")
+        high = high + diffuse_samples
 
     samples, extra = combine_bands(
         low,
         high,
         sample_rate_hz=sample_rate_hz,
-        crossover_hz=_CROSSOVER_HZ,
-        wave_delay_samples=0,
+        crossover_hz=crossover_hz,
+        wave_delay_samples=wave_delay_samples,
     )
     shared = round(early.latency_s * sample_rate_hz)
     metadata["path_counts"] = counts.tolist()
@@ -541,5 +659,21 @@ def _combine_at_rate(
         "passband_hz": list(early.passband_hz),
         "latency_samples": shared,
     }
-    metadata["overlap"] = _overlap(low, high, sample_rate_hz)
+    if diffuse_metadata is not None:
+        metadata["diffuse_tail"] = diffuse_metadata
+    metadata["overlap"] = _overlap(
+        low,
+        high,
+        sample_rate_hz,
+        crossover_hz=crossover_hz,
+        wave_delay_samples=wave_delay_samples,
+    )
+    if include_continuity:
+        metadata["crossover_continuity"] = crossover_continuity(
+            low,
+            high,
+            sample_rate_hz=sample_rate_hz,
+            crossover_hz=crossover_hz,
+            wave_delay_samples=wave_delay_samples,
+        )
     return RIRTensor(samples.astype(np.float32), sample_rate_hz, metadata)

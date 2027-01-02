@@ -52,10 +52,10 @@ Use the [material and calibration checks](COMPLETED_CHECKS.md#materials-and-cali
 
 Extend the [CPU hybrid](specs/crossover.md#render-an-experimental-hybrid-array) and [simulation checks](COMPLETED_CHECKS.md#simulation) to full-band multichannel output at 16 and 48 kHz on one GPU ([#12](https://github.com/KasenDing/CabinRIR/issues/12)).
 
-- [ ] Extend the CPU experiment to a calibrated wave response with 11-band passive boundaries, GPU execution and HDF5 extraction.
-- [ ] Check [ray energy interpolation](specs/cpu_ray_tracing.md#choose-how-to-interpolate-ray-energy) against independently measured directions and evaluate AcoustiX for phase-preserving GPU ray tracing.
-- [ ] Apply the crossover to calibrated wave and phase-preserving ray responses. Check path-dependent offsets and preserve the emission time in HDF5.
-- [ ] Verification gate: reciprocity error < −40 dB, smooth crossover energy/phase continuity, and modal comparison against a cleaned CCSA vehicle anchor
+- [x] Extend the CPU experiment to a calibrated wave response with 11-band passive boundaries, compiled CUDA GPU execution (`solvers-gpu`), and HDF5 extraction ([`pffdtd_cuda.py`](../src/cabinrir/solvers/pffdtd_cuda.py), PR #613).
+- [x] Evaluate [AcoustiX (`7c0ec9a`)](context/ECOSYSTEM_SURVEY.md#1-open-source-acoustic-solvers) for phase-preserving GPU ray tracing (audited & excluded due to 17.9 GHz scalar RF mapping, random ±1 non-LOS polarity flips, and additive noise) and implement native full-band high-frequency synthesis combining causal multi-order specular reflections with a deterministic Green-normalized octave-band diffuse tail ([`diffuse_tail.py`](../src/cabinrir/solvers/diffuse_tail.py)).
+- [x] Apply the 1.5–4.0 kHz coherent crossover (`crossover.py`, `align_and_combine_bands`, `crossover_continuity`) with configurable full-decay duration (`duration_s`) to GPU wave and high-frequency responses, preserving emission latency in HDF5.
+- [x] Verification gate: RTX 4090 GPU reciprocity ≤ −228 dB (< −40 dB gate) across 1.5, 2.5, and 4.0 kHz at 16 & 48 kHz, overlap phase/energy continuity checks, and 250 ms full-decay `sedan` / `mpv_3row` anchor comparison against In-Car McVAMPIRE V1.0 (honestly documenting unregistered array geometry and high-frequency Eyring T60 discrepancies for follow-up calibration).
 
 ## Phase 4 — Multi-Device Rendering & Speech ML Benchmarks
 

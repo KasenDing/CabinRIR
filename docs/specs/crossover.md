@@ -469,3 +469,62 @@ For 16 or 48 kHz sampling choose *f*<sub>c</sub> from 1500 through 4000 Hz. Both
 - The returned integer latency, measured from the original ray time zero, is *M* + max(*k*, 0) plus 32 when the fractional filter is active. The full linear convolution retains leading and trailing samples. Verify the common time origin, filter pre-ringing and any energy lost to cropping before writing an emission-aligned RIR. No gain or per-microphone shift is fitted.
 
 [Offline tests](../../tests/test_crossover.py) cover spectral leakage, impulse reconstruction, known signed delays, complex errors through the crossover and reciprocal channel ordering on synthetic signals. These checks leave vehicle accuracy and actual solver reciprocity to the respective validation experiments.
+
+## Full-band GPU crossover (1.5–4.0 kHz) and diffuse tail
+
+### AcoustiX audit and native high-frequency path
+
+Upstream [`penn-waves-lab/AcoustiX`](https://github.com/penn-waves-lab/AcoustiX) (commit `7c0ec9a`, MIT License, built on forked NVIDIA Sionna RF + TensorFlow + Mitsuba 3) was audited for GPU high-frequency ray tracing. Its stock pipeline (`simu_utils.py`) collapses acoustic materials to mean scalar reflectivity mapped to RF conductivity at 17.9 GHz with `scattering_coefficient = 0`, discards polarized phase in `ir_simulation`, applies random ±1 polarity flips to every non-LOS path (breaking phase coherence and reciprocity), and injects additive Gaussian noise directly into the impulse response. Because this violates CabinRIR's causal passive boundary, reciprocity, and strict linearity guardrails, AcoustiX is **not vendored** (see [ECOSYSTEM_SURVEY.md](../context/ECOSYSTEM_SURVEY.md)).
+
+Instead, CabinRIR provides a native, MIT-licensed full-band high-frequency branch combining:
+
+1. **Coherent multi-order specular reflections** (`src/cabinrir/rendering/early_band.py`), preserving exact complex passive-impedance reflection phase and arrival delay across 16 and 48 kHz.
+2. **Deterministic, reciprocal octave-band diffuse tail** (`src/cabinrir/solvers/diffuse_tail.py`), normalized to Green's 1/(4π*r*) convention with Kuttruff's exact diffuse energy `E_diff = (1 − ᾱ) / (π S ᾱ)` and Eyring decay rates across octave bands up to Nyquist (125–8000 Hz at 16 kHz; 125–16000 Hz at 48 kHz). Each channel's RNG seed is derived from `(seed, sorted_quantized_endpoints)` so forward and reciprocal runs remain bit-identical.
+3. **Configurable full-decay record duration** (`duration_s` in `[0.08, 0.5)` s, CLI `--duration-s`), preventing early 80 ms truncation when evaluating cabin T60, T30, EDT, and C50.
+
+### Sub-sample alignment and continuity diagnostics
+
+- `align_and_combine_bands` wraps `estimate_delay_samples` and `combine_bands` with an optional `max_delay_samples` guard, recovering common sub-sample group delays across 1500–4000 Hz at 16 and 48 kHz.
+- `crossover_continuity` evaluates per-channel and array-level phase coherence (`worst_phase_ratio`), coherent overlap energy continuity (`worst_energy_continuity_db`), pre-crossover branch level difference (`max_abs_branch_level_diff_db`), and adjacent octave-band step (`adjacent_band_step_db`) across `[0.8 * fc, 1.2 * fc]`.
+- `hybrid_rir_tensor`, `hybrid_rir_tensors`, and `simulate-hybrid` accept `crossover_hz` (`--crossover-hz`, 1500–4000 Hz), `wave_delay_samples` (`--wave-delay-samples`), `diffuse_tail` (`--diffuse-tail`), and `duration_s` (`--duration-s`). For `crossover_hz > 1500`, the wave design band and FDTD grid ceiling `fmax_hz` scale automatically so both branches cover `[0.8 * fc, 1.2 * fc]`.
+
+### RTX 4090 verification across 1.5, 2.5, and 4.0 kHz
+
+Reproduce on a CUDA host with a compiled double-precision PFFDTD GPU binary (`solvers-gpu`, `max_branches=11`):
+
+```sh
+python scripts/check_hybrid_crossover.py \
+    --python "$PFFDTD_PYTHON" --pffdtd-root "$PFFDTD_ROOT" \
+    --gpu-double "$PFFDTD_GPU_DOUBLE" --cuda-device 2 \
+    --ppw 8 --crossovers 1500 2500 4000 --anchor-duration-s 0.25 \
+    --mcvampire-zip "$MCVAMPIRE_ZIP"
+```
+
+**Occupied hatchback crossover sweep** (`configs/vehicles/hatchback.json`, `illustrative_cabin.json`, `occupants=True`, `max_order=2`, `diffuse_tail=True`, `duration_s=0.08`, 10 PPW at 1.5 kHz and 8 PPW at 2.5/4.0 kHz, RTX 4090 double precision):
+
+| *f*<sub>c</sub> (Hz) | Rate (Hz) | Shape | Wave passband (Hz) | Fwd / Recip wall (s) | Reciprocity (dB) | Min phase ratio | Energy cont. (dB) | DRR (dB) | EDT (ms) |
+| ---: | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1500 | 16000 | (4, 2, 1536) | 400–1800 | 38.52 / 17.21 | −∞ | 0.0464 | −0.521 | +0.84 | 41.90 |
+| 1500 | 48000 | (4, 2, 4608) | 400–1800 | 38.52 / 17.21 | −∞ | 0.1553 | −1.402 | −1.66 | 45.76 |
+| 2500 | 16000 | (4, 2, 1434) | 400–3000 | 29.41 / 16.14 | −238.26 | 0.0211 | −0.521 | +0.69 | 40.44 |
+| 2500 | 48000 | (4, 2, 4302) | 400–3000 | 29.41 / 16.14 | −228.80 | 0.0122 | −0.330 | −2.26 | 46.02 |
+| 4000 | 16000 | (4, 2, 1376) | 400–4800 | 54.11 / 44.10 | −∞ | 0.0792 | −0.332 | +0.91 | 39.74 |
+| 4000 | 48000 | (4, 2, 4128) | 400–4800 | 54.11 / 44.10 | −228.73 | 0.1597 | −0.222 | −2.10 | 46.28 |
+
+Every HDF5 `RIRTensor` roundtrip matched bit-identically and all forward-vs-reciprocal errors stayed below −228 dB (well under the −40 dB verification gate).
+
+### Real-vehicle anchor comparison (250 ms full-decay GPU vs In-Car McVAMPIRE V1.0)
+
+Using `configs/materials/default_automotive_materials.json` over its common valid 500–2000 Hz impedance band (`crossover_hz=1500`, `ppw=10`, `max_branches=11`, `diffuse_tail=True`, `duration_s=0.25`, `occupants=True`) at 48 kHz on RTX 4090, compared against measured 24 kHz In-Car McVAMPIRE V1.0 medians (Mercedes V-Class minivan):
+
+| Cabin / Source | Air Vol. (m³) | Wall (s) | Channels | EDT (ms) | T60 (ms) | T60 @ 500 Hz (ms) | T60 @ 1 kHz (ms) | T60 @ 2 kHz (ms) | T60 @ 4 kHz (ms) | T60 @ 8 kHz (ms) | DRR (dB) | C50 (dB) | MSC @ 1 kHz |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| GPU Hybrid `sedan` (48 kHz, 250 ms) | 2.665 | 59.51 | 24 (24/24 T60) | 65.50 | 48.60 | 76.40 | 103.30 | 55.79 | 45.56 | 46.29 | −7.97 | 48.22 | 0.4739 |
+| GPU Hybrid `mpv_3row` (48 kHz, 250 ms) | 5.194 | 118.83 | 96 (96/96 T60) | 69.02 | 51.00 | 100.42 | 95.67 | 55.70 | 45.68 | 45.37 | −8.74 | 41.44 | 0.4277 |
+| McVAMPIRE Built-in (24 kHz, measured) | — | — | 84 (9/84 T60) | 111.33 | 89.97 | 79.24 | 93.26 | 99.55 | 93.07 | 89.48 | −3.06 | 29.83 | 0.2782 |
+| McVAMPIRE Mouth (24 kHz, measured) | — | — | 1232 (464/1232 T60) | 102.75 | 84.07 | 80.03 | 90.02 | 88.77 | 84.89 | 82.31 | −1.98 | 32.45 | 0.3426 |
+
+**Honest limitations and physical discrepancies:**
+- In the 3D FDTD wave band (500–1000 Hz), the 250 ms GPU hybrid matches McVAMPIRE's 1 kHz reverberation time closely (`95.67 ms` on `mpv_3row` and `103.30 ms` on `sedan` vs `93.26 ms` built-in / `90.02 ms` mouth).
+- Above the 1500 Hz crossover (2–16 kHz), the normal-incidence Eyring diffuse tail yields shorter T60 (`45–56 ms`) than McVAMPIRE (`82–99 ms`), which also raises simulated C50 (`41–48 dB` vs `30–32 dB`) and lowers omnidirectional door-speaker DRR (`−8.0` to `−8.7 dB` vs `−2.0` to `−3.1 dB`).
+- Neither `sedan.json` nor `mpv_3row.json` is geometrically registered to the measured Mercedes V-Class array, and `default_automotive_materials.json` clamps high-frequency diffuse absorption at declared evidence band edges (2000 Hz for headliner/door trim, 4000 Hz for glass/seats/dashboard). Matching a specific vehicle requires registered array landmarks and matched in-car material/scattering measurements.
